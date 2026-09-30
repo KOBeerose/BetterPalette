@@ -652,6 +652,14 @@ extension Launcher {
     }
 }
 
+// External show/hide for benchmarks: lcnotify dev.kobetools.launcherspike.show|hide
+DistributedNotificationCenter.default().addObserver(forName: .init("dev.kobetools.launcherspike.show"), object: nil, queue: .main) { _ in
+    if !launcher.panel.isVisible { launcher.show() }
+}
+DistributedNotificationCenter.default().addObserver(forName: .init("dev.kobetools.launcherspike.hide"), object: nil, queue: .main) { _ in
+    launcher.hide()
+}
+
 let args = CommandLine.arguments
 if let index = args.firstIndex(of: "--typing-test"), index + 1 < args.count {
     let idle = Double(ProcessInfo.processInfo.environment["LC_IDLE"] ?? "40") ?? 40

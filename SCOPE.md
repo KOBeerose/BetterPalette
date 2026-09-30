@@ -34,7 +34,7 @@ _2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spi
    |---|---|
    | Mac daily driver (M1) | 8–12 |
    | Windows at parity (M2) | +6–10 |
-   | Raycast compat, macOS basic tier (M3a) | +17–22 |
+   | Raycast compat, macOS basic tier (M3a) | +9–12 (lifting Vicinae's runtime) |
    | Raycast compat, most of the top 100 (M3b) | +15–23 |
 
    On evenings and weekends, M1 is a few months and the whole plan is well over a year.
@@ -261,7 +261,7 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 | **M0 spike** | Rust core, AppKit shell, benchmark | **macOS done** (`spike/README.md`). Windows: a cloaked WinUI 3 window showing 5k items within ≤ 70 MB hidden and ≤ 30 ms to first frame | 1 (Windows) |
 | **M1 Mac daily driver** | Real crate layout (`lc-core`, `lc-match`, `lc-store`, `lc-ffi` via uniffi); the §5 "must have" features except AI; settings UI; TOML config; a declarative renderer shaped like Raycast's; build script plus mactools integration | You uninstall Wox on the Mac | 8–12 |
 | **M2 Windows** | WinUI 3 shell at M1 parity, sharing the same core | Wox and PowerToys Run retired on the PC, with the same shortcuts on both machines | 6–10 |
-| **M3a extensions: basic tier** | Node host (one sandboxed process per extension), reconciler, basic `@raycast/api` tier, source-pinned installer, capability sheet, script commands | About 70% of extensions covered statically; 20–35 of the top 100 working on macOS | 17–22 |
+| **M3a extensions: basic tier** | Vendored Vicinae runtime (manager, reconciler, `raycast-api-compat`) at a pinned commit; our Rust host for `tsapi.fig`; native renderers; one sandboxed process per extension; source-pinned installer; capability sheet; script commands | About 70% of extensions covered statically; 20–35 of the top 100 working on macOS | 9–12 (was 17–22 before the bake-off) |
 | **M3b top-100 push** | Menu-bar items, intervals, selected text, own OAuth, AI with your own key, patch overlay, compat list; Windows for extensions that declare it | Most of the top 100 working on macOS | 15–23 |
 | **M4 power features** | AI chat and MCP, file search, snippets, calendar, universal actions | — | Ongoing |
 
@@ -310,7 +310,7 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 ## 9. Suggested next steps
 
 1. Try the spike: `bash ~/Coding/BetterPalette/spike/build.sh && open ~/Coding/BetterPalette/spike/build/LauncherSpike.app`, then press ⌃⌥Space. Each press logs the real hotkey-to-frame time.
-2. Run the Vicinae bake-off (§10.2), then start M1 from the result.
+2. Done: the Vicinae bake-off (§10.2). Next is M1: turn the spike into the real crate layout, with the renderer shaped for Vicinae's `$t` tree.
 3. On the Windows PC, run the Windows half of the M0 spike before committing to WinUI 3.
 
 ---
@@ -348,7 +348,14 @@ Your two decisions change the maths. Private use removes the GPL objection, and 
 - **Kagi's** bangs, **simple-icons**, and **fend**.
 - All of these are in `.examples/`, pinned at the commits in `.examples/INDEX.md`.
 
-**The bake-off, about half a day:**
+**Bake-off result (2026-09-30, `research/vicinae-bakeoff.md`): lift the runtime, don't fork the app.**
+- Vicinae v0.29 built from source is about 2.7× slower to show than the spike: p50 98 ms against 36 ms.
+- Its idle memory is 2.4× higher (98 MB against 41 MB), and reaches 315 MB after running one extension.
+- It crashed once, and it has unprompted first-run side effects (browser manifests, clipboard recording).
+- Its Raycast runtime, though, **runs svgl built from source unmodified**. Driven by a 150-line standalone host (`spike/ext-host/harness.mjs`) with no Vicinae app involved, it rendered a 1,000-item grid with no crashes.
+- **M3a therefore shrinks**, to host services, native renderers, sandboxing and the installer: roughly **9–12 person-weeks**, down from 17–22.
+
+**What the bake-off covered:**
 1. Build Vicinae v0.29 from source on this Mac. This needs Homebrew Qt, about 1–2 GB.
 2. Use it next to the spike, with Vicinae's Raycast `svgl` and clipboard running.
 3. Compare hotkey-to-frame, keystroke lag, text-field behaviour (IME, ⌥←, ⌘Z), VoiceOver, and memory.
