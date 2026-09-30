@@ -166,6 +166,8 @@ struct PrefsForm {
     var after: After
     /// The command's arguments rather than its preferences: saving runs the command with them.
     var arguments = false
+    /// Opened because required values are missing (the command couldn't start).
+    var blocked = false
 }
 
 extension ExtensionView {
@@ -292,10 +294,12 @@ extension ExtensionView {
             var subtitle = f.info ?? f.placeholder ?? ""
             if empty && f.required { subtitle = "Required" + (subtitle.isEmpty ? "" : "  ·  \(subtitle)") }
             if let error = f.error, !error.isEmpty { subtitle = "⚠︎ \(error)" }
-            return Row(title: f.title + (f.required ? " *" : ""), subtitle: subtitle, accessory: shown, icon: f.icon)
+            var icon = f.icon
+            if f.kind == .checkbox, (value as? Bool) ?? ((value as? NSNumber)?.boolValue ?? false) { icon = Icons.symbol("checkmark.square.fill") }
+            return Row(title: f.title + (f.required ? " *" : ""), subtitle: subtitle, accessory: shown, icon: icon)
         }
         if prefsForm?.arguments == true { rows[0].section = "\(host.command.title) needs its arguments" }
-        else if prefsForm?.after == .launch { rows[0].section = "\(host.ext.title) needs a few settings first" }
+        else if prefsForm?.blocked == true { rows[0].section = "\(host.ext.title) needs a few settings first" }
         return rows
     }
 
@@ -536,6 +540,9 @@ extension ExtensionView {
         return true
     }
 
+    /// The view is going away (another command opened): never leave the search field hidden.
+    func removeSecureEditor() { endSecureEdit() }
+
     private func endSecureEdit() {
         guard let secure = secureEditor else { return }
         secureEditor = nil
@@ -551,7 +558,7 @@ extension ExtensionView {
     // MARK: Preferences
 
     /// Shows the preferences form for this command (the extension's and the command's preferences).
-    func showPreferences(after: PrefsForm.After) {
+    func showPreferences(after: PrefsForm.After, blocked: Bool = false) {
         let declared = ExtensionRegistry.declaredPreferences(host.ext, host.command)
         let fields = declared.map(ExtFormField.init(preference:))
         let values = ExtensionRegistry.preferences(host.ext, host.command).values
@@ -562,7 +569,7 @@ extension ExtensionView {
         // A running command restarts with the new values; one that never started starts or just saves.
         var mode = after
         if mode == .relaunch && !hasRendered && !host.isRunning { mode = host.command.isView ? .launch : .close }
-        prefsForm = PrefsForm(fields: fields, after: mode)
+        prefsForm = PrefsForm(fields: fields, after: mode, blocked: blocked)
         preferredSelection = fields.firstIndex { $0.required && !ExtPreference.hasValue(mine[$0.id]) } ?? 0
         selectedIndex = preferredSelection ?? 0
         onChange(true)

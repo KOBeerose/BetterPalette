@@ -321,6 +321,8 @@ final class ExtensionView {
     /// The palette redraws; `true` means the selection should go back to the top.
     var onChange: (_ resetSelection: Bool) -> Void = { _ in }
 
+    deinit { removeSecureEditor() }
+
     init(host: ExtensionHost) {
         self.host = host
         host.onRender = { [weak self] in self?.rendered($0) }
@@ -337,7 +339,7 @@ final class ExtensionView {
             self.applyFilter()
             self.onChange(true)
         }
-        host.onNeedsPreferences = { [weak self] _ in self?.showPreferences(after: .launch) }
+        host.onNeedsPreferences = { [weak self] _ in self?.showPreferences(after: .launch, blocked: true) }
         host.onOpenPreferences = { [weak self] in self?.showPreferences(after: .relaunch) }
         ExtMarkdown.onImageLoaded = { [weak self] in
             guard let self else { return }
@@ -357,7 +359,8 @@ final class ExtensionView {
         if let menu = actionMenu { return "Search \(menu.path.last ?? "actions")…" }
         if activeForm != nil { return "↵ edits the selected field" }
         if current?.kind == "detail" { return "" } // Raycast's Detail has no search bar
-        return current?.placeholder ?? "Search \(host.command.title)…"
+        let title = host.command.title
+        return current?.placeholder ?? (title.hasPrefix("Search") ? "\(title)…" : "Search \(title)…")
     }
     var isDetailView: Bool { !overlayActive && current?.kind == "detail" }
     var showsSideDetail: Bool { !overlayActive && current?.kind == "list" && current?.isShowingDetail == true }
@@ -737,7 +740,11 @@ enum ExtIcons {
 
     private static func resolve(light: String, dark: String, tint: NSColor?, assets: URL, size: CGFloat) -> NSImage? {
         if light.hasPrefix("http://") || light.hasPrefix("https://") { return lazyRemote(light: light, dark: dark, size: size) }
-        if light.hasPrefix("data:") { return dataURI(light, size: size) }
+        if light.hasPrefix("data:") { // themed data: URIs (unicode-symbols draws light and dark SVGs)
+            guard let l = dataURI(light, size: size) else { return nil }
+            guard dark != light, let d = dataURI(dark, size: size) else { return l }
+            return themed(l, d, size: size)
+        }
         let isFile = light.hasPrefix("/") || light.hasPrefix("~")
         let ext = (light as NSString).pathExtension.lowercased()
         if isFile || ["png", "svg", "jpg", "jpeg", "gif", "webp", "icns", "tiff", "pdf", "heic"].contains(ext) {
@@ -757,10 +764,10 @@ enum ExtIcons {
         return symbol(light, tint: tint, size: size)
     }
 
-    private static func glyph(_ text: String, size: CGFloat) -> NSImage {
-        let key = "glyph:\(text):\(Int(size))"
+    private static func glyph(_ text: String, size: CGFloat, scale: CGFloat = 0.78) -> NSImage {
+        let key = "glyph:\(text):\(Int(size)):\(scale)"
         if let hit = cache[key] { return hit }
-        let font = NSFont.systemFont(ofSize: size * 0.78)
+        let font = NSFont.systemFont(ofSize: size * scale)
         let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
             let s = (text as NSString).size(withAttributes: attrs)
@@ -833,8 +840,11 @@ enum ExtIcons {
     private static func dataURI(_ uri: String, size: CGFloat) -> NSImage? {
         let key = "data:\(uri.hashValue):\(Int(size))"
         if let hit = cache[key] { return hit }
-        guard let comma = uri.firstIndex(of: ","), uri[..<comma].hasSuffix(";base64"),
-              let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])), let img = NSImage(data: data) else { return nil }
+        guard let comma = uri.firstIndex(of: ",") else { return nil }
+        let body = String(uri[uri.index(after: comma)...])
+        let data = uri[..<comma].hasSuffix(";base64") ? Data(base64Encoded: body) : (body.removingPercentEncoding ?? body).data(using: .utf8)
+        guard let data else { return nil }
+        guard let img = NSImage(data: decodable(data)) else { return nil }
         let r = rasterize(img, size: size)
         cache[key] = r
         return r
@@ -869,7 +879,8 @@ enum ExtIcons {
     /// AppKit's SVG decoder rejects CSS-style #rgba / #rrggbbaa colours (svgl's GitHub logo uses #ffff
     /// and renders blank). Rewrite them to #rrggbb before decoding; other data passes through.
     static func decodable(_ data: Data) -> Data {
-        guard data.count < 2_000_000, let text = String(data: data, encoding: .utf8), text.contains("<svg") else { return data }
+        guard data.count < 2_000_000, var text = String(data: data, encoding: .utf8), text.contains("<svg") else { return data }
+        text = text.replacingOccurrences(of: "=\"transparent\"", with: "=\"none\"") // a CSS keyword AppKit fills black
         let pattern = try! NSRegularExpression(pattern: "#([0-9a-fA-F]{8}|[0-9a-fA-F]{4})\\b")
         let ns = text as NSString
         var out = ""

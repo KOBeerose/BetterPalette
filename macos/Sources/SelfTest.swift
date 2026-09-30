@@ -33,6 +33,11 @@ extension Palette {
             "anthropic_ping": AIChat.parse(line: #"data: {"type":"ping"}"#, provider: .anthropic) ?? "-",
         ]
         out["ai_mock_answer"] = SelfTest.aiChat.lastAnswer
+        let finder = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+        let t0 = Date()
+        let menus = MenuItems.load(for: finder)
+        out["menu_items_finder"] = menus.map { "\($0.count) items in \(Int(Date().timeIntervalSince(t0) * 1000)) ms, e.g. " + $0.prefix(4).map { "\($0.path) \($0.shortcut)" }.joined(separator: " | ") } ?? "no Accessibility permission"
+        out["running_apps"] = RunningApps.list().prefix(6).compactMap(\.localizedName)
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -471,8 +476,8 @@ enum ExtTest {
     }
 
     /// Adds extension states to `--snapshot`: svgl (if installed) as a grid, filtered, with ⌘K and
-    /// its preferences form; then each `--snapshot-ext "ext/cmd[:query][>n] …"` spec: the first view,
-    /// the view after typing `query`, and after running the first item's n-th action.
+    /// its preferences form; then each `--snapshot-ext "ext/cmd[:query][@row][>n] …"` spec: the first view,
+    /// the view after typing `query`, and after running the n-th action of row `row` (default 0).
     static func snapshots(_ p: Palette, dir: String, done: @escaping () -> Void) {
         let args = CommandLine.arguments
         var specs: [String] = ExtensionRegistry.find("ext:svgl/index") != nil ? ["svgl"] : []
@@ -521,15 +526,16 @@ enum ExtTest {
                 }
                 return
             }
-            var target = spec, query: String?, action: Int?
+            var target = spec, query: String?, action: Int?, row = 0
             if let r = target.range(of: ">") { action = Int(target[r.upperBound...]); target = String(target[..<r.lowerBound]) }
+            if let r = target.range(of: "@") { row = Int(target[r.upperBound...]) ?? 0; target = String(target[..<r.lowerBound]) }
             if let r = target.range(of: ":") { query = String(target[r.upperBound...]); target = String(target[..<r.lowerBound]) }
             let base = "ext-" + target.replacingOccurrences(of: "/", with: "-")
             p.openExtension("ext:" + target)
             whenReady {
                 shoot(base, "") {
                     func afterQuery() {
-                        guard let n = action, let a = p.runningExtension?.actions(at: 0), a.indices.contains(n) else { next(more); return }
+                        guard let n = action, let a = p.runningExtension?.actions(at: row), a.indices.contains(n) else { next(more); return }
                         a[n].run()
                         whenReady(minimum: 1.2) { shoot(base + "-action", "") { next(more) } }
                     }
@@ -553,12 +559,11 @@ enum SandboxProbe {
         guard let ext = ExtensionRegistry.installed.first(where: { $0.name == "svgl" }), let manager = ExtensionHost.managerScript else {
             FileManager.default.createFile(atPath: out, contents: Data("{\"error\":\"svgl or runtime missing\"}".utf8)); exit(1)
         }
-        let profile = ExtensionSandbox.profile(node: node, manager: manager, extensionDir: ext.dir,
-                                               writable: [ExtensionRegistry.supportRoot.appendingPathComponent("support")],
-                                               capabilities: ExtensionSandbox.capabilities(of: "svgl"))
         let home = NSHomeDirectory()
+        // Another extension's preferences.json (API keys and passwords live there).
+        let otherPrefs = ExtensionRegistry.installDirectory.appendingPathComponent((ExtensionRegistry.installed.first { $0.name != "svgl" }?.name ?? "other") + "/preferences.json").path
         let targets = ["\(home)/.zshrc", "\(home)/.ssh", "\(home)/Library/Application Support/BetterPalette/secrets.json",
-                       "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents",
+                       "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents", otherPrefs,
                        ext.dir.appendingPathComponent("package.json").path, "/etc/hosts"]
         let script = """
             const fs = require('fs'); const out = {};
@@ -569,15 +574,25 @@ enum SandboxProbe {
             try { fs.writeFileSync(process.env.HOME + '/bp-sandbox-probe.txt', 'x'); out.writeHome = 'WROTE'; } catch (e) { out.writeHome = e.code; }
             console.log(JSON.stringify(out));
             """
-        let p = Process()
-        p.executableURL = ExtensionSandbox.sandboxExec
-        p.arguments = ["-p", profile, node.path, "-e", script]
-        p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        try? p.run()
-        p.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        func probe(_ capabilities: Set<String>) -> Any {
+            let profile = ExtensionSandbox.profile(node: node, manager: manager, extensionDir: ext.dir,
+                                                   writable: [ExtensionRegistry.supportRoot.appendingPathComponent("support")],
+                                                   capabilities: capabilities)
+            let p = Process()
+            p.executableURL = ExtensionSandbox.sandboxExec
+            p.arguments = ["-p", profile, node.path, "-e", script]
+            p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            try? p.run()
+            p.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            return (try? JSONSerialization.jsonObject(with: data)) ?? String(decoding: data, as: UTF8.self)
+        }
+        // svgl's real profile, then the same with "homedir" granted (reads home, but still not our private files).
+        var report = probe(ExtensionSandbox.capabilities(of: "svgl")) as? [String: Any] ?? [:]
+        report["with_homedir"] = probe(ExtensionSandbox.capabilities(of: "svgl").union(["homedir"]))
+        let data = (try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])) ?? Data()
         FileManager.default.createFile(atPath: out, contents: data)
         exit(0)
     }

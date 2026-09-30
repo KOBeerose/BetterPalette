@@ -33,6 +33,7 @@ final class Onboarding {
 
     private func finish() {
         Settings.shared.data.onboardingDone = true
+        Celebration.confetti()
         window?.close()
     }
 }
@@ -40,7 +41,7 @@ final class Onboarding {
 struct OnboardingView: View {
     @ObservedObject var settings = Settings.shared
     @State var step = 0
-    @State private var accessibility = AXIsProcessTrusted()
+    @State private var celebrated = false
     @State private var imported: String?
     let close: () -> Void
     private let steps = 7
@@ -141,31 +142,13 @@ struct OnboardingView: View {
 
     private var permissions: some View {
         VStack(spacing: 14) {
-            title("Permissions", "Only what the features you picked need. Nothing is asked until then.")
-            permissionRow("Accessibility", "Paste clipboard items and snippets into the app you were in, and move windows.", granted: accessibility) {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+            title("Permissions", "Only for the features you picked. Grant opens the right pane with a tile to drag in.")
+            PermissionRow(permission: .accessibility, why: "Paste clipboard items and snippets into the app you were in, search menu items, move windows.")
+            if settings.data.snippetExpansion {
+                PermissionRow(permission: .inputMonitoring, why: "Watch typed keywords to expand snippets. Never in password fields.")
             }
-            permissionRow("Input Monitoring", settings.data.snippetExpansion ? "Watch typed keywords to expand snippets." : "Not needed: snippet expansion is off.",
-                          granted: CGPreflightListenEventAccess() || !settings.data.snippetExpansion) {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
-            }
-            Button("Check Again") { accessibility = AXIsProcessTrusted() }.buttonStyle(.borderless)
-            Text("Without Accessibility everything still works; pasting falls back to copying.").font(.callout).foregroundStyle(.secondary)
+            Text("Everything else works without them; pasting falls back to copying.").font(.callout).foregroundStyle(.secondary)
         }
-    }
-
-    private func permissionRow(_ name: String, _ why: String, granted: Bool, open: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(granted ? .green : .secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.headline)
-                Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if !granted { Button("Open Settings", action: open) }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
     private var ai: some View {
@@ -185,51 +168,154 @@ struct OnboardingView: View {
     }
 
     private var importStep: some View {
-        VStack(spacing: 16) {
-            title("Coming from Raycast?", "Bring your quicklinks and snippets from a Raycast export (.json).")
-            if let imported { Label(imported, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-            HStack {
-                if FileManager.default.fileExists(atPath: RaycastImport.defaultPath) {
-                    Button("Import ~/Desktop/raycast_export.json") { imported = RaycastImport.run(path: RaycastImport.defaultPath) }
-                        .buttonStyle(.borderedProminent)
-                }
-                Button("Choose File…") {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.json]
-                    if panel.runModal() == .OK, let url = panel.url { imported = RaycastImport.run(path: url.path) }
-                }
-            }
-            Text("Clipboard history isn't imported: Raycast keeps it encrypted in its own database.").font(.callout).foregroundStyle(.secondary)
+        VStack(spacing: 18) {
+            title("Coming from Raycast?", "Bring your quicklinks and snippets along.")
+            ImportCard(result: $imported)
+            Text("Clipboard history stays behind: Raycast keeps it encrypted in its own database.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var done: some View {
-        VStack(spacing: 14) {
-            title("You're set", "A few things worth knowing:")
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
-                tip(settings.data.hotkey.label, "open BetterPalette · press again for Clipboard History")
-                tip("cb · e · logo · sn · f · ai", "+ space: jump into clipboard, emoji, logos, snippets, files, AI")
-                tip("!yt cats", "13k bang searches · cats yt! works too")
-                tip("100 usd · 5 km to mi", "currency and unit conversion")
-                tip("⌘K", "every action for the selected result")
-                tip("⌘1–9 · ⇥", "pick a result · complete a bang or enter a mode")
-                tip("Settings → Commands", "give anything an alias or its own hotkey")
+        VStack(spacing: 16) {
+            VStack(spacing: 6) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+                    .scaleEffect(celebrated ? 1 : 0.6).animation(.spring(response: 0.45, dampingFraction: 0.55), value: celebrated)
+                Text("You're all set").font(.system(size: 26, weight: .bold))
+                Text("Here's what to try first.").foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                TipCard(symbol: "command", title: "Open anywhere", keys: [settings.data.hotkey.label], detail: "Press it again for Clipboard History")
+                TipCard(symbol: "arrow.right.to.line", title: "Jump into a mode", keys: ["cb", "e", "sn", "m", "ai"], detail: "Type a keyword, then Space")
+                TipCard(symbol: "exclamationmark.circle", title: "Search any site", keys: ["!yt lofi"], detail: "13,000 bangs, offline · lofi yt! works too")
+                TipCard(symbol: "arrow.left.arrow.right", title: "Convert", keys: ["100 usd", "5 km to mi"], detail: "Currency, units, math, time zones")
+                TipCard(symbol: "filemenu.and.selection", title: "Every action", keys: ["⌘K"], detail: "For whatever result is selected")
+                TipCard(symbol: "keyboard", title: "Make it yours", keys: ["Settings", "Commands"], detail: "Aliases and hotkeys for anything")
             }
         }
-    }
-
-    private func tip(_ keys: String, _ what: String) -> some View {
-        GridRow {
-            Text(keys).font(.system(.body, design: .rounded).weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.15)))
-            Text(what).foregroundStyle(.secondary)
+        .onAppear {
+            celebrated = true
+            Celebration.confetti()
         }
     }
 }
 
-/// Imports quicklinks and snippets from Raycast's settings export (the JSON produced from a .rayconfig).
+/// Keyboard-key style chip.
+struct KeyCap: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .shadow(color: .black.opacity(0.35), radius: 0, x: 0, y: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.35), lineWidth: 0.5))
+    }
+}
+
+private struct TipCard: View {
+    let symbol: String
+    let title: String
+    let keys: [String]
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 9).fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95), Color(red: 0.76, green: 0.28, blue: 0.86)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.headline)
+                HStack(spacing: 4) { ForEach(keys, id: \.self) { KeyCap(text: $0) } }
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.12)))
+    }
+}
+
+/// A Raycast export card: icon, what the file holds, and one Import button.
+private struct ImportCard: View {
+    @Binding var result: String?
+    @State private var path = FileManager.default.fileExists(atPath: RaycastImport.defaultPath) ? RaycastImport.defaultPath : nil
+    @State private var icon: NSImage? = RaycastImport.icon()
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                Group {
+                    if let icon { Image(nsImage: icon).resizable() } else { Image(systemName: "shippingbox.fill").resizable().scaledToFit().foregroundStyle(.red).padding(8) }
+                }
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Raycast").font(.headline)
+                    if let path {
+                        Text((path as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(RaycastImport.describe(path: path)).font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("No export found on your Desktop").font(.callout).foregroundStyle(.secondary)
+                        Text("Raycast → Settings → Advanced → Export, then choose the file").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if let result {
+                    Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout.weight(.medium))
+                } else if let path {
+                    Button("Import") { result = RaycastImport.run(path: path) }.buttonStyle(.borderedProminent).controlSize(.large)
+                } else {
+                    Button("Choose File…", action: choose).controlSize(.large)
+                }
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.09)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(result == nil ? Color.secondary.opacity(0.15) : Color.green.opacity(0.5)))
+            if path != nil && result == nil {
+                Button("Use a different file…", action: choose).buttonStyle(.link).font(.callout)
+            }
+        }
+        .frame(maxWidth: 520)
+        .onAppear { if icon == nil { RaycastImport.fetchIcon { icon = $0 } } }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
+        if panel.runModal() == .OK, let url = panel.url { path = url.path; result = nil }
+    }
+}
+
 enum RaycastImport {
     static let defaultPath = NSHomeDirectory() + "/Desktop/raycast_export.json"
+
+    /// Raycast's own icon if it's installed, else nil (fetchIcon tries the site's icon).
+    static func icon() -> NSImage? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.raycast.macos") else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
+    static func fetchIcon(_ done: @escaping (NSImage) -> Void) {
+        guard let url = URL(string: "https://www.raycast.com/apple-touch-icon.png") else { return }
+        URLSession.shared.dataTask(with: url) { data, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let data, let image = NSImage(data: data) else { return }
+            DispatchQueue.main.async { done(image) }
+        }.resume()
+    }
+
+    /// "2 quicklinks · 0 snippets · exported Mar 30" for the card.
+    static func describe(path: String) -> String {
+        guard let data = FileManager.default.contents(atPath: path),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "Not a Raycast export" }
+        let q = (json["quicklinks"] as? [Any])?.count ?? 0, sn = (json["snippets"] as? [Any])?.count ?? 0
+        let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date).flatMap { $0 }
+        return "\(q) quicklink\(q == 1 ? "" : "s") · \(sn) snippet\(sn == 1 ? "" : "s")" + (date.map { " · exported " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
+    }
 
     static func run(path: String) -> String {
         guard let data = FileManager.default.contents(atPath: path),

@@ -486,6 +486,7 @@ private struct KeywordsPage: View {
     private let modes: [(id: String, title: String, symbol: String)] = [
         ("clipboard", "Clipboard History", "list.clipboard"), ("emoji", "Emoji", "face.smiling"), ("logos", "SVG Logos", "seal"),
         ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
+        ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"),
     ]
 
     var body: some View {
@@ -566,9 +567,8 @@ private struct PrivacyPage: View {
                 Hint("Each extension runs in its own macOS sandbox. Turn off only to debug one.")
             }
             Section("Permissions") {
-                LabeledContent("Accessibility", value: permissions.accessibility ? "Allowed" : "Not allowed")
-                LabeledContent("Paste into apps", value: permissions.postEvents ? "Allowed" : "Not allowed (paste falls back to copy)")
-                Button("Open Accessibility Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) }
+                PermissionRow(permission: .accessibility, why: "Paste into the app you were in, search menu items, move windows.")
+                PermissionRow(permission: .inputMonitoring, why: "Only for snippet expansion as you type.")
             }
             Section("What's stored") {
                 Hint("Settings, snippets, ranking history: ~/Library/Application Support/BetterPalette. Secrets (clipboard key, AI key): secrets.json there, owner-only, excluded from backups. No telemetry, no updater; the only automatic network call is the daily ECB currency rates.")

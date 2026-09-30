@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -17,6 +17,8 @@ enum Mode: Equatable, CaseIterable {
         case .files: "files"
         case .snippets: "snippets"
         case .ai: "ai"
+        case .menu: "menu"
+        case .running: "running"
         case .extensionCommand: "extension"
         }
     }
@@ -34,6 +36,8 @@ enum Mode: Equatable, CaseIterable {
         case .files: "Search files by name…"
         case .snippets: "Search snippets…"
         case .ai: "Ask anything…"
+        case .menu: "Search menu items…"
+        case .running: "Search running apps…"
         case .extensionCommand: "Search…"
         }
     }
@@ -47,6 +51,8 @@ enum Mode: Equatable, CaseIterable {
         case .files: "Files"
         case .snippets: "Snippets"
         case .ai: "AI"
+        case .menu: "Menu Items"
+        case .running: "Running Apps"
         case .extensionCommand: "Extension"
         }
     }
@@ -74,6 +80,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoAll: [Hit] = []
     private var hits: [Hit] = []
     private let chat = AIChat()
+    private var menuCommands: [MenuCommand] = []
+    private var menuIndex = CoreIndex()
+    private var menuApp: NSRunningApplication?
+    private var menuLoading = false
     private var extensionView: ExtensionView?
     private var extensionStop: DispatchWorkItem?
     private var inlineClips: [Int64: ClipItem] = [:]
@@ -296,7 +306,33 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) { hide() }
 
+    private func loadMenus() {
+        menuApp = NSWorkspace.shared.frontmostApplication
+        menuCommands = []
+        menuIndex = CoreIndex()
+        menuLoading = true
+        let app = menuApp
+        // Walking a big app's menus takes 50-300 ms of AX calls: keep it off the main thread.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = MenuItems.load(for: app)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.mode == .menu else { return }
+                self.menuLoading = false
+                self.menuCommands = items ?? []
+                let index = CoreIndex()
+                for (i, m) in self.menuCommands.enumerated() { index.add(.command, m.title, m.path, "menu:\(i)", keywords: m.path) }
+                index.finishLoading()
+                self.menuIndex = index
+                if items == nil { self.menuCommands = [] ; self.menuDenied = true } else { self.menuDenied = false }
+                self.refresh()
+            }
+        }
+    }
+
+    private var menuDenied = false
+
     private func enter(_ newMode: Mode) {
+        if newMode == .menu { loadMenus() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
         mode = newMode
         field.stringValue = ""
@@ -354,6 +390,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             hits = []
             results.rows = []
             renderChat()
+        case .menu:
+            let appName = menuApp?.localizedName ?? "the app"
+            if menuDenied {
+                hits = [Hit(kind: .command, title: "Allow Accessibility to search \(appName)'s menus", subtitle: "Privacy & Security → Accessibility", action: "cmd:accessibility")]
+            } else if query.isEmpty {
+                hits = menuCommands.prefix(300).enumerated().map { Hit(kind: .command, title: $0.element.title, subtitle: $0.element.path, action: "menu:\($0.offset)") }
+            } else {
+                hits = menuIndex.query(query, limit: 80).filter { $0.action.hasPrefix("menu:") }
+            }
+            let icon = menuApp?.icon.map { Icons.thumbnail($0) }
+            results.rows = menuLoading ? [Row(title: "Reading \(appName)'s menus…", subtitle: "", icon: icon)] : hits.map { hit in
+                let i = Int(hit.action.dropFirst(5)) ?? -1
+                let m = menuCommands.indices.contains(i) ? menuCommands[i] : nil
+                let parent = m.map { $0.path.components(separatedBy: " › ").dropLast().joined(separator: " › ") } ?? hit.subtitle
+                return Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
+            }
+        case .running:
+            let q = query.lowercased()
+            let apps = RunningApps.list().filter { q.isEmpty || ($0.localizedName ?? "").lowercased().contains(q) }
+            hits = apps.map { Hit(kind: .command, title: $0.localizedName ?? "?", subtitle: $0.isHidden ? "Hidden" : ($0.isActive ? "Active" : ""), action: "run:\($0.processIdentifier)") }
+            results.rows = zip(apps, hits).map { app, hit in Row(title: hit.title, subtitle: hit.subtitle, accessory: "↵ Switch · ⌘↵ Quit", icon: app.icon.map { Icons.thumbnail($0) }) }
         case .snippets:
             let q = query.lowercased()
             hits = SnippetStore.shared.snippets
@@ -741,6 +798,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
         if mode == .extensionCommand { return extensionView?.actions(at: results.selected) ?? [] }
+        if let hit = selectedHit, hit.action.hasPrefix("menu:"), let i = Int(hit.action.dropFirst(5)), menuCommands.indices.contains(i) {
+            let item = menuCommands[i]
+            return [PaletteAction(title: "Run “\(item.title)”", shortcut: item.shortcut.isEmpty ? "↵" : "↵  (\(item.shortcut))") { [unowned self] in
+                self.hide()
+                if !MenuItems.press(item) { HUD.show("Couldn't run that menu item") }
+            }]
+        }
+        if let hit = selectedHit, hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)), let app = NSRunningApplication(processIdentifier: pid) {
+            return [
+                PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.hide(); app.activate() },
+                PaletteAction(title: "Quit \(hit.title)", shortcut: "⌘↵") { [unowned self] in app.terminate(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() } },
+                PaletteAction(title: app.isHidden ? "Unhide" : "Hide", shortcut: "⇧↵") { [unowned self] in _ = app.isHidden ? app.unhide() : app.hide(); self.refresh() },
+                PaletteAction(title: "Force Quit \(hit.title)", shortcut: "") { [unowned self] in app.forceTerminate(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() } },
+            ]
+        }
         if mode == .ai {
             let answer = chat.lastAnswer
             return [
@@ -854,6 +926,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:settings": hide(); onOpenSettings()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
+            case "cmd:confetti": hide(); Celebration.confetti()
+            case "cmd:accessibility": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!); AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             default: break
             }
             return
