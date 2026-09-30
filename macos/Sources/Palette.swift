@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable {
-    case root, clipboard, emoji, logos
+    case root, clipboard, emoji, logos, files
 
     var placeholder: String {
         switch self {
@@ -12,6 +12,7 @@ enum Mode: Equatable {
         case .clipboard: "Search clipboard history…"
         case .emoji: "Search emoji…"
         case .logos: "Search SVG logos…"
+        case .files: "Search files by name…"
         }
     }
 
@@ -21,6 +22,7 @@ enum Mode: Equatable {
         case .clipboard: "Clipboard History"
         case .emoji: "Emoji"
         case .logos: "SVG Logos (simple-icons)"
+        case .files: "Files"
         }
     }
 }
@@ -45,6 +47,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoMeta: [String: Providers.Logo] = [:]
     private var logoAll: [Hit] = []
     private var hits: [Hit] = []
+    private let fileSearch = FileSearch()
+    private var fileDebounce: DispatchWorkItem?
     private var clips: [ClipItem] = []
     private var clipFilter: ClipItem.Kind? = nil
     private var clipThumbs: [Int64: NSImage] = [:]
@@ -64,6 +68,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         super.init()
         buildWindow()
         recents = (try? JSONDecoder().decode([RecentItem].self, from: Data(contentsOf: recentsFile))) ?? []
+        fileSearch.onResults = { [unowned self] in if self.mode == .files { self.showFiles() } }
     }
 
     // MARK: Indexes
@@ -231,6 +236,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .emoji:
             hits = query.isEmpty ? emojiAll : emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji }
             results.rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+        case .files:
+            fileDebounce?.cancel()
+            let q = query
+            let work = DispatchWorkItem { [weak self] in self?.fileSearch.search(q) }
+            fileDebounce = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+            if q.trimmingCharacters(in: .whitespaces).count < 2 { hits = []; results.rows = [] }
         case .logos:
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
@@ -264,6 +276,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if parts.count == 2, let link = s.quicklinks.first(where: { $0.keyword.lowercased() == parts[0].lowercased() }) {
             let q = parts[1].addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? parts[1]
             found.insert(Hit(kind: .quicklink, title: "\(link.name): \(parts[1])", subtitle: "Quicklink", action: link.url.replacingOccurrences(of: "{argument}", with: q)), at: 0)
+        }
+        if let clock = WorldClock.hit(for: query) { found.insert(clock, at: 0) }
+        if query.trimmingCharacters(in: .whitespaces).count >= 2 {
+            let fallbackAt = found.firstIndex { $0.kind == .web } ?? found.endIndex
+            found.insert(Hit(kind: .command, title: "Search Files for “\(query)”", subtitle: "Spotlight", action: "cmd:files:\(query)"), at: fallbackAt)
         }
         hits = found.map { hit in
             guard hit.kind == .web else { return hit }
@@ -306,10 +323,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .url: accessory = "Open URL"
         case .web: accessory = "Web Search"
         case .glance: accessory = ""
+        case .file: accessory = "File"
         default: accessory = ""
         }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
         return Row(title: hit.title, subtitle: subtitle, accessory: accessory, icon: Icons.forHit(hit))
+    }
+
+    // MARK: Files mode
+
+    private func showFiles() {
+        let home = NSHomeDirectory()
+        hits = fileSearch.results.map { url in
+            let parent = url.deletingLastPathComponent().path.replacingOccurrences(of: home, with: "~")
+            return Hit(kind: .file, title: url.lastPathComponent, subtitle: parent, action: url.path)
+        }
+        results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.file($0.action)) }
+        if hits.isEmpty && query.count >= 2 { results.rows = [Row(title: "No files named like “\(query)”", subtitle: "", icon: Icons.symbol("doc.questionmark"))] }
+        results.selected = 0
+        updateFooter()
     }
 
     // MARK: Clipboard mode
@@ -424,7 +456,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         guard let hit = selectedHit else { return [] }
         switch hit.kind {
-        case .app:
+        case .app, .file:
             return [
                 PaletteAction(title: "Open", shortcut: "↵") { [unowned self] in self.open(hit) },
                 PaletteAction(title: "Show in Finder", shortcut: "⌘↵") { [unowned self] in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: hit.action)]); self.hide() },
@@ -473,11 +505,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
+        if hit.action.hasPrefix("cmd:files:") {
+            enter(.files)
+            field.stringValue = String(hit.action.dropFirst(10))
+            field.currentEditor()?.moveToEndOfDocument(nil)
+            refresh()
+            return
+        }
         if hit.action.hasPrefix("cmd:") {
             switch hit.action {
             case "cmd:clipboard": enter(.clipboard)
             case "cmd:emoji": enter(.emoji)
             case "cmd:logos": enter(.logos)
+            case "cmd:files": enter(.files)
             case "cmd:settings": hide(); onOpenSettings()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
@@ -492,7 +532,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         root.recordLaunch(hit.action)
         hide()
-        if hit.kind == .app {
+        if hit.kind == .file {
+            NSWorkspace.shared.open(URL(fileURLWithPath: hit.action))
+        } else if hit.kind == .app {
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: hit.action), configuration: .init())
         } else if let url = URL(string: hit.action) {
             NSWorkspace.shared.open(url)

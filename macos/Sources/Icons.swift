@@ -16,10 +16,12 @@ enum Icons {
         case .convert: return symbol("arrow.left.arrow.right.square")
         case .web: return symbol("magnifyingglass")
         case .command:
+            if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
             case "cmd:emoji": return symbol("face.smiling")
             case "cmd:logos": return symbol("seal")
+            case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
             case "cmd:quit": return symbol("power")
             default: return symbol("arrow.clockwise")
@@ -29,6 +31,7 @@ enum Icons {
                        "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled"]
             return symbol(map[String(hit.action.dropFirst(7))] ?? "macwindow")
         case .glance: return symbol("clock")
+        case .file: return file(hit.action)
         case .emoji, .clipboard, .logo: return nil
         }
     }

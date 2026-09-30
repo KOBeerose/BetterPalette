@@ -90,6 +90,7 @@ enum Providers {
         index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
         index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
         index.add(.command, "Search SVG Logos", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
+        index.add(.command, "Search Files", "BetterPalette", "cmd:files", keywords: "find spotlight documents finder")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
