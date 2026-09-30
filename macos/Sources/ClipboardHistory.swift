@@ -1,8 +1,13 @@
 // Clipboard history: a pasteboard monitor plus a small SQLite store (the system libsqlite3).
 // Skips concealed/transient content and password-manager apps (nspasteboard.org conventions).
+//
+// At rest, text and images are AES-GCM encrypted with a key kept in the login Keychain; the
+// dedupe hash is an HMAC under the same key, so the database alone reveals only metadata
+// (type, source app, time). Search runs over an in-memory decrypted cache (≤ maxItems rows).
 
 import AppKit
 import CryptoKit
+import Security
 import SQLite3
 
 struct ClipItem {
@@ -28,6 +33,8 @@ final class ClipboardHistory {
     private var ownWriteChangeCount = -1
     private let maxImageBytes = 8 * 1024 * 1024
     private let maxItems = 1000
+    private let key: SymmetricKey
+    private var cache: [ClipItem] = [] // newest first, pinned on top
     var onChange: () -> Void = {}
 
     private static let skippedTypes: Set<String> = [
@@ -36,11 +43,13 @@ final class ClipboardHistory {
     ]
 
     private init() {
+        key = Keychain.clipboardKey()
         let path = Settings.directory.appendingPathComponent("clipboard.sqlite").path
         guard sqlite3_open(path, &db) == SQLITE_OK else { return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
         exec("""
             PRAGMA journal_mode=WAL;
+            PRAGMA secure_delete=ON;
             CREATE TABLE IF NOT EXISTS items(
               id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, image BLOB,
               app_name TEXT NOT NULL DEFAULT '', app_bundle TEXT NOT NULL DEFAULT '',
@@ -48,6 +57,75 @@ final class ClipboardHistory {
               width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS items_created ON items(pinned DESC, created DESC);
             """)
+        exec("ALTER TABLE items ADD COLUMN sealed BLOB") // fails harmlessly once the column exists
+        exec("ALTER TABLE items ADD COLUMN sealed_image BLOB")
+        migratePlaintext()
+        // Fold the WAL back into the main file so no pre-encryption pages linger in either.
+        exec("PRAGMA wal_checkpoint(TRUNCATE)")
+        loadCache()
+    }
+
+    // MARK: Encryption
+
+    private func seal(_ data: Data) -> Data? { try? AES.GCM.seal(data, using: key).combined }
+    private func open(_ data: Data) -> Data? { (try? AES.GCM.SealedBox(combined: data)).flatMap { try? AES.GCM.open($0, using: key) } }
+
+    private func hash(kind: ClipItem.Kind, text: String, image: Data?) -> String {
+        var mac = HMAC<SHA256>(key: key)
+        mac.update(data: Data(kind.rawValue.utf8))
+        mac.update(data: Data(text.utf8))
+        if let image { mac.update(data: image) }
+        return Data(mac.finalize()).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Rows written before encryption existed: seal them and blank the plaintext.
+    private func migratePlaintext() {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT id, kind, text, image FROM items WHERE sealed IS NULL", -1, &stmt, nil) == SQLITE_OK else { return }
+        var rows: [(Int64, ClipItem.Kind, String, Data?)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let blob: Data? = sqlite3_column_type(stmt, 3) == SQLITE_NULL ? nil : Data(bytes: sqlite3_column_blob(stmt, 3), count: Int(sqlite3_column_bytes(stmt, 3)))
+            rows.append((sqlite3_column_int64(stmt, 0), ClipItem.Kind(rawValue: String(cString: sqlite3_column_text(stmt, 1))) ?? .text,
+                         String(cString: sqlite3_column_text(stmt, 2)), blob))
+        }
+        sqlite3_finalize(stmt)
+        guard !rows.isEmpty else { return }
+        exec("BEGIN")
+        for (id, kind, text, image) in rows {
+            var up: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE OR IGNORE items SET sealed = ?, sealed_image = ?, text = '', image = NULL, hash = ? WHERE id = ?", -1, &up, nil) == SQLITE_OK else { continue }
+            bindBlob(up, 1, seal(Data(text.utf8)))
+            bindBlob(up, 2, image.flatMap(seal))
+            bind(up, 3, hash(kind: kind, text: text, image: image))
+            sqlite3_bind_int64(up, 4, id)
+            sqlite3_step(up)
+            sqlite3_finalize(up)
+        }
+        exec("DELETE FROM items WHERE sealed IS NULL") // duplicates that collided on the new hash
+        exec("COMMIT")
+        exec("VACUUM") // rewrite the file without the old plaintext pages
+    }
+
+    private func loadCache() {
+        var stmt: OpaquePointer?
+        let sql = "SELECT id, kind, sealed, sealed_image, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        var out: [ClipItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let sealed = columnBlob(stmt, 2), let plain = open(sealed), let text = String(data: plain, encoding: .utf8) else { continue }
+            let image = columnBlob(stmt, 3).flatMap(open)
+            out.append(ClipItem(
+                id: sqlite3_column_int64(stmt, 0),
+                kind: ClipItem.Kind(rawValue: String(cString: sqlite3_column_text(stmt, 1))) ?? .text,
+                text: text, image: image,
+                appName: String(cString: sqlite3_column_text(stmt, 4)),
+                appBundle: String(cString: sqlite3_column_text(stmt, 5)),
+                created: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
+                pinned: sqlite3_column_int(stmt, 7) != 0,
+                width: Int(sqlite3_column_int64(stmt, 8)), height: Int(sqlite3_column_int64(stmt, 9))))
+        }
+        cache = out
     }
 
     // MARK: Monitoring
@@ -100,73 +178,46 @@ final class ClipboardHistory {
     // MARK: Store
 
     private func insert(kind: ClipItem.Kind, text: String, image: Data?, appName: String, appBundle: String, width: Int = 0, height: Int = 0) {
-        var hasher = SHA256()
-        hasher.update(data: Data(kind.rawValue.utf8))
-        hasher.update(data: Data(text.utf8))
-        if let image { hasher.update(data: image) }
-        let hash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let h = hash(kind: kind, text: text, image: image)
         // Copying something again moves it to the top instead of duplicating it.
         let sql = """
-            INSERT INTO items(kind, text, image, app_name, app_bundle, created, hash, width, height) VALUES(?,?,?,?,?,?,?,?,?)
+            INSERT INTO items(kind, text, image, sealed, sealed_image, app_name, app_bundle, created, hash, width, height)
+            VALUES(?, '', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(hash) DO UPDATE SET created = excluded.created, app_name = excluded.app_name, app_bundle = excluded.app_bundle
             """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         bind(stmt, 1, kind.rawValue)
-        bind(stmt, 2, text)
-        if let image { _ = image.withUnsafeBytes { sqlite3_bind_blob(stmt, 3, $0.baseAddress, Int32(image.count), SQLITE_TRANSIENT) } } else { sqlite3_bind_null(stmt, 3) }
+        bindBlob(stmt, 2, seal(Data(text.utf8)))
+        bindBlob(stmt, 3, image.flatMap(seal))
         bind(stmt, 4, appName)
         bind(stmt, 5, appBundle)
         sqlite3_bind_double(stmt, 6, Date().timeIntervalSince1970)
-        bind(stmt, 7, hash)
+        bind(stmt, 7, h)
         sqlite3_bind_int64(stmt, 8, Int64(width))
         sqlite3_bind_int64(stmt, 9, Int64(height))
         sqlite3_step(stmt)
+        loadCache()
         onChange()
     }
 
     /// Newest first, pinned on top. `query` matches text case-insensitively.
     func items(query: String = "", kind: ClipItem.Kind? = nil, limit: Int = 300) -> [ClipItem] {
-        var sql = "SELECT id, kind, text, image, app_name, app_bundle, created, pinned, width, height FROM items WHERE 1"
-        if !query.isEmpty { sql += " AND text LIKE ? ESCAPE '\\'" }
-        if kind != nil { sql += " AND kind = ?" }
-        sql += " ORDER BY pinned DESC, created DESC LIMIT \(limit)"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
-        defer { sqlite3_finalize(stmt) }
-        var i: Int32 = 1
-        if !query.isEmpty {
-            let escaped = query.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
-            bind(stmt, i, "%\(escaped)%"); i += 1
-        }
-        if let kind { bind(stmt, i, kind.rawValue) }
-        var out: [ClipItem] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let blob: Data? = sqlite3_column_type(stmt, 3) == SQLITE_NULL ? nil
-                : Data(bytes: sqlite3_column_blob(stmt, 3), count: Int(sqlite3_column_bytes(stmt, 3)))
-            out.append(ClipItem(
-                id: sqlite3_column_int64(stmt, 0),
-                kind: ClipItem.Kind(rawValue: String(cString: sqlite3_column_text(stmt, 1))) ?? .text,
-                text: String(cString: sqlite3_column_text(stmt, 2)),
-                image: blob,
-                appName: String(cString: sqlite3_column_text(stmt, 4)),
-                appBundle: String(cString: sqlite3_column_text(stmt, 5)),
-                created: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
-                pinned: sqlite3_column_int(stmt, 7) != 0,
-                width: Int(sqlite3_column_int64(stmt, 8)), height: Int(sqlite3_column_int64(stmt, 9))))
-        }
-        return out
+        var out = cache.lazy.filter { kind == nil || $0.kind == kind }
+        if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
+        return Array(out.prefix(limit))
     }
 
-    func setPinned(_ id: Int64, _ pinned: Bool) { exec("UPDATE items SET pinned = \(pinned ? 1 : 0) WHERE id = \(id)"); onChange() }
-    func delete(_ id: Int64) { exec("DELETE FROM items WHERE id = \(id)"); onChange() }
-    func clearUnpinned() { exec("DELETE FROM items WHERE pinned = 0"); onChange() }
+    func setPinned(_ id: Int64, _ pinned: Bool) { exec("UPDATE items SET pinned = \(pinned ? 1 : 0) WHERE id = \(id)"); loadCache(); onChange() }
+    func delete(_ id: Int64) { exec("DELETE FROM items WHERE id = \(id)"); loadCache(); onChange() }
+    func clearUnpinned() { exec("DELETE FROM items WHERE pinned = 0"); loadCache(); onChange() }
 
     func prune() {
         let cutoff = Date().timeIntervalSince1970 - Double(Settings.shared.data.clipboardRetentionDays) * 86400
         exec("DELETE FROM items WHERE pinned = 0 AND created < \(cutoff)")
         exec("DELETE FROM items WHERE pinned = 0 AND id NOT IN (SELECT id FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems))")
+        loadCache()
     }
 
     // MARK: Copy / paste
@@ -211,7 +262,45 @@ final class ClipboardHistory {
         sqlite3_bind_text(stmt, index, value, -1, SQLITE_TRANSIENT)
     }
 
+    private func bindBlob(_ stmt: OpaquePointer?, _ index: Int32, _ data: Data?) {
+        guard let data else { sqlite3_bind_null(stmt, index); return }
+        _ = data.withUnsafeBytes { sqlite3_bind_blob(stmt, index, $0.baseAddress, Int32(data.count), SQLITE_TRANSIENT) }
+    }
+
+    private func columnBlob(_ stmt: OpaquePointer?, _ index: Int32) -> Data? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL, let ptr = sqlite3_column_blob(stmt, index) else { return nil }
+        return Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, index)))
+    }
+
     private func exec(_ sql: String) {
         sqlite3_exec(db, sql, nil, nil, nil)
+    }
+}
+
+/// The clipboard encryption key: 256 random bits in the login Keychain, readable only by this app.
+enum Keychain {
+    private static let service = "dev.kobetools.betterpalette"
+    private static let account = "clipboard-key"
+
+    static func clipboardKey() -> SymmetricKey {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        var query = base
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data, data.count == 32 { return SymmetricKey(data: data) }
+        let key = SymmetricKey(size: .bits256)
+        // Only create a key when none exists. On any other error (locked keychain, denied access)
+        // never overwrite the stored key: use a throwaway one so nothing already saved is destroyed.
+        guard status == errSecItemNotFound else {
+            NSLog("BetterPalette: clipboard key unavailable (\(status)); new copies this session won't survive a restart")
+            return key
+        }
+        var add = base
+        add[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
+        add[kSecAttrLabel as String] = "BetterPalette clipboard encryption key"
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+        return key
     }
 }
