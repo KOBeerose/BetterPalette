@@ -62,6 +62,10 @@ enum Providers {
 
     /// ReBang's merged DuckDuckGo + Kagi database, bundled at build time: {"b": [[triggers, name, category, rank, url], …]}.
     static func bangs(into index: CoreIndex) -> Int {
+        autoreleasepool { loadBangs(into: index) }
+    }
+
+    private static func loadBangs(into index: CoreIndex) -> Int {
         guard let url = Bundle.main.url(forResource: "bangs", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

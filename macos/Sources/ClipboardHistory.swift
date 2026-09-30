@@ -22,6 +22,8 @@ struct ClipItem {
     let pinned: Bool
     let width: Int
     let height: Int
+    /// The cache keeps at most `ClipboardHistory.previewLimit` characters; the full text is decrypted on copy.
+    var truncated: Bool = false
 }
 
 final class ClipboardHistory {
@@ -34,7 +36,8 @@ final class ClipboardHistory {
     private let maxImageBytes = 8 * 1024 * 1024
     private let maxItems = 1000
     private let key: SymmetricKey
-    private var cache: [ClipItem] = [] // newest first, pinned on top
+    private var cache: [ClipItem] = [] // newest first, pinned on top; text previews only, no image data
+    static let previewLimit = 20_000
     var onChange: () -> Void = {}
 
     private static let skippedTypes: Set<String> = [
@@ -59,7 +62,9 @@ final class ClipboardHistory {
             """)
         exec("ALTER TABLE items ADD COLUMN sealed BLOB") // fails harmlessly once the column exists
         exec("ALTER TABLE items ADD COLUMN sealed_image BLOB")
+        exec("ALTER TABLE items ADD COLUMN sealed_preview BLOB") // first previewLimit chars of long texts
         migratePlaintext()
+        backfillPreviews()
         // Fold the WAL back into the main file so no pre-encryption pages linger in either.
         exec("PRAGMA wal_checkpoint(TRUNCATE)")
         loadCache()
@@ -106,26 +111,52 @@ final class ClipboardHistory {
         exec("VACUUM") // rewrite the file without the old plaintext pages
     }
 
+    /// Long items written before previews existed: seal a preview once, so launches never decrypt them in full.
+    private func backfillPreviews() {
+        var stmt: OpaquePointer?
+        // A sealed box is 28 bytes of nonce + tag plus the plaintext; only long texts need a preview.
+        let sql = "SELECT id, sealed FROM items WHERE sealed_preview IS NULL AND length(sealed) > \(Self.previewLimit + 28)"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        var previews: [(Int64, Data)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            autoreleasepool {
+                guard let sealed = columnBlob(stmt, 1), let plain = open(sealed), let text = String(data: plain, encoding: .utf8),
+                      text.count > Self.previewLimit, let preview = seal(Data(text.prefix(Self.previewLimit).utf8)) else { return }
+                previews.append((sqlite3_column_int64(stmt, 0), preview))
+            }
+        }
+        sqlite3_finalize(stmt)
+        for (id, preview) in previews {
+            var up: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE items SET sealed_preview = ? WHERE id = ?", -1, &up, nil) == SQLITE_OK else { continue }
+            bindBlob(up, 1, preview)
+            sqlite3_bind_int64(up, 2, id)
+            sqlite3_step(up)
+            sqlite3_finalize(up)
+        }
+    }
+
     private func loadCache() {
         var stmt: OpaquePointer?
-        let sql = "SELECT id, kind, sealed, sealed_image, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
+        let sql = "SELECT id, kind, COALESCE(sealed_preview, sealed), sealed_preview IS NOT NULL, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         var out: [ClipItem] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let sealed = columnBlob(stmt, 2), let plain = open(sealed), let text = String(data: plain, encoding: .utf8) else { continue }
-            let image = columnBlob(stmt, 3).flatMap(open)
             out.append(ClipItem(
                 id: sqlite3_column_int64(stmt, 0),
                 kind: ClipItem.Kind(rawValue: String(cString: sqlite3_column_text(stmt, 1))) ?? .text,
-                text: text, image: image,
+                text: text, image: nil,
                 appName: String(cString: sqlite3_column_text(stmt, 4)),
                 appBundle: String(cString: sqlite3_column_text(stmt, 5)),
                 created: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
                 pinned: sqlite3_column_int(stmt, 7) != 0,
-                width: Int(sqlite3_column_int64(stmt, 8)), height: Int(sqlite3_column_int64(stmt, 9))))
+                width: Int(sqlite3_column_int64(stmt, 8)), height: Int(sqlite3_column_int64(stmt, 9)),
+                truncated: sqlite3_column_int(stmt, 3) != 0))
         }
         cache = out
+        Memory.releaseFreedPages() // decrypting big items leaves freed pages behind
     }
 
     // MARK: Monitoring
@@ -181,8 +212,8 @@ final class ClipboardHistory {
         let h = hash(kind: kind, text: text, image: image)
         // Copying something again moves it to the top instead of duplicating it.
         let sql = """
-            INSERT INTO items(kind, text, image, sealed, sealed_image, app_name, app_bundle, created, hash, width, height)
-            VALUES(?, '', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO items(kind, text, image, sealed, sealed_image, app_name, app_bundle, created, hash, width, height, sealed_preview)
+            VALUES(?, '', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(hash) DO UPDATE SET created = excluded.created, app_name = excluded.app_name, app_bundle = excluded.app_bundle
             """
         var stmt: OpaquePointer?
@@ -197,6 +228,7 @@ final class ClipboardHistory {
         bind(stmt, 7, h)
         sqlite3_bind_int64(stmt, 8, Int64(width))
         sqlite3_bind_int64(stmt, 9, Int64(height))
+        bindBlob(stmt, 10, text.count > Self.previewLimit ? seal(Data(text.prefix(Self.previewLimit).utf8)) : nil)
         sqlite3_step(stmt)
         loadCache()
         onChange()
@@ -207,6 +239,18 @@ final class ClipboardHistory {
         var out = cache.lazy.filter { kind == nil || $0.kind == kind }
         if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
         return Array(out.prefix(limit))
+    }
+
+    /// Decrypts one item's full text or image on demand (the cache holds only previews).
+    func fullText(_ id: Int64) -> String? { sealedColumn(id, "sealed").flatMap(open).flatMap { String(data: $0, encoding: .utf8) } }
+    func image(_ id: Int64) -> Data? { sealedColumn(id, "sealed_image").flatMap(open) }
+
+    private func sealedColumn(_ id: Int64, _ column: String) -> Data? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT \(column) FROM items WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, id)
+        return sqlite3_step(stmt) == SQLITE_ROW ? columnBlob(stmt, 0) : nil
     }
 
     func setPinned(_ id: Int64, _ pinned: Bool) { exec("UPDATE items SET pinned = \(pinned ? 1 : 0) WHERE id = \(id)"); loadCache(); onChange() }
@@ -228,11 +272,11 @@ final class ClipboardHistory {
         pb.clearContents()
         switch item.kind {
         case .image where !plainText:
-            if let data = item.image { pb.setData(data, forType: .png) }
+            if let data = image(item.id) { pb.setData(data, forType: .png) }
         case .file where !plainText:
             pb.writeObjects(item.text.split(separator: "\n").map { NSURL(fileURLWithPath: String($0)) })
         default:
-            pb.setString(item.text, forType: .string)
+            pb.setString(item.truncated ? (fullText(item.id) ?? item.text) : item.text, forType: .string)
         }
         ownWriteChangeCount = pb.changeCount
         lastChangeCount = pb.changeCount

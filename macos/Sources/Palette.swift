@@ -135,6 +135,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
         }
         if panel.isVisible { refresh() }
+        // Parsed JSON is autoreleased: release pages once the current pool has drained.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
     }
 
     var indexSummary: [String: Int] { loaded }
@@ -633,7 +635,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         case .image:
             if let t = clipThumbs[c.id] { return t }
-            guard let data = c.image, let img = NSImage(data: data) else { return Icons.symbol("photo") }
+            guard let data = ClipboardHistory.shared.image(c.id), let img = NSImage(data: data) else { return Icons.symbol("photo") }
             let t = Icons.thumbnail(img)
             clipThumbs[c.id] = t
             return t
@@ -665,17 +667,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
             default:
                 let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
-                meta.append(("Characters", "\(c.text.count) · \(words) words"))
+                meta.append(("Characters", c.truncated ? "\(c.text.count)+ (long)" : "\(c.text.count) · \(words) words"))
             }
             meta.append(("Copied", c.created.formatted(date: .abbreviated, time: .shortened)))
             if c.pinned { meta.append(("Pinned", "Yes")) }
-            var image = c.kind == .image ? c.image.flatMap(NSImage.init(data:)) : nil
+            var image = c.kind == .image ? ClipboardHistory.shared.image(c.id).flatMap(NSImage.init(data:)) : nil
             if c.kind == .color, let color = NSColor(hex: c.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 image = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { r in
                     color.setFill(); NSBezierPath(roundedRect: r.insetBy(dx: 10, dy: 10), xRadius: 18, yRadius: 18).fill(); return true
                 }
             }
-            detail.show(text: c.kind == .image || c.kind == .color ? nil : c.text, image: image, meta: meta)
+            let preview = c.truncated ? c.text + "\n\n… (preview; the full text is pasted)" : c.text
+            detail.show(text: c.kind == .image || c.kind == .color ? nil : preview, image: image, meta: meta)
         } else if mode == .clipboard {
             let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
             detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
