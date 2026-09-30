@@ -41,6 +41,17 @@ enum Icons {
         }
     }
 
+    /// The icon of an app by bundle ID (clipboard sources), cached; nil if it isn't installed.
+    static func app(bundleID: String) -> NSImage? {
+        guard !bundleID.isEmpty else { return nil }
+        let key = "bundle:" + bundleID
+        if let hit = cache[key] { return hit }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let image = file(url.path)
+        cache[key] = image
+        return image
+    }
+
     static func file(_ path: String) -> NSImage {
         if let hit = cache[path] { return hit }
         let image = thumbnail(NSWorkspace.shared.icon(forFile: path))

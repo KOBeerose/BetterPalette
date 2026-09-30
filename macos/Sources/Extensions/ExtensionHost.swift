@@ -42,6 +42,13 @@ final class ExtNode {
     func child(_ type: String) -> ExtNode? { children.first { $0.type == type } }
 }
 
+/// How a command is launched: Raycast's LaunchProps (arguments, launchContext, launchType).
+struct ExtLaunchOptions {
+    var arguments: [String: Any] = [:]
+    var context: [String: Any] = [:]
+    var type = "User"
+}
+
 final class ExtensionHost {
     let ext: InstalledExtension
     let command: ExtensionCommand
@@ -55,8 +62,19 @@ final class ExtensionHost {
     var onPopView: () -> Void = {}
     var onSetSearchText: (String) -> Void = { _ in }
     var onToast: (_ text: String, _ style: String) -> Void = { text, _ in HUD.show(text) }
+    /// Required preferences have no value: show the preferences form (titles of the missing ones).
+    var onNeedsPreferences: ([String]) -> Void = { _ in }
+    /// Command/openExtensionPreferences and openCommandPreferences.
+    var onOpenPreferences: () -> Void = {}
+    /// launchCommand(): "ext:<extension>/<command>", its launch options.
+    var onLaunchCommand: (_ action: String, _ options: ExtLaunchOptions) -> Void = { _, _ in }
     /// Tests: capture Clipboard/copy and paste instead of touching the real pasteboard.
     var clipboardOverride: (([String: Any]) -> Void)?
+    /// Tests: record opens, HUDs, alerts and notifications instead of performing them
+    /// (and never read the real pasteboard).
+    var sideEffectOverride: ((_ method: String, _ params: [String: Any]) -> Void)?
+    /// What the command is launched with (launchCommand from another command, or a user launch).
+    var launchOptions = ExtLaunchOptions()
 
     // Stats (main queue).
     private(set) var startedAt = Date()
@@ -76,6 +94,7 @@ final class ExtensionHost {
     private var pending: [Int: (Any?) -> Void] = [:]
     private let writeQueue = DispatchQueue(label: "bp.ext.write")
     private var readBuffer = Data() // reader queue only
+    private var generation = 0 // bumped per launch: output from a previous process is dropped
     private var views: [ExtNode?] = [] // reader queue only
     private var storage: [String: Any]? // reader queue only
     private var storageFile: URL { ExtensionRegistry.dataDirectory(for: ext.name).appendingPathComponent("storage.json") }
@@ -114,7 +133,8 @@ final class ExtensionHost {
         guard let script = Self.managerScript else { throw NSError(domain: "bp", code: 1, userInfo: [NSLocalizedDescriptionKey: "extension-manager.js missing from the app bundle"]) }
         let prefs = ExtensionRegistry.preferences(ext, command)
         if !prefs.missing.isEmpty {
-            onFailure("\(ext.title) needs: \(prefs.missing.joined(separator: ", ")). Set them in \(ext.dir.appendingPathComponent("preferences.json").path)")
+            Self.log("[\(ext.name)/\(command.name)] missing required preferences: \(prefs.missing.joined(separator: ", "))")
+            onNeedsPreferences(prefs.missing)
             return
         }
         let p = Process()
@@ -139,10 +159,15 @@ final class ExtensionHost {
         p.standardInput = input
         p.standardOutput = output
         p.standardError = errors
+        generation += 1
+        let gen = generation
+        readBuffer = Data()
+        views = []
         output.fileHandleForReading.readabilityHandler = { [weak self] h in
             let data = h.availableData
             if data.isEmpty { h.readabilityHandler = nil; return }
-            self?.received(data)
+            guard let self, self.generation == gen else { return }
+            self.received(data)
         }
         let label = "\(ext.name)/\(command.name)"
         errors.fileHandleForReading.readabilityHandler = { [weak self] h in
@@ -151,11 +176,11 @@ final class ExtensionHost {
             let text = String(decoding: data, as: UTF8.self)
             Self.log(text.split(separator: "\n").map { "[\(label)] \($0)" }.joined(separator: "\n"))
             // No-view commands unload themselves (worker.tsx:31-35); the manager only says so on stderr.
-            if text.contains("Unloaded extension"), self?.command.isView == false { DispatchQueue.main.async { self?.stop() } }
+            if text.contains("Unloaded extension"), self?.command.isView == false, self?.generation == gen { DispatchQueue.main.async { self?.stop() } }
         }
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.generation == gen else { return }
                 self.isRunning = false
                 if !self.stopping { self.onFailure("The extension runtime exited (status \(proc.terminationStatus)). See ~/Library/Logs/BetterPalette/extensions.log") }
             }
@@ -171,8 +196,8 @@ final class ExtensionHost {
             "vicinae_path": ExtensionRegistry.supportRoot.path, // → assets at extensions/<name>/assets, support/<name>
             "entrypoint": ext.bundle(command).path, "is_raycast": true,
             "command_name": command.name, "extension_id": ext.name, "extension_name": ext.name,
-            "owner_or_author_name": ext.author, "arguments": [String: Any](), "preferences": prefs.values,
-            "launch_context": [String: Any](), "launch_type": "User",
+            "owner_or_author_name": ext.author, "arguments": launchOptions.arguments, "preferences": prefs.values,
+            "launch_context": launchOptions.context, "launch_type": launchOptions.type,
             "capabilities": ["browserExtension": false, "windowManagement": false, "wallpaper": false, "fileSearch": false],
         ]
         request("Manager/load", ["opts": opts]) { [weak self] result in
@@ -185,6 +210,27 @@ final class ExtensionHost {
             if !self.command.isView { // safety net if the command never finishes
                 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.stop() }
             }
+        }
+    }
+
+    /// Ends the running process (if any) and starts the command again, e.g. with new preferences.
+    func relaunch() {
+        let old = process
+        if isRunning { stop() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (old == nil ? 0 : 0.6)) { [weak self] in
+            guard let self else { return }
+            if old?.isRunning == true { old?.terminate() }
+            self.lock.withLock {
+                self.sessionID = nil
+                self.pending.removeAll()
+            }
+            self.process = nil
+            self.stdin = nil
+            self.stopping = false
+            self.renderCount = 0
+            self.firstRenderAt = nil
+            self.lastRenderAt = nil
+            self.start()
         }
     }
 
@@ -331,7 +377,8 @@ final class ExtensionHost {
         case "Clipboard/clear":
             onMain(id) { host in if host.clipboardOverride == nil { NSPasteboard.general.clearContents() }; return nil }
         case "Clipboard/readContent":
-            onMain(id) { _ in
+            onMain(id) { host in
+                if host.clipboardOverride != nil { return [String: Any]() } // tests never read the real clipboard
                 let pb = NSPasteboard.general
                 var out: [String: Any] = [:]
                 if let t = pb.string(forType: .string) { out["text"] = t }
@@ -349,7 +396,11 @@ final class ExtensionHost {
             reply(id, nil)
         case "UI/showHud":
             let text = params["text"] as? String ?? ""
-            onMain(id) { host in host.onCloseMainWindow(); HUD.show(text); return nil }
+            onMain(id) { host in
+                host.onCloseMainWindow()
+                if let capture = host.sideEffectOverride { capture(method, params) } else { HUD.show(text) }
+                return nil
+            }
         case "UI/closeMainWindow":
             onMain(id) { host in host.onCloseMainWindow(); return nil }
         case "UI/popToRoot":
@@ -366,18 +417,42 @@ final class ExtensionHost {
             replyError(id, "getSelectedText is not supported yet")
         case "UI/sendDesktopNotification":
             let data = params["data"] as? [String: Any] ?? [:]
-            onMain(id) { _ in HUD.show(data["title"] as? String ?? ""); return nil }
+            onMain(id) { host in
+                if let capture = host.sideEffectOverride { capture(method, params) } else { HUD.show(data["title"] as? String ?? "") }
+                return nil
+            }
         case "UI/confirmAlert":
             let payload = params["payload"] as? [String: Any] ?? [:]
-            onMain(id) { _ in Self.confirm(payload) }
+            onMain(id) { host in
+                if let capture = host.sideEffectOverride { capture(method, params); return true }
+                return Self.confirm(payload)
+            }
 
         case "Application/open":
             let target = params["target"] as? String ?? ""
             let appId = params["appId"] as? String
-            onMain(id) { _ in Self.open(target, appId: appId); return nil }
+            onMain(id) { host in
+                if let capture = host.sideEffectOverride { capture(method, params) } else { Self.open(target, appId: appId) }
+                return nil
+            }
         case "Application/showInFileBrowser":
             let target = (params["target"] as? String ?? "") as NSString
-            onMain(id) { _ in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target.expandingTildeInPath)]); return nil }
+            onMain(id) { host in
+                if let capture = host.sideEffectOverride { capture(method, params); return nil }
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target.expandingTildeInPath)])
+                return nil
+            }
+        case "Application/list":
+            let target = params["target"] as? String
+            onMain(id) { _ in Self.applications(openingTarget: target) }
+        case "WindowManagement/getActiveWindow":
+            // getFrontmostApplication() reads the active window's app. The palette never activates,
+            // so the frontmost app is still the one the user came from.
+            onMain(id) { _ in
+                guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+                return ["id": String(app.processIdentifier), "title": "", "workspaceId": "", "active": true, "fullscreen": false,
+                        "bounds": ["x": 0, "y": 0, "width": 0, "height": 0], "app": Self.appInfo(app)]
+            }
         case "Application/getDefault":
             let target = params["target"] as? String ?? ""
             onMain(id) { _ in
@@ -388,10 +463,30 @@ final class ExtensionHost {
 
         case "Command/updateCommandMetadata":
             reply(id, nil)
+        case "Command/launchCommand":
+            let options = params["options"] as? [String: Any] ?? params
+            let name = options["name"] as? String ?? ""
+            let target = options["extensionName"] as? String ?? ext.name
+            var launch = ExtLaunchOptions()
+            launch.arguments = options["arguments"] as? [String: Any] ?? [:]
+            launch.context = options["context"] as? [String: Any] ?? [:]
+            launch.type = options["type"] as? String ?? "User"
+            onMain(id) { host in
+                let action = "ext:\(target)/\(name)"
+                guard ExtensionRegistry.find(action) != nil else {
+                    host.replyLater = "Command \(name) of \(target) isn't installed"
+                    return nil
+                }
+                Self.log("[\(host.ext.name)/\(host.command.name)] launchCommand \(action) (\(launch.type))")
+                host.onLaunchCommand(action, launch)
+                return nil
+            }
+        case "Command/openExtensionPreferences", "Command/openCommandPreferences":
+            onMain(id) { host in host.onOpenPreferences(); return nil }
         case "OAuth/getTokens":
             noteUnimplemented(method)
             reply(id, [String: Any]()) // "no tokens stored"
-        case "FileSearch/search", "BrowserExtension/getTabs", "Application/list":
+        case "FileSearch/search", "BrowserExtension/getTabs":
             noteUnimplemented(method)
             reply(id, [Any]())
         default:
@@ -406,12 +501,20 @@ final class ExtensionHost {
         DispatchQueue.main.async { [weak self] in self?.unimplemented[method, default: 0] += 1 }
     }
 
+    /// Set by a main-queue handler to answer with an error instead of its result.
+    private var replyLater: String?
+
     /// Runs `work` on the main queue and replies with its result.
     private func onMain(_ id: Any, _ work: @escaping (ExtensionHost) -> Any?) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let result = work(self)
-            self.reply(id, result)
+            if let error = self.replyLater {
+                self.replyLater = nil
+                self.replyError(id, error)
+            } else {
+                self.reply(id, result)
+            }
         }
     }
 
@@ -464,6 +567,39 @@ final class ExtensionHost {
         } else {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    static func appInfo(_ app: NSRunningApplication) -> [String: Any] {
+        let path = app.bundleURL?.path ?? ""
+        return ["id": app.bundleIdentifier ?? path, "name": app.localizedName ?? (path as NSString).lastPathComponent, "path": path]
+    }
+
+    /// getApplications(): every app in the usual folders, or those that can open `target`.
+    static func applications(openingTarget target: String?) -> [[String: Any]] {
+        func info(_ url: URL) -> [String: Any] {
+            let bundle = Bundle(url: url)
+            let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? url.deletingPathExtension().lastPathComponent
+            return ["id": bundle?.bundleIdentifier ?? url.path, "name": name, "path": url.path]
+        }
+        if let target, !target.isEmpty {
+            let url = URL(string: target).flatMap { $0.scheme == nil || $0.scheme!.count < 2 ? nil : $0 }
+                ?? URL(fileURLWithPath: (target as NSString).expandingTildeInPath)
+            return NSWorkspace.shared.urlsForApplications(toOpen: url).map(info)
+        }
+        let fm = FileManager.default
+        var seen = Set<String>()
+        var out: [[String: Any]] = []
+        let roots = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+                     NSHomeDirectory() + "/Applications"]
+        for root in roots {
+            for name in (try? fm.contentsOfDirectory(atPath: root)) ?? [] where name.hasSuffix(".app") {
+                let url = URL(fileURLWithPath: root).appendingPathComponent(name)
+                guard seen.insert(url.path).inserted else { continue }
+                out.append(info(url))
+            }
+        }
+        return out.sorted { ($0["name"] as? String ?? "").localizedCaseInsensitiveCompare($1["name"] as? String ?? "") == .orderedAscending }
     }
 
     static func confirm(_ payload: [String: Any]) -> Bool {

@@ -1,235 +1,372 @@
-// Settings window (SwiftUI). Every change is saved at once and applied live by AppDelegate.
+// Settings window (SwiftUI): sidebar navigation, one page per area, list + editor pages for
+// collections (commands, extensions, snippets, quicklinks). Every change is saved immediately
+// (Settings.data didSet) and applied live by AppDelegate.
 
 import AppKit
 import SwiftUI
 
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case general, commands, extensions, clipboard, snippets, quicklinks, keywords, ai, privacy, about
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .commands: "Commands"
+        case .extensions: "Extensions"
+        case .clipboard: "Clipboard"
+        case .snippets: "Snippets"
+        case .quicklinks: "Quicklinks"
+        case .keywords: "Keywords"
+        case .ai: "AI"
+        case .privacy: "Privacy"
+        case .about: "About"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .commands: "command"
+        case .extensions: "puzzlepiece.extension"
+        case .clipboard: "list.clipboard"
+        case .snippets: "text.quote"
+        case .quicklinks: "link"
+        case .keywords: "character.cursor.ibeam"
+        case .ai: "sparkles"
+        case .privacy: "hand.raised"
+        case .about: "info.circle"
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
-    @ObservedObject var snippetStore = SnippetStore.shared
-    @State private var selectedSnippet: UUID?
-    @State private var apiKey = SecretStore.get("ai-api-key") ?? ""
-    @State var tab = 0
-    @State private var launchAtLogin = Settings.shared.launchAtLogin
+    @State var page: SettingsPage = .general
     let summary: () -> [String: Int]
+    let catalog: () -> [Hit]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
 
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsPage.allCases, selection: Binding(get: { page }, set: { if let p = $0 { page = p } })) { p in
+                Label(p.title, systemImage: p.symbol).tag(p)
+            }
+            .navigationSplitViewColumnWidth(170)
+        } detail: {
+            content(page)
+                .navigationTitle(page.title)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(minWidth: 820, minHeight: 560)
+    }
+
+    @ViewBuilder func content(_ p: SettingsPage) -> some View {
+        switch p {
+        case .general: GeneralPage()
+        case .commands: CommandsPage(catalog: catalog())
+        case .extensions: ExtensionsPage()
+        case .clipboard: ClipboardPage()
+        case .snippets: SnippetsPage()
+        case .quicklinks: QuicklinksPage()
+        case .keywords: KeywordsPage()
+        case .ai: AIPage()
+        case .privacy: PrivacyPage(permissions: permissions())
+        case .about: AboutPage(summary: summary(), permissions: permissions())
+        }
+    }
+}
+
+// MARK: - Shared bits
+
+private struct Hint: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(verbatim: text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+}
+
+/// A two-pane page: a list on the left, an editor for the selection on the right, + / − below the list.
+private struct MasterDetail<Item: Identifiable, Row: View, Editor: View>: View {
+    let items: [Item]
+    @Binding var selection: Item.ID?
+    @ViewBuilder let row: (Item) -> Row
+    @ViewBuilder let editor: (Item.ID) -> Editor
+    var onAdd: (() -> Void)?
+    var onRemove: ((Item.ID) -> Void)?
+    var empty = "Nothing here yet."
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                List(selection: $selection) {
+                    ForEach(items) { item in row(item).tag(item.id) }
+                }
+                .listStyle(.inset)
+                if onAdd != nil || onRemove != nil {
+                    Divider()
+                    HStack(spacing: 0) {
+                        if let onAdd { Button(action: onAdd) { Image(systemName: "plus").frame(width: 26, height: 22) }.buttonStyle(.borderless) }
+                        if let onRemove {
+                            Button { if let s = selection { onRemove(s) } } label: { Image(systemName: "minus").frame(width: 26, height: 22) }
+                                .buttonStyle(.borderless).disabled(selection == nil)
+                        }
+                        Spacer()
+                    }
+                    .padding(4)
+                }
+            }
+            .frame(width: 250)
+            Divider()
+            Group {
+                if let s = selection { editor(s) } else { Text(empty).foregroundStyle(.secondary).multilineTextAlignment(.center).padding().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { if selection == nil { selection = items.first?.id } }
+    }
+}
+
+// MARK: - General
+
+private struct GeneralPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var launchAtLogin = Settings.shared.launchAtLogin
     private let currencies = ["CAD", "USD", "EUR", "GBP", "MAD", "JPY", "CHF", "AUD", "CNY", "INR", "MXN", "BRL"]
 
     var body: some View {
-        TabView(selection: $tab) {
-            general.tabItem { Label("General", systemImage: "gearshape") }.tag(0)
-            features.tabItem { Label("Features", systemImage: "square.grid.2x2") }.tag(1)
-            clipboard.tabItem { Label("Clipboard", systemImage: "list.clipboard") }.tag(2)
-            keywordsTab.tabItem { Label("Keywords", systemImage: "character.cursor.ibeam") }.tag(3)
-            snippets.tabItem { Label("Snippets", systemImage: "text.quote") }.tag(4)
-            quicklinks.tabItem { Label("Quicklinks", systemImage: "link") }.tag(5)
-            ai.tabItem { Label("AI", systemImage: "sparkles") }.tag(6)
-            about.tabItem { Label("About", systemImage: "info.circle") }.tag(7)
-        }
-        .padding(20)
-        .frame(width: 620, height: 460)
-    }
-
-    /// One tab's page on its own (used by the settings snapshots).
-    @ViewBuilder func page(_ i: Int) -> some View {
-        switch i {
-        case 0: general
-        case 1: features
-        case 2: clipboard
-        case 3: keywordsTab
-        case 4: snippets
-        case 5: quicklinks
-        case 6: ai
-        default: about
-        }
-    }
-
-    private var general: some View {
         Form {
-            LabeledContent("Open BetterPalette") {
-                ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
-            }
-            Text("Press the hotkey again on an empty search to open Clipboard History.").font(.caption).foregroundStyle(.secondary)
-            Text("⌘Space needs Spotlight's shortcut turned off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
-                .font(.caption).foregroundStyle(.secondary)
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
-            Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
-            Picker("Default currency", selection: $settings.data.defaultCurrency) {
-                ForEach(currencies, id: \.self) { Text($0).tag($0) }
-            }
-            Picker("Web search fallback", selection: $settings.data.searchEngine) {
-                ForEach(SearchEngine.allCases) { Text($0.label).tag($0) }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private var features: some View {
-        Form {
-            Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
-            Toggle("System Settings panes in search", isOn: $settings.data.systemSettings)
-            Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
-            Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
-            Text("Off by default: BetterModifiers and macOS App Shortcuts already tile windows. Needs Accessibility.")
-                .font(.caption).foregroundStyle(.secondary)
-            Toggle("Clipboard history", isOn: $settings.data.clipboardHistory)
-            Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions)
-            Text("Each extension runs in its own macOS sandbox: network and its own files only, plus what its install-time scan declared (running programs, reading your home folder). Turn off only to debug.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .formStyle(.grouped)
-    }
-
-    private var clipboard: some View {
-        Form {
-            LabeledContent("Clipboard History hotkey") {
-                ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true)
-            }
-            Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...365)
-            Section("Never record copies from") {
-                ForEach(settings.data.clipboardIgnoredApps, id: \.self) { Text($0).font(.system(.body, design: .monospaced)) }
-                Button("Add App…") { addIgnoredApp() }
-            }
-            Text("Concealed and transient pasteboard content (password managers) is always skipped. Stored in ~/Library/Application Support/BetterPalette/clipboard.sqlite (owner-only).")
-                .font(.caption).foregroundStyle(.secondary)
-            Button("Delete All Unpinned Items", role: .destructive) { ClipboardHistory.shared.clearUnpinned() }
-        }
-        .formStyle(.grouped)
-    }
-
-    private static let modeNames: [(id: String, title: String)] = [
-        ("clipboard", "Clipboard History"), ("emoji", "Emoji"), ("logos", "SVG Logos"), ("files", "Files"), ("snippets", "Snippets"), ("ai", "AI"),
-    ]
-
-    private func keywordBinding(_ id: String) -> Binding<String> {
-        Binding(get: { (settings.data.keywords[id] ?? []).joined(separator: ", ") },
-                set: { text in
-                    settings.data.keywords[id] = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty && !$0.contains(" ") }
-                })
-    }
-
-    private var keywordsTab: some View {
-        Form {
-            Section {
-                ForEach(Self.modeNames, id: \.id) { m in
-                    TextField(m.title, text: keywordBinding(m.id), prompt: Text("comma-separated"))
+            Section("Hotkeys") {
+                LabeledContent("Open BetterPalette") {
+                    ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
                 }
-            } header: {
-                Text("Type a keyword, then Space or ⇥, to jump into that mode (\"cb cats\" searches the clipboard). Typing a keyword alone previews it.")
+                LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
             }
-            Section("Favicons") {
-                TextField("Private domains", text: Binding(
-                    get: { settings.data.privateDomains.joined(separator: ", ") },
-                    set: { settings.data.privateDomains = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
-                Text(verbatim: "Icons are fetched only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Section("Startup") {
+                Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
+                Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
+            }
+            Section("Search") {
+                Picker("Default currency", selection: $settings.data.defaultCurrency) { ForEach(currencies, id: \.self) { Text($0).tag($0) } }
+                Picker("Web search fallback", selection: $settings.data.searchEngine) { ForEach(SearchEngine.allCases) { Text($0.label).tag($0) } }
+                Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
+                Toggle("System Settings panes", isOn: $settings.data.systemSettings)
+                Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
+                Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
+                Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
             }
         }
         .formStyle(.grouped)
     }
+}
 
-    private var snippets: some View {
+// MARK: - Commands (aliases + hotkeys)
+
+private struct CommandRowItem: Identifiable { let hit: Hit; var id: String { hit.action } }
+
+private struct CommandsPage: View {
+    @ObservedObject var settings = Settings.shared
+    let catalog: [Hit]
+    @State private var filter = ""
+    @State private var onlyConfigured = false
+
+    private var items: [CommandRowItem] {
+        var seen = Set<String>()
+        let q = filter.lowercased()
+        return (catalog + extensionHits).filter { seen.insert($0.action).inserted }
+            .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) }
+            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.commandHotkeys[$0.action] != nil }
+            .sorted { ($0.kind.sortOrder, $0.title.lowercased()) < ($1.kind.sortOrder, $1.title.lowercased()) }
+            .map(CommandRowItem.init)
+    }
+
+    private var extensionHits: [Hit] {
+        ExtensionRegistry.installed.flatMap { ext in
+            ext.commands.map { Hit(kind: .command, title: $0.title, subtitle: ext.title, action: ExtensionRegistry.action(ext, $0)) }
+        }
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 0) {
-                List(selection: $selectedSnippet) {
-                    ForEach(snippetStore.snippets) { s in
-                        VStack(alignment: .leading) {
-                            Text(s.name)
-                            if !s.keyword.isEmpty { Text(s.keyword).font(.caption).foregroundStyle(.secondary) }
-                        }.tag(s.id)
-                    }
-                }
-                .frame(width: 200)
-                Divider()
-                if let i = snippetStore.snippets.firstIndex(where: { $0.id == selectedSnippet }) {
-                    Form {
-                        TextField("Name", text: $snippetStore.snippets[i].name)
-                        TextField("Keyword (e.g. ;sig)", text: $snippetStore.snippets[i].keyword)
-                        TextEditor(text: $snippetStore.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 140)
-                        Button("Delete Snippet", role: .destructive) {
-                            snippetStore.snippets.remove(at: i)
-                            selectedSnippet = nil
+            HStack {
+                TextField("Filter commands", text: $filter).textFieldStyle(.roundedBorder).frame(maxWidth: 280)
+                Toggle("Only with alias or hotkey", isOn: $onlyConfigured)
+                Spacer()
+            }
+            Hint("Alias: type it exactly to put the command first (\"sf\" → Safari). Hotkey: runs the command from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
+            Table(items) {
+                TableColumn("Command") { item in
+                    HStack(spacing: 8) {
+                        if let icon = Icons.forHit(item.hit) ?? ExtensionRegistry.icon(for: item.hit.action) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.hit.title)
+                            Text(item.hit.kind.label + ([.app, .system].contains(item.hit.kind) || item.hit.subtitle.isEmpty ? "" : " · " + item.hit.subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    .formStyle(.grouped)
-                } else {
-                    Text("Select a snippet, or add one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                TableColumn("Alias") { item in
+                    TextField("", text: Binding(
+                        get: { settings.data.aliases[item.hit.action] ?? "" },
+                        set: { v in
+                            let a = v.trimmingCharacters(in: .whitespaces).lowercased()
+                            settings.data.aliases[item.hit.action] = a.isEmpty ? nil : a
+                        }), prompt: Text("none"))
+                    .textFieldStyle(.roundedBorder)
+                }
+                .width(90)
+                TableColumn("Hotkey") { item in
+                    ShortcutRecorder(shortcut: Binding(
+                        get: { settings.data.commandHotkeys[item.hit.action] },
+                        set: { settings.data.commandHotkeys[item.hit.action] = $0 }), allowsNone: true)
+                }
+                .width(170)
             }
-            .frame(maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
+        }
+        .padding(16)
+    }
+}
+
+extension Kind {
+    var label: String {
+        switch self {
+        case .app: "Application"
+        case .setting: "System Settings"
+        case .command: "Command"
+        case .system: "System"
+        case .window: "Window"
+        case .quicklink: "Quicklink"
+        case .snippet: "Snippet"
+        default: "Item"
+        }
+    }
+    var sortOrder: Int {
+        switch self {
+        case .command: 0
+        case .system: 1
+        case .window: 2
+        case .snippet: 3
+        case .quicklink: 4
+        case .app: 5
+        default: 6
+        }
+    }
+}
+
+// MARK: - Extensions
+
+private struct ExtensionItem: Identifiable { let ext: InstalledExtension; var id: String { ext.name } }
+
+private struct ExtensionsPage: View {
+    @State private var selection: String?
+    @State private var values: [String: [String: String]] = [:]
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        MasterDetail(items: ExtensionRegistry.installed.map(ExtensionItem.init), selection: $selection, row: { item in
             HStack {
-                Button("Add Snippet") {
-                    let s = Snippet(name: "New snippet", keyword: "", text: "")
-                    snippetStore.snippets.append(s)
-                    selectedSnippet = s.id
+                if let icon = ExtensionRegistry.icon(for: "ext:\(item.ext.name)/\(item.ext.commands.first?.name ?? "")") { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
+                VStack(alignment: .leading) {
+                    Text(item.ext.title)
+                    Text("\(item.ext.commands.count) command\(item.ext.commands.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
             }
-            Text("Placeholders: {date} {time} {datetime} {clipboard} {uuid}. Expansion needs Input Monitoring and never runs in password fields. Start keywords with ; so they don't fire by accident.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
+        }, editor: { name in
+            if let ext = ExtensionRegistry.installed.first(where: { $0.name == name }) { editor(ext) }
+        }, empty: "Install extensions with scripts/install-extension.sh <name>: they're built from the pinned Raycast source and run sandboxed.")
     }
 
-    private var ai: some View {
+    @ViewBuilder private func editor(_ ext: InstalledExtension) -> some View {
+        let prefs = ExtensionRegistry.declaredPreferences(ext, nil) + ext.commands.flatMap { ExtensionRegistry.declaredPreferences(ext, $0) }
+        let stored = ExtensionRegistry.storedPreferences(ext)
         Form {
-            Picker("Provider", selection: $settings.data.aiProvider) {
-                ForEach(AIProvider.allCases) { Text($0.label).tag($0) }
-            }
-            if settings.data.aiProvider != .none {
-                TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
-                TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
-                if settings.data.aiProvider.needsKey {
-                    SecureField("API key (stored owner-only, not in settings.json)", text: $apiKey)
-                        .onSubmit { SecretStore.set("ai-api-key", apiKey) }
-                    Button("Save Key") { SecretStore.set("ai-api-key", apiKey) }
+            Section("Commands") {
+                ForEach(ext.commands, id: \.name) { c in
+                    LabeledContent(c.title, value: c.isView ? "View" : "Runs in background")
                 }
             }
-            Text(settings.data.aiProvider == .ollama ? "Runs on this Mac through Ollama: nothing leaves the machine."
-                 : settings.data.aiProvider == .none ? "Type ai (or ask) and a space in the palette once a provider is set."
-                 : "Your questions are sent to this provider. Don't paste work secrets into a personal key.")
-                .font(.caption).foregroundStyle(.secondary)
+            Section("Capabilities (install-time scan)") {
+                let caps = ExtensionSandbox.capabilities(of: ext.name).sorted()
+                Text(caps.isEmpty ? "None detected" : caps.joined(separator: " · "))
+                Hint(settings.data.sandboxExtensions
+                     ? "Runs in a macOS sandbox: network and its own files, plus what the scan found (running programs, reading your home folder). Never BetterPalette's clipboard or secrets."
+                     : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
+            }
+            if !prefs.isEmpty {
+                Section("Preferences") {
+                    ForEach(Array(prefs.enumerated()), id: \.offset) { _, p in
+                        prefField(ext, p, stored: stored)
+                    }
+                    Button("Save Preferences") { save(ext, prefs) }
+                    Hint("Saved to the extension's preferences.json (owner-only). Password fields too; they're never sent anywhere but the extension.")
+                }
+            }
+            Section {
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ext.dir]) }
+            }
         }
         .formStyle(.grouped)
     }
 
-    private var quicklinks: some View {
+    @ViewBuilder private func prefField(_ ext: InstalledExtension, _ p: ExtPreference, stored: [String: Any]) -> some View {
+        let current = values[ext.name]?[p.name] ?? (stored[p.name].map { "\($0)" } ?? p.defaultValue.map { "\($0)" } ?? "")
+        let binding = Binding<String>(get: { current }, set: { values[ext.name, default: [:]][p.name] = $0 })
+        let title = p.title.isEmpty ? p.name : p.title
+        switch p.type {
+        case "checkbox":
+            Toggle(p.label ?? title, isOn: Binding(get: { ["true", "1"].contains(current) }, set: { binding.wrappedValue = $0 ? "true" : "false" }))
+        case "dropdown":
+            Picker(title, selection: binding) { ForEach(p.options, id: \.value) { Text($0.title).tag($0.value) } }
+        case "password":
+            SecureField(title + (p.required ? " (required)" : ""), text: binding, prompt: Text(p.placeholder ?? ""))
+        default:
+            TextField(title + (p.required ? " (required)" : ""), text: binding, prompt: Text(p.placeholder ?? ""))
+        }
+    }
+
+    private func save(_ ext: InstalledExtension, _ prefs: [ExtPreference]) {
+        var all = ExtensionRegistry.storedPreferences(ext)
+        for p in prefs {
+            guard let v = values[ext.name]?[p.name] else { continue }
+            all[p.name] = p.type == "checkbox" ? (v == "true") as Any : v as Any
+        }
+        _ = ExtensionRegistry.savePreferences(ext, all)
+        HUD.show("Saved \(ext.title) preferences")
+    }
+}
+
+// MARK: - Clipboard
+
+private struct ClipboardPage: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
         Form {
-            ForEach($settings.data.quicklinks) { $q in
-                HStack {
-                    TextField("Keyword", text: $q.keyword).frame(width: 80)
-                    TextField("Name", text: $q.name).frame(width: 140)
-                    TextField("URL with {argument}", text: $q.url)
-                    Button(role: .destructive) { settings.data.quicklinks.removeAll { $0.id == q.id } } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.borderless)
+            Section {
+                Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory)
+                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...365)
+                LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+            }
+            Section("Never record copies from") {
+                ForEach(settings.data.clipboardIgnoredApps, id: \.self) { id in
+                    HStack {
+                        if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        Text(appName(id))
+                        Text(id).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { settings.data.clipboardIgnoredApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
                 }
+                Button("Add App…", action: addIgnoredApp)
+                Hint("Concealed and transient copies (password managers, 1Password) are always skipped, whatever this list says.")
             }
-            Button("Add Quicklink") {
-                settings.data.quicklinks.append(Quicklink(name: "New", url: "https://example.com/?q={argument}", keyword: "new"))
+            Section("Storage") {
+                Hint("Encrypted at rest (AES-GCM) in ~/Library/Application Support/BetterPalette/clipboard.sqlite, owner-only. The key never goes into backups.")
+                Button("Delete All Unpinned Items", role: .destructive) { ClipboardHistory.shared.clearUnpinned() }
             }
-            Text("Type the keyword, a space and your text: \"google cats\". Changes apply after Reload BetterPalette.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
     }
 
-    private var about: some View {
-        let s = summary()
-        let p = permissions()
-        return Form {
-            LabeledContent("Indexed", value: s.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: " · "))
-            LabeledContent("Accessibility", value: p.accessibility ? "Allowed" : "Not allowed (window commands)")
-            LabeledContent("Paste into apps", value: p.postEvents ? "Allowed" : "Not allowed (paste falls back to copy)")
-            LabeledContent("Settings file", value: "~/Library/Application Support/BetterPalette/settings.json")
-            LabeledContent("Network", value: "ECB currency rates (daily), and only what you open")
-            LabeledContent("Telemetry / updates", value: "None")
-            Button("Open Accessibility Settings") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-            }
-        }
-        .formStyle(.grouped)
+    private func appName(_ id: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id
     }
 
     private func addIgnoredApp() {
@@ -242,17 +379,251 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Snippets
+
+private struct SnippetsPage: View {
+    @ObservedObject var store = SnippetStore.shared
+    @ObservedObject var settings = Settings.shared
+    @State private var selection: UUID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            MasterDetail(items: store.snippets, selection: $selection, row: { s in
+                VStack(alignment: .leading) {
+                    Text(s.name)
+                    Text(s.keyword.isEmpty ? String(s.text.prefix(40)) : s.keyword).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }, editor: { id in
+                if let i = store.snippets.firstIndex(where: { $0.id == id }) {
+                    Form {
+                        TextField("Name", text: $store.snippets[i].name)
+                        TextField("Keyword", text: $store.snippets[i].keyword, prompt: Text(";sig"))
+                        Section("Text") {
+                            TextEditor(text: $store.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
+                        }
+                        Section("Preview") { Text(store.snippets[i].expanded()).textSelection(.enabled).foregroundStyle(.secondary) }
+                    }
+                    .formStyle(.grouped)
+                }
+            }, onAdd: {
+                let s = Snippet(name: "New Snippet", keyword: "", text: "")
+                store.snippets.append(s)
+                selection = s.id
+            }, onRemove: { id in
+                store.snippets.removeAll { $0.id == id }
+                selection = nil
+            }, empty: "Select a snippet, or press + to add one.")
+            Divider()
+            HStack {
+                Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
+                Spacer()
+                Hint("{date} {time} {datetime} {clipboard} {uuid} · needs Input Monitoring · never in password fields")
+            }
+            .padding(10)
+        }
+    }
+}
+
+// MARK: - Quicklinks
+
+private struct QuicklinksPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var selection: UUID?
+
+    var body: some View {
+        MasterDetail(items: settings.data.quicklinks, selection: $selection, row: { q in
+            HStack {
+                Image(nsImage: Favicons.icon(for: q.url.replacingOccurrences(of: "{argument}", with: "")) {} ?? Icons.symbol("link") ?? NSImage())
+                    .resizable().frame(width: 18, height: 18)
+                VStack(alignment: .leading) {
+                    Text(q.name)
+                    Text(q.keyword.isEmpty ? "no keyword" : q.keyword).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }, editor: { id in
+            if let i = settings.data.quicklinks.firstIndex(where: { $0.id == id }) {
+                QuicklinkEditor(link: $settings.data.quicklinks[i])
+            }
+        }, onAdd: {
+            let q = Quicklink(name: "New Quicklink", url: "https://example.com/search?q={argument}", keyword: "")
+            settings.data.quicklinks.append(q)
+            selection = q.id
+        }, onRemove: { id in
+            settings.data.quicklinks.removeAll { $0.id == id }
+            selection = nil
+        }, empty: "Select a quicklink, or press + to add one.")
+    }
+}
+
+private struct QuicklinkEditor: View {
+    @Binding var link: Quicklink
+    @State private var test = "hello world"
+
+    var body: some View {
+        Form {
+            TextField("Name", text: $link.name)
+            TextField("Keyword", text: $link.keyword, prompt: Text("google"))
+            TextField("URL", text: $link.url, prompt: Text("https://www.google.com/search?q={argument}"))
+            Hint("{argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\".")
+            Section("Try it") {
+                HStack {
+                    TextField("Test text", text: $test)
+                    Button("Open") {
+                        let q = test.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? test
+                        if let url = URL(string: link.url.replacingOccurrences(of: "{argument}", with: q)) { NSWorkspace.shared.open(url) }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Keywords
+
+private struct KeywordsPage: View {
+    @ObservedObject var settings = Settings.shared
+    private let modes: [(id: String, title: String, symbol: String)] = [
+        ("clipboard", "Clipboard History", "list.clipboard"), ("emoji", "Emoji", "face.smiling"), ("logos", "SVG Logos", "seal"),
+        ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(modes, id: \.id) { m in
+                    LabeledContent {
+                        TextField("", text: binding(m.id), prompt: Text("comma-separated")).frame(width: 220)
+                    } label: {
+                        Label(m.title, systemImage: m.symbol)
+                    }
+                }
+            } footer: {
+                Hint("Type a keyword and a space (or ⇥) to jump into that mode: \"cb cats\" searches the clipboard. A keyword on its own previews the mode's first options.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func binding(_ id: String) -> Binding<String> {
+        Binding(get: { (settings.data.keywords[id] ?? []).joined(separator: ", ") },
+                set: { settings.data.keywords[id] = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty && !$0.contains(" ") } })
+    }
+}
+
+// MARK: - AI
+
+private struct AIPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var apiKey = SecretStore.get("ai-api-key") ?? ""
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Provider", selection: $settings.data.aiProvider) { ForEach(AIProvider.allCases) { Text($0.label).tag($0) } }
+                switch settings.data.aiProvider {
+                case .apple:
+                    LabeledContent("Status", value: AIProvider.appleAvailable ? "Ready on this Mac" : "Unavailable (needs Apple Intelligence on)")
+                    Hint("Apple's on-device model: free, private, nothing leaves this Mac. Good for quick answers and rewriting; not for long research.")
+                case .ollama, .openai, .anthropic:
+                    TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
+                    TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
+                    if settings.data.aiProvider.needsKey {
+                        SecureField("API key", text: $apiKey).onSubmit { SecretStore.set("ai-api-key", apiKey) }
+                        Button("Save Key") { SecretStore.set("ai-api-key", apiKey); HUD.show("Key saved") }
+                        Hint("Questions go to this provider. Keep work secrets away from personal keys.")
+                    } else {
+                        Hint("Ollama runs models on this Mac (ollama.com). Nothing leaves the machine.")
+                    }
+                case .none:
+                    Hint(AIProvider.appleAvailable ? "Apple Intelligence is available on this Mac: pick it for private, instant answers." : "Pick a provider to enable Ask AI.")
+                }
+            }
+            Section("Using it") {
+                Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Privacy
+
+private struct PrivacyPage: View {
+    @ObservedObject var settings = Settings.shared
+    let permissions: (accessibility: Bool, postEvents: Bool)
+
+    var body: some View {
+        Form {
+            Section("Favicons") {
+                TextField("Private domains", text: Binding(
+                    get: { settings.data.privateDomains.joined(separator: ", ") },
+                    set: { settings.data.privateDomains = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
+                Hint("Icons come only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
+            }
+            Section("Extensions") {
+                Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions)
+                Hint("Each extension runs in its own macOS sandbox. Turn off only to debug one.")
+            }
+            Section("Permissions") {
+                LabeledContent("Accessibility", value: permissions.accessibility ? "Allowed" : "Not allowed")
+                LabeledContent("Paste into apps", value: permissions.postEvents ? "Allowed" : "Not allowed (paste falls back to copy)")
+                Button("Open Accessibility Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) }
+            }
+            Section("What's stored") {
+                Hint("Settings, snippets, ranking history: ~/Library/Application Support/BetterPalette. Secrets (clipboard key, AI key): secrets.json there, owner-only, excluded from backups. No telemetry, no updater; the only automatic network call is the daily ECB currency rates.")
+                Button("Reveal Data Folder") { NSWorkspace.shared.activateFileViewerSelecting([Settings.directory]) }
+                Toggle("Log input latency (~/Library/Logs/BetterPalette/latency.log)", isOn: $settings.data.logLatency)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - About
+
+private struct AboutPage: View {
+    let summary: [String: Int]
+    let permissions: (accessibility: Bool, postEvents: Bool)
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+                    VStack(alignment: .leading) {
+                        Text("BetterPalette").font(.title2.bold())
+                        Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Indexed") {
+                ForEach(summary.sorted { $0.key < $1.key }, id: \.key) { LabeledContent($0.key.capitalized, value: "\($0.value)") }
+            }
+            Section {
+                Button("Show Welcome Tour…") { Onboarding.shared.show() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Window
+
 final class SettingsWindowController {
     private var window: NSWindow?
     var summary: () -> [String: Int] = { [:] }
+    var catalog: () -> [Hit] = { [] }
 
-    func show() {
+    func show(page: SettingsPage = .general) {
         if window == nil {
-            let view = SettingsView(summary: summary, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
+            let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "BetterPalette Settings"
-            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
+            w.setContentSize(NSSize(width: 860, height: 580))
             w.center()
             window = w
         }
@@ -261,28 +632,27 @@ final class SettingsWindowController {
     }
 }
 
-/// `--snapshot-settings <dir>`: renders every Settings tab offscreen to PNGs (no permissions needed).
+/// `--snapshot-settings <dir>`: renders every Settings page offscreen to PNGs (no permissions needed).
+/// AppKit-backed lists/tables come out in the cacheDisplay image; SwiftUI text/controls in the ImageRenderer one.
 enum SettingsSnapshot {
-    static func runIfRequested(summary: @escaping () -> [String: Int]) {
+    static func runIfRequested(summary: @escaping () -> [String: Int], catalog: @escaping () -> [Hit]) {
         guard let i = CommandLine.arguments.firstIndex(of: "--snapshot-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
         let dir = CommandLine.arguments[i + 1]
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            for tab in 0..<8 {
-                let view = SettingsView(tab: tab, summary: summary, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 520), styleMask: [.titled], backing: .buffered, defer: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            for (n, page) in SettingsPage.allCases.enumerated() {
+                let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 580), styleMask: [.titled], backing: .buffered, defer: false)
                 window.contentView = NSHostingView(rootView: view)
                 window.appearance = NSAppearance(named: .darkAqua)
                 window.contentView?.layoutSubtreeIfNeeded()
-                guard let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
-                content.cacheDisplay(in: content.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(tab).png"))
-                // SwiftUI-drawn parts (text, buttons, editors) don't show up in cacheDisplay; ImageRenderer
-                // draws those (AppKit-backed lists appear as placeholders there). Together they cover the tab.
-                let renderer = ImageRenderer(content: view.page(tab).padding(20).frame(width: 620, height: 460).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
-                renderer.scale = 1
+                if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                    content.cacheDisplay(in: content.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue).png"))
+                }
+                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 690, height: 560).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
                 if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
-                    try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(tab)-swiftui.png"))
+                    try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
             }
             NSApp.terminate(nil)

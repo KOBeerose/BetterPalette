@@ -11,6 +11,8 @@
 #      scripts/esbuild-pin/package-lock.json. The user's own node/npm (fnm, brew) is never used.
 #   2. Copy the source to a temp dir; `npm ci --ignore-scripts --no-audit --no-fund` from its lockfile.
 #   3. esbuild each command (src/<cmd>.tsx|ts|jsx|js) to <cmd>.js, with @raycast/api and react external.
+#      Raycast's native swift:/rust: imports stay external too: they fail at run time (we don't build
+#      native code), so only the commands that need them break.
 #   4. Install package.json + <cmd>.js + assets/ into
 #      ~/Library/Application Support/BetterPalette/extensions/<name>/ (storage.json is kept),
 #      record source commit and bundle sha256s in extensions.lock.json, and print a capability
@@ -30,7 +32,7 @@ done
 [[ -n "$NAME" ]] || { echo "usage: $0 <name> [--from <extensions-dir>]" >&2; exit 2; }
 [[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad extension name: $NAME" >&2; exit 2; }
 SRC="$(cd "$FROM/$NAME" 2>/dev/null && pwd)" || { echo "no extension at $FROM/$NAME" >&2; exit 1; }
-[[ -f "$SRC/package.json" && -f "$SRC/package-lock.json" ]] || { echo "$SRC needs package.json and package-lock.json" >&2; exit 1; }
+[[ -f "$SRC/package.json" ]] || { echo "$SRC needs a package.json" >&2; exit 1; }
 
 SUPPORT="${BP_HOME:-$HOME/Library/Application Support/BetterPalette}"
 EXT_ROOT="$SUPPORT/extensions"
@@ -85,15 +87,29 @@ if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 mkdir -p "$WORK/src"
 rsync -a --exclude node_modules --exclude .git --exclude dist "$SRC/" "$WORK/src/"
-# Sparse checkouts may leave assets/ out of the worktree: read them from the pinned commit instead.
-if [[ ! -d "$WORK/src/assets" && "$COMMIT" != none ]] && G ls-tree -d HEAD -- assets | grep -q .; then
-  echo "  assets/ not checked out: reading them from $COMMIT"
-  G ls-tree -r HEAD -- assets | while read -r _ type blob path; do
+# Sparse checkouts leave most files out of the worktree (package-lock.json, assets/, data files):
+# read every missing file of the extension from the pinned commit instead. Store screenshots
+# (metadata/, media/) are skipped. Worktree files win, so local edits in a fork still apply.
+if [[ "$COMMIT" != none ]]; then
+  MISSING="$WORK/missing.txt"
+  G ls-tree -r HEAD -- . | while IFS=$'\t' read -r meta path; do
+    read -r _ type blob <<< "$meta"
     [[ "$type" == blob ]] || continue
-    mkdir -p "$WORK/src/$(dirname "$path")"
-    G cat-file blob "$blob" > "$WORK/src/$path"
-  done
+    case "$path" in metadata/*|media/*|node_modules/*|.github/*) continue ;; esac
+    [[ -e "$WORK/src/$path" ]] || printf '%s\t%s\n' "$blob" "$path"
+  done > "$MISSING"
+  if [[ -s "$MISSING" ]]; then
+    echo "  $(wc -l < "$MISSING" | tr -d ' ') file(s) not checked out: reading them from $COMMIT"
+    # Blobless clone: fetch the missing blobs in one round trip (best effort; cat-file fetches lazily otherwise).
+    cut -f1 "$MISSING" | xargs git -C "$SRC" -c maintenance.auto=false -c gc.auto=0 -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head \
+      --recurse-submodules=no --filter=blob:none origin 2>/dev/null || true
+    while IFS=$'\t' read -r blob path; do
+      mkdir -p "$WORK/src/$(dirname "$path")"
+      G cat-file blob "$blob" > "$WORK/src/$path"
+    done < "$MISSING"
+  fi
 fi
+[[ -f "$WORK/src/package-lock.json" ]] || { echo "no package-lock.json for $NAME (in the worktree or the commit)" >&2; exit 1; }
 
 echo "==> npm ci"
 (cd "$WORK/src" && scrubbed "$NODE" "$NPM_CLI" ci --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null)
@@ -113,6 +129,7 @@ while read -r cmd mode; do
   [[ -n "$entry" ]] || { echo "  $cmd: no src/$cmd.* — skipped"; continue; }
   (cd "$WORK/src" && scrubbed "$ESBUILD" "$entry" --bundle --platform=node --format=cjs --target=node22 --jsx=automatic \
      --external:@raycast/api --external:react --external:react/jsx-runtime --external:react-reconciler \
+     --external:'swift:*' --external:'rust:*' \
      --log-level=warning --outfile="$WORK/out/$cmd.js")
   echo "  $cmd ($mode) → $cmd.js $(du -h "$WORK/out/$cmd.js" | cut -f1)"
   BUILT+=("$cmd")
@@ -140,7 +157,7 @@ CAPS = [
     ("homedir", "looks in your home folder", r"""\bhomedir\(|process\.env\.HOME\b|['"]~/"""),
     ("network", "talks to the network", r"""\bfetch\(|\buseFetch\b|\buseCachedPromise\b.*fetch|\baxios\b|node-fetch|\bgot\(|['"](node:)?https?['"]|\bundici\b|\bWebSocket\b|graphql-request|\bky\("""),
     ("applescript", "runs AppleScript / JXA", r"""\brunAppleScript\b|\bosascript\b|run-applescript|\brunJxa\b"""),
-    ("native", "imports Swift/Rust code (swift:/rust:)", r"""from\s+['"](swift|rust):"""),
+    ("native", "imports Swift/Rust code (swift:/rust:)", r"""(from\s+|import\(\s*)['"](swift|rust):"""),
     ("clipboard", "uses the clipboard", r"""\bClipboard\.(copy|paste|read|readText|clear)\b|Action\.(CopyToClipboard|Paste)\b"""),
     ("selection", "reads selected text / Finder items", r"""\bgetSelectedText\b|\bgetSelectedFinderItems\b"""),
     ("oauth", "OAuth sign-in", r"""\bOAuth\.|\bOAuthService\b|\bwithAccessToken\b"""),
@@ -168,8 +185,10 @@ for key, desc in found:
     print(f"  {key:<14}{desc:<40}{len(files)} file(s): {', '.join(files[:3])}{' …' if len(files) > 3 else ''}")
 if not found:
     print("  (nothing notable found)")
-if hits["child_process"] or hits["native"] or hits["applescript"]:
-    print("  !! can run programs/scripts: treat as fully trusted (no OS sandbox yet, scrubbed env only)")
+if hits["child_process"] or hits["applescript"]:
+    print("  !! can run programs/scripts: treat as fully trusted (the sandbox then allows running programs)")
+if hits["native"]:
+    print("  !! imports Swift/Rust code: that isn't built, so the commands that need it will fail")
 print(f"  dependencies: {', '.join(deps) or 'none'}")
 cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
 print(f"  commands: {', '.join(cmds)}")

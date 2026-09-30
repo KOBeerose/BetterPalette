@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
         palette.onQuit = { NSApp.terminate(nil) }
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
+        settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
         palette.reloadIndexes()
         registerHotkeys()
         updateStatusItem()
@@ -25,7 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         SelfTest.runIfRequested(self)
         SandboxProbe.runIfRequested()
-        SettingsSnapshot.runIfRequested { [unowned self] in palette.indexSummary }
+        SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
+        OnboardingSnapshot.runIfRequested()
+        Onboarding.shared.showIfNeeded()
         Snapshot.runIfRequested(self)
 
         Settings.shared.$data.dropFirst().receive(on: DispatchQueue.main).sink { [unowned self] new in apply(new) }.store(in: &observers)
@@ -36,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func apply(_ new: SettingsData) {
         let old = applied
         applied = new
-        if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey { registerHotkeys() }
+        if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
+        if new.aliases != old.aliases { palette.applyAliases() }
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
         if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
@@ -58,6 +62,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }
         Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }
+        // Per-command hotkeys (Settings → Commands), ids 1000+.
+        for id in UInt32(1000)..<UInt32(1000 + 200) { Hotkeys.shared.unregister(id: id) }
+        for (i, (action, shortcut)) in s.commandHotkeys.sorted(by: { $0.key < $1.key }).prefix(200).enumerated() {
+            Hotkeys.shared.register(id: 1000 + UInt32(i), shortcut) { [unowned self] _ in palette.runFromHotkey(action) }
+        }
         updateStatusItem()
     }
 
@@ -92,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(info)
         menu.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Welcome Tour…", action: #selector(openWelcome), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit BetterPalette", action: #selector(quit), keyEquivalent: "q").target = self
     }
@@ -99,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openPalette() { palette.show(mode: .root) }
     @objc private func openClipboard() { palette.show(mode: .clipboard) }
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func openWelcome() { Onboarding.shared.show() }
     @objc private func reload() { palette.reloadIndexes() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

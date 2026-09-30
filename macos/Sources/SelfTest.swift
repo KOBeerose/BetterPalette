@@ -106,16 +106,34 @@ enum Snapshot {
     }
 }
 
-// `BetterPalette --ext-test <extension>/<command> [out.json]`: runs an installed Raycast extension
-// command headlessly through ExtensionHost and reports what it rendered, then exercises local
-// filtering, the search-bar dropdown (handler events) and the first item's primary action (with the
-// clipboard captured, never written). `--snapshot` also shoots the svgl view when it's installed.
+// `BetterPalette --ext-test <extension>/<command> [out.json] [options]`: runs an installed Raycast
+// extension command headlessly through ExtensionHost and reports what it rendered. Side effects are
+// captured, never performed: clipboard writes, opens, HUDs, alerts and notifications (and the real
+// clipboard is never read). Extension data and preferences live in the isolated test folder.
+//
+// svgl/index runs the original deep check: local filtering, the search-bar dropdown, an action
+// that copies, and push/pop. Every other command gets the generic check: wait for the full
+// render, report the view (list/grid/detail/form, items, detail and metadata, form fields),
+// optionally type a search, then run one action of the first item and report what it did.
+//
+// Options:
+//   --ext-query <text>     type this into the search bar after the first render
+//   --ext-action <n>       run the n-th action of the first item (default 0; -1 runs none)
+//   --ext-prefs <json>     preference values to save (isolated preferences.json) before launching
+//   --ext-prefs-form       drive the preferences form instead: edit each field, save, check the file
+//   --ext-args <json>      launch arguments (commands with manifest `arguments`)
+//   --ext-form <json>      after the action, if it shows a Form: fill these fields by id, then submit
+// `--snapshot` also shoots the svgl grid when it's installed.
 enum ExtTest {
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--ext-test") else { return false }
         let target = args.indices.contains(i + 1) ? args[i + 1] : "svgl/index"
-        let output = args.indices.contains(i + 2) ? args[i + 2] : "/dev/stdout"
+        let output = args.indices.contains(i + 2) && !args[i + 2].hasPrefix("--") ? args[i + 2] : "/dev/stdout"
+        func option(_ name: String) -> String? {
+            guard let j = args.firstIndex(of: name) else { return nil }
+            return args.indices.contains(j + 1) ? args[j + 1] : ""
+        }
         func finish(_ report: [String: Any]) {
             let data = (try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])) ?? Data()
             FileManager.default.createFile(atPath: output, contents: data)
@@ -125,17 +143,37 @@ enum ExtTest {
             finish(["error": "not installed: \(target) (in \(ExtensionRegistry.installDirectory.path))"])
             return true
         }
+        if let json = option("--ext-prefs"), let dict = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+            ExtensionRegistry.savePreferences(ext, dict)
+        }
         let runtimeWasInstalled = NodeRuntime.isInstalled
         let host = ExtensionHost(extension: ext, command: command)
         let view = ExtensionView(host: host)
         var clipboard: [[String: Any]] = []
         var events: [String] = []
         var status: [String] = []
+        var launched: [String] = []
+        func note(_ e: String) {
+            let e = String(e.prefix(160))
+            if let last = events.last, last.hasPrefix(e) {
+                // collapse repeats: "text ×3"
+                let n = (Int(last.dropFirst(e.count).trimmingCharacters(in: CharacterSet(charactersIn: " ×"))) ?? 1) + 1
+                events[events.count - 1] = "\(e) ×\(n)"
+            } else if events.count < 40 {
+                events.append(e)
+            }
+        }
         host.clipboardOverride = { clipboard.append($0) }
-        host.onCloseMainWindow = { events.append("closeMainWindow") }
-        host.onToast = { text, style in events.append("toast[\(style)] \(text)") }
+        host.sideEffectOverride = { method, params in
+            let detail = (params["target"] as? String) ?? (params["text"] as? String) ?? ((params["payload"] as? [String: Any])?["title"] as? String) ?? ""
+            note("\(method) \(detail)")
+        }
+        host.onCloseMainWindow = { note("closeMainWindow") }
+        host.onPopToRoot = { note("popToRoot") }
+        host.onToast = { text, style in note("toast[\(style)] \(text)") }
+        host.onLaunchCommand = { action, options in launched.append("\(action) \(options.type)"); note("launchCommand \(action)") }
         host.onStatus = { status.append($0); FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
-        var report: [String: Any] = ["extension": ext.name, "command": command.name, "node_runtime_preinstalled": runtimeWasInstalled]
+        var report: [String: Any] = ["extension": ext.name, "command": command.name, "mode": command.mode, "node_runtime_preinstalled": runtimeWasInstalled]
         func ms(_ d: Date?) -> Any { d.map { Int($0.timeIntervalSince(host.startedAt) * 1000) } ?? NSNull() }
         func summary() -> [String: Any] {
             ["items": view.visible.count, "first_titles": view.visible.prefix(5).map(\.title), "dropdown": view.dropdownLabel as Any? ?? NSNull(),
@@ -155,7 +193,206 @@ enum ExtTest {
             tick()
         }
 
-        host.start()
+        func finishUp() {
+            report["events"] = events
+            report["launched_commands"] = launched
+            report["runtime_status"] = status
+            report["requests"] = host.requestCounts
+            report["unimplemented_requests"] = host.unimplemented
+            report["node_runtime"] = NodeRuntime.executable.path
+            report["node_runtime_installed"] = NodeRuntime.isInstalled
+            host.stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { finish(report) }
+        }
+
+        /// What the current view shows, whatever its type.
+        func describe() -> [String: Any] {
+            var d: [String: Any] = ["view_type": view.current?.kind ?? "none", "depth": view.stack.count, "title": view.title,
+                                    "items": view.visible.count, "first_titles": view.visible.prefix(5).map(\.title),
+                                    "rows": view.rows().prefix(8).map { r in [r.title, r.subtitle, r.accessory].filter { !$0.isEmpty }.joined(separator: " | ") },
+                                    "actions": view.actions(at: 0).map { "\($0.title)  \($0.shortcut)" }, "placeholder": view.placeholder,
+                                    "loading": view.isLoading, "failure": view.failure as Any? ?? NSNull()]
+            if let s = view.current {
+                d["sections"] = Array(Set(view.visible.compactMap(\.section))).count
+                if s.kind == "grid" {
+                    d["grid"] = ["columns": s.grid.columns, "aspect": s.grid.aspect, "fill": s.grid.fill, "inset": s.grid.inset, "draws_grid": view.showsGrid]
+                }
+                if s.kind == "detail" || view.showsSideDetail {
+                    let md = view.isDetailView ? s.markdown : view.item(at: 0)?.detail
+                    let meta = view.isDetailView ? s.metadata.count : (view.item(at: 0)?.detailMetadata.count ?? 0)
+                    let text = view.detailAttributed(at: 0, width: 440)
+                    d["detail"] = ["markdown_chars": md?.count ?? 0, "markdown_start": String((md ?? "").prefix(80)), "metadata_entries": meta,
+                                   "rendered_chars": text.length, "rendered_start": String(text.string.prefix(100))]
+                }
+                if s.kind == "form" {
+                    d["form_fields"] = s.fields.map { "\($0.kind) \($0.id): \($0.title)" }
+                }
+            }
+            if let dd = view.current?.dropdown { d["dropdown"] = ["value": view.dropdownLabel as Any? ?? NSNull(), "options": dd.items.count] }
+            if view.prefsForm != nil { d["preferences_form"] = true }
+            return d
+        }
+
+        // MARK: Preferences form
+        if option("--ext-prefs-form") != nil {
+            view.showPreferences(after: .relaunch)
+            report["form_before"] = describe()
+            let fields = view.prefsForm?.fields ?? []
+            var edited: [String: String] = [:]
+            for (index, f) in fields.enumerated() {
+                view.selectionChanged(to: index)
+                switch f.kind {
+                case .checkbox:
+                    view.setQuery(" ") // space toggles
+                    edited[f.id] = "toggled"
+                case .dropdown:
+                    view.actions(at: index).first?.run() // opens the option list
+                    let options = view.rows().count
+                    view.actions(at: options - 1).first?.run() // choose the last option
+                    edited[f.id] = "picked the last of \(options)"
+                case .description: break
+                default:
+                    view.actions(at: index).first?.run() // Edit: the field becomes the editor
+                    view.setQuery("test-\(f.id)")
+                    view.actions(at: 0).first?.run() // Save
+                    edited[f.id] = "test-\(f.id)"
+                }
+            }
+            report["edited"] = edited
+            report["form_after_edits"] = describe()
+            let saveIndex = view.actions(at: 0).firstIndex { $0.title == "Save Preferences" }
+            if let saveIndex { view.actions(at: 0)[saveIndex].run() }
+            let file = ExtensionRegistry.preferencesFile(ext)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
+            report["preferences_file"] = ["path": file.path, "isolated": !file.path.hasPrefix(ExtensionRegistry.installDirectory.path),
+                                          "mode": String(format: "%o", (attrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0),
+                                          "contents": ExtensionRegistry.storedPreferences(ext).mapValues { v -> String in
+                                              let s = "\(v)"; return s.hasPrefix("test-") ? s : "\(type(of: v)): \(s)" }]
+            report["values_passed_to_command"] = ExtensionRegistry.preferences(ext, command).values.keys.sorted()
+            // Saving (re)starts the command with the new values.
+            wait({ view.hasRendered && !view.isLoading }) { ok in
+                report["relaunched_and_rendered"] = ok
+                report["after_save"] = describe()
+                finishUp()
+            }
+            return true
+        }
+
+        if let json = option("--ext-args"), let dict = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+            host.launchOptions.arguments = dict
+        }
+        view.start() // asks for missing arguments first
+
+        // MARK: No-view commands
+        if !command.isView {
+            wait(quiet: 0.5, timeout: 20, { !host.isRunning || view.prefsForm != nil }) { _ in
+                report["failure"] = view.failure as Any? ?? NSNull()
+                report["needs_preferences"] = view.prefsForm != nil
+                report["clipboard_captured"] = clipboard.map { c -> [String: Any] in
+                    ["method": c["method"] ?? "", "text_chars": (c["text"] as? String ?? "").count, "text_start": String((c["text"] as? String ?? "").prefix(60))]
+                }
+                finishUp()
+            }
+            return true
+        }
+
+        /// Fills an extension Form through the same actions ↵ and typing use, then submits it.
+        func fillForm(_ values: [String: Any]) {
+            let fields = view.current?.fields ?? []
+            var filled: [String: String] = [:]
+            // One field at a time, letting the extension re-render in between as it would while typing.
+            var queue = Array(values).sorted { a, b in
+                (fields.firstIndex { $0.id == a.key } ?? 0) < (fields.firstIndex { $0.id == b.key } ?? 0)
+            }
+            func fillNext() {
+                guard !queue.isEmpty else { return submitForm(filled) }
+                let (id, want) = queue.removeFirst()
+                guard let index = fields.firstIndex(where: { $0.id == id }) else { filled[id] = "no such field"; return fillNext() }
+                let f = fields[index]
+                view.selectionChanged(to: index)
+                switch f.kind {
+                case .checkbox:
+                    let on = (view.formValue(f, key: view.stack.count - 1) as? Bool) ?? false
+                    if on != (want as? Bool ?? true) { view.setQuery(" ") }
+                case .dropdown, .tags:
+                    view.actions(at: index).first?.run() // open the option list
+                    view.setQuery("\(want)") // filter it
+                    view.actions(at: 0).first?.run() // choose the first match
+                default:
+                    view.actions(at: index).first?.run() // Edit
+                    view.setQuery("\(want)")
+                    view.actions(at: 0).first?.run() // Save
+                }
+                filled[id] = "\(view.formValue(f, key: view.stack.count - 1) ?? "nil")"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { wait(quiet: 0.4, timeout: 3, { true }) { _ in fillNext() } }
+            }
+            fillNext()
+        }
+
+        func submitForm(_ filled: [String: String]) {
+            report["form_filled"] = filled
+            report["form_rows"] = view.rows().map { [$0.title, $0.accessory].joined(separator: " = ") } // after the extension re-rendered
+            // Let the extension re-render with the new values first: its action closures capture its state.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { wait(quiet: 0.4, timeout: 3, { true }) { _ in
+                let primary = view.current?.rootActions.first?.title
+                guard let submit = view.actions(at: 0).first(where: { $0.title == primary }) else { return finishUp() }
+                report["form_submitted_with"] = submit.title
+                let before = host.renderCount, depth = view.stack.count
+                submit.run()
+                wait(quiet: 0.8, timeout: 10, { host.renderCount > before || view.stack.count != depth }) { _ in
+                    report["after_submit"] = describe()
+                    finishUp()
+                }
+            } }
+        }
+
+        guard ext.name == "svgl" && command.name == "index" else {
+            // MARK: Generic view check
+            wait({ view.prefsForm != nil || (view.hasRendered && !view.isLoading) }) { ok in
+                report["complete"] = ok
+                report["time_to_first_render_ms"] = ms(host.firstRenderAt)
+                report["time_to_complete_render_ms"] = ms(host.lastRenderAt)
+                view.selectionChanged(to: 0) // as the palette does: some extensions load details on selection
+                report["first"] = describe()
+                func runAction() {
+                    let n = Int(option("--ext-action") ?? "0") ?? 0
+                    let actions = view.actions(at: 0)
+                    guard n >= 0, actions.indices.contains(n), actions[n].title != "Configure Extension" else { return finishUp() }
+                    report["ran_action"] = actions[n].title
+                    let before = host.renderCount, depth = view.stack.count
+                    let t0 = Date()
+                    actions[n].run()
+                    wait(quiet: 0.8, timeout: 12, { !clipboard.isEmpty || !events.isEmpty || view.stack.count != depth || host.renderCount > before || view.overlayActive }) { _ in
+                        report["action_ms"] = Int(Date().timeIntervalSince(t0) * 1000)
+                        report["clipboard_captured"] = clipboard.map { c -> [String: Any] in
+                            ["method": c["method"] ?? "", "text_chars": (c["text"] as? String ?? "").count, "text_start": String((c["text"] as? String ?? "").prefix(60))]
+                        }
+                        report["after_action"] = describe()
+                        if view.current?.kind == "form", let json = option("--ext-form"),
+                           let values = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
+                            return fillForm(values)
+                        }
+                        guard view.stack.count > depth else { return finishUp() }
+                        let beforePop = host.renderCount
+                        view.popView()
+                        wait(quiet: 0.5, timeout: 8, { host.renderCount > beforePop }) { rerendered in
+                            report["pop"] = ["depth": view.stack.count, "rerendered": rerendered]
+                            finishUp()
+                        }
+                    }
+                }
+                guard ok, let q = option("--ext-query") else { return runAction() }
+                let before = host.renderCount
+                view.setQuery(q)
+                wait(quiet: 1.0, timeout: 20, { host.renderCount > before && !view.isLoading || view.current?.onSearchTextChange == nil }) { _ in
+                    report["after_query"] = describe().merging(["query": q]) { a, _ in a }
+                    runAction()
+                }
+            }
+            return true
+        }
+
+        // MARK: svgl deep check
         wait({ view.hasRendered && !view.isLoading && !view.visible.isEmpty }) { ok in
             report["complete"] = ok
             report["failure"] = view.failure as Any? ?? NSNull()
@@ -169,6 +406,7 @@ enum ExtTest {
             report["first_item_icon"] = String(describing: view.item(at: 0)?.icon ?? "none")
             report["dropdown"] = ["value": view.dropdownLabel as Any? ?? NSNull(), "options": view.current?.dropdown?.items.count ?? 0]
             report["placeholder"] = view.placeholder
+            report["grid"] = describe()["grid"] ?? NSNull()
             guard ok else { return finishUp() }
 
             // Local filtering (svgl has no onSearchTextChange): Raycast-style title/keyword match.
@@ -229,56 +467,79 @@ enum ExtTest {
                 }
             }
         }
-
-        func finishUp() {
-            report["events"] = events
-            report["runtime_status"] = status
-            report["requests"] = host.requestCounts
-            report["unimplemented_requests"] = host.unimplemented
-            report["node_runtime"] = NodeRuntime.executable.path
-            report["node_runtime_installed"] = NodeRuntime.isInstalled
-            host.stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { finish(report) }
-        }
         return true
     }
 
-    /// Adds the svgl states to `--snapshot` (if svgl is installed): the list, a filtered list and ⌘K.
+    /// Adds extension states to `--snapshot`: svgl (if installed) as a grid, filtered, with ⌘K and
+    /// its preferences form; then each `--snapshot-ext "ext/cmd[:query][>n] …"` spec: the first view,
+    /// the view after typing `query`, and after running the first item's n-th action.
     static func snapshots(_ p: Palette, dir: String, done: @escaping () -> Void) {
-        guard ExtensionRegistry.find("ext:svgl/index") != nil else { done(); return }
-        p.openExtension("ext:svgl/index")
-        let started = Date()
-        func ready() -> Bool {
-            guard let v = p.runningExtension, let host = Optional(v.host) else { return true }
-            let quiet = Date().timeIntervalSince(host.lastRenderAt ?? .distantPast) > 1
-            return v.failure != nil || (v.hasRendered && !v.isLoading && !v.visible.isEmpty && quiet) || Date().timeIntervalSince(started) > 30
+        let args = CommandLine.arguments
+        var specs: [String] = ExtensionRegistry.find("ext:svgl/index") != nil ? ["svgl"] : []
+        if let j = args.firstIndex(of: "--snapshot-ext"), args.indices.contains(j + 1) { specs += args[j + 1].split(separator: " ").map(String.init) }
+
+        func whenReady(minimum: Double = 0.3, _ then: @escaping () -> Void) {
+            let started = Date()
+            func poll() {
+                guard let v = p.runningExtension else { then(); return }
+                let quiet = Date().timeIntervalSince(v.host.lastRenderAt ?? .distantPast) > 1
+                let settled = v.failure != nil || v.prefsForm != nil || (v.hasRendered && !v.isLoading && quiet)
+                if (settled && Date().timeIntervalSince(started) > minimum) || Date().timeIntervalSince(started) > 30 { then() } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                }
+            }
+            poll()
         }
-        func shoot(_ shots: [(String, String, Bool)], then: @escaping () -> Void) {
-            guard let (name, q, actions) = shots.first else { then(); return }
+        func shoot(_ name: String, _ q: String, actions: Bool = false, then: @escaping () -> Void) {
             let path = "\(dir)/\(name).png"
             p.snapshot(.extensionCommand, query: q, actions: actions, dark: true, to: path) // first pass starts icon fetches
             let deadline = Date().addingTimeInterval(8)
             func settle() {
                 if ExtIcons.idle || Date() > deadline {
                     p.snapshot(.extensionCommand, query: q, actions: actions, dark: true, to: path)
-                    shoot(Array(shots.dropFirst()), then: then)
+                    then()
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: settle)
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: settle)
         }
-        func poll() {
-            if ready() {
-                shoot([("20-ext-svgl", "", false), ("21-ext-svgl-git", "git", false), ("22-ext-svgl-actions", "", true)]) {
-                    p.runningExtension?.host.stop()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: done)
+        func next(_ rest: ArraySlice<String>) {
+            guard let spec = rest.first else {
+                p.runningExtension?.host.stop()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: done)
+                return
+            }
+            let more = rest.dropFirst()
+            if spec == "svgl" {
+                p.openExtension("ext:svgl/index")
+                whenReady {
+                    shoot("20-ext-svgl", "") { shoot("21-ext-svgl-git", "git") { shoot("22-ext-svgl-actions", "", actions: true) {
+                        p.runningExtension?.configureAction.run()
+                        shoot("23-ext-svgl-configure", "") { next(more) }
+                    } } }
                 }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                return
+            }
+            var target = spec, query: String?, action: Int?
+            if let r = target.range(of: ">") { action = Int(target[r.upperBound...]); target = String(target[..<r.lowerBound]) }
+            if let r = target.range(of: ":") { query = String(target[r.upperBound...]); target = String(target[..<r.lowerBound]) }
+            let base = "ext-" + target.replacingOccurrences(of: "/", with: "-")
+            p.openExtension("ext:" + target)
+            whenReady {
+                shoot(base, "") {
+                    func afterQuery() {
+                        guard let n = action, let a = p.runningExtension?.actions(at: 0), a.indices.contains(n) else { next(more); return }
+                        a[n].run()
+                        whenReady(minimum: 1.2) { shoot(base + "-action", "") { next(more) } }
+                    }
+                    guard let q = query else { afterQuery(); return }
+                    p.prepareSnapshot(mode: .extensionCommand, query: q, actions: false)
+                    whenReady(minimum: 1.2) { shoot(base + "-query", q) { afterQuery() } }
+                }
             }
         }
-        poll()
+        next(specs[...])
     }
 }
 

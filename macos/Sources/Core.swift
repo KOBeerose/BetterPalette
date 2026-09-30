@@ -19,9 +19,18 @@ struct Hit {
 /// One ranked index. Each palette mode (root, emoji, logos) owns its own instance.
 final class CoreIndex {
     private let core = lc_new()!
+    /// Every command-like item added (not bangs, emoji or logos), for Settings → Commands.
+    private(set) var catalog: [Hit] = []
+    private static let catalogKinds: Set<Kind> = [.app, .setting, .command, .system, .window, .quicklink, .snippet]
 
     func add(_ kind: Kind, _ title: String, _ subtitle: String, _ action: String, keywords: String = "") {
         lc_add_item(core, UInt8(truncatingIfNeeded: kind.rawValue), title, subtitle, action, keywords)
+        if Self.catalogKinds.contains(kind) { catalog.append(Hit(kind: kind, title: title, subtitle: subtitle, action: action)) }
+    }
+
+    func setAliases(_ aliases: [String: String]) {
+        lc_clear_aliases(core)
+        for (action, alias) in aliases where !alias.isEmpty { lc_set_alias(core, alias, action) }
     }
 
     func addBang(triggers: [String], name: String, url: String, rank: UInt32) {

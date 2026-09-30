@@ -67,6 +67,11 @@ struct SettingsData: Codable, Equatable {
     var clipboardHistory = true
     var snippetExpansion = false
     var sandboxExtensions = true
+    var logLatency = false
+    /// Settings → Commands: action → alias (typing it ranks the command first) and action → global hotkey.
+    var aliases: [String: String] = [:]
+    var commandHotkeys: [String: Shortcut] = [:]
+    var onboardingDone = false
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
@@ -99,6 +104,10 @@ struct SettingsData: Codable, Equatable {
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
         sandboxExtensions = try c.decodeIfPresent(Bool.self, forKey: .sandboxExtensions) ?? d.sandboxExtensions
+        logLatency = try c.decodeIfPresent(Bool.self, forKey: .logLatency) ?? d.logLatency
+        aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases
+        commandHotkeys = try c.decodeIfPresent([String: Shortcut].self, forKey: .commandHotkeys) ?? d.commandHotkeys
+        onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
@@ -114,7 +123,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }

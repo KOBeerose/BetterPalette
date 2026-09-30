@@ -1,15 +1,18 @@
-// Turns a running extension's render tree into palette rows and actions.
+// Turns a running extension's render tree into palette rows, grid tiles, detail text and actions.
 //
 // Node types come from Vicinae's @vicinae/api components (.examples/vicinae/src/typescript/api/src/api/components):
 //   list / grid                 root; props isLoading, searchBarPlaceholder, navigationTitle, filtering,
-//                               onSearchTextChange, searchText {value, eventCount}, onSelectionChange
-//   list-section / grid-section title, subtitle; children are items
-//   list-item / grid-item       title, subtitle, keywords, icon (list) / content (grid), accessories;
-//                               children: action-panel, list-item-detail {markdown}
-//   action-panel(-section|-submenu) / action   title, onAction (handler id), shortcut, icon
+//                               onSearchTextChange, searchText {value, eventCount}, onSelectionChange;
+//                               grid also columns, aspectRatio (a number), fit, inset (grid.tsx:184-233)
+//   list-section / grid-section title, subtitle; grid sections may override columns/aspectRatio/fit/inset
+//   list-item / grid-item       title, subtitle, keywords, icon (list) / content (grid: image or {color}), accessories;
+//                               children: action-panel, list-item-detail {markdown} > metadata
+//   action-panel(-section|-submenu) / action   title, onAction (handler id), onSubmit (forms), shortcut, icon
 //   dropdown / dropdown-section / dropdown-item   searchBarAccessory; onChange, value, defaultValue, storeValue
-//   empty-view, detail {markdown}, form (not rendered yet)
-// Grids render as list rows for now (the palette has no grid surface yet).
+//   empty-view, detail {markdown} > metadata (metadata-label, metadata-link, tag-list > tag-item, metadata-separator)
+//   form > text-field, password-field, text-area-field, checkbox-field, dropdown-field, date-picker-field, … (form.tsx)
+// Grids draw in ExtGridView (ExtensionGrid.swift); forms and the preferences form are rows here
+// (ExtensionForms.swift); detail text comes from ExtensionMarkdown.swift.
 
 import AppKit
 
@@ -26,6 +29,11 @@ struct ExtShortcut {
         "open": ("o", ["cmd"]), "open-with": ("o", ["cmd", "shift"]), "pin": ("p", ["cmd", "shift"]),
         "refresh": ("r", ["cmd"]), "remove": ("x", ["ctrl"]), "remove-all": ("x", ["ctrl", "shift"]),
     ]
+
+    init(key: String, modifiers: [String]) {
+        self.key = key
+        self.modifiers = modifiers
+    }
 
     init?(_ raw: Any?) {
         if let name = raw as? String, let c = Self.common[name] { key = c.0; modifiers = c.1; return }
@@ -63,7 +71,7 @@ struct ExtShortcut {
         // A shortcut without modifiers would swallow typing (or ↵); Raycast requires one too.
         guard !want.isEmpty, flags == want else { return false }
         let codes: [String: Int] = ["return": 36, "enter": 76, "tab": 48, "space": 49, "backspace": 51, "delete": 51, "escape": 53, "deleteForward": 117,
-                                    "arrowLeft": 123, "arrowRight": 124, "arrowDown": 125, "arrowUp": 126]
+                                    "arrowLeft": 123, "arrowRight": 124, "arrowDown": 125, "arrowUp": 126, ",": 43]
         if let code = codes[key] { return Int(event.keyCode) == code }
         return event.charactersIgnoringModifiers?.lowercased() == key.lowercased()
     }
@@ -74,6 +82,26 @@ struct ExtAction {
     let handler: String?
     let shortcut: ExtShortcut?
     let icon: Any?
+    var onSubmit: String? = nil // Action.SubmitForm: called with the form's values
+    var submenu: [ExtAction]? = nil // ActionPanel.Submenu: ↵ opens its actions as a list
+    var onOpen: String? = nil
+}
+
+/// How a grid section lays out its tiles (Raycast's Grid columns / aspectRatio / fit / inset).
+struct ExtGridStyle {
+    var columns = 5
+    var aspect: CGFloat = 1 // width / height
+    var fill = false // fit: "fill" crops to the tile, "contain" (default) fits inside it
+    var inset: CGFloat = 0 // fraction of the tile left empty around the content
+
+    func overridden(by node: ExtNode) -> ExtGridStyle {
+        var s = self
+        if let c = (node["columns"] as? NSNumber)?.intValue, c > 0 { s.columns = min(c, 8) }
+        if let a = (node["aspectRatio"] as? NSNumber)?.doubleValue, a > 0 { s.aspect = CGFloat(a) }
+        if let f = node.string("fit") { s.fill = f == "fill" }
+        if let i = node.string("inset") { s.inset = ["zero": 0, "small": 0.08, "medium": 0.16, "large": 0.24][i] ?? s.inset }
+        return s
+    }
 }
 
 struct ExtItem {
@@ -86,6 +114,9 @@ struct ExtItem {
     let actions: [ExtAction]
     let detail: String?
     let section: String?
+    var detailMetadata: [ExtMetaEntry] = []
+    var hasDetail = false
+    var grid: ExtGridStyle? = nil
 }
 
 struct ExtDropdown {
@@ -113,9 +144,12 @@ struct ExtScreen {
     var emptyActions: [ExtAction] = []
     var emptyView: (title: String, description: String, icon: Any?)?
     var markdown: String?
+    var metadata: [ExtMetaEntry] = []
+    var fields: [ExtFormField] = []
     var isShowingDetail = false
     var loadMore: String?
     var hasMore = false
+    var grid = ExtGridStyle()
 
     init() {}
 
@@ -132,14 +166,17 @@ struct ExtScreen {
         loadMore = root.string("paginationOnLoadMore")
         hasMore = root.bool("paginationHasMore") ?? false
         markdown = root.string("markdown")
+        if kind == "grid" { grid = ExtGridStyle().overridden(by: root) }
+        let isGrid = kind == "grid"
         for child in root.children {
             switch child.type {
             case "list-section", "grid-section":
                 var header = child.string("title") ?? ""
                 if let sub = child.string("subtitle"), !sub.isEmpty { header += header.isEmpty ? sub : "  ·  \(sub)" }
-                items += child.children.compactMap { Self.item($0, section: header) }
+                let style = isGrid ? grid.overridden(by: child) : nil
+                items += child.children.compactMap { Self.item($0, section: header, grid: style) }
             case "list-item", "grid-item":
-                if let item = Self.item(child, section: nil) { items.append(item) }
+                if let item = Self.item(child, section: nil, grid: isGrid ? grid : nil) { items.append(item) }
             case "dropdown":
                 dropdown = Self.dropdown(child)
             case "action-panel":
@@ -147,50 +184,81 @@ struct ExtScreen {
             case "empty-view":
                 emptyView = (child.string("title") ?? "No results", child.string("description") ?? "", child["icon"])
                 if let panel = child.child("action-panel") { emptyActions = Self.actions(panel) }
-            default: break
+            case "metadata":
+                metadata = ExtMetaEntry.parse(child)
+            default:
+                if kind == "form", let field = ExtFormField(child) { fields.append(field) }
             }
         }
     }
 
-    private static func item(_ node: ExtNode, section: String?) -> ExtItem? {
+    private static func item(_ node: ExtNode, section: String?, grid: ExtGridStyle?) -> ExtItem? {
         guard node.type == "list-item" || node.type == "grid-item" else { return nil }
         let accessories = (node["accessories"] as? [[String: Any]] ?? []).compactMap { a -> String? in
             for key in ["text", "tag"] {
                 if let s = a[key] as? String { return s }
                 if let d = a[key] as? [String: Any], let v = d["value"] as? String { return v }
             }
+            if let date = a["date"] as? String { return ExtScreen.relativeDate(date) }
+            if let d = a["date"] as? [String: Any], let v = d["value"] as? String { return ExtScreen.relativeDate(v) }
             return nil
         }
         var accessory = accessories.joined(separator: "  ")
         if accessory.isEmpty, let tip = (node["accessory"] as? [String: Any])?["tooltip"] as? String { accessory = tip }
         let title = node.string("title") ?? node.string("tooltip") ?? ""
-        return ExtItem(id: node.string("id") ?? UUID().uuidString, title: title, subtitle: node.string("subtitle") ?? "",
-                       keywords: node["keywords"] as? [String] ?? [], icon: node.type == "grid-item" ? node["content"] : node["icon"],
-                       accessory: accessory, actions: node.child("action-panel").map(actions) ?? [],
-                       detail: node.child("list-item-detail")?.string("markdown"), section: section)
+        let detail = node.child("list-item-detail")
+        var item = ExtItem(id: node.string("id") ?? UUID().uuidString, title: title, subtitle: node.string("subtitle") ?? "",
+                           keywords: node["keywords"] as? [String] ?? [], icon: node.type == "grid-item" ? node["content"] : node["icon"],
+                           accessory: accessory, actions: node.child("action-panel").map(actions) ?? [],
+                           detail: detail?.string("markdown"), section: section)
+        item.detailMetadata = ExtMetaEntry.parse(detail?.child("metadata"))
+        item.hasDetail = detail != nil
+        item.grid = grid
+        return item
     }
 
-    /// Flattens an action panel: sections become runs of actions; submenus contribute their children.
+    /// Accessory dates arrive as ISO strings: show them the way Raycast does ("3h", "2d").
+    static func relativeDate(_ iso: String) -> String? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
+        let s = Date().timeIntervalSince(date)
+        switch abs(s) {
+        case ..<60: return "now"
+        case ..<3600: return "\(Int(abs(s) / 60))m"
+        case ..<86400: return "\(Int(abs(s) / 3600))h"
+        case ..<(86400 * 30): return "\(Int(abs(s) / 86400))d"
+        default: return date.formatted(.dateTime.month(.abbreviated).day().year())
+        }
+    }
+
+    /// Flattens an action panel: sections become runs of actions; a submenu is one action whose
+    /// children open as a list (and its onOpen fires then).
     static func actions(_ panel: ExtNode) -> [ExtAction] {
         var out: [(action: ExtAction, section: String?)] = []
-        func walk(_ n: ExtNode, prefix: String, section: String?) {
+        func walk(_ n: ExtNode, section: String?) {
             for c in n.children {
                 switch c.type {
                 case "action":
-                    out.append((ExtAction(title: prefix + (c.string("title") ?? "Action"), handler: c.string("onAction"), shortcut: ExtShortcut(c["shortcut"]), icon: c["icon"]), section))
-                case "action-panel-section": walk(c, prefix: prefix, section: c.string("title") ?? section)
-                case "action-panel-submenu": walk(c, prefix: prefix + (c.string("title") ?? "") + " › ", section: section)
+                    out.append((ExtAction(title: c.string("title") ?? "Action", handler: c.string("onAction"), shortcut: ExtShortcut(c["shortcut"]),
+                                          icon: c["icon"], onSubmit: c.string("onSubmit")), section))
+                case "action-panel-section": walk(c, section: c.string("title") ?? section)
+                case "action-panel-submenu":
+                    out.append((ExtAction(title: c.string("title") ?? "More", handler: nil, shortcut: ExtShortcut(c["shortcut"]), icon: c["icon"],
+                                          submenu: actions(c), onOpen: c.string("onOpen")), section))
                 default: break
                 }
             }
         }
-        walk(panel, prefix: "", section: nil)
+        walk(panel, section: nil)
         // The ⌘K panel has no section headers: tell same-named actions apart by their section.
         var counts: [String: Int] = [:]
         for o in out { counts[o.action.title, default: 0] += 1 }
         return out.map { o in
             guard counts[o.action.title, default: 0] > 1, let s = o.section, !s.isEmpty, s != o.action.title else { return o.action }
-            return ExtAction(title: "\(o.action.title) (\(s))", handler: o.action.handler, shortcut: o.action.shortcut, icon: o.action.icon)
+            var a = o.action
+            a = ExtAction(title: "\(a.title) (\(s))", handler: a.handler, shortcut: a.shortcut, icon: a.icon, onSubmit: a.onSubmit, submenu: a.submenu, onOpen: a.onOpen)
+            return a
         }
     }
 
@@ -214,7 +282,10 @@ struct ExtScreen {
 /// actions and forwards typing, selection, dropdown changes and navigation to the extension.
 final class ExtensionView {
     let host: ExtensionHost
-    var title: String { current?.navigationTitle ?? host.command.title }
+    var title: String {
+        if let p = prefsForm { return p.arguments ? host.command.title : "\(host.ext.title) Preferences" }
+        return current?.navigationTitle ?? host.command.title
+    }
 
     private(set) var stack: [ExtScreen] = []
     private var nodes: [ExtNode?] = []
@@ -227,6 +298,25 @@ final class ExtensionView {
     private var lastSelectionID: String?
     private var loadMoreRequested = false
     private var rowIcons: [String: NSImage?] = [:] // by item id; parsing image specs costs ~20 µs a row
+    /// Bumped whenever the visible items change (grid layout and detail caches key on it).
+    private(set) var generation = 0
+    private var detailCache: (key: String, text: NSAttributedString)?
+    private var imagesVersion = 0
+
+    // Forms (ExtensionForms.swift).
+    var formValues: [Int: [String: Any]] = [:] // per stack depth; the preferences form uses -1
+    var formCounts: [Int: [String: Int]] = [:] // onChange event counts of text fields
+    var editing: FormEdit?
+    var picker: FormPick?
+    var actionMenu: ActionMenu?
+    var overlayQuery = ""
+    var prefsForm: PrefsForm?
+    var selectedIndex = 0
+    var preferredSelection: Int?
+    var secureEditor: NSSecureTextField?
+    var secureObserver: NSObjectProtocol?
+    /// The palette's search field, so password fields can be edited in a secure field laid over it.
+    weak var searchField: NSTextField?
 
     /// The palette redraws; `true` means the selection should go back to the top.
     var onChange: (_ resetSelection: Bool) -> Void = { _ in }
@@ -247,19 +337,41 @@ final class ExtensionView {
             self.applyFilter()
             self.onChange(true)
         }
+        host.onNeedsPreferences = { [weak self] _ in self?.showPreferences(after: .launch) }
+        host.onOpenPreferences = { [weak self] in self?.showPreferences(after: .relaunch) }
+        ExtMarkdown.onImageLoaded = { [weak self] in
+            guard let self else { return }
+            self.imagesVersion += 1
+            self.onChange(false)
+        }
     }
 
     var current: ExtScreen? { stack.last }
-    var query: String { queries.last ?? "" }
+    var query: String { overlayActive ? overlayQuery : (queries.last ?? "") }
     var hasRendered: Bool { host.renderCount > 0 }
-    var isLoading: Bool { failure == nil && (!hasRendered || current?.isLoading == true) }
-    var canPop: Bool { stack.count > 1 }
-    var placeholder: String { current?.placeholder ?? "Search \(host.command.title)…" }
-    var isDetailView: Bool { current?.kind == "detail" }
-    var showsSideDetail: Bool { current?.kind == "list" && current?.isShowingDetail == true }
+    var isLoading: Bool { failure == nil && prefsForm == nil && (!hasRendered || current?.isLoading == true) }
+    var canPop: Bool { stack.count > 1 || editing != nil || picker != nil || actionMenu != nil || prefsForm != nil }
+    var placeholder: String {
+        if let editing { return editing.field.placeholder ?? editing.field.title }
+        if let picker { return "Choose \(picker.field.title)…" }
+        if let menu = actionMenu { return "Search \(menu.path.last ?? "actions")…" }
+        if activeForm != nil { return "↵ edits the selected field" }
+        if current?.kind == "detail" { return "" } // Raycast's Detail has no search bar
+        return current?.placeholder ?? "Search \(host.command.title)…"
+    }
+    var isDetailView: Bool { !overlayActive && current?.kind == "detail" }
+    var showsSideDetail: Bool { !overlayActive && current?.kind == "list" && current?.isShowingDetail == true }
     var isGrid: Bool { current?.kind == "grid" }
+    /// Draw tiles instead of rows: a grid view with items and nothing laid over it.
+    var showsGrid: Bool { isGrid && !overlayActive && failure == nil && !visible.isEmpty }
 
     private var localFiltering: Bool { current?.filtering ?? (current?.onSearchTextChange == nil) }
+
+    /// The palette should select this row after a reset (set when a form edit ends).
+    func takePreferredSelection() -> Int? {
+        defer { preferredSelection = nil }
+        return preferredSelection
+    }
 
     // MARK: Rendering
 
@@ -275,18 +387,19 @@ final class ExtensionView {
         rowIcons.removeAll(keepingCapacity: true)
         let reset = pendingReset || stack.count != oldCount // first render, push or pop
         pendingReset = false
+        if stack.count != oldCount { endOverlays(keepPrefs: true) }
         // One search text per view: a pushed view starts empty, a popped one is forgotten.
         let n = max(stack.count, 1)
         queries = queries.count > n ? Array(queries.prefix(n)) : queries + Array(repeating: "", count: n - queries.count)
         let depth = stack.count - 1
         if let screen = current {
             // Text typed before the first render still reaches onSearchTextChange (as Vicinae does).
-            if oldCount == 0, !query.isEmpty, let h = screen.onSearchTextChange {
+            if oldCount == 0, !(queries.last ?? "").isEmpty, let h = screen.onSearchTextChange {
                 searchEvents += 1
-                host.activate(h, [query, searchEvents])
+                host.activate(h, [queries.last ?? "", searchEvents])
             }
             // A controlled search bar: accept the extension's text unless the user has typed since.
-            if let st = screen.searchText, st.count >= searchEvents, st.value != query { queries[depth] = st.value }
+            if let st = screen.searchText, st.count >= searchEvents, st.value != queries[depth] { queries[depth] = st.value }
             // First time a dropdown appears: resolve its value and tell the extension
             // (same order as Vicinae's host: value, remembered, defaultValue, first item).
             if let dd = screen.dropdown, dropdownValues[depth] == nil {
@@ -297,6 +410,7 @@ final class ExtensionView {
                     if let h = dd.onChange { host.activate(h, [v]) }
                 }
             } else if let dd = screen.dropdown, let v = dd.value { dropdownValues[depth] = v }
+            if screen.kind == "form" { syncFormValues(screen.fields, key: depth) }
         }
         loadMoreRequested = false
         applyFilter()
@@ -304,10 +418,26 @@ final class ExtensionView {
         onChange(reset)
     }
 
+    /// Back to a clean slate before a relaunch (new preferences).
+    func resetForRelaunch() {
+        stack = []
+        nodes = []
+        queries = [""]
+        visible = []
+        dropdownValues = [:]
+        formValues = [:]
+        formCounts = [:]
+        failure = nil
+        lastSelectionID = nil
+        searchEvents = 0
+        generation += 1
+    }
+
     // MARK: Search
 
     /// Called on every palette refresh with the field's text.
     func setQuery(_ text: String) {
+        if overlayActive { overlayQueryChanged(text); return }
         guard text != query else { return }
         queries[queries.count - 1] = text
         if let h = current?.onSearchTextChange {
@@ -319,8 +449,9 @@ final class ExtensionView {
     }
 
     private func applyFilter() {
+        generation += 1
         let items = current?.items ?? []
-        let words = query.lowercased().split(separator: " ").map(String.init)
+        let words = (queries.last ?? "").lowercased().split(separator: " ").map(String.init)
         guard localFiltering, !words.isEmpty else { visible = items; return }
         // Raycast-style: match title, subtitle and keywords; rank inside each section, keep section order.
         var scored: [(Int, Int, ExtItem)] = [] // (section order, -score, item)
@@ -357,11 +488,9 @@ final class ExtensionView {
     // MARK: Rows and actions
 
     func rows() -> [Row] {
+        if let overlay = overlayRows() { return overlay }
         if let failure { return [Row(title: failure, subtitle: "", icon: Icons.symbol("exclamationmark.triangle"))] }
         guard let screen = current else { return [] }
-        if screen.kind == "form" {
-            return [Row(title: "Forms aren't supported yet", subtitle: "BetterPalette M3a renders lists, grids (as lists) and details", icon: Icons.symbol("list.bullet.rectangle"))]
-        }
         if screen.kind == "detail" { return [] }
         if visible.isEmpty {
             if screen.isLoading { return [] }
@@ -372,9 +501,17 @@ final class ExtensionView {
         var rows: [Row] = []
         rows.reserveCapacity(visible.count)
         var lastSection: String?? = .none
+        let grid = showsGrid // tiles draw their own (bigger) images
         for item in visible {
-            let icon: NSImage?
-            if let cached = rowIcons[item.id] { icon = cached } else { icon = ExtIcons.image(item.icon, assets: host.ext.assets); rowIcons[item.id] = icon }
+            var icon: NSImage?
+            if grid {
+                icon = nil
+            } else if let cached = rowIcons[item.id] {
+                icon = cached
+            } else {
+                icon = ExtIcons.image(item.icon, assets: host.ext.assets)
+                rowIcons[item.id] = icon
+            }
             var row = Row(title: item.title, subtitle: item.subtitle, accessory: item.accessory, icon: icon)
             if lastSection != .some(item.section) {
                 if let s = item.section, !s.isEmpty { row.section = s }
@@ -385,36 +522,59 @@ final class ExtensionView {
         return rows
     }
 
-    func item(at index: Int) -> ExtItem? { visible.indices.contains(index) ? visible[index] : nil }
+    func item(at index: Int) -> ExtItem? { !overlayActive && visible.indices.contains(index) ? visible[index] : nil }
 
-    private func extActions(at index: Int) -> [ExtAction] {
+    func extActions(at index: Int) -> [ExtAction] {
         if let item = item(at: index) { return item.actions }
-        guard let screen = current else { return [] }
+        guard let screen = current, failure == nil else { return [] }
         return visible.isEmpty && !screen.emptyActions.isEmpty ? screen.emptyActions : screen.rootActions
     }
 
     /// ↵ runs the first action, ⌘↵ the second; the rest show their own shortcuts in ⌘K.
+    /// Every command also gets "Configure Extension" (⌘⇧,) at the end.
     func actions(at index: Int) -> [PaletteAction] {
-        extActions(at: index).enumerated().map { i, a in
+        if let overlay = overlayActions(at: index) { return overlay }
+        let own = extActions(at: index)
+        let itemID = item(at: index)?.id
+        var list = own.enumerated().map { i, a in
             let label = i == 0 ? "↵" : i == 1 ? "⌘↵" : a.shortcut?.label ?? ""
-            return PaletteAction(title: a.title, shortcut: label) { [weak self] in self?.run(a) }
+            return PaletteAction(title: a.submenu == nil ? a.title : a.title + " ›", shortcut: label) { [weak self] in self?.run(a, itemID: itemID) }
         }
+        // Action.OpenExtensionPreferences already lands on our preferences form.
+        if !own.contains(where: { $0.title == "Configure Extension" }) { list.append(configureAction) }
+        return list
+    }
+
+    private static let configureShortcut = ExtShortcut(key: ",", modifiers: ["cmd", "shift"])
+
+    var configureAction: PaletteAction {
+        PaletteAction(title: "Configure Extension", shortcut: Self.configureShortcut.label) { [weak self] in self?.showPreferences(after: .relaunch) }
     }
 
     /// An action whose own shortcut (e.g. ⌘T) matches the key event.
     func action(matching event: NSEvent, at index: Int) -> PaletteAction? {
+        if Self.configureShortcut.matches(event) { return configureAction }
+        if overlayActive { return nil }
         guard let a = extActions(at: index).first(where: { $0.shortcut?.matches(event) == true }) else { return nil }
-        return PaletteAction(title: a.title, shortcut: a.shortcut?.label ?? "") { [weak self] in self?.run(a) }
+        let itemID = item(at: index)?.id
+        return PaletteAction(title: a.title, shortcut: a.shortcut?.label ?? "") { [weak self] in self?.run(a, itemID: itemID) }
     }
 
-    func run(_ action: ExtAction) {
+    func run(_ action: ExtAction, itemID: String? = nil) {
+        if action.submenu != nil { openActionMenu(action, itemID: itemID); return }
+        if let submit = action.onSubmit {
+            if let h = action.handler { host.activate(h) }
+            host.activate(submit, [formSubmission(key: stack.count - 1)])
+            return
+        }
         guard let h = action.handler else { HUD.show("\(action.title) isn't supported yet"); return }
         host.activate(h)
     }
 
     /// The list's onSelectionChange and pagination; called when the palette's selection moves.
     func selectionChanged(to index: Int) {
-        guard let screen = current else { return }
+        if activeForm != nil, editing == nil, picker == nil { selectedIndex = index }
+        guard !overlayActive, let screen = current else { return }
         if let item = item(at: index), item.id != lastSelectionID {
             lastSelectionID = item.id
             if let h = screen.onSelectionChange { host.activate(h, [item.id]) }
@@ -427,19 +587,42 @@ final class ExtensionView {
 
     func detailMarkdown(at index: Int) -> String? { item(at: index)?.detail }
 
+    /// The Detail view's (or the selected item's) markdown and metadata, for the palette's DetailView.
+    func detailAttributed(at index: Int, width: CGFloat) -> NSAttributedString {
+        let key = "\(generation):\(index):\(imagesVersion):\(Int(width))"
+        if let cache = detailCache, cache.key == key { return cache.text }
+        let text: NSAttributedString
+        if isDetailView, let screen = current {
+            // Full-width Detail: metadata in a column on the right, as in Raycast.
+            text = ExtMarkdown.render(screen.markdown, metadata: screen.metadata, assets: host.ext.assets, width: width, sideBySide: width > 500)
+        } else if let item = item(at: index) {
+            text = ExtMarkdown.render(item.detail, metadata: item.detailMetadata, assets: host.ext.assets, width: width)
+        } else {
+            text = NSAttributedString()
+        }
+        detailCache = (key, text)
+        return text
+    }
+
+    /// A grid tile's image at `side` points.
+    func gridImage(_ item: ExtItem, side: CGFloat) -> NSImage? {
+        ExtIcons.image(item.icon, assets: host.ext.assets, size: side)
+    }
+
     // MARK: Dropdown
 
     var dropdownValue: String? { dropdownValues[stack.count - 1] }
 
     var dropdownLabel: String? {
-        guard let dd = current?.dropdown, let v = dropdownValue else { return nil }
+        guard !overlayActive, let dd = current?.dropdown, let v = dropdownValue else { return nil }
         return dd.items.first { $0.value == v }?.title ?? v
     }
 
-    /// ⇥ / ⇧⇥ move through the search-bar dropdown.
+    /// ⇥ / ⇧⇥ move through the search-bar dropdown (or the options of a form dropdown).
     @discardableResult
     func cycleDropdown(_ delta: Int) -> Bool {
-        guard let dd = current?.dropdown, !dd.items.isEmpty else { return false }
+        if activeForm != nil { return cycleFormField(delta) }
+        guard !overlayActive, let dd = current?.dropdown, !dd.items.isEmpty else { return false }
         let i = dd.items.firstIndex { $0.value == dropdownValue } ?? 0
         return selectDropdown(dd.items[(i + delta + dd.items.count) % dd.items.count].value)
     }
@@ -456,28 +639,36 @@ final class ExtensionView {
         return true
     }
 
-    private var stateFile: URL { ExtensionRegistry.dataDirectory(for: host.ext.name).appendingPathComponent("state.json") }
+    var stateFile: URL { ExtensionRegistry.dataDirectory(for: host.ext.name).appendingPathComponent("state.json") }
+
+    func storedState(_ key: String) -> String? {
+        let state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+        return state?[key]
+    }
+
+    func storeState(_ key: String, _ value: String?) {
+        var state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+        state[key] = value
+        try? JSONSerialization.data(withJSONObject: state).write(to: stateFile, options: .atomic)
+    }
+
     private var storedDropdown: String? {
-        get {
-            let state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
-            return state?["dropdown.\(host.command.name)"]
-        }
-        set {
-            var state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
-            state["dropdown.\(host.command.name)"] = newValue
-            try? JSONSerialization.data(withJSONObject: state).write(to: stateFile, options: .atomic)
-        }
+        get { storedState("dropdown.\(host.command.name)") }
+        set { storeState("dropdown.\(host.command.name)", newValue) }
     }
 
     // MARK: Navigation
 
     /// Esc / ⌫ in a pushed view, or the extension's own pop(): drop the top view and tell the extension.
+    /// With a form edit, option picker or the preferences form open, this closes that instead.
     func popView() {
+        if closeOverlay() { return }
         guard stack.count > 1 else { return }
         host.viewPopped()
         stack.removeLast()
         nodes.removeLast()
         dropdownValues[stack.count] = nil
+        formValues[stack.count] = nil
         rowIcons.removeAll()
         queries = Array(queries.prefix(stack.count))
         applyFilter()
@@ -485,6 +676,7 @@ final class ExtensionView {
     }
 
     var footer: String {
+        if let hint = overlayFooter { return hint }
         var parts = [title]
         if let d = dropdownLabel { parts.append("\(d)  (⇥ to change)") }
         if isLoading { parts.append("Loading…") }
@@ -560,7 +752,73 @@ enum ExtIcons {
             guard let d, d !== l else { return l }
             return themed(l, d, size: size)
         }
+        // Emoji and other text used as an image (Grid content "😀", accessory icons).
+        if light.unicodeScalars.contains(where: { !$0.isASCII }) { return glyph(light, size: size) }
         return symbol(light, tint: tint, size: size)
+    }
+
+    private static func glyph(_ text: String, size: CGFloat) -> NSImage {
+        let key = "glyph:\(text):\(Int(size))"
+        if let hit = cache[key] { return hit }
+        let font = NSFont.systemFont(ofSize: size * 0.78)
+        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+            let s = (text as NSString).size(withAttributes: attrs)
+            let k = min(1, rect.width / max(s.width, 1))
+            if k < 1 {
+                let small: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: font.pointSize * k), .foregroundColor: NSColor.labelColor]
+                let s2 = (text as NSString).size(withAttributes: small)
+                (text as NSString).draw(at: NSPoint(x: rect.midX - s2.width / 2, y: rect.midY - s2.height / 2), withAttributes: small)
+            } else {
+                (text as NSString).draw(at: NSPoint(x: rect.midX - s.width / 2, y: rect.midY - s.height / 2), withAttributes: attrs)
+            }
+            return true
+        }
+        cache[key] = img
+        return img
+    }
+
+    // MARK: Full-size images (markdown)
+
+    private static var full: [String: NSImage] = [:]
+    private static var fullInFlight: Set<String> = []
+
+    /// An image at its own size for a markdown body: asset file, absolute path, data: URI or
+    /// http(s) URL. Remote ones return nil until fetched, then `loaded` runs once on the main queue.
+    static func fullImage(_ src: String, assets: URL, loaded: @escaping () -> Void) -> NSImage? {
+        if let hit = full[src] { return hit }
+        if full.count > 32 { full.removeAll() } // detail views only need a handful at a time
+        var image: NSImage?
+        if src.hasPrefix("http://") || src.hasPrefix("https://") {
+            guard let url = URL(string: src), let host = url.host, !failed.contains(src) else { return nil }
+            let file = dir.appendingPathComponent(cacheName(src))
+            if let data = try? Data(contentsOf: file) { image = NSImage(data: decodable(data)) }
+            if image == nil {
+                guard !Favicons.isPrivate(host), !fullInFlight.contains(src) else { return nil }
+                fullInFlight.insert(src)
+                session.dataTask(with: url) { data, response, _ in
+                    let ok = (response as? HTTPURLResponse)?.statusCode == 200
+                    DispatchQueue.main.async {
+                        fullInFlight.remove(src)
+                        guard ok, let data, let img = NSImage(data: decodable(data)), img.isValid else { failed.insert(src); return }
+                        try? data.write(to: file, options: .atomic)
+                        full[src] = img
+                        loaded()
+                    }
+                }.resume()
+                return nil
+            }
+        } else if src.hasPrefix("data:") {
+            if let comma = src.firstIndex(of: ","), src[..<comma].hasSuffix(";base64"),
+               let data = Data(base64Encoded: String(src[src.index(after: comma)...])) { image = NSImage(data: decodable(data)) }
+            else if let comma = src.firstIndex(of: ","), let text = String(src[src.index(after: comma)...]).removingPercentEncoding { image = NSImage(data: decodable(Data(text.utf8))) }
+        } else {
+            let path = src.hasPrefix("file://") ? (URL(string: src)?.path ?? src) : src
+            let url = path.hasPrefix("/") || path.hasPrefix("~") ? URL(fileURLWithPath: (path as NSString).expandingTildeInPath) : assets.appendingPathComponent(path)
+            if let data = try? Data(contentsOf: url) { image = NSImage(data: decodable(data)) }
+        }
+        if let image { full[src] = image }
+        return image
     }
 
     private static func localImage(_ url: URL, size: CGFloat) -> NSImage? {
@@ -652,7 +910,7 @@ enum ExtIcons {
     }
 
     /// True once every URL a list of rows would draw has been fetched or has failed (snapshots).
-    static var idle: Bool { inFlight.isEmpty }
+    static var idle: Bool { inFlight.isEmpty && fullInFlight.isEmpty }
 
     private static func scheduleRedraw() {
         guard !redrawScheduled else { return }
@@ -757,13 +1015,15 @@ enum ExtIcons {
         return img
     }
 
-    private static func color(_ any: Any?) -> NSColor? {
+    static func color(_ any: Any?) -> NSColor? {
+        if let s = any as? String { return color(["raw": s]) }
         guard let d = any as? [String: Any] else { return nil }
         var raw = d["raw"] as? String
         if raw == nil, let dyn = d["dynamic"] as? [String: Any] { raw = (isDark ? dyn["dark"] : dyn["light"]) as? String }
         guard let raw else { return nil }
         let named: [String: NSColor] = ["blue": .systemBlue, "green": .systemGreen, "magenta": .systemPink, "orange": .systemOrange, "purple": .systemPurple,
                                         "red": .systemRed, "yellow": .systemYellow, "primary-text": .labelColor, "secondary-text": .secondaryLabelColor]
-        return named[raw.lowercased()] ?? NSColor(hex: raw)
+        let name = raw.lowercased().replacingOccurrences(of: "raycast-", with: "")
+        return named[name] ?? NSColor(hex: raw)
     }
 }

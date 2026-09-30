@@ -106,32 +106,112 @@ enum ExtensionRegistry {
 
     // MARK: Preferences
 
+    /// Where preference values are stored: extensions/<name>/preferences.json, owner-only (0600).
+    /// Passwords are stored there too, never in the Keychain. Test runs use the isolated data folder.
+    static func preferencesFile(_ ext: InstalledExtension) -> URL {
+        dataDirectory(for: ext.name).appendingPathComponent("preferences.json")
+    }
+
+    /// The preferences a command can read: the extension's own, then the command's (manifest order).
+    static func declaredPreferences(_ ext: InstalledExtension, _ command: ExtensionCommand?) -> [ExtPreference] {
+        let own = (ext.manifest["preferences"] as? [[String: Any]] ?? []).compactMap { ExtPreference($0, command: nil) }
+        let cmd = (command?.manifest["preferences"] as? [[String: Any]] ?? []).compactMap { ExtPreference($0, command: command?.name) }
+        return own + cmd
+    }
+
+    static func storedPreferences(_ ext: InstalledExtension) -> [String: Any] {
+        guard let data = try? Data(contentsOf: preferencesFile(ext)),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return dict
+    }
+
+    /// Merges `values` into preferences.json. The file is created 0600 before any secret is written.
+    @discardableResult
+    static func savePreferences(_ ext: InstalledExtension, _ values: [String: Any]) -> Bool {
+        var all = storedPreferences(ext)
+        all.merge(values) { _, new in new }
+        guard let data = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) else { return false }
+        let file = preferencesFile(ext)
+        let tmp = file.deletingLastPathComponent().appendingPathComponent(".preferences.json.\(getpid()).tmp")
+        let fm = FileManager.default
+        try? fm.removeItem(at: tmp)
+        guard fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return false }
+        guard rename(tmp.path, file.path) == 0 else { try? fm.removeItem(at: tmp); return false }
+        return true
+    }
+
+    /// A command's manifest `arguments` (Raycast shows them as inputs next to the command's name).
+    static func declaredArguments(_ command: ExtensionCommand) -> [ExtPreference] {
+        (command.manifest["arguments"] as? [[String: Any]] ?? []).compactMap { a in
+            var json = a
+            json["title"] = a["placeholder"] ?? a["name"]
+            json["placeholder"] = nil
+            if json["type"] as? String == "text" { json["type"] = "textfield" }
+            return ExtPreference(json, command: command.name)
+        }
+    }
+
+    /// Required arguments with no value in `given`.
+    static func missingArguments(_ command: ExtensionCommand, _ given: [String: Any]) -> [String] {
+        declaredArguments(command).filter { $0.required && !ExtPreference.hasValue(given[$0.name]) }.map(\.title)
+    }
+
     /// Values for getPreferenceValues(): manifest defaults (extension + command level), overridden by
-    /// extensions/<name>/preferences.json. Returns the titles of required preferences that have no value.
+    /// preferences.json. Returns the titles of required preferences that have no value.
     static func preferences(_ ext: InstalledExtension, _ command: ExtensionCommand) -> (values: [String: Any], missing: [String]) {
         var values: [String: Any] = [:]
-        var required: [(String, String)] = []
-        let declared = (ext.manifest["preferences"] as? [[String: Any]] ?? []) + (command.manifest["preferences"] as? [[String: Any]] ?? [])
-        for p in declared {
-            guard let key = p["name"] as? String else { continue }
-            let type = p["type"] as? String ?? "textfield"
-            if let v = p["default"] ?? p["defaultValue"] {
-                values[key] = v
-            } else if type == "checkbox" {
-                values[key] = false
-            } else if type == "dropdown", let first = (p["data"] as? [[String: Any]])?.first?["value"] {
-                values[key] = first
-            } else if p["required"] as? Bool == true {
-                required.append((key, p["title"] as? String ?? key))
-            } else {
-                values[key] = ""
-            }
-        }
-        let overrides = ext.dir.appendingPathComponent("preferences.json")
-        if let data = try? Data(contentsOf: overrides), let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            values.merge(dict) { _, new in new }
-        }
-        let missing = required.filter { values[$0.0] == nil || (values[$0.0] as? String)?.isEmpty == true }.map(\.1)
+        let declared = declaredPreferences(ext, command)
+        for p in declared { if let v = p.initialValue { values[p.name] = v } }
+        values.merge(storedPreferences(ext)) { _, new in new }
+        let missing = declared.filter { $0.required && !$0.hasValue(values[$0.name]) }.map(\.title)
         return (values, missing)
+    }
+}
+
+/// One manifest preference (Raycast's `preferences` array, extension or command level).
+struct ExtPreference {
+    let name: String
+    let title: String
+    let description: String
+    let type: String // textfield | password | checkbox | dropdown | appPicker | file | directory
+    let required: Bool
+    let defaultValue: Any?
+    let placeholder: String?
+    let label: String? // a checkbox's text
+    let options: [(title: String, value: String)]
+    let command: String? // nil: shared by the whole extension
+
+    init?(_ json: [String: Any], command: String?) {
+        guard let name = json["name"] as? String else { return nil }
+        self.name = name
+        title = json["title"] as? String ?? json["label"] as? String ?? name
+        description = json["description"] as? String ?? ""
+        type = json["type"] as? String ?? "textfield"
+        required = json["required"] as? Bool ?? false
+        defaultValue = json["default"] ?? json["defaultValue"]
+        placeholder = json["placeholder"] as? String
+        label = json["label"] as? String
+        options = (json["data"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let v = d["value"] as? String ?? (d["value"] as? NSNumber)?.stringValue else { return nil }
+            return (d["title"] as? String ?? v, v)
+        }
+        self.command = command
+    }
+
+    /// The value before the user sets one: the manifest default, false for checkboxes, the first
+    /// option for dropdowns, "" for optional text (required text stays missing).
+    var initialValue: Any? {
+        if let d = defaultValue { return d }
+        switch type {
+        case "checkbox": return false
+        case "dropdown": return options.first?.value ?? (required ? nil : "")
+        default: return required ? nil : ""
+        }
+    }
+
+    func hasValue(_ v: Any?) -> Bool {
+        guard let v, !(v is NSNull) else { return false }
+        if let s = v as? String { return !s.isEmpty }
+        return true
     }
 }

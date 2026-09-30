@@ -59,6 +59,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let field = NSTextField()
     private let modeChip = NSTextField(labelWithString: "")
     private let results = ResultsView()
+    private let grid = ExtGridView() // extension Grid views; mirrors results.selected
     private let detail = DetailView()
     private let actionPanel = ActionPanelView()
     private let footer = FooterView()
@@ -117,6 +118,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let rates { index.setRates(base: "EUR", date: rates.date, rates: rates.rates) }
         // Ranking history survives rebuilds and relaunches.
         index.frecency = (try? String(contentsOf: frecencyFile, encoding: .utf8)) ?? ""
+        index.setAliases(s.aliases)
         root = index
         if emojiAll.isEmpty {
             loaded["emoji"] = Providers.emoji(into: emojiIndex)
@@ -140,6 +142,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     var indexSummary: [String: Int] { loaded }
+    /// Everything that can get an alias or hotkey (Settings → Commands).
+    var commandCatalog: [Hit] { root.catalog }
+
+    func applyAliases() { root.setAliases(Settings.shared.data.aliases) }
+
+    /// Runs a command straight from its own hotkey: apps, system/window commands, snippets and URLs
+    /// run without showing the palette; modes and extensions open it.
+    func runFromHotkey(_ action: String) {
+        guard let hit = root.catalog.first(where: { $0.action == action }) ?? extensionHit(action) else { return }
+        if let target = Mode.forCommand(action) { show(mode: target); return }
+        if action.hasPrefix("ext:") { show(mode: .root); open(hit); return }
+        if hit.kind == .snippet, let s = snippet(for: hit) { paste(s.expanded()); return }
+        open(hit)
+    }
+
+    private func extensionHit(_ action: String) -> Hit? {
+        action.hasPrefix("ext:") ? Hit(kind: .command, title: action, subtitle: "", action: action) : nil
+    }
     var rootIndex: CoreIndex { root }
     var emojiIndexForTests: CoreIndex { emojiIndex }
     var logoIndexForTests: CoreIndex { logoIndex }
@@ -170,6 +190,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.animationBehavior = .none
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
+        panel.onInput = { [unowned self] event in InputLatency.shared.record(event, in: self.panel.contentView ?? self.results) }
 
         let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         blur.material = .popover
@@ -206,6 +227,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
         for v in [modeChip, field, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
         content.addSubview(results)
+        content.addSubview(grid)
+        grid.onSelect = { [unowned self] in self.results.selected = $0 }
+        grid.onActivate = { [unowned self] in self.runAction(0) }
         content.addSubview(detail)
         layoutContent()
     }
@@ -218,7 +242,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
-        results.isHidden = mode == .ai || extDetail
+        let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
+        grid.frame = results.frame
+        grid.isHidden = !extGrid
+        results.isHidden = mode == .ai || extDetail || extGrid
         if mode == .ai || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
@@ -345,7 +372,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 return Row(title: hit.title, subtitle: "", icon: Icons.logo(slug: slug, hex: logoMeta[slug]?.hex ?? "888888"))
             }
         }
-        results.selected = 0
+        results.selected = mode == .extensionCommand ? extensionView?.takePreferredSelection() ?? 0 : 0
         selectionChanged()
         updateFooter()
     }
@@ -515,10 +542,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     var runningExtension: ExtensionView? { extensionView }
 
     /// Opens "ext:<extension>/<command>": view commands take over the palette, no-view commands run headless.
-    func openExtension(_ action: String) {
+    /// `configure`: show the command's preferences form instead of running it (⌘K → Configure Extension).
+    func openExtension(_ action: String, configure: Bool = false, launch: ExtLaunchOptions = ExtLaunchOptions()) {
         guard let (ext, command) = ExtensionRegistry.find(action) else { HUD.show("That extension isn't installed any more"); return }
         let host = ExtensionHost(extension: ext, command: command)
-        if !command.isView {
+        host.launchOptions = launch
+        host.onLaunchCommand = { [weak self] action, options in self?.openExtension(action, launch: options) }
+        // No-view commands run headless, unless they need preferences filled in first.
+        if !command.isView && !configure && ExtensionRegistry.preferences(ext, command).missing.isEmpty
+            && ExtensionRegistry.missingArguments(command, launch.arguments).isEmpty {
             hide()
             host.onFailure = { HUD.show($0) }
             host.start()
@@ -535,10 +567,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if style == "Dynamic", let self, self.panel.isVisible { self.footer.left = text } else { HUD.show(text) }
         }
         view.onChange = { [weak self, weak view] reset in if let view, self?.extensionView === view { self?.extensionDidChange(reset: reset) } }
-        ExtIcons.onLoaded = { [weak self] in self?.results.needsDisplay = true }
+        ExtIcons.onLoaded = { [weak self] in self?.results.needsDisplay = true; self?.grid.needsDisplay = true }
+        view.searchField = field
         extensionView = view
         enter(.extensionCommand)
-        host.start()
+        if configure { view.showPreferences(after: command.isView ? .launch : .close) } else { view.start() } // asks for missing arguments first
     }
 
     private var noViewHosts: [ExtensionHost] = []
@@ -561,22 +594,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let rows = ext.rows()
         if reset {
             results.rows = rows
-            results.selected = 0
+            results.selected = ext.takePreferredSelection() ?? 0
         } else {
             results.setRows(rows, keepingSelection: results.selected)
         }
         selectionChanged()
-    }
-
-    private static func markdown(_ text: String) -> NSAttributedString {
-        let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
-            ?? NSMutableAttributedString(string: text)
-        let body = NSFont.systemFont(ofSize: 13)
-        md.addAttribute(.foregroundColor, value: NSColor.labelColor, range: NSRange(location: 0, length: md.length))
-        md.enumerateAttribute(.font, in: NSRange(location: 0, length: md.length)) { value, range, _ in
-            if value == nil { md.addAttribute(.font, value: body, range: range) }
-        }
-        return md
     }
 
     // MARK: Files mode
@@ -625,8 +647,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func clipIcon(_ c: ClipItem) -> NSImage? {
         switch c.kind {
-        case .text: return Icons.symbol("doc.plaintext")
-        case .link: return Icons.symbol("link")
+        case .text: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("doc.plaintext")
+        case .link: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("link")
         case .file: return Icons.file(String(c.text.split(separator: "\n").first ?? ""))
         case .color:
             let color = NSColor(hex: c.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .gray
@@ -687,10 +709,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                                                               ("Placeholders", "{date} {time} {datetime} {clipboard} {uuid}")])
         } else if mode == .extensionCommand, let ext = extensionView {
             ext.selectionChanged(to: results.selected)
-            if ext.isDetailView {
-                detail.showAttributed(Self.markdown(ext.current?.markdown ?? ""), scrollToEnd: false)
-            } else if ext.showsSideDetail {
-                detail.showAttributed(Self.markdown(ext.detailMarkdown(at: results.selected) ?? ""), scrollToEnd: false)
+            if !grid.isHidden { grid.sync(ext, selected: results.selected) }
+            if ext.isDetailView || ext.showsSideDetail {
+                detail.showAttributed(ext.detailAttributed(at: results.selected, width: detail.bounds.width - 32), scrollToEnd: false)
             }
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
@@ -783,6 +804,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Edit Snippets…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettings() },
             ]
         case .command, .window, .clipboard, .system:
+            if hit.action.hasPrefix("ext:") {
+                return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) },
+                        PaletteAction(title: "Configure Extension", shortcut: "⌘↵") { [unowned self] in self.openExtension(hit.action, configure: true) }]
+            }
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
     }
@@ -994,6 +1019,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         }
 
+        // Extension grids: arrows move in two dimensions.
+        if mode == .extensionCommand, flags.isEmpty, !grid.isHidden, let next = grid.neighbor(of: results.selected, keyCode: key) {
+            results.selected = next
+            return true
+        }
+
         switch key {
         case kVK_Escape:
             if !query.isEmpty { field.stringValue = ""; refresh() } else if mode == .extensionCommand, extensionView?.canPop == true { extensionView?.popView() } else if mode != .root { enter(.root) } else { hide() }
@@ -1043,7 +1074,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         }
         if flags == .command {
-            let editor = field.currentEditor()
+            let editor = (panel.firstResponder as? NSText) ?? field.currentEditor() // also a password field laid over it
             switch chars {
             case "k": openActions(); return true
             case "a": editor?.selectAll(nil); return true

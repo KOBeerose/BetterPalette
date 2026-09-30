@@ -26,9 +26,17 @@ enum ExtensionSandbox {
         return Set(caps)
     }
 
+    /// The kernel's real path. Not URL.resolvingSymlinksInPath: that strips "/private" (/private/var → /var),
+    /// and the sandbox matches real paths, so temp-dir and /tmp rules silently wouldn't apply.
+    static func realPath(_ url: URL) -> String {
+        guard let resolved = realpath(url.path, nil) else { return url.path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     static func profile(node: URL, manager: URL, extensionDir: URL, writable: [URL], capabilities: Set<String>) -> String {
         func quote(_ url: URL) -> String {
-            "\"" + url.resolvingSymlinksInPath().path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+            "\"" + realPath(url).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
         var rules = [
@@ -57,7 +65,7 @@ enum ExtensionSandbox {
             rules.append("(allow file-read* (subpath \(quote(URL(fileURLWithPath: NSHomeDirectory())))))")
             // Even then, never BetterPalette's own private data (clipboard DB, secrets, history).
             let own = ExtensionRegistry.supportRoot
-            rules.append("(deny file-read* (regex #\"^\(NSRegularExpression.escapedPattern(for: own.resolvingSymlinksInPath().path))/(clipboard\\.sqlite.*|secrets\\.json|frecency\\.tsv|recents\\.json|settings\\.json)$\"))")
+            rules.append("(deny file-read* (regex #\"^\(NSRegularExpression.escapedPattern(for: realPath(own)))/(clipboard\\.sqlite.*|secrets\\.json|frecency\\.tsv|recents\\.json|settings\\.json)$\"))")
         }
         if capabilities.contains("child_process") || capabilities.contains("applescript") {
             rules.append("(allow process-exec*)")
