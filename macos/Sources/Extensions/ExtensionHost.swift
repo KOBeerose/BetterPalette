@@ -1,6 +1,7 @@
 // Runs one Raycast extension command: spawns the pinned Node with Vicinae's unmodified
 // extension-manager.js (vendor/vicinae-runtime), speaks its stdio protocol, and implements the
-// host side of the extension API (storage, clipboard, open, toasts, navigation).
+// host side of the extension API (storage, clipboard, open, toasts, navigation, getApplications,
+// getFrontmostApplication via WindowManagement/getActiveWindow, launchCommand, openExtensionPreferences).
 //
 // Wire format (.examples/vicinae/src/typescript/extension-manager/src/index.ts:287-326):
 //   4-byte big-endian length + UTF-8 JSON-RPC 2.0, both directions.

@@ -234,6 +234,49 @@ final class ClipboardHistory {
         onChange()
     }
 
+    /// Imports one item from another clipboard manager, keeping its date, source app and pin.
+    /// Returns false for duplicates (same content already stored).
+    @discardableResult
+    func importItem(_ item: SQLiteRead.MaccyItem) -> Bool {
+        var kind: ClipItem.Kind, text: String, width = 0, height = 0
+        if let t = item.text, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            kind = Self.classify(t); text = t
+        } else if let png = item.png, let rep = NSBitmapImageRep(data: png) {
+            kind = .image; text = "Image \(rep.pixelsWide)×\(rep.pixelsHigh)"; width = rep.pixelsWide; height = rep.pixelsHigh
+        } else { return false }
+        let image = kind == .image ? item.png : nil
+        let appName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.app).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? ""
+        let sql = """
+            INSERT OR IGNORE INTO items(kind, text, image, sealed, sealed_image, app_name, app_bundle, created, hash, width, height, sealed_preview, pinned)
+            VALUES(?, '', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, 1, kind.rawValue)
+        bindBlob(stmt, 2, seal(Data(text.utf8)))
+        bindBlob(stmt, 3, image.flatMap(seal))
+        bind(stmt, 4, appName)
+        bind(stmt, 5, item.app)
+        sqlite3_bind_double(stmt, 6, item.date.timeIntervalSince1970)
+        bind(stmt, 7, hash(kind: kind, text: text, image: image))
+        sqlite3_bind_int64(stmt, 8, Int64(width))
+        sqlite3_bind_int64(stmt, 9, Int64(height))
+        bindBlob(stmt, 10, text.count > Self.previewLimit ? seal(Data(text.prefix(Self.previewLimit).utf8)) : nil)
+        sqlite3_bind_int(stmt, 11, item.pinned ? 1 : 0)
+        guard sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) > 0 else { return false }
+        importsPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.importsPending else { return }
+            self.importsPending = false
+            self.loadCache()
+            self.onChange()
+        }
+        return true
+    }
+
+    private var importsPending = false
+
     /// Newest first, pinned on top. `query` matches text case-insensitively.
     func items(query: String = "", kind: ClipItem.Kind? = nil, limit: Int = 300) -> [ClipItem] {
         var out = cache.lazy.filter { kind == nil || $0.kind == kind }

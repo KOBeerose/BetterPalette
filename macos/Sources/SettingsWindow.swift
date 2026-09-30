@@ -6,7 +6,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, commands, extensions, clipboard, snippets, quicklinks, keywords, ai, privacy, about
+    case general, commands, extensions, clipboard, snippets, quicklinks, keywords, ai, importing, privacy, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -18,6 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .quicklinks: "Quicklinks"
         case .keywords: "Keywords"
         case .ai: "AI"
+        case .importing: "Import"
         case .privacy: "Privacy"
         case .about: "About"
         }
@@ -32,6 +33,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .quicklinks: "link"
         case .keywords: "character.cursor.ibeam"
         case .ai: "sparkles"
+        case .importing: "square.and.arrow.down"
         case .privacy: "hand.raised"
         case .about: "info.circle"
         }
@@ -69,6 +71,7 @@ struct SettingsView: View {
         case .quicklinks: QuicklinksPage()
         case .keywords: KeywordsPage()
         case .ai: AIPage()
+        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { Hint("Import from apps found on this Mac. Read-only: nothing changes in them. Duplicates are skipped."); ImportList() }.padding(20) }
         case .privacy: PrivacyPage(permissions: permissions())
         case .about: AboutPage(summary: summary(), permissions: permissions())
         }

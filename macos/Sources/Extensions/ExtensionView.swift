@@ -365,8 +365,8 @@ final class ExtensionView {
     var isDetailView: Bool { !overlayActive && current?.kind == "detail" }
     var showsSideDetail: Bool { !overlayActive && current?.kind == "list" && current?.isShowingDetail == true }
     var isGrid: Bool { current?.kind == "grid" }
-    /// Draw tiles instead of rows: a grid view with items and nothing laid over it.
-    var showsGrid: Bool { isGrid && !overlayActive && failure == nil && !visible.isEmpty }
+    /// Draw tiles instead of rows: a grid view with nothing laid over it (an empty grid draws its message).
+    var showsGrid: Bool { isGrid && !overlayActive && failure == nil }
 
     private var localFiltering: Bool { current?.filtering ?? (current?.onSearchTextChange == nil) }
 
@@ -576,7 +576,7 @@ final class ExtensionView {
 
     /// The list's onSelectionChange and pagination; called when the palette's selection moves.
     func selectionChanged(to index: Int) {
-        if activeForm != nil, editing == nil, picker == nil { selectedIndex = index }
+        if activeForm != nil, editing == nil, picker == nil, actionMenu == nil { selectedIndex = index }
         guard !overlayActive, let screen = current else { return }
         if let item = item(at: index), item.id != lastSelectionID {
             lastSelectionID = item.id

@@ -42,7 +42,6 @@ struct OnboardingView: View {
     @ObservedObject var settings = Settings.shared
     @State var step = 0
     @State private var celebrated = false
-    @State private var imported: String?
     let close: () -> Void
     private let steps = 7
 
@@ -169,9 +168,8 @@ struct OnboardingView: View {
 
     private var importStep: some View {
         VStack(spacing: 18) {
-            title("Coming from Raycast?", "Bring your quicklinks and snippets along.")
-            ImportCard(result: $imported)
-            Text("Clipboard history stays behind: Raycast keeps it encrypted in its own database.").font(.callout).foregroundStyle(.secondary)
+            title("Bring your stuff", "Found on this Mac. Nothing is changed in the other apps.")
+            ScrollView { ImportList().frame(maxWidth: 540) }.frame(maxHeight: 290)
         }
     }
 
@@ -239,58 +237,6 @@ private struct TipCard: View {
     }
 }
 
-/// A Raycast export card: icon, what the file holds, and one Import button.
-private struct ImportCard: View {
-    @Binding var result: String?
-    @State private var path = FileManager.default.fileExists(atPath: RaycastImport.defaultPath) ? RaycastImport.defaultPath : nil
-    @State private var icon: NSImage? = RaycastImport.icon()
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 14) {
-                Group {
-                    if let icon { Image(nsImage: icon).resizable() } else { Image(systemName: "shippingbox.fill").resizable().scaledToFit().foregroundStyle(.red).padding(8) }
-                }
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 11))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Raycast").font(.headline)
-                    if let path {
-                        Text((path as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Text(RaycastImport.describe(path: path)).font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("No export found on your Desktop").font(.callout).foregroundStyle(.secondary)
-                        Text("Raycast → Settings → Advanced → Export, then choose the file").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if let result {
-                    Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout.weight(.medium))
-                } else if let path {
-                    Button("Import") { result = RaycastImport.run(path: path) }.buttonStyle(.borderedProminent).controlSize(.large)
-                } else {
-                    Button("Choose File…", action: choose).controlSize(.large)
-                }
-            }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.09)))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(result == nil ? Color.secondary.opacity(0.15) : Color.green.opacity(0.5)))
-            if path != nil && result == nil {
-                Button("Use a different file…", action: choose).buttonStyle(.link).font(.callout)
-            }
-        }
-        .frame(maxWidth: 520)
-        .onAppear { if icon == nil { RaycastImport.fetchIcon { icon = $0 } } }
-    }
-
-    private func choose() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
-        if panel.runModal() == .OK, let url = panel.url { path = url.path; result = nil }
-    }
-}
-
 enum RaycastImport {
     static let defaultPath = NSHomeDirectory() + "/Desktop/raycast_export.json"
 
@@ -324,7 +270,7 @@ enum RaycastImport {
         for q in json["quicklinks"] as? [[String: Any]] ?? [] {
             guard let name = q["name"] as? String, var url = q["link"] as? String ?? q["url"] as? String else { continue }
             url = url.replacingOccurrences(of: "{Query}", with: "{argument}").replacingOccurrences(of: "{query}", with: "{argument}")
-            guard !Settings.shared.data.quicklinks.contains(where: { $0.url == url }) else { continue }
+            guard !Importers.hasQuicklink(url) else { continue }
             let keyword = name.lowercased().split(separator: " ").last.map(String.init) ?? ""
             Settings.shared.data.quicklinks.append(Quicklink(name: name, url: url, keyword: keyword))
             links += 1

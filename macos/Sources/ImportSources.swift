@@ -1,0 +1,311 @@
+// Import from whatever is installed: Raycast (export file), Wox (web searches), Alfred (custom
+// searches, snippets), Maccy (clipboard history) and macOS Text Replacements. Each source detects
+// itself and describes what it would bring before anything is imported. Read-only on the source.
+
+import AppKit
+import SQLite3
+import SwiftUI
+
+struct ImportSource: Identifiable {
+    let id: String
+    let name: String
+    let icon: () -> NSImage?
+    let detect: () -> String?          // nil: not on this Mac; else "2 web searches · …"
+    let run: () -> String               // result line for the card
+    var needsFile = false               // Raycast: pick the export file
+}
+
+enum Importers {
+    /// "https://www.google.com/search?q=" and "google.com/search?q=" are the same search.
+    static func sameSearch(_ a: String, _ b: String) -> Bool { normalize(a) == normalize(b) }
+    private static func normalize(_ url: String) -> String {
+        var u = url.lowercased()
+        for p in ["https://", "http://", "www."] where u.hasPrefix(p) { u.removeFirst(p.count) }
+        if u.hasPrefix("www.") { u.removeFirst(4) }
+        return u
+    }
+    static func hasQuicklink(_ url: String) -> Bool { Settings.shared.data.quicklinks.contains { sameSearch($0.url, url) } }
+
+    static var all: [ImportSource] { [raycast, wox, alfred, maccy, textReplacements] }
+
+    static func appIcon(_ bundleIDs: [String], paths: [String] = []) -> NSImage? {
+        for id in bundleIDs { if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return NSWorkspace.shared.icon(forFile: url.path) } }
+        for p in paths where FileManager.default.fileExists(atPath: p) { return NSWorkspace.shared.icon(forFile: p) }
+        return nil
+    }
+
+    // MARK: Raycast
+
+    static var raycastPath = RaycastImport.defaultPath
+    static let raycast = ImportSource(
+        id: "raycast", name: "Raycast", icon: { appIcon(["com.raycast.macos"]) },
+        detect: { FileManager.default.fileExists(atPath: raycastPath) ? RaycastImport.describe(path: raycastPath) : nil },
+        run: { RaycastImport.run(path: raycastPath) }, needsFile: true)
+
+    // MARK: Wox (web searches → quicklinks)
+
+    static let woxDB = NSHomeDirectory() + "/.wox/wox-user/wox.db"
+    static let wox = ImportSource(
+        id: "wox", name: "Wox", icon: { appIcon(["com.github.wox.dev", "com.wox.launcher"], paths: [NSHomeDirectory() + "/Applications/Wox.app", "/Applications/Wox.app"]) },
+        detect: {
+            let searches = woxSearches()
+            return searches.isEmpty ? nil : "\(searches.count) web search\(searches.count == 1 ? "" : "es") → quicklinks"
+        },
+        run: {
+            var added = 0
+            for q in woxSearches() where !hasQuicklink(q.url) {
+                Settings.shared.data.quicklinks.append(q)
+                added += 1
+            }
+            return "Imported \(added) quicklink\(added == 1 ? "" : "s")"
+        })
+
+    static func woxSearches() -> [Quicklink] {
+        guard let json = SQLiteRead.strings(woxDB, "SELECT value FROM plugin_settings WHERE key = 'webSearches'").first,
+              let list = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]] else { return [] }
+        return list.compactMap { w in
+            guard (w["Enabled"] as? Bool) ?? true, let url = (w["Urls"] as? [String])?.first, let keyword = w["Keyword"] as? String else { return nil }
+            let normalized = url.replacingOccurrences(of: "{wox:parameter?name=query}", with: "{argument}").replacingOccurrences(of: "{query}", with: "{argument}")
+            var title = (w["Title"] as? String ?? keyword)
+            if let r = title.range(of: " for {") { title = String(title[..<r.lowerBound]) }
+            return Quicklink(name: title, url: normalized, keyword: keyword)
+        }
+    }
+
+    // MARK: Alfred (custom web searches → quicklinks, snippets)
+
+    static var alfredPrefs: String? {
+        let base = NSHomeDirectory() + "/Library/Application Support/Alfred"
+        // Synced preferences live wherever prefs.json points; default is inside Application Support.
+        if let data = FileManager.default.contents(atPath: base + "/prefs.json"),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let current = (json["current"] as? String) {
+            return (current as NSString).expandingTildeInPath
+        }
+        let local = base + "/Alfred.alfredpreferences"
+        return FileManager.default.fileExists(atPath: local) ? local : nil
+    }
+
+    static let alfred = ImportSource(
+        id: "alfred", name: "Alfred", icon: { appIcon(["com.runningwithcrayons.Alfred"]) },
+        detect: {
+            guard alfredPrefs != nil else { return nil }
+            let (links, snippets) = (alfredSearches().count, alfredSnippets().count)
+            return links + snippets == 0 ? nil : "\(links) custom search\(links == 1 ? "" : "es") · \(snippets) snippet\(snippets == 1 ? "" : "s")"
+        },
+        run: {
+            var links = 0, snips = 0
+            for q in alfredSearches() where !hasQuicklink(q.url) { Settings.shared.data.quicklinks.append(q); links += 1 }
+            for s in alfredSnippets() where !SnippetStore.shared.snippets.contains(where: { $0.text == s.text }) { SnippetStore.shared.snippets.append(s); snips += 1 }
+            return "Imported \(links) quicklinks and \(snips) snippets"
+        })
+
+    static func alfredSearches() -> [Quicklink] {
+        guard let prefs = alfredPrefs,
+              let dict = NSDictionary(contentsOfFile: prefs + "/preferences/features/websearch/prefs.plist") as? [String: Any],
+              let custom = dict["customSites"] as? [String: [String: Any]] else { return [] }
+        return custom.values.compactMap { site in
+            guard (site["enabled"] as? Bool) ?? true, let url = site["url"] as? String, let keyword = site["keyword"] as? String else { return nil }
+            let name = (site["text"] as? String ?? keyword).replacingOccurrences(of: " '{query}'", with: "").replacingOccurrences(of: " {query}", with: "")
+            return Quicklink(name: name, url: url.replacingOccurrences(of: "{query}", with: "{argument}"), keyword: keyword)
+        }
+    }
+
+    static func alfredSnippets() -> [Snippet] {
+        guard let prefs = alfredPrefs, let e = FileManager.default.enumerator(atPath: prefs + "/snippets") else { return [] }
+        var out: [Snippet] = []
+        for case let file as String in e where file.hasSuffix(".json") {
+            guard let data = FileManager.default.contents(atPath: prefs + "/snippets/" + file),
+                  let s = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["alfredsnippet"] as? [String: Any],
+                  let text = s["snippet"] as? String else { continue }
+            out.append(Snippet(name: s["name"] as? String ?? String(text.prefix(30)), keyword: s["keyword"] as? String ?? "", text: text))
+        }
+        return out
+    }
+
+    // MARK: Maccy (clipboard history)
+
+    static let maccyDB = ProcessInfo.processInfo.environment["BP_MACCY_DB"] ?? NSHomeDirectory() + "/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/Storage.sqlite"
+    static let maccy = ImportSource(
+        id: "maccy", name: "Maccy", icon: { appIcon(["org.p0deje.Maccy"]) },
+        detect: {
+            guard FileManager.default.fileExists(atPath: maccyDB) else { return nil }
+            return "Clipboard history (encrypted on import) · text and images"
+        },
+        run: {
+            let items = SQLiteRead.maccyItems(maccyDB)
+            guard !items.isEmpty else { return "Nothing to import (or macOS blocked access to Maccy's data)" }
+            var added = 0
+            for item in items.reversed() { if ClipboardHistory.shared.importItem(item) { added += 1 } }
+            return "Imported \(added) clipboard item\(added == 1 ? "" : "s")"
+        })
+
+    // MARK: macOS Text Replacements (→ snippets)
+
+    static let textReplacementsDB = NSHomeDirectory() + "/Library/KeyboardServices/TextReplacements.db"
+    static let textReplacements = ImportSource(
+        id: "textreplacements", name: "macOS Text Replacements", icon: { appIcon(["com.apple.systempreferences"]) },
+        detect: {
+            let n = textReplacementEntries().count
+            return n == 0 ? nil : "\(n) replacement\(n == 1 ? "" : "s") → searchable snippets (macOS keeps expanding them)"
+        },
+        run: {
+            var added = 0
+            for (shortcut, phrase) in textReplacementEntries() where !SnippetStore.shared.snippets.contains(where: { $0.text == phrase }) {
+                // No trigger keyword: macOS already expands these; ours would expand them twice.
+                SnippetStore.shared.snippets.append(Snippet(name: "\(shortcut) → \(phrase.prefix(40))", keyword: "", text: phrase))
+                added += 1
+            }
+            return "Imported \(added) snippet\(added == 1 ? "" : "s")"
+        })
+
+    static func textReplacementEntries() -> [(String, String)] {
+        SQLiteRead.pairs(textReplacementsDB, "SELECT ZSHORTCUT, ZPHRASE FROM ZTEXTREPLACEMENTENTRY WHERE ZWASDELETED = 0 AND ZPHRASE IS NOT NULL")
+    }
+}
+
+/// Read-only SQLite helpers for other apps' databases (opened with mode=ro, never written).
+enum SQLiteRead {
+    private static func open(_ path: String) -> OpaquePointer? {
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            NSLog("BetterPalette import: can't open %@: %@", path, String(cString: sqlite3_errmsg(db)))
+            sqlite3_close(db)
+            return nil
+        }
+        return db
+    }
+
+    static func strings(_ path: String, _ sql: String) -> [String] {
+        guard let db = open(path) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var out: [String] = []
+        while sqlite3_step(stmt) == SQLITE_ROW { if let t = sqlite3_column_text(stmt, 0) { out.append(String(cString: t)) } }
+        return out
+    }
+
+    static func pairs(_ path: String, _ sql: String) -> [(String, String)] {
+        guard let db = open(path) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var out: [(String, String)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let a = sqlite3_column_text(stmt, 0), let b = sqlite3_column_text(stmt, 1) else { continue }
+            out.append((String(cString: a), String(cString: b)))
+        }
+        return out
+    }
+
+    struct MaccyItem { let text: String?; let png: Data?; let app: String; let date: Date; let pinned: Bool }
+
+    /// Maccy's Core Data store: one ZHISTORYITEM per copy, its representations in ZHISTORYITEMCONTENT.
+    static func maccyItems(_ path: String) -> [MaccyItem] {
+        guard let db = open(path) else { return [] }
+        defer { sqlite3_close(db) }
+        let sql = """
+            SELECT i.Z_PK, i.ZLASTCOPIEDAT, IFNULL(i.ZAPPLICATION, ''), IFNULL(i.ZPIN, ''), c.ZTYPE, c.ZVALUE
+            FROM ZHISTORYITEM i JOIN ZHISTORYITEMCONTENT c ON c.ZITEM = i.Z_PK
+            WHERE c.ZTYPE IN ('public.utf8-plain-text', 'public.png', 'public.tiff') ORDER BY i.ZLASTCOPIEDAT DESC
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            NSLog("BetterPalette import: Maccy query failed: %@", String(cString: sqlite3_errmsg(db)))
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+        var byItem: [Int64: (text: String?, png: Data?, app: String, date: Date, pinned: Bool)] = [:]
+        var order: [Int64] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let pk = sqlite3_column_int64(stmt, 0)
+            // Core Data dates are seconds since 2001-01-01.
+            let date = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 1))
+            let app = String(cString: sqlite3_column_text(stmt, 2))
+            let pinned = !(String(cString: sqlite3_column_text(stmt, 3))).isEmpty
+            let type = String(cString: sqlite3_column_text(stmt, 4))
+            guard let blob = sqlite3_column_blob(stmt, 5) else { continue }
+            let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 5)))
+            if byItem[pk] == nil { byItem[pk] = (nil, nil, app, date, pinned); order.append(pk) }
+            if type == "public.utf8-plain-text" { byItem[pk]?.text = String(data: data, encoding: .utf8) }
+            else if byItem[pk]?.png == nil, let rep = NSBitmapImageRep(data: data) { byItem[pk]?.png = rep.representation(using: .png, properties: [:]) }
+        }
+        return order.compactMap { pk in byItem[pk].map { MaccyItem(text: $0.text, png: $0.png, app: $0.app, date: $0.date, pinned: $0.pinned) } }
+    }
+}
+
+// MARK: - UI
+
+/// Cards for every import source found on this Mac (onboarding and Settings → Import).
+struct ImportList: View {
+    @State private var results: [String: String] = [:]
+    @State private var refresh = 0
+
+    var body: some View {
+        let found = Importers.all.compactMap { s -> (ImportSource, String?)? in
+            let d = s.detect()
+            return d != nil || s.needsFile ? (s, d) : nil
+        }
+        VStack(spacing: 10) {
+            ForEach(found, id: \.0.id) { source, detail in
+                ImportSourceCard(source: source, detail: detail, result: results[source.id],
+                                 onImport: { results[source.id] = source.run() },
+                                 onChooseFile: source.needsFile ? { chooseRaycastFile() } : nil)
+            }
+            if found.count <= 1 {
+                Text("No Wox, Alfred, Maccy or text replacements found on this Mac.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .id(refresh)
+    }
+
+    private func chooseRaycastFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
+        if panel.runModal() == .OK, let url = panel.url {
+            Importers.raycastPath = url.path
+            results["raycast"] = nil
+            refresh += 1
+        }
+    }
+}
+
+private struct ImportSourceCard: View {
+    let source: ImportSource
+    let detail: String?
+    let result: String?
+    let onImport: () -> Void
+    let onChooseFile: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let icon = source.icon() { Image(nsImage: icon).resizable() }
+                else { Image(systemName: "square.and.arrow.down.on.square").resizable().scaledToFit().padding(9).foregroundStyle(.secondary) }
+            }
+            .frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(source.name).font(.headline)
+                Text(detail ?? "Export from Raycast → Settings → Advanced, then choose the file").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if source.needsFile, detail != nil {
+                    Text((Importers.raycastPath as NSString).abbreviatingWithTildeInPath).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            Spacer()
+            if let result {
+                Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout.weight(.medium)).lineLimit(2).frame(maxWidth: 190, alignment: .trailing)
+            } else {
+                if let onChooseFile { Button(detail == nil ? "Choose File…" : "Other File…", action: onChooseFile).buttonStyle(.borderless) }
+                if detail != nil { Button("Import", action: onImport).buttonStyle(.borderedProminent) }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(result == nil ? Color.secondary.opacity(0.14) : Color.green.opacity(0.5)))
+    }
+}

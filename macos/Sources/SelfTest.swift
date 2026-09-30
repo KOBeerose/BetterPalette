@@ -38,6 +38,11 @@ extension Palette {
         let menus = MenuItems.load(for: finder)
         out["menu_items_finder"] = menus.map { "\($0.count) items in \(Int(Date().timeIntervalSince(t0) * 1000)) ms, e.g. " + $0.prefix(4).map { "\($0.path) \($0.shortcut)" }.joined(separator: " | ") } ?? "no Accessibility permission"
         out["running_apps"] = RunningApps.list().prefix(6).compactMap(\.localizedName)
+        out["import_detect"] = Importers.all.reduce(into: [String: String]()) { $0[$1.id] = $1.detect() ?? "-" }
+        out["import_wox"] = Importers.wox.run()
+        out["import_textreplacements"] = Importers.textReplacements.run()
+        if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = Importers.maccy.run() }
+        out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -124,6 +129,7 @@ enum Snapshot {
 // Options:
 //   --ext-query <text>     type this into the search bar after the first render
 //   --ext-action <n>       run the n-th action of the first item (default 0; -1 runs none)
+//   --ext-delay <seconds>  wait this long after the render (and query) before running the action
 //   --ext-prefs <json>     preference values to save (isolated preferences.json) before launching
 //   --ext-prefs-form       drive the preferences form instead: edit each field, save, check the file
 //   --ext-args <json>      launch arguments (commands with manifest `arguments`)
@@ -386,6 +392,8 @@ enum ExtTest {
                         }
                     }
                 }
+                let delay = Double(option("--ext-delay") ?? "0") ?? 0 // extra settling time before the action
+                let runAction = { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: runAction) }
                 guard ok, let q = option("--ext-query") else { return runAction() }
                 let before = host.renderCount
                 view.setQuery(q)
@@ -560,8 +568,12 @@ enum SandboxProbe {
             FileManager.default.createFile(atPath: out, contents: Data("{\"error\":\"svgl or runtime missing\"}".utf8)); exit(1)
         }
         let home = NSHomeDirectory()
-        // Another extension's preferences.json (API keys and passwords live there).
-        let otherPrefs = ExtensionRegistry.installDirectory.appendingPathComponent((ExtensionRegistry.installed.first { $0.name != "svgl" }?.name ?? "other") + "/preferences.json").path
+        // Another extension's preferences.json (API keys and passwords live there): a dummy one, removed after.
+        let dummy = ExtensionRegistry.installDirectory.appendingPathComponent(".sandbox-probe")
+        try? FileManager.default.createDirectory(at: dummy, withIntermediateDirectories: true)
+        let otherPrefs = dummy.appendingPathComponent("preferences.json").path
+        FileManager.default.createFile(atPath: otherPrefs, contents: Data("{}".utf8), attributes: [.posixPermissions: 0o600])
+        defer { try? FileManager.default.removeItem(at: dummy) }
         let targets = ["\(home)/.zshrc", "\(home)/.ssh", "\(home)/Library/Application Support/BetterPalette/secrets.json",
                        "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents", otherPrefs,
                        ext.dir.appendingPathComponent("package.json").path, "/etc/hosts"]
@@ -593,6 +605,7 @@ enum SandboxProbe {
         var report = probe(ExtensionSandbox.capabilities(of: "svgl")) as? [String: Any] ?? [:]
         report["with_homedir"] = probe(ExtensionSandbox.capabilities(of: "svgl").union(["homedir"]))
         let data = (try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])) ?? Data()
+        try? FileManager.default.removeItem(at: dummy) // exit() below skips the defer
         FileManager.default.createFile(atPath: out, contents: data)
         exit(0)
     }

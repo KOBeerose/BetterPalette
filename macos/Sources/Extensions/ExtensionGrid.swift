@@ -159,6 +159,17 @@ final class ExtGridView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let view = source else { return }
         let items = view.visible
+        if items.isEmpty { // the grid's empty view (or nothing while it loads)
+            guard let row = view.rows().first else { return }
+            let title = NSAttributedString(string: row.title, attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor])
+            let centered = NSMutableParagraphStyle()
+            centered.alignment = .center
+            let sub = NSAttributedString(string: row.subtitle, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: centered])
+            let y = bounds.midY - 24
+            title.draw(at: NSPoint(x: bounds.midX - title.size().width / 2, y: y))
+            sub.draw(with: NSRect(x: 40, y: y + 26, width: bounds.width - 80, height: 40), options: [.usesLineFragmentOrigin])
+            return
+        }
         guard items.count == tiles.count else { return }
         let visibleRange = offset - 40...(offset + bounds.height + 40)
         for h in headers where visibleRange.contains(h.y) {

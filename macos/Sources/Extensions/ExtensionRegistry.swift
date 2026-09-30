@@ -5,7 +5,8 @@
 //   extensions/<name>/<command>.js   one esbuild bundle per command
 //   extensions/<name>/assets/        icons and other assets, if the extension has any
 //   extensions/<name>/storage.json   LocalStorage (written by ExtensionHost)
-//   extensions/<name>/preferences.json  optional overrides for preference values
+//   extensions/<name>/preferences.json  preference values set in the palette's preferences form
+//                                    (0600, passwords included; never the Keychain)
 //   extensions/extensions.lock.json  source commit + bundle sha256 per extension
 
 import AppKit
