@@ -43,6 +43,8 @@ pub struct Core {
     frecency: HashMap<String, (f64, f64)>,
     /// Learned abbreviations (Quicksilver-style): typed query → action → times chosen.
     learned: HashMap<String, HashMap<String, u32>>,
+    /// User-set aliases (Settings → Commands): exact alias → action, always ranked first.
+    aliases: HashMap<String, String>,
     converter: convert::Converter,
 }
 
@@ -124,6 +126,17 @@ impl Core {
         self.converter.set_default_currency(code);
     }
 
+    pub fn set_alias(&mut self, alias: &str, action: &str) {
+        let a = alias.trim().to_lowercase();
+        if !a.is_empty() {
+            self.aliases.insert(a, action.to_string());
+        }
+    }
+
+    pub fn clear_aliases(&mut self) {
+        self.aliases.clear();
+    }
+
     /// Remembers that `query` led to `action`: after two picks the same query ranks it first.
     pub fn record_choice(&mut self, query: &str, action: &str) {
         let key = learn_key(query);
@@ -132,6 +145,13 @@ impl Core {
         }
         *self.learned.entry(key).or_default().entry(action.to_string()).or_insert(0) += 1;
         self.record_launch(action);
+    }
+
+    fn alias_bonus(&self, query: &str, action: &str) -> i32 {
+        match self.aliases.get(&query.trim().to_lowercase()) {
+            Some(a) if a == action => 5000,
+            _ => 0,
+        }
     }
 
     fn learned_bonus(&self, query: &str, action: &str) -> i32 {
@@ -220,8 +240,9 @@ impl Core {
             }
             let title_score = matcher::score(&q, &item.title_m);
             let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
-            let Some(base) = title_score.max(keyword_score) else { continue };
-            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + self.learned_bonus(query, &item.action);
+            let aliased = self.alias_bonus(query, &item.action) > 0;
+            let Some(base) = title_score.max(keyword_score).or(aliased.then_some(0)) else { continue };
+            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + self.learned_bonus(query, &item.action) + self.alias_bonus(query, &item.action);
             ranked.push((score, index));
         }
         let keep = limit.min(ranked.len());
@@ -422,6 +443,21 @@ pub unsafe extern "C" fn lc_record_launch(core: *mut Core, action: *const c_char
     (*core).record_launch(str_arg(action));
 }
 
+/// Sets an alias: typing exactly `alias` ranks `action` first.
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_set_alias(core: *mut Core, alias: *const c_char, action: *const c_char) {
+    (*core).set_alias(str_arg(alias), str_arg(action));
+}
+
+/// # Safety
+/// `core` comes from `lc_new`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_clear_aliases(core: *mut Core) {
+    (*core).clear_aliases();
+}
+
 /// Records that the typed `query` led to `action` (learned abbreviations + frecency).
 /// # Safety
 /// As for `lc_add_item`.
@@ -594,6 +630,16 @@ mod tests {
             assert!((*core).query("100 gbp", 5).iter().all(|h| h.kind != KIND_CONVERT));
             drop(Box::from_raw(core));
         }
+    }
+
+    #[test]
+    fn aliases_win_even_without_a_fuzzy_match() {
+        let mut c = core();
+        c.set_alias("br", "/Applications/Safari.app");
+        assert_eq!(c.query("br", 5)[0].title, "Safari");
+        assert_eq!(c.query("BR ", 5)[0].title, "Safari");
+        c.clear_aliases();
+        assert!(c.query("br", 5).iter().all(|h| h.title != "Safari"));
     }
 
     #[test]
