@@ -269,6 +269,37 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 - Stop after M2. That is already a better Wox for your own use.
 - M3 is worth it only if you want specific Raycast extensions. Your Raycast usage data showed little or no use of the 4 extensions you had installed.
 
+### M1 progress (2026-09-30)
+
+**Done, in `core/` + `macos/` and installed to `~/Applications/BetterPalette.app`:**
+- **Shell:**
+  - Menu-bar icon and menu, Settings window, launch at login.
+  - Hotkeys: ⌃⌥Space, and ⌃⌥V for clipboard.
+  - ⌘A/C/X/V/Z in the field, and the ⌘K action panel.
+  - ↵ / ⌘↵ / ⇧↵ actions, ⌘1–9 to pick a result.
+- **Root search:**
+  - Apps, deduped by bundle ID.
+  - 51 System Settings panes.
+  - 13,296 bangs.
+  - Calculator, and currency (ECB, default CAD) and unit conversion (36 core tests).
+  - Direct URLs, quicklinks, world time, and a Spotlight file-search fallback.
+  - An empty-query glance: date, time, recents and commands.
+- **Modes:**
+  - Clipboard history: SQLite, owner-only file, skips concealed and password-manager content, pinning, type filters, preview pane, paste into the previous app.
+  - Emoji: 1,919 of them, with macOS's own names.
+  - SVG logos: 3,464 from simple-icons, as SVG, PNG or hex.
+  - Files.
+- **Other:** optional window commands (off), an app icon, and `--selftest` / `--snapshot` for headless checks.
+
+**Still open in M1:**
+- **Frecency isn't saved yet.** Recents are saved, but ranking history resets on relaunch.
+- **Clipboard encryption at rest.** For now the file is owner-only.
+- **A hotkey recorder.** Today only presets are offered.
+- **Config format:** it is JSON, where the plan said TOML.
+- **Core structure:** it's still one crate with a C ABI, not the planned crate split and uniffi.
+- **Favicons:** there aren't any yet, so no fetches happen at all.
+- **Snippets and AI** are M4.
+
 ## 7. Risks
 
 | Risk | Mitigation |
