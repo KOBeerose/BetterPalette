@@ -14,6 +14,8 @@ void lc_add_bang(Core *core, const char *triggers, const char *name, const char 
 void lc_finish_loading(Core *core);
 void lc_record_launch(Core *core, const char *action);
 // Launch history as "action\tcount\tlast\n" lines; free the export with lc_free_string.
+// Records that the typed query led to the action (learned abbreviations, e.g. "sf" → Safari).
+void lc_record_choice(Core *core, const char *query, const char *action);
 char *lc_export_frecency(const Core *core);
 void lc_import_frecency(Core *core, const char *text);
 char *lc_query(const Core *core, const char *query, uint32_t limit);

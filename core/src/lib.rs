@@ -41,6 +41,8 @@ pub struct Core {
     triggers: HashMap<String, usize>,
     sorted_triggers: Vec<(String, usize)>,
     frecency: HashMap<String, (f64, f64)>,
+    /// Learned abbreviations (Quicksilver-style): typed query → action → times chosen.
+    learned: HashMap<String, HashMap<String, u32>>,
     converter: convert::Converter,
 }
 
@@ -122,6 +124,24 @@ impl Core {
         self.converter.set_default_currency(code);
     }
 
+    /// Remembers that `query` led to `action`: after two picks the same query ranks it first.
+    pub fn record_choice(&mut self, query: &str, action: &str) {
+        let key = learn_key(query);
+        if key.is_empty() || key.contains(['\t', '\n']) || action.contains(['\t', '\n']) {
+            return;
+        }
+        *self.learned.entry(key).or_default().entry(action.to_string()).or_insert(0) += 1;
+        self.record_launch(action);
+    }
+
+    fn learned_bonus(&self, query: &str, action: &str) -> i32 {
+        let Some(choices) = self.learned.get(&learn_key(query)) else { return 0 };
+        let Some(&count) = choices.get(action) else { return 0 };
+        // Once taught (2+ picks, and the most-picked for this query), outrank every match tier.
+        let best = choices.values().copied().max().unwrap_or(0);
+        if count >= 2 && count == best { 1000 + count.min(50) as i32 } else { (count * 20).min(60) as i32 }
+    }
+
     /// Launch history as text, one `action\tcount\tlast` line per entry, for the shell to persist.
     /// Entries that have decayed to nothing are dropped.
     pub fn export_frecency(&self) -> String {
@@ -133,12 +153,26 @@ impl Core {
             }
             out.push_str(&format!("{action}\t{count}\t{last}\n"));
         }
+        for (query, choices) in &self.learned {
+            for (action, count) in choices {
+                out.push_str(&format!("q\t{query}\t{action}\t{count}\n"));
+            }
+        }
         out
     }
 
     /// Restores history written by `export_frecency`; malformed lines are skipped.
     pub fn import_frecency(&mut self, text: &str) {
         for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("q\t") {
+                let f: Vec<&str> = rest.split('\t').collect();
+                if let [query, action, count] = f[..] {
+                    if let Ok(count) = count.parse::<u32>() {
+                        self.learned.entry(query.to_string()).or_default().insert(action.to_string(), count);
+                    }
+                }
+                continue;
+            }
             let mut f = line.split('\t');
             let (Some(action), Some(count), Some(last)) = (f.next(), f.next(), f.next()) else { continue };
             let (Ok(count), Ok(last)) = (count.parse::<f64>(), last.parse::<f64>()) else { continue };
@@ -187,7 +221,7 @@ impl Core {
             let title_score = matcher::score(&q, &item.title_m);
             let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
             let Some(base) = title_score.max(keyword_score) else { continue };
-            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t);
+            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + self.learned_bonus(query, &item.action);
             ranked.push((score, index));
         }
         let keep = limit.min(ranked.len());
@@ -256,6 +290,10 @@ impl Core {
             .map(|(t, bang)| Hit { kind: KIND_BANG, title: bang.name.clone(), subtitle: format!("!{t}"), action: format!("bang:{t}"), score: i32::MAX - 3 })
             .collect()
     }
+}
+
+fn learn_key(query: &str) -> String {
+    query.trim().to_lowercase().chars().take(24).collect()
 }
 
 fn decayed(count: f64, last: f64, t: f64) -> f64 {
@@ -382,6 +420,14 @@ pub unsafe extern "C" fn lc_finish_loading(core: *mut Core) {
 #[no_mangle]
 pub unsafe extern "C" fn lc_record_launch(core: *mut Core, action: *const c_char) {
     (*core).record_launch(str_arg(action));
+}
+
+/// Records that the typed `query` led to `action` (learned abbreviations + frecency).
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_record_choice(core: *mut Core, query: *const c_char, action: *const c_char) {
+    (*core).record_choice(str_arg(query), str_arg(action));
 }
 
 /// Launch history for persistence. Free with `lc_free_string`.
@@ -548,6 +594,28 @@ mod tests {
             assert!((*core).query("100 gbp", 5).iter().all(|h| h.kind != KIND_CONVERT));
             drop(Box::from_raw(core));
         }
+    }
+
+    #[test]
+    fn learned_abbreviations() {
+        let mut c = core();
+        c.add_item(KIND_APP, "Firefox", "", "ff-app", "");
+        c.add_item(KIND_APP, "FaceTime", "", "facetime", "");
+        // Typing "f" alone: the tier rules decide.
+        c.record_choice("f", "facetime");
+        c.record_choice("f", "facetime");
+        assert_eq!(c.query("f", 5)[0].action, "facetime");
+        // "SF Symbols" wins "sf" on a prefix match; teaching "sf" → Safari overrides that after two picks.
+        c.add_item(KIND_APP, "SF Symbols", "", "sfsymbols", "");
+        assert_eq!(c.query("sf", 5)[0].title, "SF Symbols");
+        c.record_choice("sf", "/Applications/Safari.app");
+        assert_eq!(c.query("sf", 5)[0].title, "SF Symbols", "one pick is not enough");
+        c.record_choice("sf", "/Applications/Safari.app");
+        assert_eq!(c.query("sf", 5)[0].title, "Safari");
+        // …and survives export/import.
+        let mut d = core();
+        d.import_frecency(&c.export_frecency());
+        assert_eq!(d.query("sf", 5)[0].title, "Safari");
     }
 
     #[test]
