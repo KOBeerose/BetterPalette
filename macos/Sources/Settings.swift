@@ -75,6 +75,8 @@ struct SettingsData: Codable, Equatable {
         Quicklink(name: "Search DuckDuckGo", url: "https://duckduckgo.com/?q={argument}", keyword: "ddg"),
         Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
     ]
+    /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
+    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "svg"], "files": ["f", "find"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
 
@@ -97,6 +99,7 @@ struct SettingsData: Codable, Equatable {
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
+        keywords = (try c.decodeIfPresent([String: [String]].self, forKey: .keywords)).map { d.keywords.merging($0) { _, user in user } } ?? d.keywords
     }
 }
 

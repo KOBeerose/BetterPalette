@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func registerHotkeys() {
         let s = Settings.shared.data
-        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.toggle(mode: .root) }) {
+        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.primaryHotkey() }) {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }
         Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }

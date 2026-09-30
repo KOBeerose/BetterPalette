@@ -3,8 +3,23 @@
 import AppKit
 import Carbon.HIToolbox
 
-enum Mode: Equatable {
+enum Mode: Equatable, CaseIterable {
     case root, clipboard, emoji, logos, files
+
+    /// Settings key for keywords, and the root command that opens the mode.
+    var id: String {
+        switch self {
+        case .root: "root"
+        case .clipboard: "clipboard"
+        case .emoji: "emoji"
+        case .logos: "logos"
+        case .files: "files"
+        }
+    }
+
+    var command: String { "cmd:" + id }
+
+    static func forCommand(_ action: String) -> Mode? { allCases.first { $0 != .root && $0.command == action } }
 
     var placeholder: String {
         switch self {
@@ -47,6 +62,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoMeta: [String: Providers.Logo] = [:]
     private var logoAll: [Hit] = []
     private var hits: [Hit] = []
+    private var inlineClips: [Int64: ClipItem] = [:]
+    private var recentEmoji: [String] = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? ["👍", "❤️", "😂", "🙏", "✅"]
+    private var emojiNames: [String: String] = [:]
     private let fileSearch = FileSearch()
     private var fileDebounce: DispatchWorkItem?
     private var clips: [ClipItem] = []
@@ -89,6 +107,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             emojiIndex.finishLoading()
             let path = "/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/Resources/en.lproj/AppleName.strings"
             let names = (NSDictionary(contentsOfFile: path) as? [String: String]) ?? [:]
+            emojiNames = names
             emojiAll = names.sorted { $0.key.unicodeScalars.first!.value < $1.key.unicodeScalars.first!.value }
                 .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
         }
@@ -186,6 +205,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Show / hide
 
+    /// The main hotkey. Pressed again on an empty root search it opens Clipboard History,
+    /// so ⌘Space ⌘Space reaches the clipboard without moving a finger. Pressed again after that, it closes.
+    func primaryHotkey() {
+        if !panel.isVisible { show(mode: .root); return }
+        if mode == .root && query.isEmpty { enter(.clipboard); return }
+        hide()
+    }
+
     func toggle(mode requested: Mode = .root) {
         if panel.isVisible && mode == requested { hide() } else { show(mode: requested) }
     }
@@ -226,7 +253,29 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Query
 
-    func controlTextDidChange(_ obj: Notification) { refresh() }
+    func controlTextDidChange(_ obj: Notification) {
+        if mode == .root, let (target, rest) = keywordJump(query) {
+            enter(target)
+            field.stringValue = rest
+            field.currentEditor()?.moveToEndOfDocument(nil)
+            refresh()
+            return
+        }
+        refresh()
+    }
+
+    /// "cb cats" → (.clipboard, "cats"): a mode keyword followed by a space.
+    private func keywordJump(_ text: String) -> (Mode, String)? {
+        guard let space = text.firstIndex(of: " ") else { return nil }
+        let word = text[..<space].lowercased()
+        guard let target = mode(forKeyword: word) else { return nil }
+        return (target, String(text[text.index(after: space)...]))
+    }
+
+    private func mode(forKeyword word: String) -> Mode? {
+        let keywords = Settings.shared.data.keywords
+        return Mode.allCases.first { $0 != .root && (keywords[$0.id] ?? []).contains(word) }
+    }
 
     private var query: String { field.stringValue }
 
@@ -272,6 +321,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         var found = root.query(query)
+        let preview = keywordPreview(query)
+        if !preview.isEmpty {
+            found.removeAll { p in preview.contains { $0.action == p.action } }
+            found.insert(contentsOf: preview, at: 0)
+        }
         // Quicklinks: "<keyword> <text>" becomes a search on that site.
         let parts = query.split(separator: " ", maxSplits: 1).map(String.init)
         if parts.count == 2, let link = s.quicklinks.first(where: { $0.keyword.lowercased() == parts[0].lowercased() }) {
@@ -287,7 +341,49 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             guard hit.kind == .web else { return hit }
             return Hit(kind: .web, title: hit.title, subtitle: s.searchEngine.label, action: s.searchEngine.url(for: query))
         }
-        results.rows = hits.map(row(for:))
+        var rows: [Row] = []
+        for (i, hit) in hits.enumerated() {
+            var r = row(for: hit)
+            if i == 0, !preview.isEmpty { r.section = preview[0].detail }
+            if i == preview.count, !preview.isEmpty { r.section = "Results" }
+            rows.append(r)
+        }
+        results.rows = rows
+    }
+
+    /// Typing a keyword alone ("cb", "clip", "logo") previews that feature: an entry row saying how
+    /// to jump in, plus its first few options, so the sub-options are one ↓ away.
+    private func keywordPreview(_ text: String) -> [Hit] {
+        let word = text.trimmingCharacters(in: .whitespaces).lowercased()
+        let s = Settings.shared.data
+        if let link = s.quicklinks.first(where: { $0.keyword.lowercased() == word }) {
+            var h = Hit(kind: .quicklink, title: link.name, subtitle: "type a space, then your search", action: "hint:quicklink")
+            h.detail = "Quicklink"
+            return [h]
+        }
+        guard let target = mode(forKeyword: word) else { return [] }
+        // Single letters are too common to hijack the list; show just the entry row.
+        var entry = Hit(kind: .command, title: target.title, subtitle: "Space or ⇥ to search", action: target.command)
+        entry.detail = target.title
+        var out = [entry]
+        guard word.count >= 2 else { return out }
+        switch target {
+        case .clipboard where s.clipboardHistory:
+            for c in ClipboardHistory.shared.items(limit: 5) {
+                inlineClips[c.id] = c
+                var h = Hit(kind: .clipboard, title: clipTitle(c), subtitle: relative(c.created), action: "clip:\(c.id)")
+                h.detail = target.title
+                out.append(h)
+            }
+        case .emoji:
+            for e in recentEmoji.prefix(5) {
+                var h = Hit(kind: .emoji, title: e, subtitle: emojiNames[e] ?? "", action: "emoji:\(e)")
+                h.detail = target.title
+                out.append(h)
+            }
+        default: break
+        }
+        return out
     }
 
     private func glanceHits() -> [Hit] {
@@ -327,15 +423,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .file: accessory = "File"
         default: accessory = ""
         }
+        if hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)), let c = inlineClips[id] {
+            return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
+        }
+        if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
-        return Row(title: hit.title, subtitle: subtitle, accessory: accessory, icon: Icons.forHit(hit))
+        var accessory2 = accessory
+        if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: Icons.forHit(hit))
     }
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
         enter(newMode)
         field.stringValue = text
-        refresh()
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
         if actions { openActions() }
     }
 
@@ -413,7 +515,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Selection and detail
 
     private var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
-    private var selectedClip: ClipItem? { mode == .clipboard && clips.indices.contains(results.selected) ? clips[results.selected] : nil }
+    private var selectedClip: ClipItem? {
+        if mode == .clipboard { return clips.indices.contains(results.selected) ? clips[results.selected] : nil }
+        guard let hit = selectedHit, hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)) else { return nil }
+        return inlineClips[id]
+    }
 
     private func selectionChanged() {
         if mode == .clipboard, let c = selectedClip {
@@ -452,7 +558,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
-        case .root: footer.left = "BetterPalette"
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / f + space: jump in" : "BetterPalette"
         default: footer.left = mode.title
         }
         footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
@@ -462,7 +568,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
-        if mode == .clipboard {
+        if mode == .clipboard || selectedHit?.kind == .clipboard {
             guard let c = selectedClip else { return [] }
             return [
                 PaletteAction(title: "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
@@ -489,8 +595,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             ]
         case .emoji:
             return [
-                PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.paste(hit.title) },
-                PaletteAction(title: "Copy \(hit.title)", shortcut: "⌘↵") { [unowned self] in self.copy(hit.title) },
+                PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.rememberEmoji(hit.title); self.paste(hit.title) },
+                PaletteAction(title: "Copy \(hit.title)", shortcut: "⌘↵") { [unowned self] in self.rememberEmoji(hit.title); self.copy(hit.title) },
             ]
         case .logo:
             let slug = String(hit.action.dropFirst(5))
@@ -524,6 +630,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
+        if hit.action == "hint:quicklink" {
+            field.stringValue = query.trimmingCharacters(in: .whitespaces) + " "
+            field.currentEditor()?.moveToEndOfDocument(nil)
+            refresh()
+            return
+        }
+        if let target = Mode.forCommand(hit.action) { enter(target); return }
         if hit.action.hasPrefix("cmd:files:") {
             enter(.files)
             field.stringValue = String(hit.action.dropFirst(10))
@@ -558,6 +671,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if let url = URL(string: hit.action) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private func rememberEmoji(_ e: String) {
+        recentEmoji.removeAll { $0 == e }
+        recentEmoji.insert(e, at: 0)
+        recentEmoji = Array(recentEmoji.prefix(16))
+        UserDefaults.standard.set(recentEmoji, forKey: "recentEmoji")
     }
 
     private func remember(_ hit: Hit) {
@@ -652,6 +772,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_ANSI_P where flags == .control: move(-1); return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             runAction(flags == .command ? 1 : flags == .shift ? 2 : 0)
+            return true
+        case kVK_Tab where mode == .root && flags.isEmpty:
+            let word = query.trimmingCharacters(in: .whitespaces).lowercased()
+            if let target = mode(forKeyword: word) { enter(target); return true }
+            if let hit = selectedHit {
+                if let target = Mode.forCommand(hit.action) { enter(target); return true }
+                if hit.action.hasPrefix("bang:") || hit.action == "hint:quicklink" { open(hit); return true }
+            }
             return true
         case kVK_Tab where mode == .clipboard:
             let order: [ClipItem.Kind?] = [nil, .text, .link, .image, .file, .color]

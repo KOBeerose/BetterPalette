@@ -76,7 +76,8 @@ enum Snapshot {
                 ("1-root-empty", .root, "", false), ("2-root-saf", .root, "saf", false), ("3-currency", .root, "100 usd", false),
                 ("4-units", .root, "5 km to mi", false), ("5-bang", .root, "!yt lofi", false), ("6-actions", .root, "safari", true),
                 ("7-clipboard", .clipboard, "", false), ("8-emoji", .emoji, "heart", false), ("9-logos", .logos, "git", false),
-                ("10-time", .root, "time in tokyo", false),
+                ("10-time", .root, "time in tokyo", false), ("12-kw-clip", .root, "clip", false), ("13-kw-jump", .root, "cb git", false),
+                ("14-kw-e", .root, "e", false), ("15-kw-emoji", .root, "emoji", false), ("16-kw-google", .root, "google", false),
             ]
             for (name, mode, q, actions) in shots {
                 p.snapshot(mode, query: q, actions: actions, dark: true, to: "\(dir)/\(name).png")
