@@ -16,7 +16,11 @@ _2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spi
    | Ranking 13k items, p95 | 0.9 ms | — |
 
    For comparison, Wox uses 134 MB across 4 processes on the same Mac.
-4. **Raycast-extension compatibility belongs in scope, but as its own later milestone (M3)**, run in a separate Node process and limited to a subset of the Raycast API. Details in §4.
+4. **Raycast-extension compatibility belongs in scope, but as its own later milestone (M3), not v1.** Install only from source at pinned commits, run each extension sandboxed in its own process, and never touch Raycast's backend.
+   - The basic tier makes 71% of extensions work, but only 35 of the top 100.
+   - Adding menu-bar items, selected text, your own OAuth and AI with your own key reaches 91 of the top 100 on macOS.
+   - On Windows the ecosystem caps it at about 61% of extensions.
+   - M1 designs the renderer and protocol in Raycast's shape so M3 is a shim. Details in §4.
 5. **What nobody else has together**, and so what makes this worth building:
    - Offline DuckDuckGo+Kagi bangs (your ReBang database), including in the no-match fallback.
    - SVG brand logos.
@@ -24,7 +28,16 @@ _2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spi
    - No telemetry and no updater, built from source.
    - One config file giving identical shortcuts on Mac and Windows.
    - Native feel on both OSes.
-6. **Effort:** roughly 5–6 months of evenings for one developer working with AI agents to reach Mac + Windows parity with Raycast's core, and about 2 months to a Mac daily driver. The phase table is in §6.
+6. **Effort, in full-time person-weeks** (agents speed up UI code, not testing or fidelity work):
+
+   | Milestone | Person-weeks |
+   |---|---|
+   | Mac daily driver (M1) | 8–12 |
+   | Windows at parity (M2) | +6–10 |
+   | Raycast compat, macOS basic tier (M3a) | +17–22 |
+   | Raycast compat, most of the top 100 (M3b) | +15–23 |
+
+   On evenings and weekends, M1 is a few months and the whole plan is well over a year.
 
 ---
 
@@ -142,9 +155,60 @@ Full scoring of all six options is in `research/architecture.md` §2; per-OS API
 
 **Licence:** Apache-2.0 (a patent grant, and compatible with borrowing MIT and Apache code). Wox, Vicinae, look and Asyar are GPL: read them, don't copy them.
 
-## 4. Raycast-extension compatibility
+## 4. Raycast-extension compatibility: yes, as its own milestone, from source only
 
-_Filled in from `research/raycast-compat.md` once that study lands._
+Details, numbers and file references are in `research/raycast-compat.md`.
+
+**How it works.**
+- A Raycast extension is an esbuild-built CommonJS bundle that leaves `@raycast/api` and `react` out.
+- Raycast injects its own runtime for those, and that runtime is proprietary. The npm package is only typings and the CLI.
+- A compat host therefore needs three things:
+  - its own `@raycast/api` (89 runtime exports);
+  - a React reconciler that serializes a JSON view tree;
+  - native renderers for about six view types: List, Grid, Detail, Form, ActionPanel and MenuBar.
+- Vicinae, SuperCmd, Flare and OpenRay all work this way.
+
+**How much would work (static analysis of all 3,341 extensions):**
+
+| Tier | Adds | macOS: extensions / downloads / top 100 | Windows |
+|---|---|---|---|
+| MVP | List/Grid/Detail/Form/ActionPanel, preferences, storage, clipboard, toasts, navigation, apps, real Node | 71% / 35% / 35 | 46% / 23% / 24 |
+| T2 | Menu-bar items, background intervals, OAuth (own redirect), selected text, Finder selection | 92% / 74% / 76 | 58% / 50% / 53 |
+| T3 | AI with your own key, BrowserExtension, WindowManagement | 97% / 94% / 91 | 61% / 66% / 65 |
+
+- **The popular extensions need T2 or T3.** An MVP covers the long tail, not what people actually install.
+- **Windows is capped by the ecosystem.** Only 28% of extensions declare Windows, so the ceiling there is about 61% of extensions.
+- **Covered is not the same as working.** Plan on 70–85% of statically covered extensions working without per-extension fixes.
+
+**Legal.**
+- The extensions are MIT and fine to build from source.
+- Raycast's *services* are not: the store API, prebuilt zips, the `*.oauth.raycast.com` proxies and their redirect page. The ToS (§VI, 2026-06-19) forbids scraping and derivative use of them.
+- So: install only from your fork of `raycast/extensions` at a pinned commit, use your own OAuth redirect, and no Raycast branding. The few extensions that default to Raycast's OAuth proxy (GitHub, Linear, Slack) need a small patch or a personal access token.
+
+**Security.** This is what sets it apart, now that Vicinae already ships compat on Mac and Windows.
+- Raycast and Vicinae run extensions unsandboxed with your full privileges.
+- Our design:
+  - **One process per extension**, started on demand.
+  - Node `--permission` flags, as a seat belt.
+  - **An OS sandbox**: an SBPL profile on Mac, AppContainer plus a Job object on Windows.
+  - A scrubbed environment: no `GITHUB_TOKEN`, `AWS_*` or `SSH_AUTH_SOCK`.
+  - Brokered, prompted access to clipboard, selection and AI.
+  - **A capability sheet from static scanning**, re-prompted whenever an update adds a capability.
+- 58% of extensions need only network access plus their own storage.
+- An extension granted `child_process` (28% of them) is effectively fully trusted, and the UI should say so.
+
+**Supply chain.** This fits your fork-and-audit workflow:
+- Sparse-checkout `extensions/<name>` at a pinned SHA.
+- Install with `npm ci --ignore-scripts` from its lockfile. In the top 100 that's safe: the install scripts are esbuild, and there are no native addons.
+- Build with our own pinned esbuild and record the bundle hash.
+- Updates show the source diff, the lockfile diff and the capability diff. You approve each one; there's no auto-update.
+
+**Scope decision.**
+- **M1 designs for it without building it.** The native renderer draws a declarative tree whose node types match Raycast's. Our own extension SDK uses the same JSON-over-stdio protocol, so compat later is a shim, not a second UI stack.
+- **M3a (macOS MVP):** node-host, reconciler, the MVP tier, the installer and the sandbox. Borrow from OpenRay's MIT shim after an audit. Vicinae's code is GPL: protocol reference only.
+- **M3b (top-100 push):** menu-bar items, selection, own-OAuth, AI with your own key, plus a patch overlay and a list of working extensions.
+- **Windows** follows for extensions that declare Windows support.
+- **Cost:** about 17–22 person-weeks for the MVP and 32–45 cumulative for "most of the top 100 on macOS". That matches prior art: SuperCmd wrote about 20k lines in 5 months; Vicinae took 14 months and still stubs menu-bar items and AI.
 
 ## 5. Feature scope
 
@@ -190,15 +254,20 @@ _Filled in from `research/raycast-compat.md` once that study lands._
 
 ## 6. Phases and effort
 
-The estimates assume one developer on evenings and weekends, with AI agents writing most of the code and you reviewing and testing. Treat them as ±50%.
+Units are full-time person-weeks for one developer, with AI agents writing most of the code and you reviewing and testing. Treat them as ±50%.
 
-| Milestone | Contents | Exit criteria | Estimate |
+| Milestone | Contents | Exit criteria | Person-weeks |
 |---|---|---|---|
-| **M0 spike** | Rust core, AppKit shell, benchmark | **macOS done** (`spike/README.md`). Windows: a cloaked WinUI 3 window showing 5k items within ≤ 70 MB hidden and ≤ 30 ms to first frame | 1 week (Windows) |
-| **M1 Mac daily driver** | Real crate layout (`lc-core`, `lc-match`, `lc-store`, `lc-ffi` via uniffi); the §5 "must have" features except AI; settings UI; TOML config; build script plus mactools integration | You uninstall Wox on the Mac | 6–8 weeks |
-| **M2 Windows** | WinUI 3 shell at M1 parity, sharing the same core | Wox and PowerToys Run retired on the PC, with the same shortcuts on both machines | 5–7 weeks |
-| **M3 extensions** | node-host, React reconciler, `@raycast/api` subset (§4), script commands, per-extension permissions, install from source at a pinned commit | The chosen top extensions run on both OSes | 5–8 weeks |
-| **M4 power features** | AI and MCP, file search, snippets, calendar, universal actions | — | Ongoing |
+| **M0 spike** | Rust core, AppKit shell, benchmark | **macOS done** (`spike/README.md`). Windows: a cloaked WinUI 3 window showing 5k items within ≤ 70 MB hidden and ≤ 30 ms to first frame | 1 (Windows) |
+| **M1 Mac daily driver** | Real crate layout (`lc-core`, `lc-match`, `lc-store`, `lc-ffi` via uniffi); the §5 "must have" features except AI; settings UI; TOML config; a declarative renderer shaped like Raycast's; build script plus mactools integration | You uninstall Wox on the Mac | 8–12 |
+| **M2 Windows** | WinUI 3 shell at M1 parity, sharing the same core | Wox and PowerToys Run retired on the PC, with the same shortcuts on both machines | 6–10 |
+| **M3a extensions: basic tier** | Node host (one sandboxed process per extension), reconciler, basic `@raycast/api` tier, source-pinned installer, capability sheet, script commands | About 70% of extensions covered statically; 20–35 of the top 100 working on macOS | 17–22 |
+| **M3b top-100 push** | Menu-bar items, intervals, selected text, own OAuth, AI with your own key, patch overlay, compat list; Windows for extensions that declare it | Most of the top 100 working on macOS | 15–23 |
+| **M4 power features** | AI chat and MCP, file search, snippets, calendar, universal actions | — | Ongoing |
+
+**How to cut it if time is short:**
+- Stop after M2. That is already a better Wox for your own use.
+- M3 is worth it only if you want specific Raycast extensions. Your Raycast usage data showed little or no use of the 4 extensions you had installed.
 
 ## 7. Risks
 
@@ -221,7 +290,7 @@ The estimates assume one developer on evenings and weekends, with AI agents writ
 
 **Later:**
 
-5. **Raycast compatibility:** confirm it stays at M3 (§4).
+5. **Raycast compatibility:** worth M3's cost (§4, §6)? Your Raycast usage data suggests it isn't urgent.
 
 ## 9. Suggested next steps
 
