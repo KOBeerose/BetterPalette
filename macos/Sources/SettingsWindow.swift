@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var snippetStore = SnippetStore.shared
     @State private var selectedSnippet: UUID?
     @State private var apiKey = Keychain.secret("ai-api-key") ?? ""
+    @State var tab = 0
     @State private var launchAtLogin = Settings.shared.launchAtLogin
     let summary: () -> [String: Int]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
@@ -15,17 +16,32 @@ struct SettingsView: View {
     private let currencies = ["CAD", "USD", "EUR", "GBP", "MAD", "JPY", "CHF", "AUD", "CNY", "INR", "MXN", "BRL"]
 
     var body: some View {
-        TabView {
-            general.tabItem { Label("General", systemImage: "gearshape") }
-            features.tabItem { Label("Features", systemImage: "square.grid.2x2") }
-            clipboard.tabItem { Label("Clipboard", systemImage: "list.clipboard") }
-            snippets.tabItem { Label("Snippets", systemImage: "text.quote") }
-            quicklinks.tabItem { Label("Quicklinks", systemImage: "link") }
-            ai.tabItem { Label("AI", systemImage: "sparkles") }
-            about.tabItem { Label("About", systemImage: "info.circle") }
+        TabView(selection: $tab) {
+            general.tabItem { Label("General", systemImage: "gearshape") }.tag(0)
+            features.tabItem { Label("Features", systemImage: "square.grid.2x2") }.tag(1)
+            clipboard.tabItem { Label("Clipboard", systemImage: "list.clipboard") }.tag(2)
+            keywordsTab.tabItem { Label("Keywords", systemImage: "character.cursor.ibeam") }.tag(3)
+            snippets.tabItem { Label("Snippets", systemImage: "text.quote") }.tag(4)
+            quicklinks.tabItem { Label("Quicklinks", systemImage: "link") }.tag(5)
+            ai.tabItem { Label("AI", systemImage: "sparkles") }.tag(6)
+            about.tabItem { Label("About", systemImage: "info.circle") }.tag(7)
         }
         .padding(20)
         .frame(width: 620, height: 460)
+    }
+
+    /// One tab's page on its own (used by the settings snapshots).
+    @ViewBuilder func page(_ i: Int) -> some View {
+        switch i {
+        case 0: general
+        case 1: features
+        case 2: clipboard
+        case 3: keywordsTab
+        case 4: snippets
+        case 5: quicklinks
+        case 6: ai
+        default: about
+        }
     }
 
     private var general: some View {
@@ -78,9 +94,40 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private static let modeNames: [(id: String, title: String)] = [
+        ("clipboard", "Clipboard History"), ("emoji", "Emoji"), ("logos", "SVG Logos"), ("files", "Files"), ("snippets", "Snippets"), ("ai", "AI"),
+    ]
+
+    private func keywordBinding(_ id: String) -> Binding<String> {
+        Binding(get: { (settings.data.keywords[id] ?? []).joined(separator: ", ") },
+                set: { text in
+                    settings.data.keywords[id] = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty && !$0.contains(" ") }
+                })
+    }
+
+    private var keywordsTab: some View {
+        Form {
+            Section {
+                ForEach(Self.modeNames, id: \.id) { m in
+                    TextField(m.title, text: keywordBinding(m.id), prompt: Text("comma-separated"))
+                }
+            } header: {
+                Text("Type a keyword, then Space or ⇥, to jump into that mode (\"cb cats\" searches the clipboard). Typing a keyword alone previews it.")
+            }
+            Section("Favicons") {
+                TextField("Private domains", text: Binding(
+                    get: { settings.data.privateDomains.joined(separator: ", ") },
+                    set: { settings.data.privateDomains = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
+                Text(verbatim: "Icons are fetched only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
     private var snippets: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HSplitView {
+            HStack(spacing: 0) {
                 List(selection: $selectedSnippet) {
                     ForEach(snippetStore.snippets) { s in
                         VStack(alignment: .leading) {
@@ -89,7 +136,8 @@ struct SettingsView: View {
                         }.tag(s.id)
                     }
                 }
-                .frame(minWidth: 170, maxWidth: 220)
+                .frame(width: 200)
+                Divider()
                 if let i = snippetStore.snippets.firstIndex(where: { $0.id == selectedSnippet }) {
                     Form {
                         TextField("Name", text: $snippetStore.snippets[i].name)
@@ -105,6 +153,8 @@ struct SettingsView: View {
                     Text("Select a snippet, or add one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
             HStack {
                 Button("Add Snippet") {
                     let s = Snippet(name: "New snippet", keyword: "", text: "")
@@ -204,5 +254,34 @@ final class SettingsWindowController {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// `--snapshot-settings <dir>`: renders every Settings tab offscreen to PNGs (no permissions needed).
+enum SettingsSnapshot {
+    static func runIfRequested(summary: @escaping () -> [String: Int]) {
+        guard let i = CommandLine.arguments.firstIndex(of: "--snapshot-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
+        let dir = CommandLine.arguments[i + 1]
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            for tab in 0..<8 {
+                let view = SettingsView(tab: tab, summary: summary, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 520), styleMask: [.titled], backing: .buffered, defer: false)
+                window.contentView = NSHostingView(rootView: view)
+                window.appearance = NSAppearance(named: .darkAqua)
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
+                content.cacheDisplay(in: content.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(tab).png"))
+                // SwiftUI-drawn parts (text, buttons, editors) don't show up in cacheDisplay; ImageRenderer
+                // draws those (AppKit-backed lists appear as placeholders there). Together they cover the tab.
+                let renderer = ImageRenderer(content: view.page(tab).padding(20).frame(width: 620, height: 460).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
+                renderer.scale = 1
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
+                    try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(tab)-swiftui.png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
     }
 }

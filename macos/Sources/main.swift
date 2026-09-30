@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         SelfTest.runIfRequested(self)
+        SettingsSnapshot.runIfRequested { [unowned self] in palette.indexSummary }
         Snapshot.runIfRequested(self)
 
         Settings.shared.$data.dropFirst().receive(on: DispatchQueue.main).sink { [unowned self] new in apply(new) }.store(in: &observers)
