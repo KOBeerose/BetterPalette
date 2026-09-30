@@ -66,6 +66,7 @@ struct SettingsData: Codable, Equatable {
     var systemCommands = true
     var clipboardHistory = true
     var snippetExpansion = false
+    var sandboxExtensions = true
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
@@ -97,6 +98,7 @@ struct SettingsData: Codable, Equatable {
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
+        sandboxExtensions = try c.decodeIfPresent(Bool.self, forKey: .sandboxExtensions) ?? d.sandboxExtensions
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
@@ -112,7 +114,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }

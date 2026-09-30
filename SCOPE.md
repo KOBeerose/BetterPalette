@@ -361,6 +361,19 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 - **Update flow:** no source, lockfile or capability diff yet. Re-running the installer just rebuilds.
 - **Architecture:** the host lives in Swift, not the Rust core. There's no snapshot diffing either, so each render re-parses the whole tree off the main thread; svgl's is 5 MB.
 
+### Extension sandbox (2026-09-30)
+Each extension command's Node process runs under `sandbox-exec` with a profile built from its install-time capability scan (`macos/Sources/Extensions/ExtensionSandbox.swift`, toggle in Settings → Features).
+
+`--sandbox-probe` checked it against svgl's real profile:
+- **Allowed:** its own `package.json` and `/etc/hosts`.
+- **Denied with `EPERM`:**
+  - `~/.zshrc`, `~/.ssh` and `~/Documents`;
+  - BetterPalette's `secrets.json` and `clipboard.sqlite`;
+  - running `/bin/ls`;
+  - writing into `$HOME`.
+
+Extensions whose scan found `child_process` or AppleScript may run programs. Those with `homedir` may read the home folder, but never BetterPalette's private files.
+
 ## 7. Risks
 
 | Risk | Mitigation |

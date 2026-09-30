@@ -74,6 +74,9 @@ struct SettingsView: View {
             Text("Off by default: BetterModifiers and macOS App Shortcuts already tile windows. Needs Accessibility.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Clipboard history", isOn: $settings.data.clipboardHistory)
+            Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions)
+            Text("Each extension runs in its own macOS sandbox: network and its own files only, plus what its install-time scan declared (running programs, reading your home folder). Turn off only to debug.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
     }

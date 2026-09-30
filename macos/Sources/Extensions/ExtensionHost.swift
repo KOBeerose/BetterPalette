@@ -17,7 +17,7 @@
 // (navigation-provider.tsx:50).
 //
 // Isolation in this slice: one Node process per running command with a scrubbed environment
-// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR only). There is NO OS sandbox yet.
+// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR only), inside a sandbox-exec profile (ExtensionSandbox.swift).
 
 import AppKit
 
@@ -118,8 +118,20 @@ final class ExtensionHost {
             return
         }
         let p = Process()
-        p.executableURL = node
-        p.arguments = [script.path]
+        if Settings.shared.data.sandboxExtensions && ExtensionSandbox.available {
+            let support = ExtensionRegistry.supportRoot.appendingPathComponent("support")
+            let data = ExtensionRegistry.dataDirectory(for: ext.name)
+            try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let profile = ExtensionSandbox.profile(node: node, manager: script, extensionDir: ext.dir,
+                                                   writable: [support, data, ext.dir.appendingPathComponent("assets")],
+                                                   capabilities: ExtensionSandbox.capabilities(of: ext.name))
+            p.executableURL = ExtensionSandbox.sandboxExec
+            p.arguments = ["-p", profile, node.path, script.path]
+        } else {
+            p.executableURL = node
+            p.arguments = [script.path]
+            Self.log("[\(ext.name)] running WITHOUT the OS sandbox")
+        }
         p.currentDirectoryURL = ext.dir
         let env = ProcessInfo.processInfo.environment
         p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]

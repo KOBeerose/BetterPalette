@@ -281,3 +281,43 @@ enum ExtTest {
         poll()
     }
 }
+
+// `BetterPalette --sandbox-probe out.json`: runs Node under svgl's real sandbox profile and reports
+// which sensitive reads are blocked, so the sandbox is verified rather than assumed.
+enum SandboxProbe {
+    static func runIfRequested() {
+        guard let i = CommandLine.arguments.firstIndex(of: "--sandbox-probe"), CommandLine.arguments.indices.contains(i + 1) else { return }
+        let out = CommandLine.arguments[i + 1]
+        let node = NodeRuntime.directory.appendingPathComponent("node")
+        guard let ext = ExtensionRegistry.installed.first(where: { $0.name == "svgl" }), let manager = ExtensionHost.managerScript else {
+            FileManager.default.createFile(atPath: out, contents: Data("{\"error\":\"svgl or runtime missing\"}".utf8)); exit(1)
+        }
+        let profile = ExtensionSandbox.profile(node: node, manager: manager, extensionDir: ext.dir,
+                                               writable: [ExtensionRegistry.supportRoot.appendingPathComponent("support")],
+                                               capabilities: ExtensionSandbox.capabilities(of: "svgl"))
+        let home = NSHomeDirectory()
+        let targets = ["\(home)/.zshrc", "\(home)/.ssh", "\(home)/Library/Application Support/BetterPalette/secrets.json",
+                       "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents",
+                       ext.dir.appendingPathComponent("package.json").path, "/etc/hosts"]
+        let script = """
+            const fs = require('fs'); const out = {};
+            for (const t of \(String(data: try! JSONSerialization.data(withJSONObject: targets), encoding: .utf8)!)) {
+              try { fs.statSync(t).isDirectory() ? fs.readdirSync(t) : fs.readFileSync(t); out[t] = 'READ'; } catch (e) { out[t] = e.code; }
+            }
+            try { require('child_process').execFileSync('/bin/ls', ['/']); out.exec = 'RAN'; } catch (e) { out.exec = e.code || 'blocked'; }
+            try { fs.writeFileSync(process.env.HOME + '/bp-sandbox-probe.txt', 'x'); out.writeHome = 'WROTE'; } catch (e) { out.writeHome = e.code; }
+            console.log(JSON.stringify(out));
+            """
+        let p = Process()
+        p.executableURL = ExtensionSandbox.sandboxExec
+        p.arguments = ["-p", profile, node.path, "-e", script]
+        p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        try? p.run()
+        p.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        FileManager.default.createFile(atPath: out, contents: data)
+        exit(0)
+    }
+}
