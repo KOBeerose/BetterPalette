@@ -5,6 +5,7 @@ import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
     case root, clipboard, emoji, logos, files, snippets, ai
+    case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
     var id: String {
@@ -16,6 +17,7 @@ enum Mode: Equatable, CaseIterable {
         case .files: "files"
         case .snippets: "snippets"
         case .ai: "ai"
+        case .extensionCommand: "extension"
         }
     }
 
@@ -32,6 +34,7 @@ enum Mode: Equatable, CaseIterable {
         case .files: "Search files by name…"
         case .snippets: "Search snippets…"
         case .ai: "Ask anything…"
+        case .extensionCommand: "Search…"
         }
     }
 
@@ -44,6 +47,7 @@ enum Mode: Equatable, CaseIterable {
         case .files: "Files"
         case .snippets: "Snippets"
         case .ai: "AI"
+        case .extensionCommand: "Extension"
         }
     }
 }
@@ -69,6 +73,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoAll: [Hit] = []
     private var hits: [Hit] = []
     private let chat = AIChat()
+    private var extensionView: ExtensionView?
+    private var extensionStop: DispatchWorkItem?
     private var inlineClips: [Int64: ClipItem] = [:]
     private var recentEmoji: [String] = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? ["👍", "❤️", "😂", "🙏", "✅"]
     private var emojiNames: [String: String] = [:]
@@ -189,6 +195,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         separator.boxType = .separator
 
         content.frame = NSRect(x: 0, y: footerHeight, width: width, height: height - fieldHeight - footerHeight)
+        results.clipsToBounds = true
         results.onActivate = { [unowned self] in self.runAction(0) }
         results.onSelect = { [unowned self] _ in self.selectionChanged() }
         footer.frame = NSRect(x: 0, y: 0, width: width, height: footerHeight)
@@ -202,14 +209,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func layoutContent() {
-        let split = mode == .clipboard || mode == .logos || mode == .snippets
+        let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
+        let split = mode == .clipboard || mode == .logos || mode == .snippets || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
-        results.isHidden = mode == .ai
-        if mode == .ai { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
+        results.isHidden = mode == .ai || extDetail
+        if mode == .ai || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
         field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth, height: 28)
@@ -248,15 +256,23 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         closeActions()
         panel.orderOut(nil)
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
+        // Let a running extension finish what it started (e.g. fetch, then copy), then end its process.
+        if mode == .extensionCommand {
+            extensionStop?.cancel()
+            let work = DispatchWorkItem { [weak self] in if let self, !self.panel.isVisible, self.mode == .extensionCommand { self.enter(.root) } }
+            extensionStop = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) { hide() }
 
     private func enter(_ newMode: Mode) {
+        if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
         mode = newMode
         field.stringValue = ""
-        field.placeholderString = newMode.placeholder
-        modeChip.stringValue = newMode == .root ? "" : newMode.title
+        field.placeholderString = newMode == .extensionCommand ? extensionView?.placeholder : newMode.placeholder
+        modeChip.stringValue = newMode == .root ? "" : newMode == .extensionCommand ? extensionView?.host.command.title ?? newMode.title : newMode.title
         clipFilter = nil
         closeActions()
         layoutContent()
@@ -316,6 +332,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 .map { Hit(kind: .snippet, title: $0.name, subtitle: $0.keyword, action: "snippet:\($0.id.uuidString)") }
             results.rows = hits.isEmpty ? [Row(title: SnippetStore.shared.snippets.isEmpty ? "No snippets yet: add them in Settings → Snippets" : "No matches", subtitle: "", icon: Icons.symbol("text.quote"))]
                 : hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("text.quote")) }
+        case .extensionCommand:
+            hits = []
+            extensionView?.setQuery(query)
+            results.rows = extensionView?.rows() ?? []
         case .logos:
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
@@ -354,6 +374,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if parts.count == 2, let link = s.quicklinks.first(where: { $0.keyword.lowercased() == parts[0].lowercased() }) {
             let q = parts[1].addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? parts[1]
             found.insert(Hit(kind: .quicklink, title: "\(link.name): \(parts[1])", subtitle: "Quicklink", action: link.url.replacingOccurrences(of: "{argument}", with: q)), at: 0)
+        }
+        // A command and a settings pane with the same name ("Lock Screen"): the command is what you meant.
+        for (i, hit) in found.enumerated() where hit.kind == .system {
+            if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
         if let clock = WorldClock.hit(for: query) { found.insert(clock, at: 0) }
         if query.trimmingCharacters(in: .whitespaces).count >= 2 {
@@ -457,6 +481,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .web: accessory = "Web Search"
         case .glance: accessory = ""
         case .file: accessory = "File"
+        case .system: accessory = "System"
         case .snippet: accessory = "Snippet"
         default: accessory = ""
         }
@@ -476,10 +501,80 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
-        enter(newMode)
+        if !(newMode == .extensionCommand && mode == .extensionCommand) { enter(newMode) } // keep a running extension
+        closeActions()
         field.stringValue = text
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
         if actions { openActions() }
+    }
+
+    // MARK: Extension mode
+
+    var runningExtension: ExtensionView? { extensionView }
+
+    /// Opens "ext:<extension>/<command>": view commands take over the palette, no-view commands run headless.
+    func openExtension(_ action: String) {
+        guard let (ext, command) = ExtensionRegistry.find(action) else { HUD.show("That extension isn't installed any more"); return }
+        let host = ExtensionHost(extension: ext, command: command)
+        if !command.isView {
+            hide()
+            host.onFailure = { HUD.show($0) }
+            host.start()
+            noViewHosts.append(host)
+            noViewHosts.removeAll { !$0.isRunning && $0 !== host }
+            return
+        }
+        stopExtension()
+        let view = ExtensionView(host: host)
+        host.onCloseMainWindow = { [weak self] in self?.hide() }
+        host.onPopToRoot = { [weak self] in self?.enter(.root) }
+        host.onToast = { [weak self] text, style in
+            // Animated ("Dynamic") toasts are progress; show them in the footer, not as a HUD.
+            if style == "Dynamic", let self, self.panel.isVisible { self.footer.left = text } else { HUD.show(text) }
+        }
+        view.onChange = { [weak self, weak view] reset in if let view, self?.extensionView === view { self?.extensionDidChange(reset: reset) } }
+        ExtIcons.onLoaded = { [weak self] in self?.results.needsDisplay = true }
+        extensionView = view
+        enter(.extensionCommand)
+        host.start()
+    }
+
+    private var noViewHosts: [ExtensionHost] = []
+
+    private func stopExtension() {
+        extensionStop?.cancel()
+        extensionStop = nil
+        extensionView?.host.stop()
+        extensionView = nil
+    }
+
+    /// The extension rendered (or pushed/popped a view): redraw rows, keeping the selection unless told otherwise.
+    private func extensionDidChange(reset: Bool) {
+        guard mode == .extensionCommand, let ext = extensionView else { return }
+        if field.stringValue != ext.query { field.stringValue = ext.query }
+        field.placeholderString = ext.placeholder
+        let chip = ext.title
+        if modeChip.stringValue != chip { modeChip.stringValue = chip }
+        layoutContent()
+        let rows = ext.rows()
+        if reset {
+            results.rows = rows
+            results.selected = 0
+        } else {
+            results.setRows(rows, keepingSelection: results.selected)
+        }
+        selectionChanged()
+    }
+
+    private static func markdown(_ text: String) -> NSAttributedString {
+        let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
+            ?? NSMutableAttributedString(string: text)
+        let body = NSFont.systemFont(ofSize: 13)
+        md.addAttribute(.foregroundColor, value: NSColor.labelColor, range: NSRange(location: 0, length: md.length))
+        md.enumerateAttribute(.font, in: NSRange(location: 0, length: md.length)) { value, range, _ in
+            if value == nil { md.addAttribute(.font, value: body, range: range) }
+        }
+        return md
     }
 
     // MARK: Files mode
@@ -587,6 +682,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if mode == .snippets, let hit = selectedHit, let s = snippet(for: hit) {
             detail.show(text: s.expanded(), image: nil, meta: [("Name", s.name), ("Keyword", s.keyword.isEmpty ? "none" : s.keyword),
                                                               ("Placeholders", "{date} {time} {datetime} {clipboard} {uuid}")])
+        } else if mode == .extensionCommand, let ext = extensionView {
+            ext.selectionChanged(to: results.selected)
+            if ext.isDetailView {
+                detail.showAttributed(Self.markdown(ext.current?.markdown ?? ""), scrollToEnd: false)
+            } else if ext.showsSideDetail {
+                detail.showAttributed(Self.markdown(ext.detailMarkdown(at: results.selected) ?? ""), scrollToEnd: false)
+            }
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
@@ -604,6 +706,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / sn / f + space: jump in" : "BetterPalette"
         case .ai: footer.left = chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
+        case .extensionCommand: footer.left = extensionView?.footer ?? ""
         default: footer.left = mode.title
         }
         footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
@@ -613,6 +716,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
+        if mode == .extensionCommand { return extensionView?.actions(at: results.selected) ?? [] }
         if mode == .ai {
             let answer = chat.lastAnswer
             return [
@@ -675,7 +779,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Copy Snippet", shortcut: "⌘↵") { [unowned self] in self.copy(s.expanded()) },
                 PaletteAction(title: "Edit Snippets…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettings() },
             ]
-        case .command, .window, .clipboard:
+        case .command, .window, .clipboard, .system:
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
     }
@@ -726,9 +830,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
             return
         }
+        if hit.action.hasPrefix("sys:") {
+            root.recordChoice(query: query, action: hit.action)
+            remember(hit)
+            hide()
+            if let message = SystemCommands.run(String(hit.action.dropFirst(4))) { HUD.show(message) }
+            return
+        }
         if hit.action.hasPrefix("window:") {
             hide()
             if let error = WindowCommands.run(String(hit.action.dropFirst(7))) { HUD.show(error) }
+            return
+        }
+        if hit.action.hasPrefix("ext:") {
+            root.recordChoice(query: query, action: hit.action)
+            try? root.frecency.write(to: frecencyFile, atomically: true, encoding: .utf8)
+            openExtension(hit.action)
             return
         }
         root.recordLaunch(hit.action)
@@ -793,7 +910,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func remember(_ hit: Hit) {
-        guard [.app, .setting, .command, .window, .quicklink].contains(hit.kind) else { return }
+        guard [.app, .setting, .command, .window, .quicklink, .system].contains(hit.kind) else { return }
         recents.removeAll { $0.action == hit.action }
         recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
         recents = Array(recents.prefix(12))
@@ -842,7 +959,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let list = actions()
         guard !list.isEmpty else { return }
         actionPanel.actions = list
-        let h = actionPanel.preferredHeight
+        let h = min(actionPanel.preferredHeight, height - fieldHeight - footerHeight - 12) // long lists scroll
         actionPanel.frame = NSRect(x: width - 320, y: footerHeight + 6, width: 310, height: h)
         actionPanel.isHidden = false
     }
@@ -876,7 +993,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
         switch key {
         case kVK_Escape:
-            if !query.isEmpty { field.stringValue = ""; refresh() } else if mode != .root { enter(.root) } else { hide() }
+            if !query.isEmpty { field.stringValue = ""; refresh() } else if mode == .extensionCommand, extensionView?.canPop == true { extensionView?.popView() } else if mode != .root { enter(.root) } else { hide() }
             return true
         case kVK_DownArrow: move(1); return true
         case kVK_UpArrow: move(-1); return true
@@ -885,6 +1002,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_Return where mode == .ai && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && flags.isEmpty:
             sendAI(query)
             return true
+        case kVK_Return where mode == .extensionCommand && flags == .shift, kVK_ANSI_KeypadEnter where mode == .extensionCommand && flags == .shift:
+            return true // extensions only bind ↵ and ⌘↵ by position
         case kVK_Return, kVK_ANSI_KeypadEnter:
             runAction(flags == .command ? 1 : flags == .shift ? 2 : 0)
             return true
@@ -902,12 +1021,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             clipFilter = order[(i + (flags == .shift ? order.count - 1 : 1)) % order.count]
             refresh()
             return true
+        case kVK_Tab where mode == .extensionCommand:
+            extensionView?.cycleDropdown(flags == .shift ? -1 : 1)
+            return true
+        case kVK_Delete where query.isEmpty && mode == .extensionCommand && flags.isEmpty && extensionView?.canPop == true:
+            extensionView?.popView()
+            return true
         case kVK_Delete where query.isEmpty && mode != .root && flags.isEmpty:
             enter(.root)
             return true
         default: break
         }
 
+        // An extension action's own shortcut (⌘T, ⌃X, …); the field's editing keys and ⌘K stay ours.
+        if mode == .extensionCommand, !(flags == .command && ["k", "a", "c", "x", "v", "z", "w", ","].contains(chars)),
+           let action = extensionView?.action(matching: event, at: results.selected) {
+            action.run()
+            return true
+        }
         if flags == .command {
             let editor = field.currentEditor()
             switch chars {

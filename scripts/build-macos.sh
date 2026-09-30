@@ -26,7 +26,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 5 \
   -import-objc-header "$ROOT/core/include/bp_core.h" \
-  "$ROOT"/macos/Sources/*.swift \
+  "$ROOT"/macos/Sources/*.swift "$ROOT"/macos/Sources/Extensions/*.swift \
   -L "$ROOT/core/target/release" -lbp_core -lsqlite3 \
   -framework AppKit -framework Carbon -framework SwiftUI -framework ServiceManagement \
   -o "$APP/Contents/MacOS/BetterPalette"
@@ -53,6 +53,9 @@ EOF
 cp "$ROOT/macos/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> data"
+# Vicinae's extension runtime (GPL-3.0, private use), see vendor/vicinae-runtime/README.md.
+mkdir -p "$APP/Contents/Resources/vicinae-runtime"
+cp "$ROOT/vendor/vicinae-runtime/extension-manager.js" "$APP/Contents/Resources/vicinae-runtime/"
 if [[ -n "$BANGS_JSON" && -f "$BANGS_JSON" ]]; then
   cp "$BANGS_JSON" "$APP/Contents/Resources/bangs.json"
 else

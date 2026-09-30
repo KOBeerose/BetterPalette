@@ -1,0 +1,8 @@
+{
+  "name": "betterpalette-esbuild-pin",
+  "private": true,
+  "description": "The esbuild BetterPalette's extension installer builds Raycast extensions with. Installed with npm ci --ignore-scripts.",
+  "dependencies": {
+    "esbuild": "0.25.9"
+  }
+}

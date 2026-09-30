@@ -99,11 +99,20 @@ enum Providers {
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
+        if settings.systemCommands {
+            for c in SystemCommands.all { index.add(.system, c.title, "System", "sys:\(c.id)", keywords: c.keywords) }
+        }
         if settings.windowCommands {
             for c in windowCommands { index.add(.window, c.title, "Window", "window:\(c.id)", keywords: c.keywords) }
         }
         for q in settings.quicklinks where !q.keyword.isEmpty {
             index.add(.quicklink, q.name, "Quicklink · \(q.keyword) <query>", "quicklink:\(q.id.uuidString)", keywords: q.keyword)
+        }
+        // Installed Raycast extensions (scripts/install-extension.sh): one root entry per command.
+        for ext in ExtensionRegistry.reload() {
+            for c in ext.commands {
+                index.add(.command, c.title, ext.title, ExtensionRegistry.action(ext, c), keywords: ([ext.name, ext.title] + c.keywords).joined(separator: " "))
+            }
         }
     }
 

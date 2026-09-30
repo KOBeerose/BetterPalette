@@ -16,6 +16,7 @@ enum Icons {
         case .convert: return symbol("arrow.left.arrow.right.square")
         case .web: return symbol("magnifyingglass")
         case .command:
+            if hit.action.hasPrefix("ext:") { return ExtensionRegistry.icon(for: hit.action) }
             if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
             if hit.action.hasPrefix("cmd:ai") { return symbol("sparkles") }
             switch hit.action {
@@ -35,6 +36,7 @@ enum Icons {
         case .glance: return symbol("clock")
         case .file: return file(hit.action)
         case .snippet: return symbol("text.quote")
+        case .system: return symbol(SystemCommands.all.first { "sys:" + $0.id == hit.action }?.symbol ?? "gearshape.2")
         case .emoji, .clipboard, .logo: return nil
         }
     }

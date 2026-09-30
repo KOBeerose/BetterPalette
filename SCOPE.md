@@ -300,6 +300,67 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 - **Favicons:** there aren't any yet, so no fetches happen at all.
 - **Snippets and AI** are M4.
 
+### M3a progress (2026-09-30): the first slice of Raycast extensions
+
+**Working end to end with svgl, built from `raycast/extensions@29c078c4`:**
+- **Runtime:** Vicinae's `extension-manager.js`, vendored unmodified (`vendor/vicinae-runtime/`, v0.29.0 `c3415a3`).
+  - It is driven from Swift (`macos/Sources/Extensions/ExtensionHost.swift`) over the stdio protocol from the bake-off.
+  - There is no Rust in the loop yet: the host lives in the shell for this slice.
+- **Pinned Node v22.23.1:**
+  - Downloaded off the main thread the first time an extension runs, with progress in the HUD.
+  - sha256-checked against the pin in Vicinae's CMakeLists, and only `bin/node` is kept.
+- **Installer:** `scripts/install-extension.sh <name>`.
+  - Takes a temp copy of the pinned source, runs `npm ci --ignore-scripts` and our pinned esbuild 0.25.9.
+  - Sparse checkouts miss `assets/`, so it reads them from the pinned commit.
+  - It writes `extensions.lock.json` with the commit, bundle sha256s and lockfile sha256.
+  - It prints a static capability scan: child_process, fs, homedir, network, AppleScript, swift:/rust:, clipboard, selection, OAuth, AI and env.
+- **Host services:**
+  - Storage, persisted per extension.
+  - Clipboard copy, paste and read. Concealed copies are marked so our history skips them.
+  - Open URL, file or app; show in Finder; default app.
+  - Toasts, HUD, closeMainWindow and popToRoot.
+  - push/popView, and `setSearchText`.
+  - confirmAlert, as an NSAlert.
+  - Unimplemented requests get `null` and are logged, so nothing hangs.
+- **Events back to the extension:**
+  - `EventCore/handlerActivated {id, args}` covers actions, `onSearchTextChange [text, eventCount]`, dropdown `onChange [value]`, `onSelectionChange [id]` and pagination.
+  - `UI/viewPoped` covers going back.
+- **Rendering** (`ExtensionView.swift`):
+  - List and grid items become palette rows, with sections.
+  - Icons can be remote (fetched lazily only for rows actually drawn, cached on disk, never for private domains), asset files (with `@dark` variants), `data:` URIs, file icons, or built-in `Icon` names mapped to SF Symbols.
+  - The action panel feeds ⌘K, ↵ and ⌘↵, and each action's own shortcut works.
+  - The dropdown is on ⇥ / ⇧⇥, and its value is stored when `storeValue` is set.
+  - Empty views and their actions, the `detail` markdown view, and list-item detail in the side pane.
+  - Filtering is Raycast-style and local unless the extension handles search itself.
+  - Loading shows in the footer.
+- **Test:** `BetterPalette --ext-test svgl/index` measured the following on this Mac:
+  - 1,007 items in 41 sections.
+  - First render in 0.42 s and the complete render in 1.5–2.5 s. The spread is network fetch time; the pinned Node download added about 2.4 s the one time it ran.
+  - Local filter plus rows in 1.5 ms. The first row build after a render takes about 24 ms; a cached one takes 0.2 ms.
+  - The dropdown change to "Software" re-rendered 287 items.
+  - "Copy SVG Text" ran through the handler, and the extension fetched and copied 9,453 chars (captured, not written).
+  - Push to 2 views and pop back to 1 both worked.
+  - Unimplemented requests seen: 0.
+  - `--snapshot` adds shots 20–22 for svgl.
+
+**Missing from this slice:**
+- **No OS sandbox yet.** There's no `sandbox-exec`/SBPL profile and no Node `--permission`. What there is: one Node process per running command (ended when you leave it, or 8 s after the palette hides) and a scrubbed environment (`HOME`, `PATH=/usr/bin:/bin`, `LANG`, `TMPDIR`). An extension can still read your files and reach the network as you.
+- **Unsupported command types and APIs:**
+  - Menu-bar commands are skipped.
+  - Forms show a placeholder row.
+  - OAuth: `getTokens` returns nothing, and `authorize` isn't implemented.
+  - AI and `getSelectedText` are unsupported.
+  - BrowserExtension, WindowManagement, FileSearch, `Application/list`, `launchCommand` and `runInTerminal` are stubs.
+- **Rendering gaps:**
+  - **Grid layout:** grids render as list rows, and `columns`, `aspectRatio` and `fit` are ignored.
+  - Detail metadata, tag colours and accessory icons aren't drawn.
+  - ⌘K has no section headers; duplicate titles get their section appended instead.
+  - Action submenus are flattened, and their `onOpen` isn't fired.
+  - AppKit's SVG renderer can't draw a few icons, e.g. svgl's GitHub icon, which uses a 4-digit `#rgba` fill.
+- **No preferences UI.** Defaults come from the manifest. Overrides go in `extensions/<name>/preferences.json`. A command with required preferences and no value shows what's missing.
+- **Update flow:** no source, lockfile or capability diff yet. Re-running the installer just rebuilds.
+- **Architecture:** the host lives in Swift, not the Rust core. There's no snapshot diffing either, so each render re-parses the whole tree off the main thread; svgl's is 5 MB.
+
 ## 7. Risks
 
 | Risk | Mitigation |

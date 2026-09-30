@@ -78,6 +78,7 @@ final class ResultsView: NSView {
         para.lineBreakMode = .byTruncatingTail
         while index < rows.count, y < bounds.height {
             let row = rows[index]
+            if y + height(of: index) > bounds.height + 1 { break } // no half-drawn rows under the footer
             if let section = row.section {
                 (section as NSString).draw(at: NSPoint(x: 14, y: y + 6), withAttributes: [.font: Self.sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
                 y += sectionHeight
@@ -231,8 +232,14 @@ struct PaletteAction {
 }
 
 final class ActionPanelView: NSView {
-    var actions: [PaletteAction] = [] { didSet { selected = 0; needsDisplay = true } }
-    var selected = 0 { didSet { needsDisplay = true } }
+    var actions: [PaletteAction] = [] { didSet { selected = 0; top = 0; needsDisplay = true } }
+    var selected = 0 { didSet { keepVisible(); needsDisplay = true } }
+    /// First drawn row: extensions can have more actions than fit, so the list scrolls with the selection.
+    private var top = 0
+    private var fitting: Int { max(1, Int((bounds.height - 38) / rowHeight)) }
+    private func keepVisible() {
+        if selected < top { top = selected } else if selected >= top + fitting { top = selected - fitting + 1 }
+    }
     var onActivate: (Int) -> Void = { _ in }
     let rowHeight: CGFloat = 30
     override var isFlipped: Bool { true }
@@ -247,8 +254,8 @@ final class ActionPanelView: NSView {
         NSColor.separatorColor.setStroke()
         bg.stroke()
         ("Actions" as NSString).draw(at: NSPoint(x: 12, y: 9), withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.tertiaryLabelColor])
-        for (i, a) in actions.enumerated() {
-            let y = 30 + CGFloat(i) * rowHeight
+        for (i, a) in actions.enumerated() where i >= top && i < top + fitting {
+            let y = 30 + CGFloat(i - top) * rowHeight
             let rect = NSRect(x: 4, y: y, width: bounds.width - 8, height: rowHeight)
             if i == selected {
                 NSColor.labelColor.withAlphaComponent(0.1).setFill()
@@ -263,7 +270,7 @@ final class ActionPanelView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        let i = Int((p.y - 30) / rowHeight)
+        let i = Int((p.y - 30) / rowHeight) + top
         guard actions.indices.contains(i), p.y >= 30 else { return }
         selected = i
         onActivate(i)

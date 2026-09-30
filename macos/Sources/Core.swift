@@ -5,7 +5,7 @@ import Foundation
 enum Kind: Int {
     case app = 0, setting, bang, url, calc, web, convert
     // Swift-side kinds (never produced by the core).
-    case command = 100, emoji, logo, clipboard, glance, quicklink, window, file, snippet
+    case command = 100, emoji, logo, clipboard, glance, quicklink, window, file, snippet, system
 }
 
 struct Hit {
@@ -30,6 +30,8 @@ final class CoreIndex {
 
     func finishLoading() { lc_finish_loading(core) }
     func recordLaunch(_ action: String) { lc_record_launch(core, action) }
+    /// Launch + learned abbreviation: after two picks, `query` ranks `action` first.
+    func recordChoice(query: String, action: String) { lc_record_choice(core, query, action) }
 
     var frecency: String {
         get {
@@ -63,5 +65,5 @@ final class CoreIndex {
 }
 
 extension Kind {
-    static let allSwiftKinds: [Kind] = [.command, .emoji, .logo, .clipboard, .glance, .quicklink, .window, .file, .snippet]
+    static let allSwiftKinds: [Kind] = [.command, .emoji, .logo, .clipboard, .glance, .quicklink, .window, .file, .snippet, .system]
 }

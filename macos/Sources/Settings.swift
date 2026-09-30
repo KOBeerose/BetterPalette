@@ -63,6 +63,7 @@ struct SettingsData: Codable, Equatable {
     var bangs = true
     var systemSettings = true
     var windowCommands = false
+    var systemCommands = true
     var clipboardHistory = true
     var snippetExpansion = false
     var aiProvider = AIProvider.none
@@ -93,6 +94,7 @@ struct SettingsData: Codable, Equatable {
         bangs = try c.decodeIfPresent(Bool.self, forKey: .bangs) ?? d.bangs
         systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
+        systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider

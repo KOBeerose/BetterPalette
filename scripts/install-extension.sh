@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Build a Raycast extension from pinned source and install it for BetterPalette.
+#
+#   bash scripts/install-extension.sh <name> [--from <extensions-dir>]
+#
+# Source: <extensions-dir>/<name> (default: .examples/raycast-extensions/extensions, the sparse
+# checkout of raycast/extensions pinned in .examples/INDEX.md). Never from Raycast's store.
+#
+# Steps:
+#   1. Pinned toolchain: Node v22.23.1 from nodejs.org (sha256-verified), and esbuild from
+#      scripts/esbuild-pin/package-lock.json. The user's own node/npm (fnm, brew) is never used.
+#   2. Copy the source to a temp dir; `npm ci --ignore-scripts --no-audit --no-fund` from its lockfile.
+#   3. esbuild each command (src/<cmd>.tsx|ts|jsx|js) to <cmd>.js, with @raycast/api and react external.
+#   4. Install package.json + <cmd>.js + assets/ into
+#      ~/Library/Application Support/BetterPalette/extensions/<name>/ (storage.json is kept),
+#      record source commit and bundle sha256s in extensions.lock.json, and print a capability
+#      summary from a static scan of the source so you can review it before running anything.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NAME=""
+FROM="$ROOT/.examples/raycast-extensions/extensions"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --from) FROM="$2"; shift 2 ;;
+    -h|--help) sed -n 2,17p "$0"; exit 0 ;;
+    *) [[ -z "$NAME" ]] || { echo "unexpected argument: $1" >&2; exit 2; }; NAME="$1"; shift ;;
+  esac
+done
+[[ -n "$NAME" ]] || { echo "usage: $0 <name> [--from <extensions-dir>]" >&2; exit 2; }
+[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad extension name: $NAME" >&2; exit 2; }
+SRC="$(cd "$FROM/$NAME" 2>/dev/null && pwd)" || { echo "no extension at $FROM/$NAME" >&2; exit 1; }
+[[ -f "$SRC/package.json" && -f "$SRC/package-lock.json" ]] || { echo "$SRC needs package.json and package-lock.json" >&2; exit 1; }
+
+SUPPORT="${BP_HOME:-$HOME/Library/Application Support/BetterPalette}"
+EXT_ROOT="$SUPPORT/extensions"
+NODE_VERSION="v22.23.1"
+NODE_SHA256="ef28d8fab2c0e4314522d4bb1b7173270aa3937e93b92cb7de79c112ac1fa953" # as pinned in vicinae CMakeLists.txt:235
+NODE_DIR="$SUPPORT/runtime/node-$NODE_VERSION"
+NODE="$NODE_DIR/node"
+NPM_CLI="$NODE_DIR/npm/bin/npm-cli.js"
+ESBUILD_VERSION="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["dependencies"]["esbuild"])' "$ROOT/scripts/esbuild-pin/package.json")"
+ESBUILD_DIR="$SUPPORT/tools/esbuild-$ESBUILD_VERSION"
+ESBUILD="$ESBUILD_DIR/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+[[ "$(uname -m)" == arm64 ]] || { echo "only Apple silicon is supported (pinned darwin-arm64 runtime)" >&2; exit 1; }
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/bp-ext-$NAME.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+
+# Tools run with a scrubbed environment: no tokens, no user PATH. npm still reads ~/.npmrc via HOME
+# (registry mirror); the lockfile's integrity hashes pin the bytes either way.
+scrubbed() { env -i HOME="$HOME" PATH="$NODE_DIR/bin:/usr/bin:/bin" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" "$@"; }
+
+echo "==> toolchain"
+if [[ ! -x "$NODE" || ! -f "$NPM_CLI" ]]; then
+  echo "  downloading node $NODE_VERSION (darwin-arm64)"
+  curl -fsSL --proto '=https' -o "$WORK/node.tar.gz" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz"
+  GOT="$(shasum -a 256 "$WORK/node.tar.gz" | cut -d' ' -f1)"
+  [[ "$GOT" == "$NODE_SHA256" ]] || { echo "node sha256 mismatch: $GOT" >&2; exit 1; }
+  tar -xzf "$WORK/node.tar.gz" -C "$WORK" "node-$NODE_VERSION-darwin-arm64/bin/node" "node-$NODE_VERSION-darwin-arm64/lib/node_modules/npm"
+  mkdir -p "$NODE_DIR/bin"
+  rm -rf "$NODE_DIR/npm"
+  mv "$WORK/node-$NODE_VERSION-darwin-arm64/lib/node_modules/npm" "$NODE_DIR/npm"
+  install -m 755 "$WORK/node-$NODE_VERSION-darwin-arm64/bin/node" "$NODE"
+fi
+# npm spawns `node` by name; give it the pinned one.
+mkdir -p "$NODE_DIR/bin" && ln -sf "../node" "$NODE_DIR/bin/node"
+echo "  node $("$NODE" --version), npm $(scrubbed "$NODE" "$NPM_CLI" --version)"
+if [[ ! -x "$ESBUILD" ]] || ! cmp -s "$ROOT/scripts/esbuild-pin/package-lock.json" "$ESBUILD_DIR/package-lock.json"; then
+  echo "  installing esbuild $ESBUILD_VERSION (npm ci --ignore-scripts)"
+  rm -rf "$ESBUILD_DIR" && mkdir -p "$ESBUILD_DIR"
+  cp "$ROOT/scripts/esbuild-pin/package.json" "$ROOT/scripts/esbuild-pin/package-lock.json" "$ESBUILD_DIR/"
+  (cd "$ESBUILD_DIR" && scrubbed "$NODE" "$NPM_CLI" ci --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null)
+fi
+echo "  esbuild $("$ESBUILD" --version)"
+
+echo "==> source $SRC"
+COMMIT="none"; DIRTY="false"; REPO_REL=""
+if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+  G() { git -C "$SRC" -c maintenance.auto=false -c gc.auto=0 "$@"; }
+  COMMIT="$(G rev-parse HEAD)"
+  REPO_REL="$(G rev-parse --show-prefix)"
+  G diff --quiet HEAD -- . 2>/dev/null || DIRTY="true"
+  echo "  commit $COMMIT$([[ $DIRTY == true ]] && echo ' (local changes!)')"
+fi
+mkdir -p "$WORK/src"
+rsync -a --exclude node_modules --exclude .git --exclude dist "$SRC/" "$WORK/src/"
+# Sparse checkouts may leave assets/ out of the worktree: read them from the pinned commit instead.
+if [[ ! -d "$WORK/src/assets" && "$COMMIT" != none ]] && G ls-tree -d HEAD -- assets | grep -q .; then
+  echo "  assets/ not checked out: reading them from $COMMIT"
+  G ls-tree -r HEAD -- assets | while read -r _ type blob path; do
+    [[ "$type" == blob ]] || continue
+    mkdir -p "$WORK/src/$(dirname "$path")"
+    G cat-file blob "$blob" > "$WORK/src/$path"
+  done
+fi
+
+echo "==> npm ci"
+(cd "$WORK/src" && scrubbed "$NODE" "$NPM_CLI" ci --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null)
+
+echo "==> build"
+mkdir -p "$WORK/out"
+cp "$WORK/src/package.json" "$WORK/out/package.json"
+COMMANDS="$(python3 -c '
+import json, sys
+for c in json.load(open(sys.argv[1])).get("commands", []):
+    print(c["name"], c.get("mode", "view"))' "$WORK/src/package.json")"
+BUILT=()
+while read -r cmd mode; do
+  [[ -n "$cmd" ]] || continue
+  entry=""
+  for ext in tsx ts jsx js; do [[ -f "$WORK/src/src/$cmd.$ext" ]] && { entry="src/$cmd.$ext"; break; }; done
+  [[ -n "$entry" ]] || { echo "  $cmd: no src/$cmd.* — skipped"; continue; }
+  (cd "$WORK/src" && scrubbed "$ESBUILD" "$entry" --bundle --platform=node --format=cjs --target=node22 --jsx=automatic \
+     --external:@raycast/api --external:react --external:react/jsx-runtime --external:react-reconciler \
+     --log-level=warning --outfile="$WORK/out/$cmd.js")
+  echo "  $cmd ($mode) → $cmd.js $(du -h "$WORK/out/$cmd.js" | cut -f1)"
+  BUILT+=("$cmd")
+done <<< "$COMMANDS"
+[[ ${#BUILT[@]} -gt 0 ]] || { echo "nothing built" >&2; exit 1; }
+[[ -d "$WORK/src/assets" ]] && cp -R "$WORK/src/assets" "$WORK/out/assets"
+
+echo "==> install"
+DEST="$EXT_ROOT/$NAME"
+mkdir -p "$EXT_ROOT"
+for keep in storage.json state.json preferences.json; do [[ -f "$DEST/$keep" ]] && cp -p "$DEST/$keep" "$WORK/out/$keep"; done
+rm -rf "$DEST.new" && mv "$WORK/out" "$DEST.new"
+rm -rf "$DEST" && mv "$DEST.new" "$DEST"
+echo "  $DEST"
+
+# Capability scan + lock file.
+python3 - "$WORK/src" "$DEST" "$EXT_ROOT/extensions.lock.json" "$NAME" "$COMMIT" "$DIRTY" "$REPO_REL" "$NODE_VERSION" "$ESBUILD_VERSION" "${BUILT[@]}" <<'PY'
+import datetime, hashlib, json, os, re, sys
+src, dest, lock_path, name, commit, dirty, repo_rel, node_v, esbuild_v, *built = sys.argv[1:]
+pkg = json.load(open(os.path.join(src, "package.json")))
+
+CAPS = [
+    ("child_process", "runs other programs", r"""(['"](node:)?child_process['"]|\bexeca\b|\bexecSync\b|\bspawnSync?\(|\buseExec\b|\bexecFile\b|\bshelljs\b)"""),
+    ("fs", "reads/writes files", r"""['"](node:)?fs(/promises)?['"]|\bfs-extra\b|\bgraceful-fs\b"""),
+    ("homedir", "looks in your home folder", r"""\bhomedir\(|process\.env\.HOME\b|['"]~/"""),
+    ("network", "talks to the network", r"""\bfetch\(|\buseFetch\b|\buseCachedPromise\b.*fetch|\baxios\b|node-fetch|\bgot\(|['"](node:)?https?['"]|\bundici\b|\bWebSocket\b|graphql-request|\bky\("""),
+    ("applescript", "runs AppleScript / JXA", r"""\brunAppleScript\b|\bosascript\b|run-applescript|\brunJxa\b"""),
+    ("native", "imports Swift/Rust code (swift:/rust:)", r"""from\s+['"](swift|rust):"""),
+    ("clipboard", "uses the clipboard", r"""\bClipboard\.(copy|paste|read|readText|clear)\b|Action\.(CopyToClipboard|Paste)\b"""),
+    ("selection", "reads selected text / Finder items", r"""\bgetSelectedText\b|\bgetSelectedFinderItems\b"""),
+    ("oauth", "OAuth sign-in", r"""\bOAuth\.|\bOAuthService\b|\bwithAccessToken\b"""),
+    ("ai", "Raycast AI", r"""\bAI\.ask\b|\buseAI\b"""),
+    ("env", "reads environment variables", r"""process\.env\b"""),
+    ("menubar", "menu-bar command", r"""\bMenuBarExtra\b"""),
+]
+hits = {k: set() for k, _, _ in CAPS}
+for dirpath, dirs, files in os.walk(os.path.join(src, "src")):
+    dirs[:] = [d for d in dirs if d != "node_modules"]
+    for f in files:
+        if not f.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")):
+            continue
+        path = os.path.join(dirpath, f)
+        text = open(path, encoding="utf-8", errors="replace").read()
+        for key, _, rx in CAPS:
+            if re.search(rx, text):
+                hits[key].add(os.path.relpath(path, src))
+deps = sorted((pkg.get("dependencies") or {}).keys())
+
+print("\n==> capabilities (static scan of src/, review before running)")
+found = [(k, d) for k, d, _ in CAPS if hits[k]]
+for key, desc in found:
+    files = sorted(hits[key])
+    print(f"  {key:<14}{desc:<40}{len(files)} file(s): {', '.join(files[:3])}{' …' if len(files) > 3 else ''}")
+if not found:
+    print("  (nothing notable found)")
+if hits["child_process"] or hits["native"] or hits["applescript"]:
+    print("  !! can run programs/scripts: treat as fully trusted (no OS sandbox yet, scrubbed env only)")
+print(f"  dependencies: {', '.join(deps) or 'none'}")
+cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
+print(f"  commands: {', '.join(cmds)}")
+unsupported = [c["name"] for c in pkg.get("commands", []) if c.get("mode") == "menu-bar"]
+if unsupported:
+    print(f"  not supported yet: menu-bar commands {', '.join(unsupported)}")
+
+try:
+    lock = json.load(open(lock_path))
+except Exception:
+    lock = {}
+lock.setdefault("extensions", {})
+lock["extensions"][name] = {
+    "title": pkg.get("title", name),
+    "source": {"repo_path": repo_rel.rstrip("/") or src, "commit": commit, "local_changes": dirty == "true"},
+    "installed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    "toolchain": {"node": node_v, "esbuild": esbuild_v},
+    "bundles": {f"{c}.js": hashlib.sha256(open(os.path.join(dest, f"{c}.js"), "rb").read()).hexdigest() for c in built},
+    "package_lock_sha256": hashlib.sha256(open(os.path.join(src, "package-lock.json"), "rb").read()).hexdigest(),
+    "capabilities": [k for k, _, _ in CAPS if hits[k]],
+    "dependencies": deps,
+}
+tmp = lock_path + ".tmp"
+json.dump(lock, open(tmp, "w"), indent=2, sort_keys=True)
+os.replace(tmp, lock_path)
+print(f"\nRecorded in {lock_path}")
+PY

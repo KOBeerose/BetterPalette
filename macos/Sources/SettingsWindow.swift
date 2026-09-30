@@ -69,6 +69,7 @@ struct SettingsView: View {
         Form {
             Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
             Toggle("System Settings panes in search", isOn: $settings.data.systemSettings)
+            Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
             Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
             Text("Off by default: BetterModifiers and macOS App Shortcuts already tile windows. Needs Accessibility.")
                 .font(.caption).foregroundStyle(.secondary)
