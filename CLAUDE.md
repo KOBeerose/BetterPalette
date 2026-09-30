@@ -24,3 +24,4 @@ A private, personal launcher for macOS and Windows. It's a Rust core with native
   - No third-party Swift packages without asking.
   - Pin Node dependencies and install them with `--ignore-scripts`.
 - **Commits:** short, human, lowercase messages, with no attribution lines. The repo identity is `Taha ELGHABI <tahaelghabi@gmail.com>` in the local git config, not the global work email.
+- **Settings backups:** after changing BetterPalette's settings format or defaults, the user runs `bash scripts/backup-settings.sh`. It commits and pushes to the private app-settings repo, so don't run it unattended. Restore with `scripts/restore-settings.sh`. Secrets, the clipboard and extension preferences are never backed up.
