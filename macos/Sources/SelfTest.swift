@@ -39,9 +39,9 @@ extension Palette {
         out["menu_items_finder"] = menus.map { "\($0.count) items in \(Int(Date().timeIntervalSince(t0) * 1000)) ms, e.g. " + $0.prefix(4).map { "\($0.path) \($0.shortcut)" }.joined(separator: " | ") } ?? "no Accessibility permission"
         out["running_apps"] = RunningApps.list().prefix(6).compactMap(\.localizedName)
         out["import_detect"] = Importers.all.reduce(into: [String: String]()) { $0[$1.id] = $1.detect() ?? "-" }
-        out["import_wox"] = Importers.wox.run()
-        out["import_textreplacements"] = Importers.textReplacements.run()
-        if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = Importers.maccy.run() }
+        out["import_wox"] = { let r = Importers.wox.run(); return "\(r.status): \(r.detail)" }()
+        out["import_textreplacements"] = { let r = Importers.textReplacements.run(); return "\(r.status): \(r.detail)" }()
+        if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = { let r = Importers.maccy.run(); return "\(r.status): \(r.detail)" }() }
         out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out

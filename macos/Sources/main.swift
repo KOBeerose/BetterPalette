@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         palette.onQuit = { NSApp.terminate(nil) }
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
         settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
+        Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         palette.reloadIndexes()
         registerHotkeys()
         updateStatusItem()
@@ -28,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SandboxProbe.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         OnboardingSnapshot.runIfRequested()
+        // The import step shows Raycast's official icon; fetch it once, early.
+        if !Settings.shared.data.onboardingDone { _ = RaycastImport.cachedIcon() }
         Onboarding.shared.showIfNeeded()
         Snapshot.runIfRequested(self)
 
@@ -79,12 +82,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "command.square", accessibilityDescription: "BetterPalette")
+        item.button?.image = Self.menuBarIcon()
         item.button?.toolTip = "BetterPalette (\(Settings.shared.data.hotkey.label))"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    /// An 18 pt template tile with the ⌘ knocked out: the same mark as the app icon, sized like
+    /// the other menu-bar icons (SF "command.square" at default size read as tiny).
+    static func menuBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let tile = rect.insetBy(dx: 0.5, dy: 0.5)
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: tile, xRadius: 4.5, yRadius: 4.5).fill()
+            if let glyph = NSImage(systemSymbolName: "command", accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .bold)) {
+                let g = glyph.size
+                glyph.draw(in: NSRect(x: rect.midX - g.width / 2, y: rect.midY - g.height / 2, width: g.width, height: g.height),
+                           from: .zero, operation: .destinationOut, fraction: 1)
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "BetterPalette"
+        return image
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

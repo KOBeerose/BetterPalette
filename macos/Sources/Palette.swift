@@ -196,7 +196,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.isMovable = false
+        panel.isMovable = true
+        panel.isMovableByWindowBackground = true // drag by the search row or footer, like Spotlight
         panel.animationBehavior = .none
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
@@ -283,7 +284,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
         let frame = screen.visibleFrame
-        panel.setFrameOrigin(NSPoint(x: frame.midX - width / 2, y: frame.minY + frame.height * 0.58))
+        // Spotlight's spot: horizontally centred, top edge about a fifth of the way down.
+        // After a drag, the user's spot (stored relative to the screen, so it works on any display).
+        var top = frame.maxY - frame.height * 0.2
+        var centerX = frame.midX
+        if let p = Settings.shared.data.palettePosition, p.count == 2 {
+            centerX = frame.minX + frame.width * p[0]
+            top = frame.minY + frame.height * p[1]
+        }
+        let x = min(max(frame.minX, centerX - width / 2), frame.maxX - width)
+        let y = min(max(frame.minY, top - height), frame.maxY - height)
+        positioning = true
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        positioning = false
         // Accessory apps get App Nap when idle; opt out while the panel is on screen.
         if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "palette visible") }
         panel.makeKeyAndOrderFront(nil)
@@ -305,6 +318,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) { hide() }
+
+    private var positioning = false
+
+    /// The user dragged the palette: remember where (relative to that screen's visible frame).
+    func windowDidMove(_ notification: Notification) {
+        guard !positioning, panel.isVisible, let screen = panel.screen else { return }
+        let f = screen.visibleFrame
+        Settings.shared.data.palettePosition = [Double((panel.frame.midX - f.minX) / f.width), Double((panel.frame.maxY - f.minY) / f.height)]
+    }
+
+    func resetPosition() {
+        Settings.shared.data.palettePosition = nil
+        if panel.isVisible { show(mode: mode) }
+    }
 
     private func loadMenus() {
         menuApp = NSWorkspace.shared.frontmostApplication

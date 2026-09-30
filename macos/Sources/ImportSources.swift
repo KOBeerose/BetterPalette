@@ -6,12 +6,34 @@ import AppKit
 import SQLite3
 import SwiftUI
 
+/// What an import did: a short status for the card and a line of detail under it.
+struct ImportOutcome {
+    let status: String
+    let detail: String
+    let ok: Bool
+
+    /// e.g. counts: [("quicklink", 2, 0), ("snippet", 0, 0)] → "2 added" / "Up to date"
+    static func counts(_ parts: [(noun: String, added: Int, existing: Int)]) -> ImportOutcome {
+        func n(_ c: Int, _ noun: String) -> String { "\(c) \(noun)\(c == 1 ? "" : "s")" }
+        let added = parts.reduce(0) { $0 + $1.added }
+        let existing = parts.filter { $0.existing > 0 }.map { n($0.existing, $0.noun) }
+        let addedText = parts.filter { $0.added > 0 }.map { n($0.added, $0.noun) }
+        if added == 0 {
+            return ImportOutcome(status: "Up to date", detail: existing.isEmpty ? "Nothing to import" : existing.joined(separator: ", ") + " already in BetterPalette", ok: true)
+        }
+        let rest = existing.isEmpty ? "" : " · " + existing.joined(separator: ", ") + " already here"
+        return ImportOutcome(status: "\(added) added", detail: "Imported " + addedText.joined(separator: ", ") + rest, ok: true)
+    }
+
+    static func failed(_ why: String) -> ImportOutcome { ImportOutcome(status: "Couldn't import", detail: why, ok: false) }
+}
+
 struct ImportSource: Identifiable {
     let id: String
     let name: String
     let icon: () -> NSImage?
     let detect: () -> String?          // nil: not on this Mac; else "2 web searches · …"
-    let run: () -> String               // result line for the card
+    let run: () -> ImportOutcome
     var needsFile = false               // Raycast: pick the export file
 }
 
@@ -38,7 +60,7 @@ enum Importers {
 
     static var raycastPath = RaycastImport.defaultPath
     static let raycast = ImportSource(
-        id: "raycast", name: "Raycast", icon: { appIcon(["com.raycast.macos"]) },
+        id: "raycast", name: "Raycast", icon: { appIcon(["com.raycast.macos"]) ?? RaycastImport.cachedIcon() },
         detect: { FileManager.default.fileExists(atPath: raycastPath) ? RaycastImport.describe(path: raycastPath) : nil },
         run: { RaycastImport.run(path: raycastPath) }, needsFile: true)
 
@@ -52,12 +74,13 @@ enum Importers {
             return searches.isEmpty ? nil : "\(searches.count) web search\(searches.count == 1 ? "" : "es") → quicklinks"
         },
         run: {
-            var added = 0
-            for q in woxSearches() where !hasQuicklink(q.url) {
+            var added = 0, existing = 0
+            for q in woxSearches() {
+                if hasQuicklink(q.url) { existing += 1; continue }
                 Settings.shared.data.quicklinks.append(q)
                 added += 1
             }
-            return "Imported \(added) quicklink\(added == 1 ? "" : "s")"
+            return .counts([("quicklink", added, existing)])
         })
 
     static func woxSearches() -> [Quicklink] {
@@ -94,10 +117,12 @@ enum Importers {
             return links + snippets == 0 ? nil : "\(links) custom search\(links == 1 ? "" : "es") · \(snippets) snippet\(snippets == 1 ? "" : "s")"
         },
         run: {
-            var links = 0, snips = 0
-            for q in alfredSearches() where !hasQuicklink(q.url) { Settings.shared.data.quicklinks.append(q); links += 1 }
-            for s in alfredSnippets() where !SnippetStore.shared.snippets.contains(where: { $0.text == s.text }) { SnippetStore.shared.snippets.append(s); snips += 1 }
-            return "Imported \(links) quicklinks and \(snips) snippets"
+            var links = 0, linksHad = 0, snips = 0, snipsHad = 0
+            for q in alfredSearches() { if hasQuicklink(q.url) { linksHad += 1 } else { Settings.shared.data.quicklinks.append(q); links += 1 } }
+            for s in alfredSnippets() {
+                if SnippetStore.shared.snippets.contains(where: { $0.text == s.text }) { snipsHad += 1 } else { SnippetStore.shared.snippets.append(s); snips += 1 }
+            }
+            return .counts([("quicklink", links, linksHad), ("snippet", snips, snipsHad)])
         })
 
     static func alfredSearches() -> [Quicklink] {
@@ -134,10 +159,10 @@ enum Importers {
         },
         run: {
             let items = SQLiteRead.maccyItems(maccyDB)
-            guard !items.isEmpty else { return "Nothing to import (or macOS blocked access to Maccy's data)" }
+            guard !items.isEmpty else { return .failed("Nothing readable (or macOS blocked access to Maccy's data)") }
             var added = 0
             for item in items.reversed() { if ClipboardHistory.shared.importItem(item) { added += 1 } }
-            return "Imported \(added) clipboard item\(added == 1 ? "" : "s")"
+            return .counts([("clipboard item", added, items.count - added)])
         })
 
     // MARK: macOS Text Replacements (→ snippets)
@@ -150,13 +175,14 @@ enum Importers {
             return n == 0 ? nil : "\(n) replacement\(n == 1 ? "" : "s") → searchable snippets (macOS keeps expanding them)"
         },
         run: {
-            var added = 0
-            for (shortcut, phrase) in textReplacementEntries() where !SnippetStore.shared.snippets.contains(where: { $0.text == phrase }) {
+            var added = 0, existing = 0
+            for (shortcut, phrase) in textReplacementEntries() {
+                if SnippetStore.shared.snippets.contains(where: { $0.text == phrase }) { existing += 1; continue }
                 // No trigger keyword: macOS already expands these; ours would expand them twice.
                 SnippetStore.shared.snippets.append(Snippet(name: "\(shortcut) → \(phrase.prefix(40))", keyword: "", text: phrase))
                 added += 1
             }
-            return "Imported \(added) snippet\(added == 1 ? "" : "s")"
+            return .counts([("snippet", added, existing)])
         })
 
     static func textReplacementEntries() -> [(String, String)] {
@@ -242,7 +268,7 @@ enum SQLiteRead {
 
 /// Cards for every import source found on this Mac (onboarding and Settings → Import).
 struct ImportList: View {
-    @State private var results: [String: String] = [:]
+    @State private var results: [String: ImportOutcome] = [:]
     @State private var refresh = 0
 
     var body: some View {
@@ -278,7 +304,7 @@ struct ImportList: View {
 private struct ImportSourceCard: View {
     let source: ImportSource
     let detail: String?
-    let result: String?
+    let result: ImportOutcome?
     let onImport: () -> Void
     let onChooseFile: (() -> Void)?
 
@@ -291,14 +317,15 @@ private struct ImportSourceCard: View {
             .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 3) {
                 Text(source.name).font(.headline)
-                Text(detail ?? "Export from Raycast → Settings → Advanced, then choose the file").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(result?.detail ?? detail ?? "Export from Raycast → Settings → Advanced, then choose the file").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 if source.needsFile, detail != nil {
                     Text((Importers.raycastPath as NSString).abbreviatingWithTildeInPath).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer()
             if let result {
-                Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout.weight(.medium)).lineLimit(2).frame(maxWidth: 190, alignment: .trailing)
+                Label(result.status, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(result.ok ? .green : .orange).font(.callout.weight(.medium)).lineLimit(1).fixedSize()
             } else {
                 if let onChooseFile { Button(detail == nil ? "Choose File…" : "Other File…", action: onChooseFile).buttonStyle(.borderless) }
                 if detail != nil { Button("Import", action: onImport).buttonStyle(.borderedProminent) }
@@ -306,6 +333,6 @@ private struct ImportSourceCard: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.09)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(result == nil ? Color.secondary.opacity(0.14) : Color.green.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(result == nil ? Color.secondary.opacity(0.14) : (result!.ok ? Color.green : Color.orange).opacity(0.5)))
     }
 }

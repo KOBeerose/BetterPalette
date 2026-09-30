@@ -72,6 +72,8 @@ struct SettingsData: Codable, Equatable {
     var aliases: [String: String] = [:]
     var commandHotkeys: [String: Shortcut] = [:]
     var onboardingDone = false
+    /// Where the user dragged the palette: its top-centre as fractions of the screen's visible frame.
+    var palettePosition: [Double]? = nil
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
@@ -108,6 +110,7 @@ struct SettingsData: Codable, Equatable {
         aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases
         commandHotkeys = try c.decodeIfPresent([String: Shortcut].self, forKey: .commandHotkeys) ?? d.commandHotkeys
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
+        palettePosition = try c.decodeIfPresent([Double].self, forKey: .palettePosition) ?? d.palettePosition
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel

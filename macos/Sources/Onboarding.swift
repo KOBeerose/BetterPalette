@@ -7,6 +7,8 @@ import SwiftUI
 final class Onboarding {
     static let shared = Onboarding()
     private var window: NSWindow?
+    /// Called after the tour closes (the app opens Settings → General).
+    var onFinish: () -> Void = {}
 
     func showIfNeeded() {
         guard !Settings.shared.data.onboardingDone, !Settings.isTestRun else { return }
@@ -18,12 +20,15 @@ final class Onboarding {
             let view = OnboardingView(close: { [weak self] in self?.finish() })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "Welcome to BetterPalette"
-            w.styleMask = [.titled, .closable, .fullSizeContentView]
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
-            w.setContentSize(NSSize(width: 660, height: 500))
+            // Relative to the screen, within sensible bounds; the user can resize it further.
+            let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+            w.setContentSize(NSSize(width: min(1100, max(780, screen.width * 0.55)), height: min(820, max(600, screen.height * 0.68))))
+            w.contentMinSize = NSSize(width: 760, height: 580)
             w.center()
             window = w
         }
@@ -33,8 +38,9 @@ final class Onboarding {
 
     private func finish() {
         Settings.shared.data.onboardingDone = true
-        Celebration.confetti()
         window?.close()
+        Celebration.confetti()
+        onFinish()
     }
 }
 
@@ -58,13 +64,15 @@ struct OnboardingView: View {
                 default: done
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 48)
-            .padding(.top, 36)
+            .frame(maxWidth: 860, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 56)
+            .padding(.top, 44)
+            .padding(.bottom, 24)
             Divider()
             HStack {
                 HStack(spacing: 6) {
-                    ForEach(0..<steps, id: \.self) { i in Circle().fill(i == step ? Color.accentColor : Color.secondary.opacity(0.3)).frame(width: 7, height: 7) }
+                    ForEach(0..<steps, id: \.self) { i in Capsule().fill(i == step ? Color.primary : Color.secondary.opacity(0.3)).frame(width: i == step ? 18 : 7, height: 7) }
                 }
                 Spacer()
                 if step > 0 && step < steps - 1 { Button("Back") { step -= 1 } }
@@ -74,9 +82,12 @@ struct OnboardingView: View {
                     Button("Start Using BetterPalette") { close() }.keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(16)
+            .controlSize(.large)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 18)
         }
-        .frame(width: 660, height: 500)
+        .frame(minWidth: 760, idealWidth: 900, maxWidth: .infinity, minHeight: 580, idealHeight: 680, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.2), value: step)
     }
 
     private func title(_ t: String, _ subtitle: String) -> some View {
@@ -125,17 +136,16 @@ struct OnboardingView: View {
     }
 
     private var features: some View {
-        VStack(spacing: 12) {
-            title("Choose your features", "You can change all of these later in Settings.")
-            Form {
-                Toggle(isOn: $settings.data.clipboardHistory) { Label("Clipboard History (encrypted, skips passwords)", systemImage: "list.clipboard") }
-                Toggle(isOn: $settings.data.bangs) { Label("!bangs: 13,000 site searches, offline (!yt, !gh, !w…)", systemImage: "exclamationmark.circle") }
-                Toggle(isOn: $settings.data.systemCommands) { Label("System commands: Lock, Sleep, Dark Mode, Empty Trash…", systemImage: "power") }
-                Toggle(isOn: $settings.data.windowCommands) { Label("Window commands: halves, maximize (needs Accessibility)", systemImage: "rectangle.split.2x1") }
-                Toggle(isOn: $settings.data.snippetExpansion) { Label("Expand snippet keywords as you type (needs Input Monitoring)", systemImage: "text.quote") }
+        VStack(spacing: 16) {
+            title("Choose your features", "Click to turn them on or off. You can change them later in Settings.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 14)], spacing: 14) {
+                FeatureTile(symbol: "list.clipboard", title: "Clipboard History", detail: "Everything you copy, searchable. Encrypted, skips passwords.", isOn: $settings.data.clipboardHistory)
+                FeatureTile(symbol: "exclamationmark.circle", title: "!bangs", detail: "13,000 site searches, offline. Try !yt lofi or !gh wox.", isOn: $settings.data.bangs)
+                FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Dark Mode, Empty Trash, Restart.", isOn: $settings.data.systemCommands)
+                FeatureTile(symbol: "rectangle.split.2x1", title: "Window Commands", detail: "Halves and maximize.", badge: "Accessibility", isOn: $settings.data.windowCommands)
+                FeatureTile(symbol: "text.quote", title: "Snippet Expansion", detail: "Type ;sig anywhere, get your signature.", badge: "Input Monitoring", isOn: $settings.data.snippetExpansion)
+                FeatureTile(symbol: "gearshape.2", title: "System Settings", detail: "Jump straight to any Settings pane.", isOn: $settings.data.systemSettings)
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
         }
     }
 
@@ -169,7 +179,7 @@ struct OnboardingView: View {
     private var importStep: some View {
         VStack(spacing: 18) {
             title("Bring your stuff", "Found on this Mac. Nothing is changed in the other apps.")
-            ScrollView { ImportList().frame(maxWidth: 540) }.frame(maxHeight: 290)
+            ImportList().frame(maxWidth: 620)
         }
     }
 
@@ -212,6 +222,42 @@ struct KeyCap: View {
     }
 }
 
+/// A selectable feature tile: big icon, name, one line, optional permission badge.
+private struct FeatureTile: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var badge: String? = nil
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                        .frame(width: 42, height: 42)
+                        .foregroundStyle(isOn ? Color.black : Color.secondary)
+                        .background(RoundedRectangle(cornerRadius: 11).fill(isOn ? Color.white : Color.secondary.opacity(0.15)))
+                    Spacer()
+                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(isOn ? Color.primary : Color.secondary.opacity(0.5))
+                }
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).lineLimit(2)
+                if let badge {
+                    Label("Needs \(badge)", systemImage: "lock").font(.caption2).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.secondary.opacity(0.12)))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(isOn ? 0.14 : 0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(isOn ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.15), lineWidth: isOn ? 1.2 : 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct TipCard: View {
     let symbol: String
     let title: String
@@ -222,7 +268,8 @@ private struct TipCard: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 9).fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95), Color(red: 0.76, green: 0.28, blue: 0.86)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .background(RoundedRectangle(cornerRadius: 9).fill(LinearGradient(colors: [Color(white: 0.30), Color(white: 0.10)], startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.15), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.headline)
                 HStack(spacing: 4) { ForEach(keys, id: \.self) { KeyCap(text: $0) } }
@@ -247,9 +294,11 @@ enum RaycastImport {
     }
 
     static func fetchIcon(_ done: @escaping (NSImage) -> Void) {
-        guard let url = URL(string: "https://www.raycast.com/apple-touch-icon.png") else { return }
+        guard let url = URL(string: "https://www.raycast.com/favicon-production.png") else { return }
         URLSession.shared.dataTask(with: url) { data, response, _ in
             guard (response as? HTTPURLResponse)?.statusCode == 200, let data, let image = NSImage(data: data) else { return }
+            try? FileManager.default.createDirectory(at: iconCache.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: iconCache)
             DispatchQueue.main.async { done(image) }
         }.resume()
     }
@@ -263,25 +312,33 @@ enum RaycastImport {
         return "\(q) quicklink\(q == 1 ? "" : "s") · \(sn) snippet\(sn == 1 ? "" : "s")" + (date.map { " · exported " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
     }
 
-    static func run(path: String) -> String {
+    static func run(path: String) -> ImportOutcome {
         guard let data = FileManager.default.contents(atPath: path),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "Couldn't read that file" }
-        var links = 0, snippets = 0
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .failed("Couldn't read that file") }
+        var links = 0, linksHad = 0, snippets = 0, snippetsHad = 0
         for q in json["quicklinks"] as? [[String: Any]] ?? [] {
             guard let name = q["name"] as? String, var url = q["link"] as? String ?? q["url"] as? String else { continue }
             url = url.replacingOccurrences(of: "{Query}", with: "{argument}").replacingOccurrences(of: "{query}", with: "{argument}")
-            guard !Importers.hasQuicklink(url) else { continue }
+            if Importers.hasQuicklink(url) { linksHad += 1; continue }
             let keyword = name.lowercased().split(separator: " ").last.map(String.init) ?? ""
             Settings.shared.data.quicklinks.append(Quicklink(name: name, url: url, keyword: keyword))
             links += 1
         }
         for s in json["snippets"] as? [[String: Any]] ?? [] {
             guard let name = s["name"] as? String, let text = s["text"] as? String else { continue }
-            guard !SnippetStore.shared.snippets.contains(where: { $0.text == text }) else { continue }
+            if SnippetStore.shared.snippets.contains(where: { $0.text == text }) { snippetsHad += 1; continue }
             SnippetStore.shared.snippets.append(Snippet(name: name, keyword: s["keyword"] as? String ?? "", text: text))
             snippets += 1
         }
-        return "Imported \(links) quicklink\(links == 1 ? "" : "s") and \(snippets) snippet\(snippets == 1 ? "" : "s")"
+        return .counts([("quicklink", links, linksHad), ("snippet", snippets, snippetsHad)])
+    }
+
+    /// Raycast's official icon from raycast.com, fetched once and cached (used when Raycast isn't installed).
+    private static let iconCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("BetterPalette/raycast-icon.png")
+    static func cachedIcon() -> NSImage? {
+        if let image = NSImage(contentsOf: iconCache) { return image }
+        fetchIcon { _ in }
+        return nil
     }
 }
 

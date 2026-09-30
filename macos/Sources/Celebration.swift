@@ -7,54 +7,55 @@ import QuartzCore
 enum Celebration {
     private static var windows: [NSWindow] = []
 
-    static func confetti(duration: TimeInterval = 3.2) {
-        for screen in NSScreen.screens {
-            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            w.isOpaque = false
-            w.backgroundColor = .clear
-            w.ignoresMouseEvents = true
-            w.level = .screenSaver
-            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-            view.wantsLayer = true
-            w.contentView = view
+    /// Two cannons, bottom-left and bottom-right, firing up and inwards for a moment. Pieces fall
+    /// back within the lower part of each side of the screen; the whole thing is over in ~2 s.
+    static func confetti(duration: TimeInterval = 2.2) {
+        guard let screen = NSScreen.main else { return }
+        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.ignoresMouseEvents = true
+        w.level = .screenSaver
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        view.wantsLayer = true
+        w.contentView = view
+        let size = screen.frame.size
+        for (x, angle) in [(CGFloat(0), CGFloat.pi * 0.30), (size.width, CGFloat.pi * 0.70)] {
             let emitter = CAEmitterLayer()
-            emitter.emitterShape = .line
-            emitter.emitterPosition = CGPoint(x: screen.frame.width / 2, y: screen.frame.height + 20)
-            emitter.emitterSize = CGSize(width: screen.frame.width, height: 1)
+            emitter.emitterShape = .point
+            emitter.emitterPosition = CGPoint(x: x, y: size.height * 0.08)
             emitter.birthRate = 1
-            emitter.emitterCells = cells()
+            emitter.emitterCells = cells(angle: angle, reach: size.height)
             view.layer?.addSublayer(emitter)
-            w.orderFrontRegardless()
-            windows.append(w)
-            // A short burst, then let the pieces fall out of view.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { emitter.birthRate = 0 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                w.orderOut(nil)
-                windows.removeAll { $0 === w }
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { emitter.birthRate = 0 }
+        }
+        w.orderFrontRegardless()
+        windows.append(w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            w.orderOut(nil)
+            windows.removeAll { $0 === w }
         }
     }
 
-    private static func cells() -> [CAEmitterCell] {
-        let colors: [NSColor] = [.systemPink, .systemPurple, .systemBlue, .systemTeal, .systemYellow, .systemOrange, .systemGreen]
+    private static func cells(angle: CGFloat, reach: CGFloat) -> [CAEmitterCell] {
+        let colors: [NSColor] = [.white, NSColor(white: 0.75, alpha: 1), .systemPink, .systemYellow, .systemTeal, .systemPurple]
         return colors.flatMap { color in
-            [piece(CGSize(width: 10, height: 6)), piece(CGSize(width: 7, height: 7), round: true)].map { image -> CAEmitterCell in
+            [piece(CGSize(width: 11, height: 6)), piece(CGSize(width: 7, height: 7), round: true)].map { image -> CAEmitterCell in
                 let c = CAEmitterCell()
                 c.contents = image
                 c.color = color.cgColor
-                c.birthRate = 28
-                c.lifetime = 5
-                c.velocity = 380
-                c.velocityRange = 180
-                c.emissionLongitude = .pi * 1.5 // downwards (layer y grows upwards)
-                c.emissionRange = .pi / 5
-                c.yAcceleration = -420
-                c.spin = 3
-                c.spinRange = 6
-                c.scale = 1
+                c.birthRate = 90
+                c.lifetime = 2.0
+                c.velocity = reach * 1.05
+                c.velocityRange = reach * 0.35
+                c.emissionLongitude = angle
+                c.emissionRange = .pi / 9
+                c.yAcceleration = -reach * 1.25
+                c.spin = 4
+                c.spinRange = 8
                 c.scaleRange = 0.5
-                c.alphaSpeed = -0.12
+                c.alphaSpeed = -0.35
                 return c
             }
         }

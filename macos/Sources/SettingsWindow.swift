@@ -146,6 +146,12 @@ private struct GeneralPage: View {
             Section("Startup") {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
+                LabeledContent("Palette position") {
+                    HStack {
+                        Text(settings.data.palettePosition == nil ? "Centred (drag it to move)" : "Where you left it").foregroundStyle(.secondary)
+                        if settings.data.palettePosition != nil { Button("Reset") { settings.data.palettePosition = nil } }
+                    }
+                }
             }
             Section("Search") {
                 Picker("Default currency", selection: $settings.data.defaultCurrency) { ForEach(currencies, id: \.self) { Text($0).tag($0) } }
