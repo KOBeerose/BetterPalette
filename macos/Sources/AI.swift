@@ -1,6 +1,6 @@
 // Ask AI: bring your own provider. Off until configured in Settings → AI.
 // Ollama runs locally (nothing leaves the Mac); OpenAI-compatible and Anthropic send the chat to
-// that provider. API keys live in the Keychain, never in settings.json.
+// that provider. API keys live in secrets.json (owner-only), never in settings.json.
 
 import Foundation
 
@@ -108,11 +108,11 @@ final class AIChat {
         case .openai:
             url = URL(string: trimmed + "/chat/completions")
             body = ["model": model, "stream": true, "messages": [["role": "system", "content": system]] + turns]
-            headers["Authorization"] = "Bearer \(Keychain.secret("ai-api-key") ?? "")"
+            headers["Authorization"] = "Bearer \(SecretStore.get("ai-api-key") ?? "")"
         case .anthropic:
             url = URL(string: trimmed + "/v1/messages")
             body = ["model": model, "stream": true, "max_tokens": 2048, "system": system, "messages": turns]
-            headers["x-api-key"] = Keychain.secret("ai-api-key") ?? ""
+            headers["x-api-key"] = SecretStore.get("ai-api-key") ?? ""
             headers["anthropic-version"] = "2023-06-01"
         case .none:
             throw NSError(domain: "AI", code: 0, userInfo: [NSLocalizedDescriptionKey: "AI is off"])

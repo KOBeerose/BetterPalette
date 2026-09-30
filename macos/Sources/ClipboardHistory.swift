@@ -43,7 +43,7 @@ final class ClipboardHistory {
     ]
 
     private init() {
-        key = Keychain.clipboardKey()
+        key = SecretStore.clipboardKey()
         let path = Settings.directory.appendingPathComponent("clipboard.sqlite").path
         guard sqlite3_open(path, &db) == SQLITE_OK else { return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
@@ -277,49 +277,65 @@ final class ClipboardHistory {
     }
 }
 
-/// The clipboard encryption key: 256 random bits in the login Keychain, readable only by this app.
+/// Secrets (clipboard key, AI API key) in one owner-only file, excluded from backups.
+///
+/// Not the Keychain: for apps signed without an Apple Team ID (our local "KobeTools Dev" identity),
+/// macOS ties Keychain access to the exact binary, so every rebuild asked again and blocked the app
+/// until someone clicked. The file is readable by processes running as this user (the Keychain would
+/// have asked first); backups get the encrypted clipboard database but never the key.
+enum SecretStore {
+    private static var file: URL { Settings.directory.appendingPathComponent("secrets.json") }
+    private static var cache: [String: String]?
+
+    private static func load() -> [String: String] {
+        if let cache { return cache }
+        let values = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))) ?? [:]
+        cache = values
+        return values
+    }
+
+    static func get(_ name: String) -> String? { load()[name] }
+
+    static func set(_ name: String, _ value: String?) {
+        var values = load()
+        values[name] = (value?.isEmpty ?? true) ? nil : value
+        cache = values
+        try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(values) else { return }
+        // Create owner-only before writing anything into it.
+        if !FileManager.default.fileExists(atPath: file.path) {
+            FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        try? data.write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        var url = file
+        var values2 = URLResourceValues()
+        values2.isExcludedFromBackup = true
+        try? url.setResourceValues(values2)
+    }
+
+    static func clipboardKey() -> SymmetricKey {
+        if let b64 = get("clipboard-key"), let data = Data(base64Encoded: b64), data.count == 32 { return SymmetricKey(data: data) }
+        // One-time migration from the Keychain (earlier builds). Never in test runs.
+        if !Settings.isTestRun, let legacy = Keychain.legacyData("clipboard-key"), legacy.count == 32 {
+            set("clipboard-key", legacy.base64EncodedString())
+            return SymmetricKey(data: legacy)
+        }
+        let key = SymmetricKey(size: .bits256)
+        set("clipboard-key", key.withUnsafeBytes { Data($0) }.base64EncodedString())
+        return key
+    }
+}
+
+/// Read-only access to secrets written by earlier builds, for migration.
 enum Keychain {
-    /// Generic app secret (e.g. "ai-api-key"); nil when unset.
-    static func secret(_ account: String) -> String? {
+    private static let service = "dev.kobetools.betterpalette"
+
+    static func legacyData(_ account: String) -> Data? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecReturnData as String: true]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func setSecret(_ account: String, _ value: String) {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(base as CFDictionary)
-        guard !value.isEmpty else { return }
-        var add = base
-        add[kSecValueData as String] = Data(value.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    private static let service = "dev.kobetools.betterpalette"
-    private static let account = "clipboard-key"
-
-    static func clipboardKey() -> SymmetricKey {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        var query = base
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data, data.count == 32 { return SymmetricKey(data: data) }
-        let key = SymmetricKey(size: .bits256)
-        // Only create a key when none exists. On any other error (locked keychain, denied access)
-        // never overwrite the stored key: use a throwaway one so nothing already saved is destroyed.
-        guard status == errSecItemNotFound else {
-            NSLog("BetterPalette: clipboard key unavailable (\(status)); new copies this session won't survive a restart")
-            return key
-        }
-        var add = base
-        add[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-        add[kSecAttrLabel as String] = "BetterPalette clipboard encryption key"
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-        return key
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
     }
 }

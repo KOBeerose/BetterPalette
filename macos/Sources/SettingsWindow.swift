@@ -7,7 +7,7 @@ struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
     @ObservedObject var snippetStore = SnippetStore.shared
     @State private var selectedSnippet: UUID?
-    @State private var apiKey = Keychain.secret("ai-api-key") ?? ""
+    @State private var apiKey = SecretStore.get("ai-api-key") ?? ""
     @State var tab = 0
     @State private var launchAtLogin = Settings.shared.launchAtLogin
     let summary: () -> [String: Int]
@@ -178,9 +178,9 @@ struct SettingsView: View {
                 TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
                 TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
                 if settings.data.aiProvider.needsKey {
-                    SecureField("API key (stored in Keychain)", text: $apiKey)
-                        .onSubmit { Keychain.setSecret("ai-api-key", apiKey) }
-                    Button("Save Key") { Keychain.setSecret("ai-api-key", apiKey) }
+                    SecureField("API key (stored owner-only, not in settings.json)", text: $apiKey)
+                        .onSubmit { SecretStore.set("ai-api-key", apiKey) }
+                    Button("Save Key") { SecretStore.set("ai-api-key", apiKey) }
                 }
             }
             Text(settings.data.aiProvider == .ollama ? "Runs on this Mac through Ollama: nothing leaves the machine."
