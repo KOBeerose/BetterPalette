@@ -47,7 +47,7 @@ enum Mode: Equatable, CaseIterable {
         case .root: "BetterPalette"
         case .clipboard: "Clipboard History"
         case .emoji: "Emoji"
-        case .logos: "SVG Logos (simple-icons)"
+        case .logos: "Brand Icons (simple-icons)"
         case .files: "Files"
         case .snippets: "Snippets"
         case .ai: "AI"
@@ -543,7 +543,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             h.detail = "Recent"
             out.append(h)
         }
-        for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search SVG Logos", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
+        for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search Brand Icons", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
         where !recents.prefix(6).contains(where: { $0.action == action }) {
             var h = Hit(kind: .command, title: title, subtitle: "", action: action)
             h.detail = "Commands"

@@ -343,21 +343,21 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
   - Unimplemented requests seen: 0.
   - `--snapshot` adds shots 20–22 for svgl.
 
-**Missing from this slice:**
-- **No OS sandbox yet.** There's no `sandbox-exec`/SBPL profile and no Node `--permission`. What there is: one Node process per running command (ended when you leave it, or 8 s after the palette hides) and a scrubbed environment (`HOME`, `PATH=/usr/bin:/bin`, `LANG`, `TMPDIR`). An extension can still read your files and reach the network as you.
+**Missing from this slice** (several of these are now done: see "M3a: broader compatibility" below):
+- **No OS sandbox yet** (done: "Extension sandbox" below). There's no `sandbox-exec`/SBPL profile and no Node `--permission`. What there is: one Node process per running command (ended when you leave it, or 8 s after the palette hides) and a scrubbed environment (`HOME`, `PATH=/usr/bin:/bin`, `LANG`, `TMPDIR`). An extension can still read your files and reach the network as you.
 - **Unsupported command types and APIs:**
   - Menu-bar commands are skipped.
-  - Forms show a placeholder row.
+  - Forms show a placeholder row (done).
   - OAuth: `getTokens` returns nothing, and `authorize` isn't implemented.
   - AI and `getSelectedText` are unsupported.
-  - BrowserExtension, WindowManagement, FileSearch, `Application/list`, `launchCommand` and `runInTerminal` are stubs.
+  - BrowserExtension, WindowManagement, FileSearch, `Application/list`, `launchCommand` and `runInTerminal` are stubs (`Application/list`, `launchCommand` and `getActiveWindow` are done).
 - **Rendering gaps:**
-  - **Grid layout:** grids render as list rows, and `columns`, `aspectRatio` and `fit` are ignored.
-  - Detail metadata, tag colours and accessory icons aren't drawn.
+  - **Grid layout:** grids render as list rows, and `columns`, `aspectRatio` and `fit` are ignored (done).
+  - Detail metadata, tag colours and accessory icons aren't drawn (metadata and tag colours done).
   - ⌘K has no section headers; duplicate titles get their section appended instead.
-  - Action submenus are flattened, and their `onOpen` isn't fired.
+  - Action submenus are flattened, and their `onOpen` isn't fired (done).
   - AppKit's SVG renderer can't draw a few icons, e.g. svgl's GitHub icon, which uses a 4-digit `#rgba` fill.
-- **No preferences UI.** Defaults come from the manifest. Overrides go in `extensions/<name>/preferences.json`. A command with required preferences and no value shows what's missing.
+- **No preferences UI** (done). Defaults come from the manifest. Overrides go in `extensions/<name>/preferences.json`. A command with required preferences and no value shows what's missing.
 - **Update flow:** no source, lockfile or capability diff yet. Re-running the installer just rebuilds.
 - **Architecture:** the host lives in Swift, not the Rust core. There's no snapshot diffing either, so each render re-parses the whole tree off the main thread; svgl's is 5 MB.
 
@@ -372,7 +372,76 @@ Each extension command's Node process runs under `sandbox-exec` with a profile b
   - running `/bin/ls`;
   - writing into `$HOME`.
 
-Extensions whose scan found `child_process` or AppleScript may run programs. Those with `homedir` may read the home folder, but never BetterPalette's private files.
+Extensions whose scan found `child_process` or AppleScript may run programs. Those with `homedir` may read the home folder, but never BetterPalette's private files or any extension's `preferences.json`, `storage.json` or `state.json`; `--sandbox-probe` checks that too, under a `with_homedir` key.
+
+### M3a: broader compatibility (2026-09-30)
+Thirteen more extensions from `raycast/extensions@29c078c4`, picked for popularity, no OAuth, and view or no-view commands; all but Timezone Converter also declare Windows. Each was installed with `scripts/install-extension.sh` after reading its capability summary. None needs `child_process`. Emoji Kitchen's `homedir` hit is its "Save to Downloads" action, which the sandbox denies. Color Picker's native Swift module isn't built.
+
+**Compatibility** (`--ext-test` on each main command; unimplemented requests from `extensions.log`):
+
+| Extension | Command (view) | Status | Notes |
+|---|---|---|---|
+| svgl | index (Grid) | Works | 1,007 logos in 41 sections as a 6-column grid, like Raycast's. Filtering takes 1.3 ms, the dropdown re-renders, Copy SVG Text copies 9,453 chars, and push/pop works. |
+| Hacker News | frontpage (List) | Works | 30 stories; Open in Browser. hnrss.org sometimes answers `rss-parser` with 429/502, which is server-side. The optional Readwise token is set in the preferences form. |
+| Lorem Ipsum | paragraphs, words (no-view) | Works | Copies the text and shows a toast. ai-generate needs Raycast AI. |
+| Color Picker | convert-color, color-names (List) | Partial | Converting and naming a typed colour work. `UI/getSelectedText` is unimplemented, but the extension falls back. pick-color and extract-color need its Swift module ("Failed picking color"). The menu bar is skipped, and generate-colors needs AI. |
+| Unicode Symbols | index (Grid) | Works | Glyph tiles in 5 columns; copy and paste into the frontmost app. It used to loop on errors because `getFrontmostApplication` got null. |
+| Emoji Kitchen | index (Grid) | Works | 619 emoji in 8 columns; Explore pushes a 5-column mashup grid. Save to Downloads is blocked by the sandbox. |
+| tldr | search (List → Detail) | Works | 7,342 pages cached in its support folder; searching works. View Page pushes a Detail with markdown, code and 3 metadata rows. |
+| Cheatsheets | show-cheatsheets (List → Detail) | Works | 349 sheets; Open Cheatsheet shows a 3 KB markdown Detail with code blocks. |
+| World Clock | query-world-time (List + detail) | Works | 597 zones with avatar icons. The side detail shows its clock SVG and metadata. The menu-bar command is skipped. |
+| HTTP Status Codes | index (List) | Works | 63 codes in 5 sections; copy and open. |
+| Timezone Converter | index (Detail, Form) | Works | A Detail with the world map, and its metadata in a right-hand column. The "Add Timezones ›" submenu opens as a list. The Set Custom Time Form (typed date plus a dropdown) submits, and the Detail updates. |
+| Kaomoji Search | index (List) | Works | 1,823 kaomoji; paste and copy. |
+| Wikipedia | search-page, open-page, random-page | Works | Search, then a Detail with the article image. open-page asks for its required `title` argument. random-page calls `launchCommand(open-page, {title})`. |
+| Currency Exchange | index | Needs a key | Its required provider and API key open the preferences form on launch; not run further without a key. |
+
+Unimplemented requests seen across all of them: `UI/getSelectedText` (Color Picker's convert-color), once.
+
+**Host gaps fixed** (`macos/Sources/Extensions/`):
+- **Preferences** (`ExtensionForms.swift`, `ExtensionRegistry.swift`):
+  - When required preferences are missing, a native form opens instead of an error. It also opens from ⌘K → Configure Extension (⌘⇧,) in every command, from ⌘↵ on a command in root search, and from `openExtensionPreferences()` / `openCommandPreferences()`.
+  - It covers textfield, password, checkbox and dropdown; appPicker, file and directory are edited as text. Saving writes `extensions/<name>/preferences.json`, created 0600 before any value is written, passwords included and no Keychain. The command then starts, or restarts through `ExtensionHost.relaunch()`.
+  - Required command `arguments` use the same form.
+- **Grid** (`ExtensionGrid.swift`): custom-drawn tiles with Raycast's columns, aspectRatio, fit and inset, per section. Tile content is an image or a `{color}`, with title and subtitle underneath. Arrow keys move in 2D, and only visible tiles are drawn and fetched.
+- **Detail** (`ExtensionMarkdown.swift`):
+  - Markdown blocks: headings, lists, quotes, code, rules and tables. Inline styles and links come from Foundation's parser.
+  - Images from assets, files, `data:` and http(s). Raycast's `raycast-width/height` and `<img width height>` size hints are honoured.
+  - Metadata: labels, links, coloured tag lists and separators. In a full Detail they go in a right-hand column (NSTextTable); in List.Item.Detail, under the markdown.
+  - All of it goes into the existing DetailView.
+- **Forms**:
+  - Text, password, text area, checkbox, dropdown, date (typed, parsed by JS `Date`), tag picker and description fields.
+  - onChange with event counts, controlled values, `storeValue`, and Action.SubmitForm with every field's value.
+- **APIs** (`ExtensionHost.swift`):
+  - `Application/list` via NSWorkspace, and `WindowManagement/getActiveWindow` for `getFrontmostApplication`.
+  - `Command/launchCommand` into another command of any installed extension, with arguments and launchContext.
+  - `openExtensionPreferences` and `openCommandPreferences`.
+  - Action submenus open as a filterable list and fire `onOpen`.
+- **Icons and SVG:** `fill="transparent"` (which AppKit draws black) and themed `data:` URIs. Emoji and other text used as an image is drawn as a glyph. Date accessories show as relative time.
+- **Installer** (`scripts/install-extension.sh`):
+  - A sparse checkout is missing files such as `package-lock.json`, assets and data. They're read from the pinned commit in one batched fetch.
+  - `swift:*`/`rust:*` imports stay external.
+  - Dynamic `import("swift:…")` is flagged as native.
+- **Sandbox:** even with `homedir`, an extension can't read any extension's `preferences.json`, `storage.json` or `state.json`. `--sandbox-probe` now checks a homedir profile as well.
+- **Tests:** `--ext-test` is generic now (see README), and svgl keeps its deep check. `--snapshot-ext` renders any extension state.
+
+**Palette hooks** (`Palette.swift`, kept small):
+- The grid view: added next to the results, mirrors `results.selected`, and gets arrow keys.
+- Detail text comes from `ExtensionView.detailAttributed`.
+- The preferred selection is restored after a form edit.
+- `openExtension(_:configure:launch:)`: no-view commands with missing preferences or arguments open the form, and launchCommand is routed back into it.
+- Root search's ⌘K has Configure Extension.
+- ⌘A/C/X/V act on the focused text, so pasting into a password field works.
+- Views.swift is unchanged.
+
+**Remaining gaps:**
+- Not implemented: menu-bar commands, OAuth, AI, `getSelectedText`, and native `swift:`/`rust:` modules.
+- Toast actions: Vicinae's runtime doesn't send them.
+- There's no real date picker (dates are typed) and no file picker.
+- Grid `selectedItemId` is ignored, and so are list accessory icons.
+- In a form edit, ⌫ on an empty field cancels the edit rather than saving an empty value.
+- An extension's Cache and supportPath live in the real `support/<name>` folder even in test runs; only storage, state and preferences are isolated.
+- The action-running step of `--ext-test` can hit a stale handler while an extension is still refreshing in the background (tldr's first run after its page cache expires). `--ext-delay` covers it.
 
 ## 7. Risks
 
