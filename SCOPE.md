@@ -503,3 +503,37 @@ So Raycast confirms the **shared core + thin native shells** split. They chose w
 **Takeaway for M0-Windows:** also prototype a **WPF** shell next to WinUI 3. It's what Raycast and Flow use, and it's mature on .NET. Pick whichever meets the budget.
 
 Source: [A technical deep dive into the new Raycast](https://www.raycast.com/blog/a-technical-deep-dive-into-the-new-raycast), 2026-05-14.
+
+## 11. Raycast parity check (2026-09-30)
+
+**Status of Raycast's core features in BetterPalette:**
+
+| Raycast feature | BetterPalette | Next |
+|---|---|---|
+| App launcher, System Settings, calculator, units and currency | ✅ | — |
+| Clipboard history (search, pin, types, preview, paste) | ✅ encrypted, shows source-app icons | Image OCR search |
+| Snippets with expansion | ✅ | {cursor}, rich text |
+| Quicklinks | ✅ list and editor, favicons | Import browser bookmarks |
+| Window management | ✅ optional (BetterModifiers first) | Layouts, next display |
+| File search | ✅ Spotlight | Preview pane, Quick Look |
+| System commands | ✅ | Quit All Apps, Toggle Do Not Disturb |
+| Emoji | ✅ with recents | Skin tones |
+| AI chat | ✅ Apple on-device, Ollama, OpenAI-compatible, Anthropic | **AI commands on selected text** (fix grammar, translate, summarize) |
+| Extensions | ✅ M3a, sandboxed, built from source (see the compatibility table) | OAuth, menu-bar commands |
+| Aliases and per-command hotkeys | ✅ Settings → Commands | — |
+| Onboarding | ✅ tour, with Raycast quicklink and snippet import | — |
+| **Search Menu Items** of the front app | ❌ | High: native AX, Raycast's most-used built-in after apps |
+| Running apps (switch, quit, hide) | ❌ | High: small |
+| Calendar "My Schedule" / join meeting | ❌ | Medium: EventKit |
+| Favorites pinned on the empty search | ⚠️ recents only | Medium |
+| Deep links (`betterpalette://…`) | ❌ | Medium: lets AHK, Shortcuts and scripts call commands |
+| Script commands (Raycast format) | ❌ | Medium |
+| Floating notes, themes, cloud sync | ❌ | Low: git backups cover sync |
+
+**Local AI options, surveyed:**
+- **Apple Intelligence (Foundation Models, macOS 26):** measured on this Mac, it answered in 2 s cold with no download. Now a provider, and offered in onboarding.
+- **Ollama or LM Studio:** local models you download (3–8 GB), through the existing Ollama or OpenAI-compatible providers.
+- **Search-engine answers with an API:** Kagi FastGPT (paid, API) and Brave Search Summarizer (API key). They'd make good "quick answer" fallbacks.
+- **Perplexity:** has an API, but it's cloud.
+- **DuckDuckGo AI Chat:** has no public API.
+
