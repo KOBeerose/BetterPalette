@@ -1,0 +1,654 @@
+// The palette window and its controller: modes, keys, actions.
+
+import AppKit
+import Carbon.HIToolbox
+
+enum Mode: Equatable {
+    case root, clipboard, emoji, logos
+
+    var placeholder: String {
+        switch self {
+        case .root: "Search apps, settings, !bangs, math, 100 usd, 5 km to mi…"
+        case .clipboard: "Search clipboard history…"
+        case .emoji: "Search emoji…"
+        case .logos: "Search SVG logos…"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .root: "BetterPalette"
+        case .clipboard: "Clipboard History"
+        case .emoji: "Emoji"
+        case .logos: "SVG Logos (simple-icons)"
+        }
+    }
+}
+
+struct RecentItem: Codable { let kind: Int; let title: String; let subtitle: String; let action: String }
+
+final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
+    let panel: LauncherPanel
+    private let field = NSTextField()
+    private let modeChip = NSTextField(labelWithString: "")
+    private let results = ResultsView()
+    private let detail = DetailView()
+    private let actionPanel = ActionPanelView()
+    private let footer = FooterView()
+    private let content = NSView()
+
+    private(set) var mode: Mode = .root
+    private var root = CoreIndex()
+    private let emojiIndex = CoreIndex()
+    private let logoIndex = CoreIndex()
+    private var emojiAll: [Hit] = []
+    private var logoMeta: [String: Providers.Logo] = [:]
+    private var logoAll: [Hit] = []
+    private var hits: [Hit] = []
+    private var clips: [ClipItem] = []
+    private var clipFilter: ClipItem.Kind? = nil
+    private var clipThumbs: [Int64: NSImage] = [:]
+    private var recents: [RecentItem] = []
+    private let recentsFile = Settings.directory.appendingPathComponent("recents.json")
+    private var rates: (date: String, rates: [String: Double])?
+    private var loaded: [String: Int] = [:]
+    var onOpenSettings: () -> Void = {}
+    var onQuit: () -> Void = {}
+
+    private var activity: NSObjectProtocol?
+    private let width: CGFloat = 760, height: CGFloat = 480, fieldHeight: CGFloat = 58, footerHeight: CGFloat = 34
+
+    override init() {
+        panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                              styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        super.init()
+        buildWindow()
+        recents = (try? JSONDecoder().decode([RecentItem].self, from: Data(contentsOf: recentsFile))) ?? []
+    }
+
+    // MARK: Indexes
+
+    func reloadIndexes() {
+        let s = Settings.shared.data
+        let index = CoreIndex()
+        loaded["apps"] = Providers.apps(into: index)
+        if s.systemSettings { loaded["settings"] = Providers.settingsPanes(into: index) }
+        if s.bangs { loaded["bangs"] = Providers.bangs(into: index) }
+        Providers.commands(into: index, settings: s)
+        index.finishLoading()
+        index.setDefaultCurrency(s.defaultCurrency)
+        if let rates { index.setRates(base: "EUR", date: rates.date, rates: rates.rates) }
+        root = index
+        if emojiAll.isEmpty {
+            loaded["emoji"] = Providers.emoji(into: emojiIndex)
+            emojiIndex.finishLoading()
+            let path = "/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/Resources/en.lproj/AppleName.strings"
+            let names = (NSDictionary(contentsOfFile: path) as? [String: String]) ?? [:]
+            emojiAll = names.sorted { $0.key.unicodeScalars.first!.value < $1.key.unicodeScalars.first!.value }
+                .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
+        }
+        if logoMeta.isEmpty {
+            logoMeta = Providers.logos(into: logoIndex)
+            logoIndex.finishLoading()
+            loaded["logos"] = logoMeta.count
+            logoAll = logoMeta.values.sorted { $0.title.lowercased() < $1.title.lowercased() }
+                .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
+        }
+        if panel.isVisible { refresh() }
+    }
+
+    var indexSummary: [String: Int] { loaded }
+    var rootIndex: CoreIndex { root }
+    var emojiIndexForTests: CoreIndex { emojiIndex }
+    var logoIndexForTests: CoreIndex { logoIndex }
+
+    func setRates(date: String, rates: [String: Double]) {
+        self.rates = (date, rates)
+        root.setRates(base: "EUR", date: date, rates: rates)
+        if panel.isVisible { refresh() }
+    }
+
+    func setDefaultCurrency(_ code: String) {
+        root.setDefaultCurrency(code)
+        if panel.isVisible { refresh() }
+    }
+
+    // MARK: Window
+
+    private func buildWindow() {
+        panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isMovable = false
+        panel.animationBehavior = .none
+        panel.delegate = self
+        panel.keyHandler = { [unowned self] in self.handleKey($0) }
+
+        let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        blur.material = .popover
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.wantsLayer = true
+        blur.layer?.cornerRadius = 14
+        blur.layer?.masksToBounds = true
+        panel.contentView = blur
+
+        modeChip.font = .systemFont(ofSize: 12, weight: .semibold)
+        modeChip.textColor = .secondaryLabelColor
+        modeChip.frame = NSRect(x: 18, y: height - fieldHeight + 21, width: 0, height: 18)
+
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 20)
+        field.delegate = self
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        let separator = NSBox(frame: NSRect(x: 0, y: height - fieldHeight, width: width, height: 1))
+        separator.boxType = .separator
+
+        content.frame = NSRect(x: 0, y: footerHeight, width: width, height: height - fieldHeight - footerHeight)
+        results.onActivate = { [unowned self] in self.runAction(0) }
+        results.onSelect = { [unowned self] _ in self.selectionChanged() }
+        footer.frame = NSRect(x: 0, y: 0, width: width, height: footerHeight)
+        actionPanel.isHidden = true
+        actionPanel.onActivate = { [unowned self] i in self.runActionFromPanel(i) }
+
+        for v in [modeChip, field, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
+        content.addSubview(results)
+        content.addSubview(detail)
+        layoutContent()
+    }
+
+    private func layoutContent() {
+        let split = mode == .clipboard || mode == .logos
+        let h = content.bounds.height
+        let listWidth = split ? floor(width * 0.42) : width
+        results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
+        detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
+        detail.isHidden = !split
+        let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
+        modeChip.frame.size.width = chipWidth
+        field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth, height: 28)
+    }
+
+    // MARK: Show / hide
+
+    func toggle(mode requested: Mode = .root) {
+        if panel.isVisible && mode == requested { hide() } else { show(mode: requested) }
+    }
+
+    func show(mode requested: Mode = .root) {
+        if !panel.isVisible || mode != requested {
+            enter(requested)
+        }
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
+        let frame = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: frame.midX - width / 2, y: frame.minY + frame.height * 0.58))
+        // Accessory apps get App Nap when idle; opt out while the panel is on screen.
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "palette visible") }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    func hide() {
+        closeActions()
+        panel.orderOut(nil)
+        if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
+    }
+
+    func windowDidResignKey(_ notification: Notification) { hide() }
+
+    private func enter(_ newMode: Mode) {
+        mode = newMode
+        field.stringValue = ""
+        field.placeholderString = newMode.placeholder
+        modeChip.stringValue = newMode == .root ? "" : newMode.title
+        clipFilter = nil
+        closeActions()
+        layoutContent()
+        refresh()
+    }
+
+    // MARK: Query
+
+    func controlTextDidChange(_ obj: Notification) { refresh() }
+
+    private var query: String { field.stringValue }
+
+    private func refresh() {
+        switch mode {
+        case .root: refreshRoot()
+        case .clipboard: refreshClipboard()
+        case .emoji:
+            hits = query.isEmpty ? emojiAll : emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji }
+            results.rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+        case .logos:
+            hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
+            results.rows = hits.map { hit in
+                let slug = String(hit.action.dropFirst(5))
+                return Row(title: hit.title, subtitle: "", icon: Icons.logo(slug: slug, hex: logoMeta[slug]?.hex ?? "888888"))
+            }
+        }
+        results.selected = 0
+        selectionChanged()
+        updateFooter()
+    }
+
+    private func refreshRoot() {
+        let s = Settings.shared.data
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            hits = glanceHits()
+            var rows: [Row] = []
+            var lastSection: String?
+            for hit in hits {
+                let section = hit.kind == .glance ? "Today" : (hit.detail ?? "")
+                var row = row(for: hit)
+                if section != lastSection { row.section = section; lastSection = section }
+                rows.append(row)
+            }
+            results.rows = rows
+            return
+        }
+        var found = root.query(query)
+        // Quicklinks: "<keyword> <text>" becomes a search on that site.
+        let parts = query.split(separator: " ", maxSplits: 1).map(String.init)
+        if parts.count == 2, let link = s.quicklinks.first(where: { $0.keyword.lowercased() == parts[0].lowercased() }) {
+            let q = parts[1].addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? parts[1]
+            found.insert(Hit(kind: .quicklink, title: "\(link.name): \(parts[1])", subtitle: "Quicklink", action: link.url.replacingOccurrences(of: "{argument}", with: q)), at: 0)
+        }
+        hits = found.map { hit in
+            guard hit.kind == .web else { return hit }
+            return Hit(kind: .web, title: hit.title, subtitle: s.searchEngine.label, action: s.searchEngine.url(for: query))
+        }
+        results.rows = hits.map(row(for:))
+    }
+
+    private func glanceHits() -> [Hit] {
+        let now = Date()
+        let day = now.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let time = now.formatted(.dateTime.hour().minute())
+        let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: now)
+        var out = [Hit(kind: .glance, title: "\(day) · \(time)", subtitle: "Week \(week)", action: "copy:\(day), \(time)")]
+        for r in recents.prefix(6) {
+            var h = Hit(kind: Kind(rawValue: r.kind) ?? .app, title: r.title, subtitle: r.subtitle, action: r.action)
+            h.detail = "Recent"
+            out.append(h)
+        }
+        for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search SVG Logos", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
+        where !recents.prefix(6).contains(where: { $0.action == action }) {
+            var h = Hit(kind: .command, title: title, subtitle: "", action: action)
+            h.detail = "Commands"
+            out.append(h)
+        }
+        return out
+    }
+
+    private func row(for hit: Hit) -> Row {
+        let accessory: String
+        switch hit.kind {
+        case .app: accessory = "Application"
+        case .setting: accessory = "System Settings"
+        case .command: accessory = "Command"
+        case .window: accessory = "Window"
+        case .bang: accessory = "Bang"
+        case .quicklink: accessory = "Quicklink"
+        case .calc: accessory = "Calculator"
+        case .convert: accessory = "Convert"
+        case .url: accessory = "Open URL"
+        case .web: accessory = "Web Search"
+        case .glance: accessory = ""
+        default: accessory = ""
+        }
+        let subtitle = hit.kind == .app ? "" : hit.subtitle
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory, icon: Icons.forHit(hit))
+    }
+
+    // MARK: Clipboard mode
+
+    private func refreshClipboard() {
+        clips = ClipboardHistory.shared.items(query: query, kind: clipFilter)
+        let cal = Calendar.current
+        var rows: [Row] = []
+        var lastSection: String?
+        for c in clips {
+            let section = c.pinned ? "Pinned" : cal.isDateInToday(c.created) ? "Today" : cal.isDateInYesterday(c.created) ? "Yesterday" : "Earlier"
+            var row = Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
+            if section != lastSection { row.section = section; lastSection = section }
+            rows.append(row)
+        }
+        results.rows = rows
+    }
+
+    private func clipTitle(_ c: ClipItem) -> String {
+        switch c.kind {
+        case .image: return c.text
+        case .file: return c.text.split(separator: "\n").map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+        default:
+            let line = c.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+            return String(line.prefix(160))
+        }
+    }
+
+    private func clipIcon(_ c: ClipItem) -> NSImage? {
+        switch c.kind {
+        case .text: return Icons.symbol("doc.plaintext")
+        case .link: return Icons.symbol("link")
+        case .file: return Icons.file(String(c.text.split(separator: "\n").first ?? ""))
+        case .color:
+            let color = NSColor(hex: c.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .gray
+            return NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in
+                color.setFill(); NSBezierPath(roundedRect: r.insetBy(dx: 3, dy: 3), xRadius: 5, yRadius: 5).fill(); return true
+            }
+        case .image:
+            if let t = clipThumbs[c.id] { return t }
+            guard let data = c.image, let img = NSImage(data: data) else { return Icons.symbol("photo") }
+            let t = Icons.thumbnail(img)
+            clipThumbs[c.id] = t
+            return t
+        }
+    }
+
+    private func relative(_ date: Date) -> String {
+        let s = Date().timeIntervalSince(date)
+        if s < 60 { return "now" }
+        if s < 3600 { return "\(Int(s / 60))m" }
+        if s < 86400 { return "\(Int(s / 3600))h" }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    // MARK: Selection and detail
+
+    private var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
+    private var selectedClip: ClipItem? { mode == .clipboard && clips.indices.contains(results.selected) ? clips[results.selected] : nil }
+
+    private func selectionChanged() {
+        if mode == .clipboard, let c = selectedClip {
+            var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.kind.rawValue.capitalized)]
+            switch c.kind {
+            case .image: meta.append(("Dimensions", "\(c.width) × \(c.height)"))
+            case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
+            default:
+                let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
+                meta.append(("Characters", "\(c.text.count) · \(words) words"))
+            }
+            meta.append(("Copied", c.created.formatted(date: .abbreviated, time: .shortened)))
+            if c.pinned { meta.append(("Pinned", "Yes")) }
+            let image = c.kind == .image ? c.image.flatMap(NSImage.init(data:)) : nil
+            detail.show(text: c.kind == .image ? nil : c.text, image: image, meta: meta)
+        } else if mode == .clipboard {
+            detail.show(text: clips.isEmpty ? "Nothing copied yet." : nil, image: nil, meta: [])
+        } else if mode == .logos, let hit = selectedHit {
+            let slug = String(hit.action.dropFirst(5))
+            let m = logoMeta[slug]
+            detail.show(text: nil, image: Icons.logo(slug: slug, hex: m?.hex ?? "888888", points: 160),
+                        meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
+        }
+        updateFooter()
+    }
+
+    private func updateFooter() {
+        let primary = actions().first?.title ?? ""
+        switch mode {
+        case .clipboard:
+            let filter = clipFilter?.rawValue.capitalized ?? "All"
+            footer.left = "Clipboard · \(filter)  (⇥ to filter)"
+        case .root: footer.left = "BetterPalette"
+        default: footer.left = mode.title
+        }
+        footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
+    }
+
+    // MARK: Actions
+
+    /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
+    private func actions() -> [PaletteAction] {
+        if mode == .clipboard {
+            guard let c = selectedClip else { return [] }
+            return [
+                PaletteAction(title: "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
+                PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
+                PaletteAction(title: "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
+                PaletteAction(title: c.pinned ? "Unpin" : "Pin", shortcut: "⌘P") { [unowned self] in ClipboardHistory.shared.setPinned(c.id, !c.pinned); self.refresh() },
+                PaletteAction(title: "Delete", shortcut: "⌃X") { [unowned self] in ClipboardHistory.shared.delete(c.id); self.refresh() },
+                PaletteAction(title: "Delete All Unpinned", shortcut: "⌃⇧X") { [unowned self] in ClipboardHistory.shared.clearUnpinned(); self.refresh() },
+            ]
+        }
+        guard let hit = selectedHit else { return [] }
+        switch hit.kind {
+        case .app:
+            return [
+                PaletteAction(title: "Open", shortcut: "↵") { [unowned self] in self.open(hit) },
+                PaletteAction(title: "Show in Finder", shortcut: "⌘↵") { [unowned self] in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: hit.action)]); self.hide() },
+                PaletteAction(title: "Copy Path", shortcut: "⇧↵") { [unowned self] in self.copy(hit.action) },
+            ]
+        case .calc, .convert, .glance:
+            let value = hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
+            return [
+                PaletteAction(title: "Copy \(value)", shortcut: "↵") { [unowned self] in self.copy(value) },
+                PaletteAction(title: "Paste \(value)", shortcut: "⌘↵") { [unowned self] in self.paste(value) },
+            ]
+        case .emoji:
+            return [
+                PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.paste(hit.title) },
+                PaletteAction(title: "Copy \(hit.title)", shortcut: "⌘↵") { [unowned self] in self.copy(hit.title) },
+            ]
+        case .logo:
+            let slug = String(hit.action.dropFirst(5))
+            return [
+                PaletteAction(title: "Copy SVG", shortcut: "↵") { [unowned self] in if let svg = Providers.logoSVG(slug) { self.copy(svg, label: "SVG copied") } },
+                PaletteAction(title: "Copy PNG (512 px)", shortcut: "⌘↵") { [unowned self] in self.copyLogoPNG(slug) },
+                PaletteAction(title: "Paste SVG", shortcut: "⇧↵") { [unowned self] in if let svg = Providers.logoSVG(slug) { self.paste(svg) } },
+                PaletteAction(title: "Copy Brand Colour #\(logoMeta[slug]?.hex ?? "")", shortcut: "") { [unowned self] in self.copy("#" + (self.logoMeta[slug]?.hex ?? "")) },
+            ]
+        case .setting, .url, .web, .bang, .quicklink:
+            return [
+                PaletteAction(title: hit.kind == .setting ? "Open" : "Open in Browser", shortcut: "↵") { [unowned self] in self.open(hit) },
+                PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in self.copy(hit.action) },
+            ]
+        case .command, .window, .clipboard:
+            return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
+        }
+    }
+
+    private func runAction(_ index: Int) {
+        let list = actions()
+        guard list.indices.contains(index) else { return }
+        list[index].run()
+    }
+
+    private func open(_ hit: Hit) {
+        if hit.kind != .glance { remember(hit) }
+        if hit.action.hasPrefix("bang:") {
+            field.stringValue = "!" + hit.action.dropFirst(5) + " "
+            field.currentEditor()?.moveToEndOfDocument(nil)
+            refresh()
+            return
+        }
+        if hit.action.hasPrefix("cmd:") {
+            switch hit.action {
+            case "cmd:clipboard": enter(.clipboard)
+            case "cmd:emoji": enter(.emoji)
+            case "cmd:logos": enter(.logos)
+            case "cmd:settings": hide(); onOpenSettings()
+            case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
+            case "cmd:quit": onQuit()
+            default: break
+            }
+            return
+        }
+        if hit.action.hasPrefix("window:") {
+            hide()
+            if let error = WindowCommands.run(String(hit.action.dropFirst(7))) { HUD.show(error) }
+            return
+        }
+        root.recordLaunch(hit.action)
+        hide()
+        if hit.kind == .app {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: hit.action), configuration: .init())
+        } else if let url = URL(string: hit.action) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func remember(_ hit: Hit) {
+        guard [.app, .setting, .command, .window, .quicklink].contains(hit.kind) else { return }
+        recents.removeAll { $0.action == hit.action }
+        recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
+        recents = Array(recents.prefix(12))
+        try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
+    }
+
+    private func copy(_ text: String, label: String = "Copied to clipboard") {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        hide()
+        HUD.show(label)
+    }
+
+    private func paste(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        hide()
+        pasteOrExplain()
+    }
+
+    private func pasteClip(_ c: ClipItem, plain: Bool) {
+        ClipboardHistory.shared.copy(c, plainText: plain)
+        hide()
+        pasteOrExplain()
+    }
+
+    private func pasteOrExplain() {
+        // The panel never activates, so the previous app is still frontmost: send ⌘V straight away.
+        if !ClipboardHistory.pasteIntoFrontApp() { HUD.show("Copied. Allow BetterPalette in Accessibility to paste directly") }
+    }
+
+    private func copyLogoPNG(_ slug: String) {
+        guard let image = Icons.logo(slug: slug, hex: logoMeta[slug]?.hex ?? "000000", points: 512),
+              let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setData(png, forType: .png)
+        hide()
+        HUD.show("PNG copied")
+    }
+
+    // MARK: Action panel
+
+    private var actionsOpen: Bool { !actionPanel.isHidden }
+
+    private func openActions() {
+        let list = actions()
+        guard !list.isEmpty else { return }
+        actionPanel.actions = list
+        let h = actionPanel.preferredHeight
+        actionPanel.frame = NSRect(x: width - 320, y: footerHeight + 6, width: 310, height: h)
+        actionPanel.isHidden = false
+    }
+
+    private func closeActions() { actionPanel.isHidden = true }
+
+    private func runActionFromPanel(_ i: Int) {
+        let list = actionPanel.actions
+        closeActions()
+        if list.indices.contains(i) { list[i].run() }
+    }
+
+    // MARK: Keys
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+        let key = Int(event.keyCode)
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+        if actionsOpen {
+            switch key {
+            case kVK_DownArrow: actionPanel.selected = min(actionPanel.selected + 1, actionPanel.actions.count - 1)
+            case kVK_UpArrow: actionPanel.selected = max(actionPanel.selected - 1, 0)
+            case kVK_Return, kVK_ANSI_KeypadEnter: runActionFromPanel(actionPanel.selected)
+            case kVK_Escape: closeActions()
+            case kVK_ANSI_K where flags == .command: closeActions()
+            default: break
+            }
+            return true
+        }
+
+        switch key {
+        case kVK_Escape:
+            if !query.isEmpty { field.stringValue = ""; refresh() } else if mode != .root { enter(.root) } else { hide() }
+            return true
+        case kVK_DownArrow: move(1); return true
+        case kVK_UpArrow: move(-1); return true
+        case kVK_ANSI_N where flags == .control: move(1); return true
+        case kVK_ANSI_P where flags == .control: move(-1); return true
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            runAction(flags == .command ? 1 : flags == .shift ? 2 : 0)
+            return true
+        case kVK_Tab where mode == .clipboard:
+            let order: [ClipItem.Kind?] = [nil, .text, .link, .image, .file, .color]
+            let i = order.firstIndex(where: { $0 == clipFilter }) ?? 0
+            clipFilter = order[(i + (flags == .shift ? order.count - 1 : 1)) % order.count]
+            refresh()
+            return true
+        case kVK_Delete where query.isEmpty && mode != .root && flags.isEmpty:
+            enter(.root)
+            return true
+        default: break
+        }
+
+        if flags == .command {
+            let editor = field.currentEditor()
+            switch chars {
+            case "k": openActions(); return true
+            case "a": editor?.selectAll(nil); return true
+            case "c": editor?.copy(nil); return true
+            case "x": editor?.cut(nil); return true
+            case "v": editor?.paste(nil); return true
+            case "z": panel.undoManager?.undo(); return true
+            case ",": hide(); onOpenSettings(); return true
+            case "w": hide(); return true
+            case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
+            default:
+                if let n = Int(chars), (1...9).contains(n), results.rows.count >= n {
+                    results.selected = n - 1
+                    runAction(0)
+                    return true
+                }
+            }
+        }
+        if flags == [.command, .shift], chars == "z" { panel.undoManager?.redo(); return true }
+        if mode == .clipboard, flags == .control, key == kVK_ANSI_X { runNamed("Delete"); return true }
+        if mode == .clipboard, flags == [.control, .shift], key == kVK_ANSI_X { runNamed("Delete All Unpinned"); return true }
+        return false
+    }
+
+    private func runNamed(_ titles: String...) {
+        actions().first { titles.contains($0.title) }?.run()
+    }
+
+    private func move(_ delta: Int) {
+        guard !results.rows.isEmpty else { return }
+        results.selected = min(max(0, results.selected + delta), results.rows.count - 1)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // Keys are handled in handleKey before the field editor sees them; keep the fallbacks safe.
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): runAction(0); return true
+        case #selector(NSResponder.cancelOperation(_:)): hide(); return true
+        default: return false
+        }
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}

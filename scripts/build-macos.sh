@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Build BetterPalette.app: Rust core (static lib) + AppKit shell + bundled data.
+#   bash scripts/build-macos.sh            build into build/
+#   INSTALL=1 bash scripts/build-macos.sh  also install to ~/Applications and (re)launch
+#
+# Data sources (read at build time, never committed):
+#   BANGS_JSON        ReBang's merged bang DB   (default: ~/Coding/bang/public/bangs.*.json)
+#   SIMPLE_ICONS_DIR  simple-icons checkout     (default: .examples/simple-icons, see scripts/fetch-examples.sh)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/build"
+APP="$OUT/BetterPalette.app"
+APP_ID="dev.kobetools.betterpalette"
+VERSION="0.1.0"
+DEST="${INSTALL_DIR:-$HOME/Applications}/BetterPalette.app"
+
+BANGS_JSON="${BANGS_JSON:-$(ls "$HOME"/Coding/bang/public/bangs.*.json 2>/dev/null | head -1 || true)}"
+SIMPLE_ICONS_DIR="${SIMPLE_ICONS_DIR:-$ROOT/.examples/simple-icons}"
+
+echo "==> core"
+cargo build --release --quiet --manifest-path "$ROOT/core/Cargo.toml"
+
+echo "==> app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swiftc -O -swift-version 5 \
+  -import-objc-header "$ROOT/core/include/bp_core.h" \
+  "$ROOT"/macos/Sources/*.swift \
+  -L "$ROOT/core/target/release" -lbp_core -lsqlite3 \
+  -framework AppKit -framework Carbon -framework SwiftUI -framework ServiceManagement \
+  -o "$APP/Contents/MacOS/BetterPalette"
+
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$APP_ID</string>
+  <key>CFBundleName</key><string>BetterPalette</string>
+  <key>CFBundleDisplayName</key><string>BetterPalette</string>
+  <key>CFBundleExecutable</key><string>BetterPalette</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+EOF
+
+echo "==> data"
+if [[ -n "$BANGS_JSON" && -f "$BANGS_JSON" ]]; then
+  cp "$BANGS_JSON" "$APP/Contents/Resources/bangs.json"
+else
+  echo "  (no bang DB found; set BANGS_JSON) — bangs disabled"
+fi
+if [[ -d "$SIMPLE_ICONS_DIR/icons" ]]; then
+  mkdir -p "$APP/Contents/Resources/logos"
+  cp "$SIMPLE_ICONS_DIR"/icons/*.svg "$APP/Contents/Resources/logos/"
+  # Join each SVG's <title> with data/simple-icons.json (hex, aliases) into a small index.
+  python3 - "$SIMPLE_ICONS_DIR" "$APP/Contents/Resources/logos.json" <<'PY'
+import glob, html, json, os, re, sys
+src, out = sys.argv[1], sys.argv[2]
+meta = {i["title"]: i for i in json.load(open(os.path.join(src, "data", "simple-icons.json")))}
+logos = []
+for path in sorted(glob.glob(os.path.join(src, "icons", "*.svg"))):
+    m = re.search(r"<title>(.*?)</title>", open(path, encoding="utf-8").read())
+    if not m:
+        continue
+    title = html.unescape(m.group(1))
+    info = meta.get(title, {})
+    aliases = info.get("aliases", {})
+    names = list(aliases.get("aka", [])) + [d.get("title", "") for d in aliases.get("dup", [])]
+    logos.append({"slug": os.path.basename(path)[:-4], "title": title, "hex": info.get("hex", "888888"), "aliases": [n for n in names if n]})
+json.dump(logos, open(out, "w"), separators=(",", ":"))
+print(f"  {len(logos)} logos")
+PY
+else
+  echo "  (no simple-icons at $SIMPLE_ICONS_DIR; run scripts/fetch-examples.sh) — logos disabled"
+fi
+
+SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | grep -q '"KobeTools Dev"' && echo "KobeTools Dev" || echo -)}"
+codesign --force --sign "$SIGN_IDENTITY" "$APP"
+echo "Built $APP ($(du -sh "$APP" | cut -f1), signed: $SIGN_IDENTITY)"
+
+if [[ "${INSTALL:-0}" == 1 ]]; then
+  OLD_REQ="$(codesign -d -r- "$DEST" 2>/dev/null | sed -n 's/^#* *designated => //p' || true)"
+  pkill -x BetterPalette 2>/dev/null || true
+  mkdir -p "$(dirname "$DEST")"
+  rm -rf "$DEST"
+  ditto "$APP" "$DEST"
+  NEW_REQ="$(codesign -d -r- "$DEST" 2>/dev/null | sed -n 's/^#* *designated => //p' || true)"
+  if [[ -n "$OLD_REQ" && "$OLD_REQ" != "$NEW_REQ" ]]; then
+    echo "Signature changed: resetting privacy grants for $APP_ID so macOS asks again."
+    tccutil reset All "$APP_ID" >/dev/null 2>&1 || true
+  fi
+  open "$DEST"
+  echo "Installed to $DEST"
+fi

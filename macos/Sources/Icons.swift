@@ -1,0 +1,109 @@
+// Icons, cached at display size (app icons carry reps up to 1024 px).
+
+import AppKit
+
+enum Icons {
+    private static var cache: [String: NSImage] = [:]
+    static let size: CGFloat = 24
+
+    static func forHit(_ hit: Hit) -> NSImage? {
+        switch hit.kind {
+        case .app: return file(hit.action)
+        case .setting: return file("/System/Applications/System Settings.app")
+        case .bang, .quicklink: return symbol("arrow.up.forward.square")
+        case .url: return symbol("globe")
+        case .calc: return symbol("equal.square")
+        case .convert: return symbol("arrow.left.arrow.right.square")
+        case .web: return symbol("magnifyingglass")
+        case .command:
+            switch hit.action {
+            case "cmd:clipboard": return symbol("list.clipboard")
+            case "cmd:emoji": return symbol("face.smiling")
+            case "cmd:logos": return symbol("seal")
+            case "cmd:settings": return symbol("gearshape")
+            case "cmd:quit": return symbol("power")
+            default: return symbol("arrow.clockwise")
+            }
+        case .window:
+            let map = ["left": "rectangle.lefthalf.filled", "right": "rectangle.righthalf.filled", "top": "rectangle.tophalf.filled",
+                       "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled"]
+            return symbol(map[String(hit.action.dropFirst(7))] ?? "macwindow")
+        case .glance: return symbol("clock")
+        case .emoji, .clipboard, .logo: return nil
+        }
+    }
+
+    static func file(_ path: String) -> NSImage {
+        if let hit = cache[path] { return hit }
+        let image = thumbnail(NSWorkspace.shared.icon(forFile: path))
+        cache[path] = image
+        return image
+    }
+
+    static func symbol(_ name: String) -> NSImage? {
+        let key = "sf:" + name
+        if let hit = cache[key] { return hit }
+        let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        image?.isTemplate = true
+        cache[key] = image.map(tinted)
+        return cache[key]
+    }
+
+    /// simple-icons SVGs are single black paths: render them in the brand colour.
+    static func logo(slug: String, hex: String, points: CGFloat = size) -> NSImage? {
+        let key = "logo:\(slug):\(points)"
+        if let hit = cache[key] { return hit }
+        guard let svg = Providers.logoSVG(slug), let base = NSImage(data: Data(svg.utf8)) else { return nil }
+        let color = NSColor(hex: hex) ?? .labelColor
+        // Very dark brand colours vanish on a dark panel; fall back to the label colour.
+        let visible = color.brightnessComponentSafe < 0.2 ? NSColor.labelColor : color
+        let image = NSImage(size: NSSize(width: points, height: points), flipped: false) { rect in
+            base.draw(in: rect)
+            visible.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        cache[key] = image
+        return image
+    }
+
+    static func thumbnail(_ image: NSImage, points: CGFloat = size) -> NSImage {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let pixels = Int(points * scale)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+        rep.size = NSSize(width: points, height: points)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: points, height: points))
+        NSGraphicsContext.restoreGraphicsState()
+        let small = NSImage(size: rep.size)
+        small.addRepresentation(rep)
+        return small
+    }
+
+    /// Template symbols drawn with draw(in:) ignore the current text colour; bake in secondaryLabelColor.
+    private static func tinted(_ symbol: NSImage) -> NSImage {
+        NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let s = symbol.size
+            let target = NSRect(x: rect.midX - s.width / 2, y: rect.midY - s.height / 2, width: s.width, height: s.height)
+            symbol.draw(in: target)
+            NSColor.secondaryLabelColor.set()
+            target.fill(using: .sourceAtop)
+            return true
+        }
+    }
+}
+
+extension NSColor {
+    convenience init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
+        guard s.count == 6, let v = Int(s, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    var brightnessComponentSafe: CGFloat { usingColorSpace(.sRGB)?.brightnessComponent ?? 1 }
+}

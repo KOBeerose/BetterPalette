@@ -1,0 +1,145 @@
+// Platform-side data sources that feed the core's indexes.
+
+import AppKit
+
+enum Providers {
+    // MARK: Apps
+
+    static func apps(into index: CoreIndex) -> Int {
+        let fm = FileManager.default
+        let roots = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+                     "/System/Library/CoreServices/Applications", "/System/Cryptexes/App/System/Applications", NSHomeDirectory() + "/Applications"]
+        var seen = Set<String>()
+        var bundleIDs = Set<String>()
+        var count = 0
+        func add(_ path: String) {
+            let url = URL(fileURLWithPath: path)
+            guard seen.insert(url.resolvingSymlinksInPath().path).inserted else { return }
+            // /Applications/Safari.app and its Cryptexes copy are the same app: dedupe by bundle id.
+            if let id = Bundle(url: url)?.bundleIdentifier, !bundleIDs.insert(id).inserted { return }
+            count += 1
+            var name = (try? url.resourceValues(forKeys: [.localizedNameKey]).localizedName) ?? url.lastPathComponent
+            if name.hasSuffix(".app") { name.removeLast(4) }
+            let fileName = url.deletingPathExtension().lastPathComponent
+            index.add(.app, name, url.path, url.path, keywords: fileName == name ? "" : fileName)
+        }
+        for root in roots {
+            guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries {
+                let path = root + "/" + entry
+                if entry.hasSuffix(".app") {
+                    add(path)
+                } else if !entry.contains("."), let nested = try? fm.contentsOfDirectory(atPath: path) {
+                    // Plain folders only (e.g. /Applications/Microsoft Office/), not .bundle/.framework contents.
+                    for inner in nested where inner.hasSuffix(".app") { add(path + "/" + inner) }
+                }
+            }
+        }
+        return count
+    }
+
+    // MARK: System Settings panes
+
+    /// System Settings panes are ExtensionKit extensions on the Settings UI extension point.
+    static func settingsPanes(into index: CoreIndex) -> Int {
+        let dir = "/System/Library/ExtensionKit/Extensions"
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return 0 }
+        var names = Set<String>()
+        for entry in entries where entry.hasSuffix(".appex") {
+            guard let bundle = Bundle(path: dir + "/" + entry), let info = bundle.infoDictionary,
+                  let attributes = info["EXAppExtensionAttributes"] as? [String: Any],
+                  attributes["EXExtensionPointIdentifier"] as? String == "com.apple.Settings.extension.ui",
+                  let id = bundle.bundleIdentifier else { continue }
+            let localized = bundle.localizedInfoDictionary
+            let name = (localized?["CFBundleDisplayName"] ?? info["CFBundleDisplayName"] ?? localized?["CFBundleName"] ?? info["CFBundleName"]) as? String ?? entry
+            guard names.insert(name).inserted else { continue }
+            index.add(.setting, name, "System Settings", "x-apple.systempreferences:\(id)", keywords: "settings preferences")
+        }
+        return names.count
+    }
+
+    // MARK: Bangs
+
+    /// ReBang's merged DuckDuckGo + Kagi database, bundled at build time: {"b": [[triggers, name, category, rank, url], …]}.
+    static func bangs(into index: CoreIndex) -> Int {
+        guard let url = Bundle.main.url(forResource: "bangs", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = json["b"] as? [[Any]] else { return 0 }
+        var count = 0
+        for row in rows where row.count >= 5 {
+            let triggers: [String]
+            if let list = row[0] as? [String] { triggers = list } else if let one = row[0] as? String { triggers = [one] } else { continue }
+            guard let name = row[1] as? String, let url = row[4] as? String else { continue }
+            index.addBang(triggers: triggers, name: name, url: url, rank: (row[3] as? NSNumber)?.uint32Value ?? 0)
+            count += 1
+        }
+        return count
+    }
+
+    // MARK: Commands
+
+    static let windowCommands: [(title: String, id: String, keywords: String)] = [
+        ("Left Half", "left", "window tile snap"), ("Right Half", "right", "window tile snap"),
+        ("Top Half", "top", "window tile snap"), ("Bottom Half", "bottom", "window tile snap"),
+        ("Maximize", "maximize", "window fill full"), ("Almost Maximize", "almost", "window fill"),
+        ("Center", "center", "window middle"),
+    ]
+
+    static func commands(into index: CoreIndex, settings: SettingsData) {
+        index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
+        index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
+        index.add(.command, "Search SVG Logos", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
+        index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
+        index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
+        index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
+        if settings.windowCommands {
+            for c in windowCommands { index.add(.window, c.title, "Window", "window:\(c.id)", keywords: c.keywords) }
+        }
+        for q in settings.quicklinks where !q.keyword.isEmpty {
+            index.add(.quicklink, q.name, "Quicklink · \(q.keyword) <query>", "quicklink:\(q.id.uuidString)", keywords: q.keyword)
+        }
+    }
+
+    // MARK: Emoji
+
+    /// macOS ships its emoji picker's English names; fall back to Unicode scalar names.
+    static func emoji(into index: CoreIndex) -> Int {
+        let path = "/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/Resources/en.lproj/AppleName.strings"
+        var names: [String: String] = [:]
+        if let dict = NSDictionary(contentsOfFile: path) as? [String: String] { names = dict }
+        if names.isEmpty {
+            for range in [0x1F300...0x1FAFF, 0x2600...0x27BF] {
+                for value in range {
+                    guard let scalar = Unicode.Scalar(value), scalar.properties.isEmojiPresentation, let name = scalar.properties.name else { continue }
+                    names[String(scalar)] = name.lowercased()
+                }
+            }
+        }
+        for (emoji, name) in names {
+            index.add(.emoji, emoji, name, "emoji:\(emoji)", keywords: name)
+        }
+        return names.count
+    }
+
+    // MARK: SVG logos (simple-icons, CC0, bundled at build time)
+
+    struct Logo: Decodable { let slug: String; let title: String; let hex: String; let aliases: [String]? }
+
+    static func logos(into index: CoreIndex) -> [String: Logo] {
+        guard let url = Bundle.main.url(forResource: "logos", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode([Logo].self, from: data) else { return [:] }
+        var bySlug: [String: Logo] = [:]
+        for logo in list {
+            bySlug[logo.slug] = logo
+            index.add(.logo, logo.title, "#\(logo.hex) · \(logo.slug)", "logo:\(logo.slug)", keywords: ([logo.slug] + (logo.aliases ?? [])).joined(separator: " "))
+        }
+        return bySlug
+    }
+
+    static func logoSVG(_ slug: String) -> String? {
+        guard let url = Bundle.main.url(forResource: slug, withExtension: "svg", subdirectory: "logos") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+}

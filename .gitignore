@@ -2,3 +2,5 @@ spike/core/target/
 spike/build/
 .DS_Store
 .examples/
+core/target/
+build/

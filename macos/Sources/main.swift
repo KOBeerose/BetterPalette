@@ -1,0 +1,95 @@
+// BetterPalette: menu-bar app entry point. Wires settings, hotkeys, providers and the palette.
+
+import AppKit
+import Combine
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let palette = Palette()
+    let settingsWindow = SettingsWindowController()
+    let rates = CurrencyRates()
+    private var statusItem: NSStatusItem?
+    private var observers: Set<AnyCancellable> = []
+    private var applied = Settings.shared.data
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
+        palette.onQuit = { NSApp.terminate(nil) }
+        settingsWindow.summary = { [unowned self] in palette.indexSummary }
+        palette.reloadIndexes()
+        registerHotkeys()
+        updateStatusItem()
+        if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
+        rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
+        SelfTest.runIfRequested(self)
+
+        Settings.shared.$data.dropFirst().receive(on: DispatchQueue.main).sink { [unowned self] new in apply(new) }.store(in: &observers)
+        // Rescan apps when something is installed or removed.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
+    }
+
+    private func apply(_ new: SettingsData) {
+        let old = applied
+        applied = new
+        if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey { registerHotkeys() }
+        if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }
+        if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
+        if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
+        if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands { palette.reloadIndexes() }
+    }
+
+    private func registerHotkeys() {
+        let s = Settings.shared.data
+        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.toggle(mode: .root) }) {
+            HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
+        }
+        Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }
+        updateStatusItem()
+    }
+
+    // MARK: Menu bar
+
+    private func updateStatusItem() {
+        guard Settings.shared.data.showMenuBarIcon else {
+            if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
+            statusItem = nil
+            return
+        }
+        let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "command.square", accessibilityDescription: "BetterPalette")
+        item.button?.toolTip = "BetterPalette (\(Settings.shared.data.hotkey.label))"
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let s = Settings.shared.data
+        menu.addItem(withTitle: "Open BetterPalette    \(s.hotkey.label)", action: #selector(openPalette), keyEquivalent: "").target = self
+        if s.clipboardHistory {
+            menu.addItem(withTitle: "Clipboard History    \(s.clipboardHotkey?.label ?? "")", action: #selector(openClipboard), keyEquivalent: "").target = self
+        }
+        menu.addItem(.separator())
+        let summary = palette.indexSummary
+        let info = NSMenuItem(title: "\(summary["apps"] ?? 0) apps · \(summary["settings"] ?? 0) panes · \(summary["bangs"] ?? 0) bangs", action: nil, keyEquivalent: "")
+        info.isEnabled = false
+        menu.addItem(info)
+        menu.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "r").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit BetterPalette", action: #selector(quit), keyEquivalent: "q").target = self
+    }
+
+    @objc private func openPalette() { palette.show(mode: .root) }
+    @objc private func openClipboard() { palette.show(mode: .clipboard) }
+    @objc private func openSettings() { settingsWindow.show() }
+    @objc private func reload() { palette.reloadIndexes() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

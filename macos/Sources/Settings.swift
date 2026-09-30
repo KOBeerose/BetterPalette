@@ -1,0 +1,137 @@
+// User settings: one JSON file in Application Support, loaded at launch and saved on change.
+
+import AppKit
+import Carbon.HIToolbox
+import Combine
+import ServiceManagement
+
+struct Shortcut: Codable, Equatable, Hashable {
+    var keyCode: UInt32
+    var modifiers: UInt32 // Carbon modifier mask
+
+    static let controlOptionSpace = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
+    static let commandSpace = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(cmdKey))
+    static let optionSpace = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
+    static let controlSpace = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
+    static let commandShiftSpace = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(cmdKey | shiftKey))
+    static let controlOptionV = Shortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | optionKey))
+    static let controlOptionCommandV = Shortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | optionKey | cmdKey))
+
+    var label: String {
+        var s = ""
+        if modifiers & UInt32(controlKey) != 0 { s += "⌃" }
+        if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
+        if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
+        if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
+        switch Int(keyCode) {
+        case kVK_Space: s += "Space"
+        case kVK_ANSI_V: s += "V"
+        default: s += "#\(keyCode)"
+        }
+        return s
+    }
+}
+
+struct Quicklink: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var url: String // "{argument}" is replaced by the typed text
+    var keyword: String
+}
+
+enum SearchEngine: String, Codable, CaseIterable, Identifiable {
+    case duckduckgo, google, rebang
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .duckduckgo: "DuckDuckGo"
+        case .google: "Google"
+        case .rebang: "ReBang (bang.kobeerose.workers.dev)"
+        }
+    }
+    func url(for query: String) -> String {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        switch self {
+        case .duckduckgo: return "https://duckduckgo.com/?q=\(q)"
+        case .google: return "https://www.google.com/search?q=\(q)"
+        case .rebang: return "https://bang.kobeerose.workers.dev/?q=\(q)"
+        }
+    }
+}
+
+struct SettingsData: Codable, Equatable {
+    var hotkey = Shortcut.controlOptionSpace
+    var clipboardHotkey: Shortcut? = Shortcut.controlOptionV
+    var showMenuBarIcon = true
+    var defaultCurrency = "CAD"
+    var searchEngine = SearchEngine.duckduckgo
+    var bangs = true
+    var systemSettings = true
+    var windowCommands = false
+    var clipboardHistory = true
+    var clipboardRetentionDays = 30
+    var clipboardIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess", "com.bitwarden.desktop"]
+    var quicklinks = [
+        Quicklink(name: "Search DuckDuckGo", url: "https://duckduckgo.com/?q={argument}", keyword: "ddg"),
+        Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
+    ]
+    /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
+    var privateDomains = ["lyft", "!lyft.com"]
+
+    init() {}
+
+    // Tolerate missing keys so older files keep loading after new settings are added.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = SettingsData()
+        hotkey = try c.decodeIfPresent(Shortcut.self, forKey: .hotkey) ?? d.hotkey
+        clipboardHotkey = try c.decodeIfPresent(Shortcut.self, forKey: .clipboardHotkey) ?? d.clipboardHotkey
+        showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
+        defaultCurrency = try c.decodeIfPresent(String.self, forKey: .defaultCurrency) ?? d.defaultCurrency
+        searchEngine = try c.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? d.searchEngine
+        bangs = try c.decodeIfPresent(Bool.self, forKey: .bangs) ?? d.bangs
+        systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
+        windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
+        clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
+        clipboardRetentionDays = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionDays) ?? d.clipboardRetentionDays
+        clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
+        quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
+        privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
+    }
+}
+
+final class Settings: ObservableObject {
+    static let shared = Settings()
+    static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("BetterPalette")
+    private let file = Settings.directory.appendingPathComponent("settings.json")
+
+    @Published var data: SettingsData { didSet { if data != oldValue { save() } } }
+
+    private init() {
+        try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
+        if let raw = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode(SettingsData.self, from: raw) {
+            data = decoded
+        } else {
+            data = SettingsData()
+            save()
+        }
+    }
+
+    private func save() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(data).write(to: file, options: .atomic)
+    }
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                NSLog("BetterPalette: launch at login change failed: \(error)")
+            }
+            objectWillChange.send()
+        }
+    }
+}

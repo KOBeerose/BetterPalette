@@ -1,0 +1,25 @@
+// C ABI of the Rust core (core/src/lib.rs). Link target/release/libbp_core.a.
+#include <stdint.h>
+
+typedef struct Core Core;
+
+// Result kinds, the first field of each lc_query record:
+//   0 app, 1 setting, 2 bang, 3 url, 4 calculator, 5 web search, 6 unit/currency conversion.
+// Records are separated by \x1e, fields (kind, title, subtitle, action) by \x1f.
+// Calculator and conversion actions are "copy:<text>".
+
+Core *lc_new(void);
+void lc_add_item(Core *core, uint8_t kind, const char *title, const char *subtitle, const char *action, const char *keywords);
+void lc_add_bang(Core *core, const char *triggers, const char *name, const char *url, uint32_t rank);
+void lc_finish_loading(Core *core);
+void lc_record_launch(Core *core, const char *action);
+char *lc_query(const Core *core, const char *query, uint32_t limit);
+void lc_free_string(char *ptr);
+
+// Exchange rates for currency conversion. `rates` is "USD=1.0812;CAD=1.4731;...", each the
+// amount of that currency per one `base` (ECB: base "EUR"); `date` is shown in results
+// ("2026-09-30"). Replaces earlier rates; an empty `rates` unloads them. Without rates,
+// currency queries give no hits and unit conversion still works.
+void lc_set_rates(Core *core, const char *base, const char *date, const char *rates);
+// Target for money queries with no explicit target ("$100"), as an ISO code. Default "CAD".
+void lc_set_default_currency(Core *core, const char *code);
