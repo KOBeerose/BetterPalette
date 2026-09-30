@@ -1,0 +1,445 @@
+//! Launcher spike core: ranking, !bangs, calculator and URL detection behind a C ABI.
+//! Platform providers (apps, settings panes) live in the native shell and push items in.
+
+use std::collections::HashMap;
+use std::ffi::{c_char, CStr, CString};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub mod calc;
+pub mod matcher;
+
+pub const KIND_APP: u8 = 0;
+pub const KIND_SETTING: u8 = 1;
+pub const KIND_BANG: u8 = 2;
+pub const KIND_URL: u8 = 3;
+pub const KIND_CALC: u8 = 4;
+pub const KIND_WEB: u8 = 5;
+
+struct Item {
+    kind: u8,
+    title: String,
+    subtitle: String,
+    action: String,
+    title_m: matcher::Prepared,
+    keywords_m: Option<matcher::Prepared>,
+}
+
+struct Bang {
+    name: String,
+    url: String,
+    rank: u32,
+}
+
+#[derive(Default)]
+pub struct Core {
+    items: Vec<Item>,
+    bangs: Vec<Bang>,
+    // trigger -> bang index, plus a sorted list for prefix completion.
+    triggers: HashMap<String, usize>,
+    sorted_triggers: Vec<(String, usize)>,
+    frecency: HashMap<String, (f64, f64)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Hit {
+    pub kind: u8,
+    pub title: String,
+    pub subtitle: String,
+    pub action: String,
+    pub score: i32,
+}
+
+const HALF_LIFE_SECS: f64 = 3.0 * 24.0 * 3600.0;
+
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+fn kind_weight(kind: u8) -> i32 {
+    match kind {
+        KIND_APP => 20,
+        KIND_SETTING => 15,
+        _ => 0,
+    }
+}
+
+impl Core {
+    pub fn add_item(&mut self, kind: u8, title: &str, subtitle: &str, action: &str, keywords: &str) {
+        self.items.push(Item {
+            kind,
+            title: title.to_string(),
+            subtitle: subtitle.to_string(),
+            action: action.to_string(),
+            title_m: matcher::Prepared::new(title),
+            keywords_m: (!keywords.is_empty()).then(|| matcher::Prepared::new(keywords)),
+        });
+    }
+
+    pub fn add_bang(&mut self, triggers: &[&str], name: &str, url: &str, rank: u32) {
+        let index = self.bangs.len();
+        self.bangs.push(Bang { name: name.to_string(), url: url.to_string(), rank });
+        for trigger in triggers {
+            let t = trigger.to_lowercase();
+            // Keep the most popular bang when two sources share a trigger.
+            let keep = match self.triggers.get(&t) {
+                Some(&old) => self.bangs[old].rank < rank,
+                None => true,
+            };
+            if keep {
+                self.triggers.insert(t, index);
+            }
+        }
+        let keywords = triggers.iter().map(|t| format!("!{t}")).collect::<Vec<_>>().join(" ");
+        let first = triggers.first().copied().unwrap_or("");
+        self.add_item(KIND_BANG, name, &format!("!{first}"), &format!("bang:{first}"), &keywords);
+    }
+
+    /// Call once after loading bangs.
+    pub fn finish_loading(&mut self) {
+        self.sorted_triggers = self.triggers.iter().map(|(t, &i)| (t.clone(), i)).collect();
+        self.sorted_triggers.sort();
+    }
+
+    pub fn record_launch(&mut self, action: &str) {
+        let t = now();
+        let entry = self.frecency.entry(action.to_string()).or_insert((0.0, t));
+        entry.0 = decayed(entry.0, entry.1, t) + 1.0;
+        entry.1 = t;
+    }
+
+    fn frecency_bonus(&self, action: &str, t: f64) -> i32 {
+        // Tie-breaker only: capped well below the gap between match tiers.
+        self.frecency.get(action).map_or(0, |&(count, last)| (decayed(count, last, t) * 6.0).min(30.0) as i32)
+    }
+
+    pub fn query(&self, raw: &str, limit: usize) -> Vec<Hit> {
+        let query = raw.trim();
+        let mut hits = Vec::new();
+        if query.is_empty() {
+            return hits;
+        }
+        if let Some(hit) = self.bang_hit(query) {
+            hits.push(hit);
+        }
+        if let Some(hit) = url_hit(query) {
+            hits.push(hit);
+        }
+        if let Some(value) = calc::eval(query) {
+            let text = calc::format(value);
+            hits.push(Hit { kind: KIND_CALC, title: text.clone(), subtitle: format!("= {query}"), action: format!("copy:{text}"), score: i32::MAX - 2 });
+        }
+        if query.starts_with('!') && !query.contains(' ') {
+            hits.extend(self.bang_completions(&query[1..].to_lowercase(), 8));
+        }
+
+        let q = matcher::Query::new(query);
+        let t = now();
+        let mut ranked: Vec<(i32, usize)> = Vec::with_capacity(64);
+        let bang_query = query.starts_with('!');
+        for (index, item) in self.items.iter().enumerate() {
+            if item.kind == KIND_BANG && !bang_query {
+                continue;
+            }
+            let title_score = matcher::score(&q, &item.title_m);
+            let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
+            let Some(base) = title_score.max(keyword_score) else { continue };
+            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t);
+            ranked.push((score, index));
+        }
+        let keep = limit.min(ranked.len());
+        if keep > 0 && keep < ranked.len() {
+            ranked.select_nth_unstable_by(keep - 1, |a, b| b.0.cmp(&a.0));
+            ranked.truncate(keep);
+        }
+        ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        hits.extend(ranked.into_iter().map(|(score, index)| {
+            let item = &self.items[index];
+            Hit { kind: item.kind, title: item.title.clone(), subtitle: item.subtitle.clone(), action: item.action.clone(), score }
+        }));
+
+        // Fallback: web search, always last.
+        hits.push(Hit {
+            kind: KIND_WEB,
+            title: format!("Search the web for “{query}”"),
+            subtitle: "DuckDuckGo".into(),
+            action: format!("https://duckduckgo.com/?q={}", url_encode(query)),
+            score: i32::MIN,
+        });
+        hits.truncate(limit);
+        hits
+    }
+
+    /// `!yt cats`, `cats !yt` or `cats yt!` -> search that site.
+    fn bang_hit(&self, query: &str) -> Option<Hit> {
+        let tokens: Vec<&str> = query.split_whitespace().collect();
+        let position = tokens.iter().position(|t| {
+            let trigger = t.strip_prefix('!').or_else(|| t.strip_suffix('!'));
+            trigger.is_some_and(|x| !x.is_empty() && self.triggers.contains_key(&x.to_lowercase()))
+        })?;
+        let token = tokens[position];
+        let trigger = token.strip_prefix('!').or_else(|| token.strip_suffix('!'))?.to_lowercase();
+        let bang = &self.bangs[self.triggers[&trigger]];
+        let rest: Vec<&str> = tokens.iter().enumerate().filter(|(i, _)| *i != position).map(|(_, t)| *t).collect();
+        let rest = rest.join(" ");
+        if rest.is_empty() {
+            let home = site_root(&bang.url);
+            return Some(Hit { kind: KIND_BANG, title: format!("Open {}", bang.name), subtitle: home.clone(), action: home, score: i32::MAX });
+        }
+        Some(Hit {
+            kind: KIND_BANG,
+            title: format!("Search {} for “{rest}”", bang.name),
+            subtitle: format!("!{trigger}"),
+            action: bang.url.replace("{{{s}}}", &url_encode(&rest)).replace("%s", &url_encode(&rest)),
+            score: i32::MAX,
+        })
+    }
+
+    fn bang_completions(&self, prefix: &str, limit: usize) -> Vec<Hit> {
+        if prefix.is_empty() {
+            return Vec::new();
+        }
+        let start = self.sorted_triggers.partition_point(|(t, _)| t.as_str() < prefix);
+        let mut matches: Vec<(&str, &Bang)> = self.sorted_triggers[start..]
+            .iter()
+            .take_while(|(t, _)| t.starts_with(prefix))
+            .map(|(t, i)| (t.as_str(), &self.bangs[*i]))
+            .collect();
+        matches.sort_by(|a, b| b.1.rank.cmp(&a.1.rank).then(a.0.len().cmp(&b.0.len())));
+        matches.dedup_by(|a, b| std::ptr::eq(a.1, b.1));
+        matches
+            .into_iter()
+            .take(limit)
+            .map(|(t, bang)| Hit { kind: KIND_BANG, title: bang.name.clone(), subtitle: format!("!{t}"), action: format!("bang:{t}"), score: i32::MAX - 3 })
+            .collect()
+    }
+}
+
+fn decayed(count: f64, last: f64, t: f64) -> f64 {
+    count * 0.5f64.powf(((t - last).max(0.0)) / HALF_LIFE_SECS)
+}
+
+/// Exact and prefix title matches always beat fuzzy ones, whatever the kind or history.
+fn tier_bonus(query: &str, title: &str) -> i32 {
+    let (q, t) = (query.to_lowercase(), title.to_lowercase());
+    // Shorter titles win among equal-tier matches ("Bluetooth" over "Bluetooth File Exchange").
+    let coverage = (40 * q.chars().count() / t.chars().count().max(1)) as i32;
+    let tier = if q == t {
+        400
+    } else if t.starts_with(&q) {
+        250
+    } else if q.chars().count() >= 2 && initials(title).starts_with(&q) {
+        230 // "vsc" -> Visual Studio Code
+    } else if t.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) {
+        150
+    } else {
+        0
+    };
+    tier + coverage
+}
+
+fn initials(title: &str) -> String {
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for c in title.chars() {
+        let start = match prev {
+            None => c.is_alphanumeric(),
+            Some(p) => (!p.is_alphanumeric() && c.is_alphanumeric()) || (p.is_lowercase() && c.is_uppercase()),
+        };
+        if start {
+            out.extend(c.to_lowercase());
+        }
+        prev = Some(c);
+    }
+    out
+}
+
+fn url_hit(query: &str) -> Option<Hit> {
+    if query.contains(char::is_whitespace) {
+        return None;
+    }
+    let lower = query.to_lowercase();
+    let url = if lower.starts_with("http://") || lower.starts_with("https://") {
+        query.to_string()
+    } else {
+        let host = lower.split(['/', '?', '#']).next().unwrap_or("");
+        let host = host.split(':').next().unwrap_or("");
+        let labels: Vec<&str> = host.split('.').collect();
+        let tld = labels.last().copied().unwrap_or("");
+        let valid = labels.len() >= 2
+            && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            && tld.len() >= 2
+            && tld.chars().all(|c| c.is_ascii_alphabetic());
+        if !valid && host != "localhost" {
+            return None;
+        }
+        format!("https://{query}")
+    };
+    Some(Hit { kind: KIND_URL, title: format!("Open {query}"), subtitle: url.clone(), action: url, score: i32::MAX - 1 })
+}
+
+fn site_root(url: &str) -> String {
+    let scheme_end = url.find("://").map_or(0, |i| i + 3);
+    let host_end = url[scheme_end..].find('/').map_or(url.len(), |i| scheme_end + i);
+    url[..host_end].to_string()
+}
+
+fn url_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+// ---- C ABI -----------------------------------------------------------------
+
+unsafe fn str_arg<'a>(ptr: *const c_char) -> &'a str {
+    if ptr.is_null() {
+        ""
+    } else {
+        CStr::from_ptr(ptr).to_str().unwrap_or("")
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn lc_new() -> *mut Core {
+    Box::into_raw(Box::default())
+}
+
+/// # Safety
+/// `core` comes from `lc_new`; strings are NUL-terminated UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn lc_add_item(core: *mut Core, kind: u8, title: *const c_char, subtitle: *const c_char, action: *const c_char, keywords: *const c_char) {
+    (*core).add_item(kind, str_arg(title), str_arg(subtitle), str_arg(action), str_arg(keywords));
+}
+
+/// `triggers` is a space-separated list.
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_add_bang(core: *mut Core, triggers: *const c_char, name: *const c_char, url: *const c_char, rank: u32) {
+    let triggers: Vec<&str> = str_arg(triggers).split(' ').filter(|t| !t.is_empty()).collect();
+    (*core).add_bang(&triggers, str_arg(name), str_arg(url), rank);
+}
+
+/// # Safety
+/// `core` comes from `lc_new`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_finish_loading(core: *mut Core) {
+    (*core).finish_loading();
+}
+
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_record_launch(core: *mut Core, action: *const c_char) {
+    (*core).record_launch(str_arg(action));
+}
+
+/// Returns records separated by `\x1e`, fields (kind, title, subtitle, action) by `\x1f`.
+/// Free with `lc_free_string`.
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_query(core: *const Core, query: *const c_char, limit: u32) -> *mut c_char {
+    let hits = (*core).query(str_arg(query), limit as usize);
+    let mut out = String::new();
+    for (i, hit) in hits.iter().enumerate() {
+        if i > 0 {
+            out.push('\x1e');
+        }
+        out.push_str(&format!("{}\x1f{}\x1f{}\x1f{}", hit.kind, hit.title, hit.subtitle, hit.action));
+    }
+    CString::new(out.replace('\0', "")).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// # Safety
+/// `ptr` comes from `lc_query`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_free_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        drop(CString::from_raw(ptr));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> Core {
+        let mut c = Core::default();
+        c.add_item(KIND_APP, "Safari", "/Applications/Safari.app", "/Applications/Safari.app", "");
+        c.add_item(KIND_APP, "System Settings", "/System/Applications/System Settings.app", "sys", "");
+        c.add_item(KIND_SETTING, "Bluetooth", "System Settings", "x-apple.systempreferences:bt", "");
+        c.add_item(KIND_APP, "Visual Studio Code", "", "vsc", "code");
+        c.add_bang(&["yt", "youtube"], "YouTube", "https://www.youtube.com/results?search_query=%s", 900);
+        c.add_bang(&["g"], "Google", "https://www.google.com/search?q=%s", 1000);
+        c.add_bang(&["gh"], "GitHub", "https://github.com/search?q=%s", 500);
+        c.finish_loading();
+        c
+    }
+
+    #[test]
+    fn prefix_beats_fuzzy_and_bangs() {
+        let hits = core().query("saf", 5);
+        assert_eq!(hits[0].title, "Safari");
+    }
+
+    #[test]
+    fn word_start_and_keywords() {
+        let c = core();
+        assert_eq!(c.query("sett", 5)[0].title, "System Settings");
+        assert_eq!(c.query("vsc", 5)[0].title, "Visual Studio Code");
+        assert_eq!(c.query("code", 5)[0].title, "Visual Studio Code");
+    }
+
+    #[test]
+    fn bangs_both_sides() {
+        let c = core();
+        assert_eq!(c.query("!yt lofi beats", 5)[0].action, "https://www.youtube.com/results?search_query=lofi+beats");
+        assert_eq!(c.query("lofi yt!", 5)[0].title, "Search YouTube for “lofi”");
+        assert_eq!(c.query("!gh", 5)[0].title, "Open GitHub");
+        assert!(c.query("!g", 5).iter().any(|h| h.title == "GitHub"));
+    }
+
+    #[test]
+    fn bangs_only_with_bang_prefix() {
+        let c = core();
+        assert!(c.query("you", 5).iter().all(|h| h.kind != KIND_BANG));
+        assert!(c.query("!you", 5).iter().any(|h| h.title == "YouTube"));
+    }
+
+    #[test]
+    fn shorter_title_wins_tie() {
+        let mut c = core();
+        c.add_item(KIND_APP, "Bluetooth File Exchange", "", "bfe", "");
+        assert_eq!(c.query("blue", 5)[0].title, "Bluetooth");
+    }
+
+    #[test]
+    fn url_first() {
+        let hits = core().query("google.com", 5);
+        assert_eq!(hits[0].action, "https://google.com");
+        assert!(url_hit("hello world").is_none());
+        assert!(url_hit("v1.2").is_none());
+    }
+
+    #[test]
+    fn calculator() {
+        assert_eq!(core().query("2*(3+4)^2", 5)[0].title, "98");
+    }
+
+    #[test]
+    fn frecency_breaks_ties_only() {
+        let mut c = core();
+        for _ in 0..50 {
+            c.record_launch("vsc");
+        }
+        // History must not lift a fuzzy match over an exact prefix.
+        assert_eq!(c.query("saf", 5)[0].title, "Safari");
+    }
+}
