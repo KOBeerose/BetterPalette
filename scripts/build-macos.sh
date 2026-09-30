@@ -45,8 +45,12 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
 </dict></plist>
 EOF
+
+[[ -f "$ROOT/macos/AppIcon.icns" ]] || swift "$ROOT/scripts/make-icon.swift" "$ROOT/macos/AppIcon.icns"
+cp "$ROOT/macos/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> data"
 if [[ -n "$BANGS_JSON" && -f "$BANGS_JSON" ]]; then

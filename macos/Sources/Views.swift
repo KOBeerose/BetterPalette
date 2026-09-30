@@ -70,7 +70,7 @@ final class ResultsView: NSView {
         while index < rows.count, y < bounds.height {
             let row = rows[index]
             if let section = row.section {
-                (section as NSString).draw(at: NSPoint(x: 14, y: y + 6), withAttributes: [.font: Self.sectionFont, .foregroundColor: NSColor.tertiaryLabelColor])
+                (section as NSString).draw(at: NSPoint(x: 14, y: y + 6), withAttributes: [.font: Self.sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
                 y += sectionHeight
             }
             let rect = NSRect(x: 0, y: y, width: bounds.width, height: rowHeight)
@@ -89,7 +89,7 @@ final class ResultsView: NSView {
             if !row.accessory.isEmpty {
                 (row.accessory as NSString).draw(with: NSRect(x: bounds.width - accessoryWidth - 12, y: y + 12, width: accessoryWidth, height: 16),
                                                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                                 attributes: [.font: Self.subtitleFont, .foregroundColor: NSColor.tertiaryLabelColor])
+                                                 attributes: [.font: Self.subtitleFont, .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.75)])
             }
             // Title and subtitle share one line, Raycast style.
             let textX: CGFloat = 48
@@ -170,10 +170,12 @@ final class DetailView: NSView {
         textView.frame = NSRect(origin: .zero, size: NSSize(width: content.width, height: max(content.height, textView.frame.height)))
     }
 
+    private var separatorVisible = true { didSet { needsDisplay = true } }
+
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
-        NSRect(x: 8, y: 84, width: bounds.width - 16, height: 1).fill()
+        if separatorVisible { NSRect(x: 8, y: 84, width: bounds.width - 16, height: 1).fill() }
     }
 
     func show(text: String?, image: NSImage?, meta lines: [(String, String)]) {
@@ -183,6 +185,8 @@ final class DetailView: NSView {
         textView.string = String((text ?? "").prefix(20_000))
         textView.scrollToBeginningOfDocument(nil)
         let m = NSMutableAttributedString()
+        let lines = lines.filter { !$0.1.isEmpty }
+        separatorVisible = !lines.isEmpty
         for (i, (k, v)) in lines.enumerated() {
             m.append(NSAttributedString(string: k + "  ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor]))
             m.append(NSAttributedString(string: v + (i < lines.count - 1 ? "\n" : ""), attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))

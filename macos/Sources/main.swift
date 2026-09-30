@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         SelfTest.runIfRequested(self)
+        Snapshot.runIfRequested(self)
 
         Settings.shared.$data.dropFirst().receive(on: DispatchQueue.main).sink { [unowned self] new in apply(new) }.store(in: &observers)
         // Rescan apps when something is installed or removed.

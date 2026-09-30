@@ -41,3 +41,48 @@ enum SelfTest {
         }
     }
 }
+
+// `BetterPalette --snapshot <dir>`: renders the palette offscreen in several states to PNGs.
+// Behind-window blur doesn't render offscreen, so a neutral backdrop is composited underneath.
+extension Palette {
+    func snapshot(_ mode: Mode, query: String, actions: Bool = false, dark: Bool, to path: String) {
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        prepareSnapshot(mode: mode, query: query, actions: actions)
+        guard let view = panel.contentView else { return }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let size = view.bounds.size
+        let out = NSImage(size: size, flipped: false) { r in
+            (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14).fill()
+            rep.draw(in: r)
+            return true
+        }
+        if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+}
+
+enum Snapshot {
+    static func runIfRequested(_ delegate: AppDelegate) {
+        guard let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.indices.contains(i + 1) else { return }
+        let dir = CommandLine.arguments[i + 1]
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let p = delegate.palette
+            let shots: [(String, Mode, String, Bool)] = [
+                ("1-root-empty", .root, "", false), ("2-root-saf", .root, "saf", false), ("3-currency", .root, "100 usd", false),
+                ("4-units", .root, "5 km to mi", false), ("5-bang", .root, "!yt lofi", false), ("6-actions", .root, "safari", true),
+                ("7-clipboard", .clipboard, "", false), ("8-emoji", .emoji, "heart", false), ("9-logos", .logos, "git", false),
+                ("10-time", .root, "time in tokyo", false),
+            ]
+            for (name, mode, q, actions) in shots {
+                p.snapshot(mode, query: q, actions: actions, dark: true, to: "\(dir)/\(name).png")
+            }
+            p.snapshot(.root, query: "safari", dark: false, to: "\(dir)/11-light.png")
+            NSApp.terminate(nil)
+        }
+    }
+}

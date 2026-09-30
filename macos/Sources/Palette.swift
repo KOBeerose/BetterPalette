@@ -151,6 +151,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 20)
+        field.textColor = .labelColor
         field.delegate = self
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true
@@ -330,6 +331,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return Row(title: hit.title, subtitle: subtitle, accessory: accessory, icon: Icons.forHit(hit))
     }
 
+    /// Puts the palette in a given state without showing it (snapshots and tests).
+    func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
+        enter(newMode)
+        field.stringValue = text
+        refresh()
+        if actions { openActions() }
+    }
+
     // MARK: Files mode
 
     private func showFiles() {
@@ -356,6 +365,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             var row = Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
             if section != lastSection { row.section = section; lastSection = section }
             rows.append(row)
+        }
+        if rows.isEmpty {
+            let empty = query.isEmpty && clipFilter == nil ? "Nothing copied yet" : "No matches"
+            rows = [Row(title: empty, subtitle: "", icon: Icons.symbol("list.clipboard"))]
         }
         results.rows = rows
     }
@@ -414,15 +427,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
             meta.append(("Copied", c.created.formatted(date: .abbreviated, time: .shortened)))
             if c.pinned { meta.append(("Pinned", "Yes")) }
-            let image = c.kind == .image ? c.image.flatMap(NSImage.init(data:)) : nil
-            detail.show(text: c.kind == .image ? nil : c.text, image: image, meta: meta)
+            var image = c.kind == .image ? c.image.flatMap(NSImage.init(data:)) : nil
+            if c.kind == .color, let color = NSColor(hex: c.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                image = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { r in
+                    color.setFill(); NSBezierPath(roundedRect: r.insetBy(dx: 10, dy: 10), xRadius: 18, yRadius: 18).fill(); return true
+                }
+            }
+            detail.show(text: c.kind == .image || c.kind == .color ? nil : c.text, image: image, meta: meta)
         } else if mode == .clipboard {
-            detail.show(text: clips.isEmpty ? "Nothing copied yet." : nil, image: nil, meta: [])
+            let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
+            detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
             detail.show(text: nil, image: Icons.logo(slug: slug, hex: m?.hex ?? "888888", points: 160),
-                        meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
+                        meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also known as", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
         }
         updateFooter()
     }
