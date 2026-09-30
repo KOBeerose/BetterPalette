@@ -1,15 +1,25 @@
-//! Tiny calculator: + - * / % ^, parentheses, unary minus, decimals.
+//! Calculator: + - * / ^ (and × ÷ x **), parentheses, unary minus, decimals, thousands commas,
+//! functions (sqrt, sin, log, …), constants (pi, e, tau), degrees (30°) and percentages the way
+//! people type them: "15% of 80" = 12, "200 + 10%" = 220, "200 - 10%" = 180, "10 % 3" = 1 (modulo).
+//!
+//! Only answers when the input is clearly arithmetic (a number or constant plus an operator or
+//! function), so searches like "safari", "42", "2fa" or "e" never turn into results.
 
 pub fn eval(input: &str) -> Option<f64> {
-    let text: String = input.chars().filter(|c| !c.is_whitespace()).collect();
-    let has_digit = text.chars().any(|c| c.is_ascii_digit());
-    let has_op = text.chars().skip(1).any(|c| "+-*/%^(".contains(c));
-    if !has_digit || !has_op || !text.chars().all(|c| c.is_ascii_digit() || "+-*/%^().,".contains(c)) {
+    let tokens = tokenize(input)?;
+    let has_operand = tokens.iter().any(|t| matches!(t, Tok::Num(_)) || matches!(t, Tok::Ident(s) if constant(s).is_some()));
+    let has_operator = tokens.iter().enumerate().any(|(i, t)| match t {
+        Tok::Op(_) => i > 0 || !matches!(t, Tok::Op('-')),
+        Tok::Percent | Tok::LParen | Tok::Degree => true,
+        Tok::Ident(s) => function(s).is_some() || s == "of" || s == "mod",
+        _ => false,
+    });
+    if !has_operand || !has_operator {
         return None;
     }
-    let mut parser = Parser { chars: text.replace(',', "").chars().collect(), pos: 0 };
-    let value = parser.expr()?;
-    (parser.pos == parser.chars.len() && value.is_finite()).then_some(value)
+    let mut p = Parser { tokens, pos: 0 };
+    let value = p.expr()?.v;
+    (p.pos == p.tokens.len() && value.is_finite()).then_some(value)
 }
 
 pub fn format(value: f64) -> String {
@@ -21,73 +31,277 @@ pub fn format(value: f64) -> String {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Num(f64),
+    Ident(String),
+    Op(char), // + - * / ^
+    Percent,
+    Degree,
+    LParen,
+    RParen,
+}
+
+fn tokenize(input: &str) -> Option<Vec<Tok>> {
+    let chars: Vec<char> = input.trim().chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            ' ' | '\t' => i += 1,
+            '0'..='9' | '.' => {
+                let start = i;
+                while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || (chars[i] == ',' && i + 3 < chars.len() + 1 && is_thousands(&chars, i))) {
+                    i += 1;
+                }
+                let text: String = chars[start..i].iter().filter(|&&c| c != ',').collect();
+                out.push(Tok::Num(text.parse().ok()?));
+            }
+            '+' | '-' | '/' | '^' => {
+                out.push(Tok::Op(c));
+                i += 1;
+            }
+            '*' => {
+                if chars.get(i + 1) == Some(&'*') {
+                    out.push(Tok::Op('^'));
+                    i += 2;
+                } else {
+                    out.push(Tok::Op('*'));
+                    i += 1;
+                }
+            }
+            '×' | '·' => {
+                out.push(Tok::Op('*'));
+                i += 1;
+            }
+            '÷' => {
+                out.push(Tok::Op('/'));
+                i += 1;
+            }
+            '%' => {
+                out.push(Tok::Percent);
+                i += 1;
+            }
+            '°' => {
+                out.push(Tok::Degree);
+                i += 1;
+            }
+            '(' => {
+                out.push(Tok::LParen);
+                i += 1;
+            }
+            ')' => {
+                out.push(Tok::RParen);
+                i += 1;
+            }
+            'π' => {
+                out.push(Tok::Ident("pi".into()));
+                i += 1;
+            }
+            c if c.is_alphabetic() => {
+                let start = i;
+                while i < chars.len() && chars[i].is_alphanumeric() {
+                    i += 1;
+                }
+                let word: String = chars[start..i].iter().collect::<String>().to_lowercase();
+                // "3x4" / "3 x 4": x between two operands means multiply.
+                if word == "x" && matches!(out.last(), Some(Tok::Num(_) | Tok::RParen)) {
+                    out.push(Tok::Op('*'));
+                } else if word.starts_with('x') && word[1..].chars().all(|c| c.is_ascii_digit()) && !word[1..].is_empty() && matches!(out.last(), Some(Tok::Num(_) | Tok::RParen)) {
+                    out.push(Tok::Op('*'));
+                    out.push(Tok::Num(word[1..].parse().ok()?));
+                } else if constant(&word).is_some() || function(&word).is_some() || word == "of" || word == "mod" || word == "deg" {
+                    out.push(if word == "deg" { Tok::Degree } else { Tok::Ident(word) });
+                } else {
+                    return None; // any other word: not arithmetic
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// A comma at `i` is a thousands separator when exactly three digits follow and a digit precedes.
+fn is_thousands(chars: &[char], i: usize) -> bool {
+    i > 0 && chars[i - 1].is_ascii_digit()
+        && chars.get(i + 1..i + 4).is_some_and(|d| d.iter().all(|c| c.is_ascii_digit()))
+        && !chars.get(i + 4).is_some_and(|c| c.is_ascii_digit())
+}
+
+fn constant(name: &str) -> Option<f64> {
+    match name {
+        "pi" => Some(std::f64::consts::PI),
+        "tau" => Some(std::f64::consts::TAU),
+        "e" => Some(std::f64::consts::E),
+        _ => None,
+    }
+}
+
+fn function(name: &str) -> Option<fn(f64) -> f64> {
+    Some(match name {
+        "sqrt" => f64::sqrt,
+        "cbrt" => f64::cbrt,
+        "sin" => f64::sin,
+        "cos" => f64::cos,
+        "tan" => f64::tan,
+        "asin" => f64::asin,
+        "acos" => f64::acos,
+        "atan" => f64::atan,
+        "ln" => f64::ln,
+        "log" => f64::log10,
+        "log2" => f64::log2,
+        "exp" => f64::exp,
+        "abs" => f64::abs,
+        "round" => f64::round,
+        "floor" => f64::floor,
+        "ceil" => f64::ceil,
+        _ => return None,
+    })
+}
+
+/// A value, and whether it is a bare percentage (so "200 + 10%" can mean +10% of 200).
+#[derive(Clone, Copy)]
+struct Val {
+    v: f64,
+    pct: bool,
+}
+
+impl Val {
+    fn plain(v: f64) -> Self {
+        Val { v, pct: false }
+    }
+}
+
 struct Parser {
-    chars: Vec<char>,
+    tokens: Vec<Tok>,
     pos: usize,
 }
 
 impl Parser {
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.pos).copied()
+    fn peek(&self) -> Option<&Tok> {
+        self.tokens.get(self.pos)
     }
 
-    fn expr(&mut self) -> Option<f64> {
+    fn eat(&mut self, t: &Tok) -> bool {
+        if self.peek() == Some(t) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expr(&mut self) -> Option<Val> {
         let mut value = self.term()?;
-        while let Some(op @ ('+' | '-')) = self.peek() {
+        loop {
+            let op = match self.peek() {
+                Some(Tok::Op(c @ ('+' | '-'))) => *c,
+                _ => break,
+            };
             self.pos += 1;
             let rhs = self.term()?;
-            value = if op == '+' { value + rhs } else { value - rhs };
+            let delta = if rhs.pct { value.v * rhs.v } else { rhs.v };
+            value = Val::plain(if op == '+' { value.v + delta } else { value.v - delta });
         }
         Some(value)
     }
 
-    fn term(&mut self) -> Option<f64> {
-        let mut value = self.power()?;
-        while let Some(op @ ('*' | '/' | '%')) = self.peek() {
-            self.pos += 1;
-            let rhs = self.power()?;
-            value = match op {
-                '*' => value * rhs,
-                '/' => value / rhs,
-                _ => value % rhs,
-            };
+    fn term(&mut self) -> Option<Val> {
+        let mut value = self.unary()?;
+        loop {
+            match self.peek() {
+                Some(Tok::Op('*')) => {
+                    self.pos += 1;
+                    value = Val::plain(value.v * self.unary()?.v);
+                }
+                Some(Tok::Op('/')) => {
+                    self.pos += 1;
+                    value = Val::plain(value.v / self.unary()?.v);
+                }
+                Some(Tok::Ident(w)) if w == "mod" => {
+                    self.pos += 1;
+                    value = Val::plain(value.v % self.unary()?.v);
+                }
+                // "10 % 3": a % followed by an operand is modulo.
+                Some(Tok::Percent) if self.starts_operand(self.pos + 1) => {
+                    self.pos += 1;
+                    value = Val::plain(value.v % self.unary()?.v);
+                }
+                _ => break,
+            }
         }
         Some(value)
     }
 
-    fn power(&mut self) -> Option<f64> {
-        let base = self.unary()?;
-        if self.peek() == Some('^') {
-            self.pos += 1;
-            let exponent = self.power()?; // right-associative
-            return Some(base.powf(exponent));
+    fn starts_operand(&self, at: usize) -> bool {
+        match self.tokens.get(at) {
+            Some(Tok::Num(_) | Tok::LParen) => true,
+            Some(Tok::Ident(w)) => constant(w).is_some() || function(w).is_some(),
+            _ => false,
+        }
+    }
+
+    fn unary(&mut self) -> Option<Val> {
+        if self.eat(&Tok::Op('-')) {
+            let v = self.unary()?;
+            return Some(Val { v: -v.v, pct: v.pct });
+        }
+        if self.eat(&Tok::Op('+')) {
+            return self.unary();
+        }
+        self.power()
+    }
+
+    fn power(&mut self) -> Option<Val> {
+        let base = self.postfix()?;
+        if self.eat(&Tok::Op('^')) {
+            let exponent = self.unary()?; // right-associative
+            return Some(Val::plain(base.v.powf(exponent.v)));
         }
         Some(base)
     }
 
-    fn unary(&mut self) -> Option<f64> {
-        if self.peek() == Some('-') {
-            self.pos += 1;
-            return Some(-self.unary()?);
+    fn postfix(&mut self) -> Option<Val> {
+        let mut value = self.atom()?;
+        if self.eat(&Tok::Degree) {
+            value = Val::plain(value.v.to_radians());
         }
-        self.atom()
+        if self.peek() == Some(&Tok::Percent) && !self.starts_operand(self.pos + 1) {
+            self.pos += 1;
+            value = Val { v: value.v / 100.0, pct: true };
+            if matches!(self.peek(), Some(Tok::Ident(w)) if w == "of") {
+                self.pos += 1;
+                value = Val::plain(value.v * self.unary()?.v);
+            }
+        }
+        Some(value)
     }
 
-    fn atom(&mut self) -> Option<f64> {
-        if self.peek() == Some('(') {
-            self.pos += 1;
-            let value = self.expr()?;
-            if self.peek() != Some(')') {
-                return None;
+    fn atom(&mut self) -> Option<Val> {
+        match self.peek()?.clone() {
+            Tok::Num(n) => {
+                self.pos += 1;
+                Some(Val::plain(n))
             }
-            self.pos += 1;
-            return Some(value);
+            Tok::LParen => {
+                self.pos += 1;
+                let v = self.expr()?;
+                self.eat(&Tok::RParen).then_some(v)
+            }
+            Tok::Ident(w) => {
+                self.pos += 1;
+                if let Some(c) = constant(&w) {
+                    return Some(Val::plain(c));
+                }
+                let f = function(&w)?;
+                // "sqrt(2)" or "sqrt 2".
+                let arg = self.postfix()?;
+                Some(Val::plain(f(arg.v)))
+            }
+            _ => None,
         }
-        let start = self.pos;
-        while matches!(self.peek(), Some(c) if c.is_ascii_digit() || c == '.') {
-            self.pos += 1;
-        }
-        self.chars[start..self.pos].iter().collect::<String>().parse().ok()
     }
 }
 
@@ -95,14 +309,50 @@ impl Parser {
 mod tests {
     use super::*;
 
+    fn close(a: Option<f64>, b: f64) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-9)
+    }
+
     #[test]
     fn basics() {
         assert_eq!(eval("2+3*4"), Some(14.0));
         assert_eq!(eval("2^3^2"), Some(512.0));
         assert_eq!(eval("-(1.5+0.5)*3"), Some(-6.0));
         assert_eq!(eval("1,000*2"), Some(2000.0));
-        assert_eq!(eval("safari"), None);
-        assert_eq!(eval("42"), None);
+        assert_eq!(eval("2 ** 10"), Some(1024.0));
+        assert_eq!(eval("3 × 4 ÷ 2"), Some(6.0));
+        assert_eq!(eval("3x4"), Some(12.0));
+        assert_eq!(eval("3 x 4"), Some(12.0));
         assert_eq!(format(0.1 + 0.2), "0.3");
+    }
+
+    #[test]
+    fn percentages_and_modulo() {
+        assert_eq!(eval("15% of 80"), Some(12.0));
+        assert!(close(eval("200 + 10%"), 220.0));
+        assert!(close(eval("200 - 10%"), 180.0));
+        assert!(close(eval("200 * 10%"), 20.0));
+        assert_eq!(eval("15%"), Some(0.15));
+        assert_eq!(eval("10 % 3"), Some(1.0));
+        assert_eq!(eval("10 mod 4"), Some(2.0));
+    }
+
+    #[test]
+    fn functions_and_constants() {
+        assert!(close(eval("sqrt(16)"), 4.0));
+        assert!(close(eval("sqrt 2 * sqrt 2"), 2.0));
+        assert!(close(eval("sin(30°)"), 0.5));
+        assert!(close(eval("cos(pi)"), -1.0));
+        assert!(close(eval("2*π"), 2.0 * std::f64::consts::PI));
+        assert!(close(eval("log(1000)"), 3.0));
+        assert!(close(eval("ln(e)"), 1.0));
+        assert!(close(eval("round(2.6) + floor(1.9)"), 4.0));
+    }
+
+    #[test]
+    fn not_arithmetic() {
+        for q in ["safari", "42", "e", "pi", "2fa", "vs code", "4k", "1password", "e-mail", "google.com", "x", "sin", "10m", "7zip", "", "-"] {
+            assert_eq!(eval(q), None, "{q:?} should not be a calculation");
+        }
     }
 }
