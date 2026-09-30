@@ -31,6 +31,15 @@ final class CoreIndex {
     func finishLoading() { lc_finish_loading(core) }
     func recordLaunch(_ action: String) { lc_record_launch(core, action) }
 
+    var frecency: String {
+        get {
+            guard let raw = lc_export_frecency(core) else { return "" }
+            defer { lc_free_string(raw) }
+            return String(cString: raw)
+        }
+        set { lc_import_frecency(core, newValue) }
+    }
+
     func setRates(base: String, date: String, rates: [String: Double]) {
         let packed = rates.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
         lc_set_rates(core, base, date, packed)

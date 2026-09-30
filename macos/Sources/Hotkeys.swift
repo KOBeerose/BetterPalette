@@ -9,6 +9,8 @@ final class Hotkeys {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var actions: [UInt32: (TimeInterval) -> Void] = [:]
     private var handlerInstalled = false
+    private var shortcuts: [UInt32: Shortcut] = [:]
+    private var suspended: [UInt32: (Shortcut, (TimeInterval) -> Void)] = [:]
 
     /// Registers (or replaces) hotkey `id`. Returns false if the combination is taken by another app.
     @discardableResult
@@ -22,12 +24,26 @@ final class Hotkeys {
         guard status == noErr, let ref else { return false }
         refs[id] = ref
         actions[id] = action
+        shortcuts[id] = shortcut
         return true
     }
 
     func unregister(id: UInt32) {
         if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
         actions[id] = nil
+        shortcuts[id] = nil
+    }
+
+    /// Releases every hotkey (so a recorder can capture them) until `resumeAll`.
+    func suspendAll() {
+        for (id, shortcut) in shortcuts { if let action = actions[id] { suspended[id] = (shortcut, action) } }
+        for id in Array(refs.keys) { unregister(id: id) }
+    }
+
+    func resumeAll() {
+        let pending = suspended
+        suspended = [:]
+        for (id, (shortcut, action)) in pending where refs[id] == nil { register(id: id, shortcut, action: action) }
     }
 
     private func installHandler() {

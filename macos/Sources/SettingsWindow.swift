@@ -9,8 +9,6 @@ struct SettingsView: View {
     let summary: () -> [String: Int]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
 
-    private let hotkeys: [Shortcut] = [.controlOptionSpace, .commandSpace, .optionSpace, .controlSpace, .commandShiftSpace]
-    private let clipHotkeys: [Shortcut?] = [nil, .controlOptionV, .controlOptionCommandV]
     private let currencies = ["CAD", "USD", "EUR", "GBP", "MAD", "JPY", "CHF", "AUD", "CNY", "INR", "MXN", "BRL"]
 
     var body: some View {
@@ -27,9 +25,10 @@ struct SettingsView: View {
 
     private var general: some View {
         Form {
-            Picker("Open BetterPalette", selection: $settings.data.hotkey) {
-                ForEach(hotkeys, id: \.self) { Text($0.label).tag($0) }
+            LabeledContent("Open BetterPalette") {
+                ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
             }
+            Text("Press the hotkey again on an empty search to open Clipboard History.").font(.caption).foregroundStyle(.secondary)
             Text("⌘Space needs Spotlight's shortcut turned off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Launch at login", isOn: $launchAtLogin)
@@ -59,8 +58,8 @@ struct SettingsView: View {
 
     private var clipboard: some View {
         Form {
-            Picker("Clipboard History hotkey", selection: $settings.data.clipboardHotkey) {
-                ForEach(clipHotkeys, id: \.self) { Text($0?.label ?? "None").tag($0) }
+            LabeledContent("Clipboard History hotkey") {
+                ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true)
             }
             Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...365)
             Section("Never record copies from") {

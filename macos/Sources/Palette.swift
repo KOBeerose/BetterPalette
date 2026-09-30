@@ -72,6 +72,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
     private let recentsFile = Settings.directory.appendingPathComponent("recents.json")
+    private let frecencyFile = Settings.directory.appendingPathComponent("frecency.tsv")
     private var rates: (date: String, rates: [String: Double])?
     private var loaded: [String: Int] = [:]
     var onOpenSettings: () -> Void = {}
@@ -101,6 +102,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         index.finishLoading()
         index.setDefaultCurrency(s.defaultCurrency)
         if let rates { index.setRates(base: "EUR", date: rates.date, rates: rates.rates) }
+        // Ranking history survives rebuilds and relaunches.
+        index.frecency = (try? String(contentsOf: frecencyFile, encoding: .utf8)) ?? ""
         root = index
         if emojiAll.isEmpty {
             loaded["emoji"] = Providers.emoji(into: emojiIndex)
@@ -386,6 +389,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return out
     }
 
+    /// A favicon arrived: rebuild root rows in place without moving the selection.
+    private func redrawRowsKeepingSelection() {
+        guard panel.isVisible, mode == .root, !query.isEmpty else { return }
+        let keep = results.selected
+        let sections = results.rows.map(\.section)
+        var rows = hits.map(row(for:))
+        for i in rows.indices where i < sections.count { rows[i].section = sections[i] }
+        results.setRows(rows, keepingSelection: keep)
+    }
+
     private func glanceHits() -> [Hit] {
         let now = Date()
         let day = now.formatted(.dateTime.weekday(.wide).month(.wide).day())
@@ -428,9 +441,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
+        var icon = Icons.forHit(hit)
+        if [.url, .web, .quicklink, .bang].contains(hit.kind), hit.action.hasPrefix("http") {
+            icon = Favicons.icon(for: hit.action) { [weak self] in self?.redrawRowsKeepingSelection() } ?? icon
+        }
         var accessory2 = accessory
         if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
-        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: Icons.forHit(hit))
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon)
     }
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
@@ -663,6 +680,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         root.recordLaunch(hit.action)
+        try? root.frecency.write(to: frecencyFile, atomically: true, encoding: .utf8)
         hide()
         if hit.kind == .file {
             NSWorkspace.shared.open(URL(fileURLWithPath: hit.action))

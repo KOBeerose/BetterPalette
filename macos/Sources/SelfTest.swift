@@ -21,6 +21,10 @@ extension Palette {
             $0[$1] = WorldClock.hit(for: $1).map { "\($0.title) [\($0.subtitle)]" } ?? "-"
         }
         out["files_scope_md"] = SelfTest.files.results.prefix(3).map(\.path)
+        out["favicon_private"] = ["rides.lyft.net", "lyft.com", "www.lyft.com", "eng.lyft.com", "github.com", "lyftmedia.com"]
+            .reduce(into: [String: Bool]()) { $0[$1] = Favicons.isPrivate($1, rules: ["lyft", "!lyft.com"]) }
+        out["favicon_github_cached"] = FileManager.default.fileExists(atPath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("BetterPalette/favicons/github.com.png").path)
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -32,6 +36,7 @@ enum SelfTest {
     static func runIfRequested(_ delegate: AppDelegate) {
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest") else { return }
         files.search("scope md") // results arrive on the main queue while we wait below
+        _ = Favicons.icon(for: "https://github.com") {}
         let output = CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : "/dev/stdout"
         // Give the rates download a moment (cached rates load instantly).
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {

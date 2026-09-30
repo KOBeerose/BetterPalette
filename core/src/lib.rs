@@ -122,6 +122,32 @@ impl Core {
         self.converter.set_default_currency(code);
     }
 
+    /// Launch history as text, one `action\tcount\tlast` line per entry, for the shell to persist.
+    /// Entries that have decayed to nothing are dropped.
+    pub fn export_frecency(&self) -> String {
+        let t = now();
+        let mut out = String::new();
+        for (action, &(count, last)) in &self.frecency {
+            if decayed(count, last, t) < 0.01 || action.contains(['\t', '\n']) {
+                continue;
+            }
+            out.push_str(&format!("{action}\t{count}\t{last}\n"));
+        }
+        out
+    }
+
+    /// Restores history written by `export_frecency`; malformed lines are skipped.
+    pub fn import_frecency(&mut self, text: &str) {
+        for line in text.lines() {
+            let mut f = line.split('\t');
+            let (Some(action), Some(count), Some(last)) = (f.next(), f.next(), f.next()) else { continue };
+            let (Ok(count), Ok(last)) = (count.parse::<f64>(), last.parse::<f64>()) else { continue };
+            if !action.is_empty() && count.is_finite() && last.is_finite() {
+                self.frecency.insert(action.to_string(), (count, last));
+            }
+        }
+    }
+
     fn frecency_bonus(&self, action: &str, t: f64) -> i32 {
         // Tie-breaker only: capped well below the gap between match tiers.
         self.frecency.get(action).map_or(0, |&(count, last)| (decayed(count, last, t) * 6.0).min(30.0) as i32)
@@ -358,6 +384,21 @@ pub unsafe extern "C" fn lc_record_launch(core: *mut Core, action: *const c_char
     (*core).record_launch(str_arg(action));
 }
 
+/// Launch history for persistence. Free with `lc_free_string`.
+/// # Safety
+/// `core` comes from `lc_new`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_export_frecency(core: *const Core) -> *mut c_char {
+    CString::new((*core).export_frecency().replace('\0', "")).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_import_frecency(core: *mut Core, text: *const c_char) {
+    (*core).import_frecency(str_arg(text));
+}
+
 /// Returns records separated by `\x1e`, fields (kind, title, subtitle, action) by `\x1f`.
 /// Free with `lc_free_string`.
 /// # Safety
@@ -507,6 +548,19 @@ mod tests {
             assert!((*core).query("100 gbp", 5).iter().all(|h| h.kind != KIND_CONVERT));
             drop(Box::from_raw(core));
         }
+    }
+
+    #[test]
+    fn frecency_round_trips() {
+        let mut a = core();
+        a.record_launch("vsc");
+        a.record_launch("vsc");
+        let text = a.export_frecency();
+        let mut b = core();
+        b.import_frecency(&text);
+        b.import_frecency("garbage\nx\tnot-a-number\t1\n");
+        assert_eq!(b.export_frecency().lines().count(), 1);
+        assert!(b.frecency_bonus("vsc", now()) > 0);
     }
 
     #[test]

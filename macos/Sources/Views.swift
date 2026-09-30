@@ -37,6 +37,15 @@ final class ResultsView: NSView {
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
     private var top = 0
+
+    /// Replaces the rows (same count and order) without resetting scroll or selection.
+    func setRows(_ new: [Row], keepingSelection index: Int) {
+        let savedTop = top
+        rows = new
+        top = min(savedTop, max(0, rows.count - 1))
+        selected = min(index, max(0, rows.count - 1))
+        needsDisplay = true
+    }
     let rowHeight: CGFloat = 40
     let sectionHeight: CGFloat = 24
 

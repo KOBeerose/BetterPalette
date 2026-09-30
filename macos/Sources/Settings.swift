@@ -23,12 +23,7 @@ struct Shortcut: Codable, Equatable, Hashable {
         if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
         if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
         if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
-        switch Int(keyCode) {
-        case kVK_Space: s += "Space"
-        case kVK_ANSI_V: s += "V"
-        default: s += "#\(keyCode)"
-        }
-        return s
+        return s + KeyNames.name(keyCode)
     }
 }
 
