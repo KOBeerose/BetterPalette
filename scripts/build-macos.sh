@@ -9,7 +9,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="$ROOT/build"
+OUT="${BUILD_DIR:-$ROOT/build}"   # BUILD_DIR lets parallel builds (agents, CI) not clobber each other
+MIN_MACOS="14.0"
 APP="$OUT/BetterPalette.app"
 APP_ID="dev.kobetools.betterpalette"
 VERSION="0.1.0"
@@ -19,15 +20,15 @@ BANGS_JSON="${BANGS_JSON:-$(ls "$HOME"/Coding/bang/public/bangs.*.json 2>/dev/nu
 SIMPLE_ICONS_DIR="${SIMPLE_ICONS_DIR:-$ROOT/.examples/simple-icons}"
 
 echo "==> core"
-cargo build --release --quiet --manifest-path "$ROOT/core/Cargo.toml"
+MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" cargo build --release --quiet --manifest-path "$ROOT/core/Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$ROOT/core/target}"
 
 echo "==> app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 \
+swiftc -O -swift-version 5 -target "arm64-apple-macos$MIN_MACOS" \
   -import-objc-header "$ROOT/core/include/bp_core.h" \
   "$ROOT"/macos/Sources/*.swift "$ROOT"/macos/Sources/Extensions/*.swift \
-  -L "$ROOT/core/target/release" -lbp_core -lsqlite3 \
+  -L "${CARGO_TARGET_DIR:-$ROOT/core/target}/release" -lbp_core -lsqlite3 \
   -framework AppKit -framework Carbon -framework SwiftUI -framework ServiceManagement \
   -o "$APP/Contents/MacOS/BetterPalette"
 
@@ -42,7 +43,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>

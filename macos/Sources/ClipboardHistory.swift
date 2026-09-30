@@ -175,10 +175,14 @@ final class ClipboardHistory {
         timer = nil
     }
 
+    /// Ignore pasteboard changes until this time (our own ⌘C round-trips for selected text).
+    var ignoreUntil = Date.distantPast
+
     private func poll() {
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
+        guard Date() >= ignoreUntil else { return }
         guard pb.changeCount != ownWriteChangeCount else { return }
         let types = Set((pb.types ?? []).map(\.rawValue))
         guard types.isDisjoint(with: Self.skippedTypes) else { return }
