@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
     @ObservedObject var snippetStore = SnippetStore.shared
     @State private var selectedSnippet: UUID?
+    @State private var apiKey = Keychain.secret("ai-api-key") ?? ""
     @State private var launchAtLogin = Settings.shared.launchAtLogin
     let summary: () -> [String: Int]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
@@ -20,6 +21,7 @@ struct SettingsView: View {
             clipboard.tabItem { Label("Clipboard", systemImage: "list.clipboard") }
             snippets.tabItem { Label("Snippets", systemImage: "text.quote") }
             quicklinks.tabItem { Label("Quicklinks", systemImage: "link") }
+            ai.tabItem { Label("AI", systemImage: "sparkles") }
             about.tabItem { Label("About", systemImage: "info.circle") }
         }
         .padding(20)
@@ -115,6 +117,28 @@ struct SettingsView: View {
             Text("Placeholders: {date} {time} {datetime} {clipboard} {uuid}. Expansion needs Input Monitoring and never runs in password fields. Start keywords with ; so they don't fire by accident.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private var ai: some View {
+        Form {
+            Picker("Provider", selection: $settings.data.aiProvider) {
+                ForEach(AIProvider.allCases) { Text($0.label).tag($0) }
+            }
+            if settings.data.aiProvider != .none {
+                TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
+                TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
+                if settings.data.aiProvider.needsKey {
+                    SecureField("API key (stored in Keychain)", text: $apiKey)
+                        .onSubmit { Keychain.setSecret("ai-api-key", apiKey) }
+                    Button("Save Key") { Keychain.setSecret("ai-api-key", apiKey) }
+                }
+            }
+            Text(settings.data.aiProvider == .ollama ? "Runs on this Mac through Ollama: nothing leaves the machine."
+                 : settings.data.aiProvider == .none ? "Type ai (or ask) and a space in the palette once a provider is set."
+                 : "Your questions are sent to this provider. Don't paste work secrets into a personal key.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
     }
 
     private var quicklinks: some View {

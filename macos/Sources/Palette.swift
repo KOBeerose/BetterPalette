@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets
+    case root, clipboard, emoji, logos, files, snippets, ai
 
     /// Settings key for keywords, and the root command that opens the mode.
     var id: String {
@@ -15,6 +15,7 @@ enum Mode: Equatable, CaseIterable {
         case .logos: "logos"
         case .files: "files"
         case .snippets: "snippets"
+        case .ai: "ai"
         }
     }
 
@@ -30,6 +31,7 @@ enum Mode: Equatable, CaseIterable {
         case .logos: "Search SVG logos…"
         case .files: "Search files by name…"
         case .snippets: "Search snippets…"
+        case .ai: "Ask anything…"
         }
     }
 
@@ -41,6 +43,7 @@ enum Mode: Equatable, CaseIterable {
         case .logos: "SVG Logos (simple-icons)"
         case .files: "Files"
         case .snippets: "Snippets"
+        case .ai: "AI"
         }
     }
 }
@@ -65,6 +68,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoMeta: [String: Providers.Logo] = [:]
     private var logoAll: [Hit] = []
     private var hits: [Hit] = []
+    private let chat = AIChat()
     private var inlineClips: [Int64: ClipItem] = [:]
     private var recentEmoji: [String] = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? ["👍", "❤️", "😂", "🙏", "✅"]
     private var emojiNames: [String: String] = [:]
@@ -204,6 +208,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
+        results.isHidden = mode == .ai
+        if mode == .ai { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
         field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth, height: 28)
@@ -299,6 +305,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             fileDebounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
             if q.trimmingCharacters(in: .whitespaces).count < 2 { hits = []; results.rows = [] }
+        case .ai:
+            hits = []
+            results.rows = []
+            renderChat()
         case .snippets:
             let q = query.lowercased()
             hits = SnippetStore.shared.snippets
@@ -348,6 +358,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let clock = WorldClock.hit(for: query) { found.insert(clock, at: 0) }
         if query.trimmingCharacters(in: .whitespaces).count >= 2 {
             let fallbackAt = found.firstIndex { $0.kind == .web } ?? found.endIndex
+            if s.aiProvider != .none {
+                found.insert(Hit(kind: .command, title: "Ask AI “\(query)”", subtitle: s.aiProvider.label, action: "cmd:ai:\(query)"), at: fallbackAt)
+            }
             found.insert(Hit(kind: .command, title: "Search Files for “\(query)”", subtitle: "Spotlight", action: "cmd:files:\(query)"), at: fallbackAt)
         }
         hits = found.map { hit in
@@ -590,6 +603,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / sn / f + space: jump in" : "BetterPalette"
+        case .ai: footer.left = chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         default: footer.left = mode.title
         }
         footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
@@ -599,6 +613,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
+        if mode == .ai {
+            let answer = chat.lastAnswer
+            return [
+                PaletteAction(title: "Send", shortcut: "↵") { [unowned self] in self.sendAI(self.query) },
+                PaletteAction(title: "Copy Answer", shortcut: "⌘↵") { [unowned self] in if !answer.isEmpty { self.copy(answer) } },
+                PaletteAction(title: "Paste Answer", shortcut: "⇧↵") { [unowned self] in if !answer.isEmpty { self.paste(answer) } },
+                PaletteAction(title: "New Chat", shortcut: "⌘N") { [unowned self] in self.chat.reset(); self.renderChat() },
+            ]
+        }
         if mode == .clipboard || selectedHit?.kind == .clipboard {
             guard let c = selectedClip else { return [] }
             return [
@@ -678,6 +701,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if let target = Mode.forCommand(hit.action) { enter(target); return }
+        if hit.action.hasPrefix("cmd:ai:") {
+            enter(.ai)
+            sendAI(String(hit.action.dropFirst(7)))
+            return
+        }
         if hit.action.hasPrefix("cmd:files:") {
             enter(.files)
             field.stringValue = String(hit.action.dropFirst(10))
@@ -713,6 +741,43 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if let url = URL(string: hit.action) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private func sendAI(_ text: String) {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return }
+        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); return }
+        field.stringValue = ""
+        chat.send(prompt) { [weak self] in self?.renderChat() }
+        renderChat()
+    }
+
+    private func renderChat() {
+        let out = NSMutableAttributedString()
+        let body = NSFont.systemFont(ofSize: 13)
+        let para = NSMutableParagraphStyle()
+        para.paragraphSpacing = 6
+        if chat.messages.isEmpty {
+            let provider = Settings.shared.data.aiProvider
+            let hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
+                : "Ask anything with \(provider.label). ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N starts over."
+            out.append(NSAttributedString(string: hint, attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        for m in chat.messages {
+            let who = m.role == "user" ? "You" : "AI"
+            out.append(NSAttributedString(string: who + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
+            let text = m.content.isEmpty && m.role == "assistant" ? "…" : m.content
+            let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
+                ?? NSMutableAttributedString(string: text)
+            md.addAttributes([.foregroundColor: NSColor.labelColor, .paragraphStyle: para], range: NSRange(location: 0, length: md.length))
+            md.enumerateAttribute(.font, in: NSRange(location: 0, length: md.length)) { value, range, _ in
+                if value == nil { md.addAttribute(.font, value: body, range: range) }
+            }
+            out.append(md)
+            out.append(NSAttributedString(string: "\n\n"))
+        }
+        detail.showAttributed(out, scrollToEnd: chat.isStreaming)
+        updateFooter()
     }
 
     private func snippet(for hit: Hit) -> Snippet? {
@@ -817,6 +882,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_UpArrow: move(-1); return true
         case kVK_ANSI_N where flags == .control: move(1); return true
         case kVK_ANSI_P where flags == .control: move(-1); return true
+        case kVK_Return where mode == .ai && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && flags.isEmpty:
+            sendAI(query)
+            return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             runAction(flags == .command ? 1 : flags == .shift ? 2 : 0)
             return true
@@ -853,6 +921,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "w": hide(); return true
             case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
             case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
+            case "n" where mode == .ai: chat.reset(); renderChat(); return true
             default:
                 if let n = Int(chars), (1...9).contains(n), results.rows.count >= n {
                     results.selected = n - 1

@@ -90,6 +90,7 @@ enum Providers {
         index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
         index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
         index.add(.command, "Search SVG Logos", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
+        index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")
         for s in SnippetStore.shared.snippets {
             index.add(.snippet, s.name, s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)", "snippet:\(s.id.uuidString)", keywords: s.keyword + " " + String(s.text.prefix(80)))

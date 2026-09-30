@@ -25,6 +25,14 @@ extension Palette {
             .reduce(into: [String: Bool]()) { $0[$1] = Favicons.isPrivate($1, rules: ["lyft", "!lyft.com"]) }
         out["favicon_github_cached"] = FileManager.default.fileExists(atPath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BetterPalette/favicons/github.com.png").path)
+        out["ai_parse"] = [
+            "ollama": AIChat.parse(line: #"{"message":{"role":"assistant","content":"Hel"},"done":false}"#, provider: .ollama) ?? "-",
+            "openai": AIChat.parse(line: #"data: {"choices":[{"delta":{"content":"lo"}}]}"#, provider: .openai) ?? "-",
+            "openai_done": AIChat.parse(line: "data: [DONE]", provider: .openai) ?? "-",
+            "anthropic": AIChat.parse(line: #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}"#, provider: .anthropic) ?? "-",
+            "anthropic_ping": AIChat.parse(line: #"data: {"type":"ping"}"#, provider: .anthropic) ?? "-",
+        ]
+        out["ai_mock_answer"] = SelfTest.aiChat.lastAnswer
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -32,11 +40,15 @@ extension Palette {
 
 enum SelfTest {
     static let files = FileSearch()
+    static let aiChat = AIChat()
 
     static func runIfRequested(_ delegate: AppDelegate) {
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest") else { return }
         files.search("scope md") // results arrive on the main queue while we wait below
         _ = Favicons.icon(for: "https://github.com") {}
+        if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
+            aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
+        }
         let output = CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : "/dev/stdout"
         // Give the rates download a moment (cached rates load instantly).
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -82,7 +94,7 @@ enum Snapshot {
                 ("4-units", .root, "5 km to mi", false), ("5-bang", .root, "!yt lofi", false), ("6-actions", .root, "safari", true),
                 ("7-clipboard", .clipboard, "", false), ("8-emoji", .emoji, "heart", false), ("9-logos", .logos, "git", false),
                 ("10-time", .root, "time in tokyo", false), ("12-kw-clip", .root, "clip", false), ("13-kw-jump", .root, "cb git", false),
-                ("14-kw-e", .root, "e", false), ("15-kw-emoji", .root, "emoji", false), ("16-kw-google", .root, "google", false), ("17-snippets", .snippets, "", false), ("18-root-shrug", .root, "shrug", false),
+                ("14-kw-e", .root, "e", false), ("15-kw-emoji", .root, "emoji", false), ("16-kw-google", .root, "google", false), ("17-snippets", .snippets, "", false), ("18-root-shrug", .root, "shrug", false), ("19-ai", .ai, "", false),
             ]
             for (name, mode, q, actions) in shots {
                 p.snapshot(mode, query: q, actions: actions, dark: true, to: "\(dir)/\(name).png")

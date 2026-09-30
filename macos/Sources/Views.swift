@@ -171,7 +171,7 @@ final class DetailView: NSView {
 
     override func layout() {
         super.layout()
-        let metaHeight: CGFloat = 92
+        let metaHeight: CGFloat = fullHeight ? 8 : 92
         meta.frame = NSRect(x: 14, y: 8, width: bounds.width - 28, height: metaHeight - 16)
         let content = NSRect(x: 8, y: metaHeight, width: bounds.width - 16, height: bounds.height - metaHeight - 8)
         imageView.frame = content.insetBy(dx: 12, dy: 12)
@@ -183,11 +183,28 @@ final class DetailView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+        if !fullHeight { NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill() }
         if separatorVisible { NSRect(x: 8, y: 84, width: bounds.width - 16, height: 1).fill() }
     }
 
+    /// Rich text filling the whole pane (AI chat); no image or metadata block.
+    func showAttributed(_ text: NSAttributedString, scrollToEnd: Bool) {
+        imageView.isHidden = true
+        scroll.isHidden = false
+        meta.attributedStringValue = NSAttributedString()
+        separatorVisible = false
+        fullHeight = true
+        textView.textStorage?.setAttributedString(text)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        if scrollToEnd { textView.scrollToEndOfDocument(nil) }
+    }
+
+    private var fullHeight = false
+
     func show(text: String?, image: NSImage?, meta lines: [(String, String)]) {
+        fullHeight = false
+        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         imageView.isHidden = image == nil
         scroll.isHidden = text == nil
         imageView.image = image

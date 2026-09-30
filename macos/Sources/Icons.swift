@@ -17,6 +17,7 @@ enum Icons {
         case .web: return symbol("magnifyingglass")
         case .command:
             if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
+            if hit.action.hasPrefix("cmd:ai") { return symbol("sparkles") }
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
             case "cmd:emoji": return symbol("face.smiling")
