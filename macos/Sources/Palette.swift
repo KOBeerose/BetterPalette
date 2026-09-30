@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files
+    case root, clipboard, emoji, logos, files, snippets
 
     /// Settings key for keywords, and the root command that opens the mode.
     var id: String {
@@ -14,6 +14,7 @@ enum Mode: Equatable, CaseIterable {
         case .emoji: "emoji"
         case .logos: "logos"
         case .files: "files"
+        case .snippets: "snippets"
         }
     }
 
@@ -28,6 +29,7 @@ enum Mode: Equatable, CaseIterable {
         case .emoji: "Search emoji…"
         case .logos: "Search SVG logos…"
         case .files: "Search files by name…"
+        case .snippets: "Search snippets…"
         }
     }
 
@@ -38,6 +40,7 @@ enum Mode: Equatable, CaseIterable {
         case .emoji: "Emoji"
         case .logos: "SVG Logos (simple-icons)"
         case .files: "Files"
+        case .snippets: "Snippets"
         }
     }
 }
@@ -195,7 +198,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func layoutContent() {
-        let split = mode == .clipboard || mode == .logos
+        let split = mode == .clipboard || mode == .logos || mode == .snippets
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -296,6 +299,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             fileDebounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
             if q.trimmingCharacters(in: .whitespaces).count < 2 { hits = []; results.rows = [] }
+        case .snippets:
+            let q = query.lowercased()
+            hits = SnippetStore.shared.snippets
+                .filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.keyword.lowercased().contains(q) || $0.text.lowercased().contains(q) }
+                .map { Hit(kind: .snippet, title: $0.name, subtitle: $0.keyword, action: "snippet:\($0.id.uuidString)") }
+            results.rows = hits.isEmpty ? [Row(title: SnippetStore.shared.snippets.isEmpty ? "No snippets yet: add them in Settings → Snippets" : "No matches", subtitle: "", icon: Icons.symbol("text.quote"))]
+                : hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("text.quote")) }
         case .logos:
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
@@ -434,6 +444,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .web: accessory = "Web Search"
         case .glance: accessory = ""
         case .file: accessory = "File"
+        case .snippet: accessory = "Snippet"
         default: accessory = ""
         }
         if hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)), let c = inlineClips[id] {
@@ -560,6 +571,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if mode == .clipboard {
             let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
             detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
+        } else if mode == .snippets, let hit = selectedHit, let s = snippet(for: hit) {
+            detail.show(text: s.expanded(), image: nil, meta: [("Name", s.name), ("Keyword", s.keyword.isEmpty ? "none" : s.keyword),
+                                                              ("Placeholders", "{date} {time} {datetime} {clipboard} {uuid}")])
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
@@ -575,7 +589,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
-        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / f + space: jump in" : "BetterPalette"
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / sn / f + space: jump in" : "BetterPalette"
         default: footer.left = mode.title
         }
         footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
@@ -591,6 +605,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
                 PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
                 PaletteAction(title: "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
+                PaletteAction(title: "Save as Snippet", shortcut: "⌘S") { [unowned self] in
+                    SnippetStore.shared.add(name: String(self.clipTitle(c).prefix(40)), text: c.text); HUD.show("Saved as snippet")
+                },
                 PaletteAction(title: c.pinned ? "Unpin" : "Pin", shortcut: "⌘P") { [unowned self] in ClipboardHistory.shared.setPinned(c.id, !c.pinned); self.refresh() },
                 PaletteAction(title: "Delete", shortcut: "⌃X") { [unowned self] in ClipboardHistory.shared.delete(c.id); self.refresh() },
                 PaletteAction(title: "Delete All Unpinned", shortcut: "⌃⇧X") { [unowned self] in ClipboardHistory.shared.clearUnpinned(); self.refresh() },
@@ -627,6 +644,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return [
                 PaletteAction(title: hit.kind == .setting ? "Open" : "Open in Browser", shortcut: "↵") { [unowned self] in self.open(hit) },
                 PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in self.copy(hit.action) },
+            ]
+        case .snippet:
+            guard let s = snippet(for: hit) else { return [] }
+            return [
+                PaletteAction(title: "Paste Snippet", shortcut: "↵") { [unowned self] in self.paste(s.expanded()) },
+                PaletteAction(title: "Copy Snippet", shortcut: "⌘↵") { [unowned self] in self.copy(s.expanded()) },
+                PaletteAction(title: "Edit Snippets…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettings() },
             ]
         case .command, .window, .clipboard:
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
@@ -689,6 +713,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if let url = URL(string: hit.action) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private func snippet(for hit: Hit) -> Snippet? {
+        let id = hit.action.dropFirst(8)
+        return SnippetStore.shared.snippets.first { $0.id.uuidString == id }
     }
 
     private func rememberEmoji(_ e: String) {
@@ -823,6 +852,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case ",": hide(); onOpenSettings(); return true
             case "w": hide(); return true
             case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
+            case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
             default:
                 if let n = Int(chars), (1...9).contains(n), results.rows.count >= n {
                     results.selected = n - 1

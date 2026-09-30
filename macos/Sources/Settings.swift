@@ -64,6 +64,7 @@ struct SettingsData: Codable, Equatable {
     var systemSettings = true
     var windowCommands = false
     var clipboardHistory = true
+    var snippetExpansion = false
     var clipboardRetentionDays = 30
     var clipboardIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess", "com.bitwarden.desktop"]
     var quicklinks = [
@@ -71,7 +72,7 @@ struct SettingsData: Codable, Equatable {
         Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
     ]
     /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
-    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "svg"], "files": ["f", "find"]]
+    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "svg"], "files": ["f", "find"], "snippets": ["sn", "snip"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
 
@@ -90,6 +91,7 @@ struct SettingsData: Codable, Equatable {
         systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
+        snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
         clipboardRetentionDays = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionDays) ?? d.clipboardRetentionDays
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks

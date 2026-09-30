@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerHotkeys()
         updateStatusItem()
         if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
+        if Settings.shared.data.snippetExpansion { startExpander() }
+        // Snippets are searchable from root: rebuild the index when they change (debounced while typing in Settings).
+        SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         SelfTest.runIfRequested(self)
         Snapshot.runIfRequested(self)
@@ -35,7 +38,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
         if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
+        if new.snippetExpansion != old.snippetExpansion { new.snippetExpansion ? startExpander() : SnippetExpander.shared.stop() }
         if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands { palette.reloadIndexes() }
+    }
+
+    private func startExpander() {
+        if !SnippetExpander.shared.start() {
+            // Listen-only taps need Input Monitoring; this prompts once and opens the right pane.
+            CGRequestListenEventAccess()
+            HUD.show("Allow BetterPalette in Input Monitoring, then toggle expansion again")
+        }
     }
 
     private func registerHotkeys() {

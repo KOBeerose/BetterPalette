@@ -20,6 +20,7 @@ enum Icons {
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
             case "cmd:emoji": return symbol("face.smiling")
+            case "cmd:snippets": return symbol("text.quote")
             case "cmd:logos": return symbol("seal")
             case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
@@ -32,6 +33,7 @@ enum Icons {
             return symbol(map[String(hit.action.dropFirst(7))] ?? "macwindow")
         case .glance: return symbol("clock")
         case .file: return file(hit.action)
+        case .snippet: return symbol("text.quote")
         case .emoji, .clipboard, .logo: return nil
         }
     }

@@ -5,7 +5,7 @@ import Foundation
 enum Kind: Int {
     case app = 0, setting, bang, url, calc, web, convert
     // Swift-side kinds (never produced by the core).
-    case command = 100, emoji, logo, clipboard, glance, quicklink, window, file
+    case command = 100, emoji, logo, clipboard, glance, quicklink, window, file, snippet
 }
 
 struct Hit {
@@ -63,5 +63,5 @@ final class CoreIndex {
 }
 
 extension Kind {
-    static let allSwiftKinds: [Kind] = [.command, .emoji, .logo, .clipboard, .glance, .quicklink, .window, .file]
+    static let allSwiftKinds: [Kind] = [.command, .emoji, .logo, .clipboard, .glance, .quicklink, .window, .file, .snippet]
 }

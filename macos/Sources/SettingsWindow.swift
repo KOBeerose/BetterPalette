@@ -5,6 +5,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
+    @ObservedObject var snippetStore = SnippetStore.shared
+    @State private var selectedSnippet: UUID?
     @State private var launchAtLogin = Settings.shared.launchAtLogin
     let summary: () -> [String: Int]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
@@ -16,11 +18,12 @@ struct SettingsView: View {
             general.tabItem { Label("General", systemImage: "gearshape") }
             features.tabItem { Label("Features", systemImage: "square.grid.2x2") }
             clipboard.tabItem { Label("Clipboard", systemImage: "list.clipboard") }
+            snippets.tabItem { Label("Snippets", systemImage: "text.quote") }
             quicklinks.tabItem { Label("Quicklinks", systemImage: "link") }
             about.tabItem { Label("About", systemImage: "info.circle") }
         }
         .padding(20)
-        .frame(width: 560, height: 420)
+        .frame(width: 620, height: 460)
     }
 
     private var general: some View {
@@ -71,6 +74,47 @@ struct SettingsView: View {
             Button("Delete All Unpinned Items", role: .destructive) { ClipboardHistory.shared.clearUnpinned() }
         }
         .formStyle(.grouped)
+    }
+
+    private var snippets: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HSplitView {
+                List(selection: $selectedSnippet) {
+                    ForEach(snippetStore.snippets) { s in
+                        VStack(alignment: .leading) {
+                            Text(s.name)
+                            if !s.keyword.isEmpty { Text(s.keyword).font(.caption).foregroundStyle(.secondary) }
+                        }.tag(s.id)
+                    }
+                }
+                .frame(minWidth: 170, maxWidth: 220)
+                if let i = snippetStore.snippets.firstIndex(where: { $0.id == selectedSnippet }) {
+                    Form {
+                        TextField("Name", text: $snippetStore.snippets[i].name)
+                        TextField("Keyword (e.g. ;sig)", text: $snippetStore.snippets[i].keyword)
+                        TextEditor(text: $snippetStore.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 140)
+                        Button("Delete Snippet", role: .destructive) {
+                            snippetStore.snippets.remove(at: i)
+                            selectedSnippet = nil
+                        }
+                    }
+                    .formStyle(.grouped)
+                } else {
+                    Text("Select a snippet, or add one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            HStack {
+                Button("Add Snippet") {
+                    let s = Snippet(name: "New snippet", keyword: "", text: "")
+                    snippetStore.snippets.append(s)
+                    selectedSnippet = s.id
+                }
+                Spacer()
+                Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
+            }
+            Text("Placeholders: {date} {time} {datetime} {clipboard} {uuid}. Expansion needs Input Monitoring and never runs in password fields. Start keywords with ; so they don't fire by accident.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private var quicklinks: some View {
