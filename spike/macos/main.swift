@@ -135,46 +135,119 @@ func physFootprintMB() -> Double {
 
 // MARK: - Panel
 
+/// Draws the visible result rows in one pass: no per-row views, no Auto Layout, one layer.
+/// Rebuilding a view-based NSTableView on every keystroke cost 2-3 extra frames.
+final class ResultsView: NSView {
+    var hits: [Hit] = [] { didSet { top = 0; needsDisplay = true } }
+    var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true } } }
+    var icon: (Hit) -> NSImage? = { _ in nil }
+    var onActivate: () -> Void = {}
+    private var top = 0
+    let rowHeight: CGFloat = 44
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private var visibleRows: Int { max(1, Int(bounds.height / rowHeight)) }
+
+    private func keepVisible() {
+        if selected < top { top = selected } else if selected >= top + visibleRows { top = selected - visibleRows + 1 }
+    }
+
+    private static let titleAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.labelColor]
+    private static let subtitleAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+    private static let selectedTitle: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white]
+    private static let selectedSubtitle: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.white.withAlphaComponent(0.8)]
+
+    override func draw(_ dirtyRect: NSRect) {
+        let end = min(hits.count, top + visibleRows + 1)
+        guard top < end else { return }
+        for index in top..<end {
+            let y = CGFloat(index - top) * rowHeight
+            let row = NSRect(x: 0, y: y, width: bounds.width, height: rowHeight)
+            guard row.intersects(dirtyRect) else { continue }
+            let isSelected = index == selected
+            if isSelected {
+                NSColor.controlAccentColor.withAlphaComponent(0.85).setFill()
+                NSBezierPath(roundedRect: row.insetBy(dx: 2, dy: 1), xRadius: 7, yRadius: 7).fill()
+            }
+            let hit = hits[index]
+            icon(hit)?.draw(in: NSRect(x: 12, y: y + 8, width: 28, height: 28), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            let textWidth = bounds.width - 62
+            (hit.title as NSString).draw(with: NSRect(x: 50, y: y + 6, width: textWidth, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                         attributes: isSelected ? Self.selectedTitle : Self.titleAttributes)
+            (hit.subtitle as NSString).draw(with: NSRect(x: 50, y: y + 24, width: textWidth, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                            attributes: isSelected ? Self.selectedSubtitle : Self.subtitleAttributes)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = top + Int(point.y / rowHeight)
+        guard hits.indices.contains(index) else { return }
+        selected = index
+        if event.clickCount >= 2 { onActivate() }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let step = event.scrollingDeltaY > 0 ? -1 : (event.scrollingDeltaY < 0 ? 1 : 0)
+        let newTop = min(max(0, top + step), max(0, hits.count - visibleRows))
+        if newTop != top { top = newTop; needsDisplay = true }
+    }
+}
+
 final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var onInput: ((NSEvent) -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .keyDown || event.type == .leftMouseDown { onInput?(event) }
+    }
 }
 
-final class ResultCell: NSTableCellView {
-    let icon = NSImageView()
-    let title = NSTextField(labelWithString: "")
-    let subtitle = NSTextField(labelWithString: "")
+/// Input latency: from the event's own timestamp to the first display-link frame after it was handled.
+final class InputLatency: NSObject {
+    private var pending: [(kind: String, at: TimeInterval)] = []
+    private var link: CADisplayLink?
+    private(set) var samples: [String: [Double]] = [:]
+    private let log: FileHandle? = {
+        let path = NSHomeDirectory() + "/Library/Logs/LauncherSpike.log"
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        let handle = FileHandle(forWritingAtPath: path)
+        handle?.seekToEndOfFile()
+        return handle
+    }()
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        title.font = .systemFont(ofSize: 14, weight: .medium)
-        subtitle.font = .systemFont(ofSize: 11)
-        subtitle.textColor = .secondaryLabelColor
-        for label in [title, subtitle] { label.lineBreakMode = .byTruncatingTail }
-        let text = NSStackView(views: [title, subtitle])
-        text.orientation = .vertical
-        text.alignment = .leading
-        text.spacing = 1
-        let row = NSStackView(views: [icon, text])
-        row.spacing = 10
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 28), icon.heightAnchor.constraint(equalToConstant: 28),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-            row.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+    func record(_ event: NSEvent, in view: NSView) {
+        pending.append((event.type == .keyDown ? "key" : "click", event.timestamp))
+        guard link == nil else { return }
+        let l = view.displayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    @objc private func tick(_ l: CADisplayLink) {
+        l.invalidate()
+        link = nil
+        let now = ProcessInfo.processInfo.systemUptime
+        for p in pending {
+            let ms = (now - p.at) * 1000
+            samples[p.kind, default: []].append(ms)
+            log?.write(String(format: "%@ %@→frame %.1f ms\n", ISO8601DateFormatter().string(from: Date()), p.kind, ms).data(using: .utf8)!)
+        }
+        pending.removeAll()
+    }
+
+    func reset() { samples = [:] }
 }
 
-final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class Launcher: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let core = CoreBridge()
     var panel: LauncherPanel!
     let field = NSTextField()
-    let table = NSTableView()
+    let results = ResultsView()
     var hits: [Hit] = []
     var iconCache: [String: NSImage] = [:]
     var loaded: [String: Int] = [:]
@@ -184,6 +257,9 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
     var hotkeyEventAt: CFTimeInterval = 0
     var firstFrameHandler: ((CFTimeInterval) -> Void)?
     var displayLink: CADisplayLink?
+    let latency = InputLatency()
+    var activity: NSObjectProtocol?
+    let preventAppNap = ProcessInfo.processInfo.environment["LC_ALLOW_APP_NAP"] != "1"
 
     func load() {
         loaded["apps"] = Providers.apps(into: core)
@@ -207,9 +283,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         panel.isMovable = false
         panel.animationBehavior = .none
         panel.delegate = self
+        panel.onInput = { [unowned self] event in self.latency.record(event, in: self.panel.contentView!) }
 
         let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         blur.material = .popover
+        if ProcessInfo.processInfo.environment["LC_VARIANT"] == "noblur" { blur.state = .inactive; blur.material = .windowBackground }
         blur.blendingMode = .behindWindow
         blur.state = .active
         blur.wantsLayer = true
@@ -231,28 +309,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
 
-        let column = NSTableColumn(identifier: .init("main"))
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.rowHeight = 44
-        table.intercellSpacing = .zero
-        table.backgroundColor = .clear
-        table.style = .plain
-        table.selectionHighlightStyle = .regular
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.doubleAction = #selector(activateSelected)
-        table.refusesFirstResponder = true
+        results.translatesAutoresizingMaskIntoConstraints = false
+        results.icon = { [unowned self] hit in self.icon(for: hit) }
+        results.onActivate = { [unowned self] in self.activateSelected() }
 
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.scrollerStyle = .overlay
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-
-        for view in [field, separator, scroll] { blur.addSubview(view) }
+        for view in [field, separator, results] { blur.addSubview(view) }
         NSLayoutConstraint.activate([
             field.topAnchor.constraint(equalTo: blur.topAnchor, constant: 16),
             field.leadingAnchor.constraint(equalTo: blur.leadingAnchor, constant: 18),
@@ -260,10 +321,10 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
             separator.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 12),
             separator.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
-            scroll.leadingAnchor.constraint(equalTo: blur.leadingAnchor, constant: 6),
-            scroll.trailingAnchor.constraint(equalTo: blur.trailingAnchor, constant: -6),
-            scroll.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -6),
+            results.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
+            results.leadingAnchor.constraint(equalTo: blur.leadingAnchor, constant: 6),
+            results.trailingAnchor.constraint(equalTo: blur.trailingAnchor, constant: -6),
+            results.bottomAnchor.constraint(equalTo: blur.bottomAnchor, constant: -6),
         ])
         // Lay out once while hidden so the first show only has to composite.
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -283,6 +344,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
         let frame = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + frame.height * 0.62))
+        // A hidden accessory app gets App Nap (throttled timers, lower priority), which makes the
+        // first seconds of typing laggy. Opt out while the panel is on screen.
+        if preventAppNap, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "launcher visible")
+        }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
@@ -305,6 +371,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     func hide() {
         panel.orderOut(nil)
+        if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -313,12 +380,25 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     // MARK: Query
 
-    func controlTextDidChange(_ obj: Notification) { runQuery() }
+    let variant = ProcessInfo.processInfo.environment["LC_VARIANT"] ?? "baseline"
+    var queryScheduled = false
+
+    func controlTextDidChange(_ obj: Notification) {
+        switch variant {
+        case "noresults": return
+        case "deferred":
+            // Let the typed character reach the screen first; coalesce result updates to one per turn.
+            guard !queryScheduled else { return }
+            queryScheduled = true
+            DispatchQueue.main.async { self.queryScheduled = false; self.runQuery() }
+        default: runQuery()
+        }
+    }
 
     func runQuery() {
         hits = core.query(field.stringValue)
-        table.reloadData()
-        if !hits.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false); table.scrollRowToVisible(0) }
+        results.hits = hits
+        results.selected = 0
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -333,13 +413,11 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
 
     func move(_ delta: Int) {
         guard !hits.isEmpty else { return }
-        let row = min(max(0, table.selectedRow + delta), hits.count - 1)
-        table.selectRowIndexes([row], byExtendingSelection: false)
-        table.scrollRowToVisible(row)
+        results.selected = min(max(0, results.selected + delta), hits.count - 1)
     }
 
     @objc func activateSelected() {
-        let row = table.selectedRow
+        let row = results.selected
         guard hits.indices.contains(row) else { return }
         let hit = hits[row]
         if hit.action.hasPrefix("bang:") {
@@ -360,22 +438,7 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
         hide()
     }
 
-    // MARK: Table
-
-    func numberOfRows(in tableView: NSTableView) -> Int { hits.count }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let cell = tableView.makeView(withIdentifier: .init("cell"), owner: nil) as? ResultCell ?? {
-            let c = ResultCell(frame: .zero)
-            c.identifier = .init("cell")
-            return c
-        }()
-        let hit = hits[row]
-        cell.title.stringValue = hit.title
-        cell.subtitle.stringValue = hit.subtitle
-        cell.icon.image = icon(for: hit)
-        return cell
-    }
+    // MARK: Icons
 
     func icon(for hit: Hit) -> NSImage? {
         let key: String
@@ -415,8 +478,8 @@ final class Launcher: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTa
                     hits = core.query(text)
                     let t1 = CACurrentMediaTime()
                     field.stringValue = text
-                    table.reloadData()
-                    if !hits.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+                    results.hits = hits
+                    results.selected = 0
                     panel.contentView?.layoutSubtreeIfNeeded()
                     panel.displayIfNeeded()
                     let t2 = CACurrentMediaTime()
@@ -522,7 +585,78 @@ launcher.footprintAtReady = physFootprintMB()
 let hotkeyOK = registerHotkey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
 FileHandle.standardError.write("ready in \(String(format: "%.1f", launcher.readyAt)) ms; items \(launcher.loaded); hotkey ⌃⌥Space \(hotkeyOK ? "ok" : "FAILED")\n".data(using: .utf8)!)
 
+extension Launcher {
+    /// Clicks a result row through the real event path, only if the point is inside our panel.
+    func postClick(row: Int) {
+        guard hits.count > row, panel.isKeyWindow else { return }
+        let local = NSPoint(x: results.bounds.midX, y: CGFloat(row) * results.rowHeight + results.rowHeight / 2)
+        let inWindow = results.convert(local, to: nil)
+        let onScreen = panel.convertPoint(toScreen: inWindow)
+        guard panel.frame.contains(onScreen), let screenHeight = NSScreen.screens.first?.frame.height else { return }
+        let cgPoint = CGPoint(x: onScreen.x, y: screenHeight - onScreen.y) // CG uses a top-left origin
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cgPoint, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+    }
+
+    func typingTest(output: String, idle: Double) {
+        benchmarking = true
+        FileHandle.standardError.write("AXIsProcessTrusted=\(AXIsProcessTrusted()) CGPreflightPostEventAccess=\(CGPreflightPostEventAccess())\n".data(using: .utf8)!)
+        DispatchQueue.main.asyncAfter(deadline: .now() + idle) {
+            self.latency.reset()
+            self.show()
+            let text = Array("system settings bluetooth")
+            var i = 0
+            Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { timer in
+                guard i < text.count else {
+                    timer.invalidate()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        let key = self.latency.samples["key"] ?? []
+                        let clicks = self.latency.samples["click"] ?? []
+                        let report: [String: Any] = ["click_to_frame_ms": stats(clicks), "variant": self.variant, "idle_before_s": idle, "app_nap_prevented": self.preventAppNap, "key_to_frame_ms": stats(key), "samples_ms": key.map { round($0 * 10) / 10 }]
+                        let data = try! JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                        FileManager.default.createFile(atPath: output, contents: data)
+                        NSApp.terminate(nil)
+                    }
+                    return
+                }
+                let c = String(text[i]); i += 1
+                if ProcessInfo.processInfo.environment["LC_CGEVENT"] == "2" {
+                    // Real input path (WindowServer -> app), posted system-wide. Only while our panel
+                    // has keyboard focus, so nothing can land in another app.
+                    guard self.panel.isKeyWindow else {
+                        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                        FileHandle.standardError.write("panel not key (isKey=\(self.panel.isKeyWindow) appKey=\(NSApp.keyWindow === self.panel) active=\(NSApp.isActive) frontmost=\(front)); aborting\n".data(using: .utf8)!)
+                        timer.invalidate(); NSApp.terminate(nil); return
+                    }
+                    var u = Array(c.utf16)
+                    for down in [true, false] {
+                        guard let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else { continue }
+                        e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u)
+                        e.post(tap: .cghidEventTap)
+                    }
+                    if i % 6 == 0 { self.postClick(row: i % 3) }
+                    return
+                }
+                if ProcessInfo.processInfo.environment["LC_CGEVENT"] == "1", let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) {
+                    var u = Array(c.utf16)
+                    e.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u)
+                    e.postToPid(getpid())
+                    return
+                }
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: self.panel.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: 0)!
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+    }
+}
+
 let args = CommandLine.arguments
+if let index = args.firstIndex(of: "--typing-test"), index + 1 < args.count {
+    let idle = Double(ProcessInfo.processInfo.environment["LC_IDLE"] ?? "40") ?? 40
+    launcher.typingTest(output: args[index + 1], idle: idle)
+}
 if let index = args.firstIndex(of: "--bench"), index + 1 < args.count {
     let output = args[index + 1]
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { launcher.benchmark(output: output) }

@@ -44,6 +44,19 @@ Sample rankings from the benchmark:
 | `google.com` | "Open google.com" |
 | `2*(3+4)^2` | 98 |
 
+**Typing latency** (added after the first hands-on try felt sluggish). This is measured from the event timestamp to the next display frame on a 120 Hz screen, over 25 keystrokes:
+
+| Build | p50 | p95 |
+|---|---|---|
+| First version: view-based `NSTableView` with Auto Layout cells, rebuilt every keystroke | 20 ms | 39 ms (spikes to 53) |
+| Text field only, results not updated (the floor) | 15.4 ms | 17 ms |
+| **Now: one `ResultsView` that draws the visible rows** | **17.5 ms** | **18.6 ms** |
+
+- The blur was not the cause. With it off, latency was the same or worse.
+- App Nap was not the cause either. The spike now opts out of it while the panel is visible anyway.
+- Every real keypress and click is logged to `~/Library/Logs/LauncherSpike.log` as `key→frame` or `click→frame`.
+- The synthetic test (`LC_IDLE=2 open -n build/LauncherSpike.app --args --typing-test out.json`) feeds events inside the app. Posting events through WindowServer needs the separate "post events" permission (`CGPreflightPostEventAccess`), which is not granted yet.
+
 **Not measured yet:**
 - Real hotkey → frame. Run the app and press ⌃⌥Space; each press logs `hotkey→frame … ms` to stderr.
 - The Windows/WinUI 3 half of M0. It needs the Windows PC.

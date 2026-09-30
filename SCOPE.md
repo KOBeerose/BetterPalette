@@ -1,10 +1,10 @@
-# A native, private, cross-platform launcher: landscape, decision, scope
+# BetterPalette: a native, private, cross-platform launcher (landscape, decision, scope)
 
 _2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spike/` (measured on this Mac). "You" means Taha._
 
 ## TL;DR
 
-1. **Build a new launcher.** A Rust core does everything shareable: ranking, indexing, providers, the extension host and the UI state machine. It sits under a thin native shell per OS: Swift/AppKit on macOS and C#/WinUI 3 on Windows. Licence it Apache-2.0 or MIT. Don't fork Wox or Vicinae. Study their designs and borrow code only from the permissively licensed projects (PowerToys, Flow Launcher, Quicksilver).
+1. **Build a new launcher.** A Rust core does everything shareable: ranking, indexing, providers, the extension host and the UI state machine. It sits under a thin native shell per OS: Swift/AppKit on macOS and C#/WinUI 3 on Windows. The repo is private, for your own use at work, with no licence. Don't fork a whole app. Lift the hard parts instead, above all Vicinae's Raycast extension runtime; see §10.
 2. **Your Wox fork stays your daily driver** until the new launcher beats it on the Mac (milestone M1). It already covers about 15.5 of your 17 needs.
 3. **The spike proves the architecture on macOS.** A 1.5 MB app, measured against the study's targets:
 
@@ -153,7 +153,7 @@ Full scoring of all six options is in `research/architecture.md` §2; per-OS API
   - Clipboard history skips concealed and password-manager content, and is encrypted at rest.
 - **Config:** one TOML file, watched for changes, backed up by your `app-settings` repo. Shortcuts are written once as `primary+…`, meaning ⌘ on Mac and Ctrl on Windows.
 
-**Licence:** Apache-2.0 (a patent grant, and compatible with borrowing MIT and Apache code). Wox, Vicinae, look and Asyar are GPL: read them, don't copy them.
+**Licence:** none. The repo is private and for your own use (decision 2). Distribution is what triggers the GPL, so while BetterPalette stays private and personal, code from GPL projects (Vicinae, Wox, look, Asyar) can be reused, not just read. Keep a `THIRD_PARTY.md` noting where each piece came from, in case this ever gets shared.
 
 ## 4. Raycast-extension compatibility: yes, as its own milestone, from source only
 
@@ -280,20 +280,114 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 | **macOS permission friction** | The hotkey uses Carbon and needs no permission. Accessibility (window tiling, paste) and Input Monitoring (snippets) are requested only when the feature is first used. |
 | **Lyft-managed Mac (Santa)** | Self-signed "KobeTools Dev" builds run today, as Wox does. Keep work data out of the launcher's history, or honour the private-domain list there too. |
 
-## 8. Decisions for you
+## 8. Decisions (2026-09-30)
 
-**Before M1 starts:**
-1. **Name and repo.** My suggestion: a new `KobeTools/<name>` repo, cross-platform, which mactools and wintools add as a submodule and install. Nothing has been published yet.
-2. **Licence:** Apache-2.0 (my recommendation) or MIT.
-3. **Clipboard:** should the launcher replace your Maccy fork in M1, or keep Maccy?
-4. **Window tiling:** keep your BetterModifiers Tab layer driving macOS App Shortcuts (it works today), or move the commands into the launcher so Mac and Windows share one implementation?
+| # | Question | Decision | Effect on scope |
+|---|---|---|---|
+| 1 | Name | **BetterPalette** | Repo `~/Coding/BetterPalette` |
+| 2 | Licence and visibility | **Private repo, no licence**, for your own use at work | GPL code can be reused privately (§3) |
+| 3 | Clipboard | **Built in, with a Raycast-quality UI** | M1 (details below); keep Maccy until then |
+| 4 | Window tiling | **BetterModifiers stays; BetterPalette offers it as an option** | M1 ships window commands, off by default |
+| 5 | Raycast compatibility | **Yes** | M3 is confirmed; start from Vicinae's runtime (§10) |
 
-**Later:**
-
-5. **Raycast compatibility:** worth M3's cost (§4, §6)? Your Raycast usage data suggests it isn't urgent.
+**Clipboard history, M1** (modelled on Raycast's):
+- **Layout:** a list on the left and a preview on the right. The preview shows text, images, files, colours and links, with metadata: the source app, when copied, and character count or dimensions.
+- **Search and filters:** type-to-search, plus a type filter (All, Text, Images, Links, Files, Colours).
+- **Pinning:** pinned items stay at the top.
+- **Actions:**
+  - Enter pastes into the previous app.
+  - ⌘Enter copies.
+  - ⇧Enter pastes as plain text.
+  - ⌘K opens more actions: pin, delete, open, and "save as snippet".
+- **Direct paste:** ⌘1–9 pastes that item.
+- **Privacy:**
+  - It skips concealed and transient pasteboard types and password-manager apps (1Password, the Keychain).
+  - You can add apps and regexes to ignore; the private-domain list is honoured.
+  - It is stored in encrypted SQLite, keyed from the Keychain.
+  - Retention is configurable.
+- **Hotkey:** its own global hotkey, plus a root-search entry.
 
 ## 9. Suggested next steps
 
-1. Try the spike: `bash ~/Coding/launcher-scope/spike/build.sh && open ~/Coding/launcher-scope/spike/build/LauncherSpike.app`, then press ⌃⌥Space. Each press logs the real hotkey-to-frame time.
-2. Answer the decisions in §8. I then turn the spike into the M1 crate layout.
+1. Try the spike: `bash ~/Coding/BetterPalette/spike/build.sh && open ~/Coding/BetterPalette/spike/build/LauncherSpike.app`, then press ⌃⌥Space. Each press logs the real hotkey-to-frame time.
+2. Run the Vicinae bake-off (§10.2), then start M1 from the result.
 3. On the Windows PC, run the Windows half of the M0 spike before committing to WinUI 3.
+
+---
+
+## 10. Architecture Q&A (after the first hands-on try)
+
+### 10.1 "Every keystroke felt sluggish". Was that native code's fault?
+
+No, it was my spike's result list.
+- Each keystroke rebuilt a view-based `NSTableView`, and each row had its own stack views and Auto Layout. The typed character only reached the screen after all of that committed.
+- Measured from the event timestamp to the frame on your 120 Hz display, keystroke latency was p50 20 ms and p95 39 ms, with spikes to 53 ms.
+- Replacing the table with one view that draws the visible rows brought it to **p50 17.5 ms and p95 18.6 ms**. The floor, with the results not updated at all, is 15.4 ms and 17 ms.
+- The blur and App Nap were not the cause.
+
+Details and methods are in `spike/README.md`. Real keypresses are now logged to `~/Library/Logs/LauncherSpike.log`, so your next try gives real numbers.
+
+The lesson matches what Raycast wrote about v1: *they "almost never reached for standard UI components" of AppKit for keyboard-first lists.* BetterPalette's shells should custom-draw the hot surfaces (the results list, grid and action panel) and use standard controls for forms and settings.
+
+### 10.2 Should we start from a fork after all?
+
+Your two decisions change the maths. Private use removes the GPL objection, and "Raycast compat: yes" makes Vicinae's head start worth months: M3 alone is 32–45 person-weeks from scratch.
+
+| Start from | You get | You give up | Verdict |
+|---|---|---|---|
+| **Fork the Vicinae app** | Raycast runtime, clipboard UI, launcher, settings, file search; Mac and Windows builds | Qt Quick UI, not AppKit/WinUI, and the UI layer is what makes it feel native or not. C++23 with Qt 6.9+ on both OSes. Its Mac and Windows ports are weeks old. About 31 upstream commits a week to audit. No window halves, bangs or AI, and telemetry to strip. | Worth a **one-day bake-off** before deciding |
+| **Fork Wox** (what you run now) | Most of your features | Its own 147k-line Go UI toolkit; one maintainer at about 73 commits a week; no Raycast runtime | No: it's the thing we're moving away from |
+| **look** (Rust core + SwiftUI) | The same shape as our design | Tauri on Windows; young, solo, small | Read it, don't fork it |
+| **Our core + native shells, lifting parts** | Native feel on both OSes, a 39 MB footprint, and our own ranking and privacy | You write the shells: about 7 view types per OS | **Recommended, if the bake-off confirms Qt doesn't feel native enough** |
+
+**"Lifting parts" means:**
+- **Vicinae's** TypeScript extension runtime (API shim, reconciler, extension manager, protocol). This is the biggest single saving in M3.
+- **PowerToys'** `ms-settings` list and cloaked-window code.
+- **Quicksilver's** abbreviation learning.
+- **Wox's** macOS settings-pane alias table.
+- **Kagi's** bangs, **simple-icons**, and **fend**.
+- All of these are in `.examples/`, pinned at the commits in `.examples/INDEX.md`.
+
+**The bake-off, about half a day:**
+1. Build Vicinae v0.29 from source on this Mac. This needs Homebrew Qt, about 1–2 GB.
+2. Use it next to the spike, with Vicinae's Raycast `svgl` and clipboard running.
+3. Compare hotkey-to-frame, keystroke lag, text-field behaviour (IME, ⌥←, ⌘Z), VoiceOver, and memory.
+4. If Vicinae feels native enough to you, fork it and spend M1 on your features instead of shells. If not, the plan above stands and we still lift its runtime.
+
+### 10.3 One Rust core with two native shells, or two separate native apps?
+
+| | Rust core + native shells (plan) | Two separate native apps (Swift app + C# app) |
+|---|---|---|
+| Ranking, bangs, calc/currency, emoji/logo data, clipboard store, config and keymaps, frecency, AI client, extension supervisor/installer/sandbox policy | **Written once** and tested headless in Rust | Written twice, in Swift and C#. The two drift, so the same query ranks differently on each machine, which breaks your "identical on both" goal |
+| Window, hotkey, input, rendering, clipboard monitor, window tiling | Native per OS (about 25–35% of the code) | Native per OS |
+| Build and debugging | Three languages plus an FFI layer (uniffi): more setup and cross-boundary debugging | One language per app: simpler per platform |
+| Using platform libraries | Through the shell or `objc2`/`windows-rs` | Direct |
+| Performance | The spike: 0.2 ms ranking over 13k items, 39 MB | Similar if done well |
+| When it wins | Most of the logic is shared, as here | The apps are mostly UI with little shared logic, or two teams own one platform each |
+
+For BetterPalette, about two-thirds of the work is shared logic. That includes the Raycast runtime, which is TypeScript and shared either way. So the shared core wins. Separate apps would double every feature and every audit.
+
+### 10.4 Didn't Raycast build a separate native Windows app?
+
+The other way round. Raycast v1 was a Mac-only native app ("Swift on top of AppKit"). For Windows, they rebuilt the whole product as Raycast 2.0 and moved the Mac app onto it too:
+- **Thin native shells:** "Swift with AppKit on macOS and C# with .NET 8 and WPF on Windows".
+- **A shared React/TypeScript UI** in the system WebView.
+- **A shared long-lived Node backend** for logic, data and extensions.
+- **A Rust core** for the file indexer and data layer.
+
+**Why:**
+- To build each feature once.
+- Hiring deep macOS talent was hard.
+- AppKit "was getting in our way".
+- On Windows, "the state of native UI frameworks … is far from great", and WinUI 3 "felt like a much bigger risk".
+
+**The cost they admit:**
+- 350–450 MB of memory, against 200–300 MB for v1.
+- Four runtimes.
+- Cold-window delays.
+
+So Raycast confirms the **shared core + thin native shells** split. They chose web UI for the shared layer and paid in memory. We keep the shared layer below the UI (in Rust), draw natively, and stay around 40 MB.
+
+**Takeaway for M0-Windows:** also prototype a **WPF** shell next to WinUI 3. It's what Raycast and Flow use, and it's mature on .NET. Pick whichever meets the budget.
+
+Source: [A technical deep dive into the new Raycast](https://www.raycast.com/blog/a-technical-deep-dive-into-the-new-raycast), 2026-05-14.

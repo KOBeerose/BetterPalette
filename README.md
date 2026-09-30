@@ -1,4 +1,4 @@
-# launcher-scope
+# BetterPalette
 
 Scoping a native, fast, private, cross-platform (macOS + Windows) keyboard launcher, and deciding whether to fork one or build one.
 
