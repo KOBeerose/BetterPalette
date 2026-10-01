@@ -64,6 +64,8 @@ struct SettingsData: Codable, Equatable {
     var systemSettings = true
     /// CPU and memory pills on running apps' rows (sampled only while the palette is open).
     var appStats = true
+    /// Close the palette when you click outside it (Spotlight/Raycast behaviour). Off: it stays until Esc.
+    var hideOnBlur = true
     var windowCommands = false
     var systemCommands = true
     var clipboardHistory = true
@@ -110,6 +112,7 @@ struct SettingsData: Codable, Equatable {
         bangs = try c.decodeIfPresent(Bool.self, forKey: .bangs) ?? d.bangs
         systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
         appStats = try c.decodeIfPresent(Bool.self, forKey: .appStats) ?? d.appStats
+        hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory

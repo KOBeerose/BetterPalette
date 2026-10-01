@@ -547,16 +547,22 @@ Done after a side-by-side audit of the Wox fork's launcher (`wox.core/ui/launche
 - Files mode has a Quick Look preview with details.
 - Script commands in Raycast's format.
 
+- ⇧Tab fills the query with the selected title. ⌥↑/⌥↓ jumps between sections.
+- "Remove from Recents".
+- A "close when clicking outside" option.
+
 Remaining Wox gaps, in rough priority order:
-- ⇧Tab to fill the query with the selected title.
-- ⌥↑/⌥↓ to jump between groups.
 - Per-query pins and a "Reset ranking" action.
 - Setting aliases and hotkeys from ⌘K.
-- A hide-on-blur option, and showing on the screen of the active window.
+- Showing on the screen of the active window.
 - Dragging files in and out.
 - A selection hotkey.
 - A hotkey cheat sheet.
 - A "Doctor" health check.
+
+Decisions from this pass:
+- **Apple silicon only for now.** A universal build would also need a second pinned, sha256-verified Node archive (darwin-x64) for extensions, and both target Macs are arm64.
+- **Script commands aren't in the settings backup.** People often keep tokens in scripts, and the backup repo is pushed.
 
 ### M2 progress (2026-09-30): the Windows shell, compiled but not yet run
 

@@ -34,6 +34,8 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | ⌘M or right-click | Context menu: Open With, Show in Finder, Copy Path, Share, Move to Trash, plus the actions |
 | Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs that row |
 | ↑ on an empty search | Steps back through past searches |
+| ⇧⇥ | Puts the selected result's title in the search |
+| ⌥↑ / ⌥↓ | Jumps to the previous or next section |
 | ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z | Edit the search text |
 | Esc | Clear, then go back, then close |
 

@@ -497,7 +497,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    func windowDidResignKey(_ notification: Notification) { hide() }
+    func windowDidResignKey(_ notification: Notification) {
+        numbersWork?.cancel()
+        results.showNumbers = false
+        if Settings.shared.data.hideOnBlur { hide() }
+    }
 
     private var positioning = false
 
@@ -1133,6 +1137,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.refresh()
             })
         }
+        if mode == .root, query.isEmpty, let hit = selectedHit, recents.contains(where: { $0.action == hit.action }) {
+            list.append(PaletteAction(title: "Remove from Recents", shortcut: "") { [unowned self] in
+                self.recents.removeAll { $0.action == hit.action }
+                try? JSONEncoder().encode(self.recents).write(to: self.recentsFile, options: .atomic)
+                self.refresh()
+            })
+        }
         return list
     }
 
@@ -1573,6 +1584,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         case kVK_DownArrow: move(1); return true
         case kVK_UpArrow where flags.isEmpty: if !recallOlderQuery() { move(-1) }; return true
+        case kVK_UpArrow where flags == .option: jumpSection(-1); return true
+        case kVK_DownArrow where flags == .option: jumpSection(1); return true
+        case kVK_Tab where flags == .shift && (mode == .root || mode == .files):
+            // ⇧⇥ puts the selected result's title in the search, to refine from there.
+            if let hit = selectedHit, !hit.title.isEmpty, hit.kind != .glance {
+                field.stringValue = hit.title
+                field.currentEditor()?.moveToEndOfDocument(nil)
+                controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            }
+            return true
         case kVK_UpArrow: move(-1); return true
         case kVK_ANSI_N where flags == .control: move(1); return true
         case kVK_ANSI_P where flags == .control: move(-1); return true
@@ -1652,6 +1673,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func runNamed(_ titles: String...) {
         actions().first { titles.contains($0.title) }?.run()
+    }
+
+    /// ⌥↑ / ⌥↓: to the first row of the previous / next section (or the list's ends without sections).
+    private func jumpSection(_ direction: Int) {
+        let rows = results.rows
+        guard !rows.isEmpty else { return }
+        let starts = rows.indices.filter { rows[$0].section != nil }
+        let current = results.selected
+        if direction > 0 {
+            results.selected = starts.first { $0 > current } ?? rows.count - 1
+        } else {
+            let mine = starts.last { $0 <= current } ?? 0
+            results.selected = mine < current ? mine : (starts.last { $0 < current } ?? 0)
+        }
     }
 
     private func move(_ delta: Int) {
