@@ -74,6 +74,8 @@ struct SettingsData: Codable, Equatable {
     var logLatency = false
     /// Settings → Commands: action → alias (typing it ranks the command first) and action → global hotkey.
     var aliases: [String: String] = [:]
+    /// A search pinned to a result: typing exactly this (lowercased) puts that action first.
+    var queryPins: [String: String] = [:]
     var commandHotkeys: [String: Shortcut] = [:]
     var onboardingDone = false
     /// Where the user dragged the palette: its top-centre as fractions of the screen's visible frame.
@@ -112,6 +114,7 @@ struct SettingsData: Codable, Equatable {
         bangs = try c.decodeIfPresent(Bool.self, forKey: .bangs) ?? d.bangs
         systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
         appStats = try c.decodeIfPresent(Bool.self, forKey: .appStats) ?? d.appStats
+        queryPins = try c.decodeIfPresent([String: String].self, forKey: .queryPins) ?? d.queryPins
         hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands

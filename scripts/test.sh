@@ -59,6 +59,10 @@ checks = [
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
+    ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
+    ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),
+    ("keyboard shortcuts sheet", d["interactions"]["shortcuts"].startswith("Context menu")),
+    ("dropped files become results with a context menu", d["interactions"]["dropped"].startswith("2 files Show in Finder")),
     ("app stats sample running apps (self: %s)" % d["app_stats_self"], d["app_stats_count"] > 3 and d["app_stats_self"].startswith("CPU")),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]

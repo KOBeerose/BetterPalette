@@ -36,6 +36,14 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | ↑ on an empty search | Steps back through past searches |
 | ⇧⇥ | Puts the selected result's title in the search |
 | ⌥↑ / ⌥↓ | Jumps to the previous or next section |
+| Drag a row | Drags the app or file out (Finder, Dock, Mail…) |
+| Drop files on the list | Shows them as results, with their actions and context menu |
+
+Type `keyboard shortcuts` for this list inside the palette.
+
+**From ⌘K on a result:** "Pin to “query”" makes that exact search open it first. "Set Alias…" asks for an alias inline. "Set Hotkey…" opens Settings → Commands.
+
+**Search Selection** (bind it a hotkey in Settings → Commands) searches the selected text, so you can select `100 usd` anywhere and see the conversion. Files selected in Finder become results with their actions.
 | ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z | Edit the search text |
 | Esc | Clear, then go back, then close |
 

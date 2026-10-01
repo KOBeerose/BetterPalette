@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
+        palette.onOpenSettingsPage = { [unowned self] in settingsWindow.show(page: $0) }
         DeepLinks.install(palette: palette, settings: settingsWindow)
         DistributedNotificationCenter.default().addObserver(forName: showNotification, object: nil, queue: .main) { [unowned self] _ in palette.show(mode: .root) }
         palette.onQuit = { NSApp.terminate(nil) }

@@ -66,6 +66,7 @@ extension Palette {
         let me = AppStats.shared.stat(forPath: Bundle.main.bundleURL.path)
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
+        out["interactions"] = selfTestInteractions()
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }

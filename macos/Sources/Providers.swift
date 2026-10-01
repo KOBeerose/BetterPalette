@@ -107,6 +107,8 @@ enum Providers {
             index.add(.snippet, s.name, s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)", "snippet:\(s.id.uuidString)", keywords: s.keyword + " " + String(s.text.prefix(80)))
         }
         index.add(.command, "Search Files", "BetterPalette", "cmd:files", keywords: "find spotlight documents finder")
+        index.add(.command, "Search Selection", "BetterPalette · selected text or files", "cmd:selection", keywords: "selected text finder files highlight")
+        index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")

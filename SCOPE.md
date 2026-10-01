@@ -551,14 +551,15 @@ Done after a side-by-side audit of the Wox fork's launcher (`wox.core/ui/launche
 - "Remove from Recents".
 - A "close when clicking outside" option.
 
-Remaining Wox gaps, in rough priority order:
-- Per-query pins and a "Reset ranking" action.
-- Setting aliases and hotkeys from ⌘K.
+- Pinning a result to a query, "Set Alias…" (inline prompt) and "Set Hotkey…" from ⌘K.
+- Dragging rows out as files, and dropping files onto the list.
+- A "Search Selection" command (selected text becomes the query; Finder selections become results), which can be bound to a hotkey.
+- A "Keyboard Shortcuts" sheet.
+
+Remaining Wox gaps, all small:
+- "Reset ranking".
 - Showing on the screen of the active window.
-- Dragging files in and out.
-- A selection hotkey.
-- A hotkey cheat sheet.
-- A "Doctor" health check.
+- A "Doctor" health check (Settings → Privacy already shows each permission's state).
 
 Decisions from this pass:
 - **Apple silicon only for now.** A universal build would also need a second pinned, sha256-verified Node archive (darwin-x64) for extensions, and both target Macs are arm64.

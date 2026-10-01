@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -23,6 +23,8 @@ enum Mode: Equatable, CaseIterable {
         case .calendar: "calendar"
         case .scriptArgument: "script-argument"
         case .scriptOutput: "script-output"
+        case .prompt: "prompt"
+        case .shortcuts: "shortcuts"
         case .extensionCommand: "extension"
         }
     }
@@ -45,6 +47,8 @@ enum Mode: Equatable, CaseIterable {
         case .calendar: "Search today's and tomorrow's events…"
         case .scriptArgument: "Argument…"
         case .scriptOutput: ""
+        case .prompt: ""
+        case .shortcuts: "Search keyboard shortcuts…"
         case .extensionCommand: "Search…"
         }
     }
@@ -62,6 +66,8 @@ enum Mode: Equatable, CaseIterable {
         case .running: "Running Apps"
         case .calendar: "My Schedule"
         case .scriptArgument, .scriptOutput: "Script"
+        case .prompt: ""
+        case .shortcuts: "Keyboard Shortcuts"
         case .extensionCommand: "Extension"
         }
     }
@@ -132,6 +138,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var rates: (date: String, rates: [String: Double])?
     private var loaded: [String: Int] = [:]
     var onOpenSettings: () -> Void = {}
+    var onOpenSettingsPage: (SettingsPage) -> Void = { _ in }
+    /// The inline text prompt (.prompt mode): what ↵ does with the typed text.
+    private var pendingPrompt: (title: String, submit: (String) -> Void)?
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
@@ -282,6 +291,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         content.addSubview(detail)
         blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 14))
         results.onContextMenu = { [unowned self] _ in self.showContextMenu() }
+        results.dragURL = { [unowned self] i in
+            guard self.mode != .clipboard, self.hits.indices.contains(i) else { return nil }
+            let hit = self.hits[i]
+            return hit.kind == .app || hit.kind == .file ? URL(fileURLWithPath: hit.action) : nil
+        }
+        results.onDropFiles = { [unowned self] in self.showDroppedFiles($0) }
         panel.onFlagsChanged = { [unowned self] in self.modifiersChanged($0) }
         AppStats.shared.onUpdate = { [weak self] in self?.refreshStatBadges() }
         layoutContent()
@@ -632,6 +647,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 let parent = m.map { $0.path.components(separatedBy: " › ").dropLast().joined(separator: " › ") } ?? hit.subtitle
                 return Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
             }
+        case .prompt:
+            let title = pendingPrompt?.title ?? ""
+            hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
+            results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
+        case .shortcuts:
+            let q = query.lowercased()
+            let list = Self.shortcutSheet.filter { q.isEmpty || $0.1.lowercased().contains(q) || $0.0.lowercased().contains(q) }
+            hits = list.map { Hit(kind: .command, title: $0.1, subtitle: "", action: "shortcut:" + $0.0) }
+            results.rows = list.map { Row(title: $0.1, subtitle: "", accessory: $0.0, icon: Icons.symbol("keyboard")) }
         case .scriptArgument:
             hits = pendingScript.map { s in
                 let needs = s.arguments.first.map { $0.optional ? "" : " (needs \($0.placeholder))" } ?? ""
@@ -726,6 +750,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
         if let clock = WorldClock.hit(for: query) { found.insert(clock, at: 0) }
+        // A result pinned to exactly this search goes first.
+        if let action = s.queryPins[query.trimmingCharacters(in: .whitespaces).lowercased()] {
+            if let i = found.firstIndex(where: { $0.action == action }) { found.insert(found.remove(at: i), at: 0) }
+            else if let pinned = root.catalog.first(where: { $0.action == action }) { found.insert(pinned, at: 0) }
+        }
         if query.trimmingCharacters(in: .whitespaces).count >= 2 {
             let fallbackAt = found.firstIndex { $0.kind == .web } ?? found.endIndex
             if s.aiProvider != .none {
@@ -867,6 +896,32 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
+
+    /// Self-test: query pins, the inline alias prompt from ⌘K, the shortcuts sheet, dropped files.
+    func selfTestInteractions() -> [String: String] {
+        var out: [String: String] = [:]
+        Settings.shared.data.queryPins["zzpin"] = "cmd:settings"
+        prepareSnapshot(mode: .root, query: "zzpin", actions: false)
+        out["pin"] = hits.first?.action ?? "-"
+        Settings.shared.data.queryPins["zzpin"] = nil
+        prepareSnapshot(mode: .root, query: "safari", actions: false)
+        if let set = actions().first(where: { $0.title.hasPrefix("Set Alias") }) {
+            set.run()
+            out["prompt_mode"] = mode.id
+            typeForTest("sfz")
+            runAction(0)
+            prepareSnapshot(mode: .root, query: "sfz", actions: false)
+            out["alias"] = hits.first?.title ?? "-"
+            Settings.shared.data.aliases = Settings.shared.data.aliases.filter { $0.value != "sfz" }
+            applyAliases()
+        }
+        prepareSnapshot(mode: .shortcuts, query: "context", actions: false)
+        out["shortcuts"] = hits.first?.title ?? "-"
+        showDroppedFiles([URL(fileURLWithPath: "/Applications/Safari.app"), URL(fileURLWithPath: NSHomeDirectory())])
+        out["dropped"] = "\(hits.count) \(mode.id) \(contextMenu().items.map(\.title).prefix(4).joined(separator: ","))"
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        return out
+    }
     func filterActionsForSnapshot(_ text: String) { actionPanel.filter = text }
 
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
@@ -1137,6 +1192,29 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.refresh()
             })
         }
+        let pinnable: Set<Kind> = [.app, .setting, .command, .system, .window, .quicklink, .snippet, .file]
+        if mode == .root, !query.trimmingCharacters(in: .whitespaces).isEmpty, let hit = selectedHit, pinnable.contains(hit.kind),
+           !hit.action.hasPrefix("cmd:files:"), !hit.action.hasPrefix("cmd:ai:") {
+            let key = query.trimmingCharacters(in: .whitespaces).lowercased()
+            let pinned = Settings.shared.data.queryPins[key] == hit.action
+            list.append(PaletteAction(title: pinned ? "Unpin from “\(key)”" : "Pin to “\(key)”", shortcut: "") { [unowned self] in
+                Settings.shared.data.queryPins[key] = pinned ? nil : hit.action
+                HUD.show(pinned ? "Unpinned" : "“\(key)” now opens \(hit.title) first")
+                self.refresh()
+            })
+        }
+        if mode == .root, let hit = selectedHit, root.catalog.contains(where: { $0.action == hit.action }) {
+            let current = Settings.shared.data.aliases[hit.action] // keyed by action
+            list.append(PaletteAction(title: current == nil ? "Set Alias…" : "Change Alias (\(current!))…", shortcut: "") { [unowned self] in
+                self.ask("Alias for \(hit.title)") { alias in
+                    let a = alias.lowercased()
+                    Settings.shared.data.aliases[hit.action] = a.isEmpty ? nil : a
+                    self.applyAliases()
+                    HUD.show(a.isEmpty ? "Alias removed" : "Type “\(a)” for \(hit.title)")
+                }
+            })
+            list.append(PaletteAction(title: "Set Hotkey…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettingsPage(.commands) })
+        }
         if mode == .root, query.isEmpty, let hit = selectedHit, recents.contains(where: { $0.action == hit.action }) {
             list.append(PaletteAction(title: "Remove from Recents", shortcut: "") { [unowned self] in
                 self.recents.removeAll { $0.action == hit.action }
@@ -1259,6 +1337,50 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         list[index].run()
     }
 
+    /// Asks for one line of text in the search field itself (no modal window).
+    private func ask(_ title: String, submit: @escaping (String) -> Void) {
+        pendingPrompt = (title, submit)
+        enter(.prompt)
+        modeChip.stringValue = title
+        layoutContent()
+    }
+
+    /// Keys for the "Keyboard Shortcuts" sheet (keep in sync with handleKey and README).
+    static let shortcutSheet: [(String, String)] = [
+        ("↵", "Run the main action"), ("⌘↵", "Second action"), ("⇧↵", "Third action"), ("⌘K", "All actions (type to filter)"),
+        ("⌘M", "Context menu (Open With, Show in Finder, Share…)"), ("⌘1–9", "Run a visible row (hold ⌘ to see numbers)"),
+        ("↑ ↓ / ⌃P ⌃N", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
+        ("⇥", "Open a mode (cb, e, f…) or complete a bang"), ("⇧⇥", "Put the selected title in the search"),
+        ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item"), ("⌃X", "Delete a clipboard item"),
+        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
+        ("Esc", "Clear, then go back, then close"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
+        ("Drop files", "Act on the dropped files"),
+    ]
+
+    /// "Search Selection": the selected text becomes the search (convert, calculate, bang, web);
+    /// selected Finder files become results with their actions and context menu.
+    func searchSelection() {
+        let front = NSWorkspace.shared.frontmostApplication
+        Selection.capture(from: front) { [weak self] text, files in
+            guard let self else { return }
+            if !files.isEmpty { self.show(mode: .root); self.showDroppedFiles(files); return }
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { HUD.show("Nothing selected"); return }
+            self.show(mode: .root, query: String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)))
+        }
+    }
+
+    /// Files dropped on the palette (or selected in Finder): shown as file results.
+    func showDroppedFiles(_ urls: [URL]) {
+        enter(.files)
+        modeChip.stringValue = urls.count == 1 ? "Dropped File" : "\(urls.count) Files"
+        layoutContent()
+        let home = NSHomeDirectory()
+        hits = urls.map { Hit(kind: .file, title: $0.lastPathComponent, subtitle: $0.deletingLastPathComponent().path.replacingOccurrences(of: home, with: "~"), action: $0.path) }
+        results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.file($0.action)) }
+        results.selected = 0
+        selectionChanged()
+    }
+
     // MARK: Query history (↑ on an empty search, like a shell)
 
     private lazy var queryHistory: [String] = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: queryHistoryFile))) ?? []
@@ -1302,6 +1424,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if let target = Mode.forCommand(hit.action) { enter(target); return }
+        if hit.action == "prompt:submit" {
+            let text = query.trimmingCharacters(in: .whitespaces)
+            let prompt = pendingPrompt
+            pendingPrompt = nil
+            enter(.root)
+            prompt?.submit(text)
+            return
+        }
+        if hit.action.hasPrefix("shortcut:") { return }
         if hit.action.hasPrefix("script:"), let script = (pendingScript?.action == hit.action ? pendingScript : nil) ?? scripts.first(where: { $0.action == hit.action }) {
             if mode != .scriptArgument, !script.arguments.isEmpty {
                 remember(hit)
@@ -1345,6 +1476,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
+            case "cmd:selection": searchSelection()
             case "cmd:calendar-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
             case "cmd:accessibility": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!); AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             default: break

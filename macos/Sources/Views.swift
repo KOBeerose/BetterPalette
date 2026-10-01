@@ -102,12 +102,50 @@ final class PanelChrome: NSView {
 
 // MARK: - Results list
 
-final class ResultsView: NSView {
+final class ResultsView: NSView, NSDraggingSource {
     var rows: [Row] = [] { didSet { top = 0; needsDisplay = true } }
     var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected); announceSelection() } } }
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
     var onContextMenu: (Int) -> Void = { _ in }
+    /// The file a row stands for, so it can be dragged out (to Finder, the Dock, a mail…).
+    var dragURL: (Int) -> URL? = { _ in nil }
+    /// Files dropped onto the list.
+    var onDropFiles: ([URL]) -> Void = { _ in }
+    private var dragStart: (point: NSPoint, index: Int)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Drag out / drop in
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic] : []
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragStart else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        guard hypot(p.x - start.point.x, p.y - start.point.y) > 5, let url = dragURL(start.index) else { return }
+        dragStart = nil
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        let icon = rows.indices.contains(start.index) ? rows[start.index].icon ?? NSWorkspace.shared.icon(forFile: url.path) : NSWorkspace.shared.icon(forFile: url.path)
+        item.setDraggingFrame(NSRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32), contents: icon)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        sender.draggingSource as? ResultsView === self ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty else { return false }
+        onDropFiles(urls)
+        return true
+    }
     /// While ⌘ is held: ⌘1…⌘9 on the visible rows, so a row is one chord away.
     var showNumbers = false { didSet { if showNumbers != oldValue { needsDisplay = true } } }
     private(set) var top = 0
@@ -259,7 +297,9 @@ final class ResultsView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let i = index(at: convert(event.locationInWindow, from: nil)) else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        guard let i = index(at: p) else { return }
+        dragStart = (p, i)
         selected = i
         if event.clickCount >= 2 { onActivate() }
     }

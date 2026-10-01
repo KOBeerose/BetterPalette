@@ -10,7 +10,13 @@ import ApplicationServices
 enum Selection {
     static func text(from app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication, completion: @escaping (String?) -> Void) {
         if let t = viaAccessibility(app), !t.isEmpty { completion(t); return }
-        viaCopy(completion)
+        viaCopy { text, _ in completion(text) }
+    }
+
+    /// Selected text, or the selected files when the app is Finder (or copies file URLs on ⌘C).
+    static func capture(from app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication, completion: @escaping (String?, [URL]) -> Void) {
+        if app?.bundleIdentifier != "com.apple.finder", let t = viaAccessibility(app), !t.isEmpty { completion(t, []); return }
+        viaCopy { text, files in completion(files.isEmpty ? text : nil, files) }
     }
 
     static func viaAccessibility(_ app: NSRunningApplication?) -> String? {
@@ -24,8 +30,8 @@ enum Selection {
         return selected as? String
     }
 
-    private static func viaCopy(_ completion: @escaping (String?) -> Void) {
-        guard CGPreflightPostEventAccess() else { completion(nil); return }
+    private static func viaCopy(_ completion: @escaping (String?, [URL]) -> Void) {
+        guard CGPreflightPostEventAccess() else { completion(nil, []); return }
         let pb = NSPasteboard.general
         let saved = pb.pasteboardItems?.map { item -> [(NSPasteboard.PasteboardType, Data)] in
             item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
@@ -44,7 +50,9 @@ enum Selection {
         }
         // Give the app a moment to put the selection on the pasteboard.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            let copied = pb.changeCount != before ? pb.string(forType: .string) : nil
+            let changed = pb.changeCount != before
+            let copied = changed ? pb.string(forType: .string) : nil
+            let files = changed ? (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []) : []
             pb.clearContents()
             for item in saved {
                 let restored = NSPasteboardItem()
@@ -54,7 +62,7 @@ enum Selection {
             // Keep the round-trip out of clipboard history.
             pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
             ours.forEach { $0.makeKeyAndOrderFront(nil) }
-            completion(copied)
+            completion(copied, files)
         }
     }
 }
