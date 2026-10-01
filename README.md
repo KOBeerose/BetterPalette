@@ -30,8 +30,10 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | ↵ | Main action |
 | ⌘↵ | Second action |
 | ⇧↵ | Third action |
-| ⌘K | All actions |
-| ⌘1–9 | Pick the nth result |
+| ⌘K | All actions (type to filter; each action's shortcut also works from there) |
+| ⌘M or right-click | Context menu: Open With, Show in Finder, Copy Path, Share, Move to Trash, plus the actions |
+| Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs that row |
+| ↑ on an empty search | Steps back through past searches |
 | ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z | Edit the search text |
 | Esc | Clear, then go back, then close |
 
@@ -41,6 +43,12 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 - **Search SVG Logos**
 
 **Empty search:** shows the date and time, your recent items and the built-in commands.
+
+**Running apps** show CPU and memory pills (app plus its helper processes), sampled about once a second only while the palette is open. Turn off in Settings → General.
+
+**Files** (`f` + space) shows a Quick Look preview with kind, size, modified date and location.
+
+**Script commands:** executable scripts with Raycast's `@raycast.*` headers in `~/Library/Application Support/BetterPalette/scripts` (or the folder set in Settings → Commands) become commands. Modes `silent`/`compact`/`inline` show the last output line as a HUD; `fullOutput` shows everything in the palette. `argument1` asks for an argument first. They run as you, unsandboxed, since they're your own scripts. A `hello.sh` example is written the first time.
 
 **Window commands** (Left Half, Maximize, and so on) are off by default. Turn them on in Settings → Features.
 

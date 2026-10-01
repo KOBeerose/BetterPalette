@@ -116,10 +116,11 @@ enum SelfTest {
 // `BetterPalette --snapshot <dir>`: renders the palette offscreen in several states to PNGs.
 // Behind-window blur doesn't render offscreen, so a neutral backdrop is composited underneath.
 extension Palette {
-    func snapshot(_ mode: Mode, query: String, actions: Bool = false, dark: Bool, backdrop: NSColor? = nil, numbers: Bool = false, to path: String) {
+    func snapshot(_ mode: Mode, query: String, actions: Bool = false, dark: Bool, backdrop: NSColor? = nil, numbers: Bool = false, actionFilter: String = "", prepare: Bool = true, to path: String) {
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        prepareSnapshot(mode: mode, query: query, actions: actions)
+        if prepare { prepareSnapshot(mode: mode, query: query, actions: actions) }
         showNumbersForSnapshot(numbers)
+        if !actionFilter.isEmpty { filterActionsForSnapshot(actionFilter) }
         guard let view = panel.contentView else { return }
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
@@ -161,7 +162,12 @@ enum Snapshot {
             p.snapshot(.running, query: "", dark: true, to: "\(dir)/32-running-stats.png")
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
-            ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
+            p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
+            p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
+                p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
+                ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
+            }
         }
     }
 }

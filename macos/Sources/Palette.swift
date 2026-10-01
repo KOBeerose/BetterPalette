@@ -2,6 +2,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
     case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput
@@ -420,7 +421,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
-        let split = mode == .clipboard || mode == .logos || mode == .snippets || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -549,6 +550,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func enter(_ newMode: Mode) {
+        historyCursor = nil
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
@@ -566,6 +568,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Query
 
     func controlTextDidChange(_ obj: Notification) {
+        historyCursor = nil
         if mode == .root, let (target, rest) = keywordJump(query) {
             enter(target)
             field.stringValue = rest
@@ -860,6 +863,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
+    func filterActionsForSnapshot(_ text: String) { actionPanel.filter = text }
 
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
         if !(newMode == .extensionCommand && mode == .extensionCommand) { enter(newMode) } // keep a running extension
@@ -936,6 +940,42 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Files mode
 
+    private var thumbRequest: QLThumbnailGenerator.Request?
+    private var fileThumbs: [String: NSImage] = [:]
+
+    /// Icon at once, then a Quick Look thumbnail (cancelled if the selection moves on), plus details.
+    private func showFilePreview(_ url: URL) {
+        let path = url.path
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey, .contentModificationDateKey, .localizedTypeDescriptionKey, .isDirectoryKey])
+        var size = ""
+        if values?.isDirectory == true {
+            let count = (try? FileManager.default.contentsOfDirectory(atPath: path).filter { !$0.hasPrefix(".") }.count) ?? 0
+            size = "\(count) item\(count == 1 ? "" : "s")"
+        } else if let bytes = values?.fileSize ?? values?.totalFileAllocatedSize {
+            size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        }
+        let meta: [(String, String)] = [
+            ("Kind", values?.localizedTypeDescription ?? ""), ("Size", size),
+            ("Modified", values?.contentModificationDate?.formatted(date: .abbreviated, time: .shortened) ?? ""),
+            ("Where", url.deletingLastPathComponent().path.replacingOccurrences(of: NSHomeDirectory(), with: "~")),
+        ]
+        detail.show(text: nil, image: fileThumbs[path] ?? NSWorkspace.shared.icon(forFile: path), meta: meta)
+        if let r = thumbRequest { QLThumbnailGenerator.shared.cancel(r) }
+        guard fileThumbs[path] == nil else { return }
+        let scale = panel.backingScaleFactor
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 260, height: 220), scale: scale, representationTypes: .thumbnail)
+        thumbRequest = request
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
+            guard let image = rep?.nsImage else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.fileThumbs.count > 40 { self.fileThumbs.removeAll() }
+                self.fileThumbs[path] = image
+                if self.mode == .files, self.selectedHit?.action == path { self.detail.show(text: nil, image: image, meta: meta) }
+            }
+        }
+    }
+
     private func showFiles() {
         let home = NSHomeDirectory()
         hits = fileSearch.results.map { url in
@@ -945,7 +985,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.file($0.action)) }
         if hits.isEmpty && query.count >= 2 { results.rows = [Row(title: "No files named like “\(query)”", subtitle: "", icon: Icons.symbol("doc.questionmark"))] }
         results.selected = 0
-        updateFooter()
+        selectionChanged() // also when row 0 was already selected: preview the new first file
     }
 
     // MARK: Clipboard mode
@@ -1048,6 +1088,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if ext.isDetailView || ext.showsSideDetail {
                 detail.showAttributed(ext.detailAttributed(at: results.selected, width: detail.bounds.width - 32), scrollToEnd: false)
             }
+        } else if mode == .files {
+            if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
@@ -1202,7 +1244,36 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func runAction(_ index: Int) {
         let list = actions()
         guard list.indices.contains(index) else { return }
+        if mode == .root { rememberQuery(query) }
         list[index].run()
+    }
+
+    // MARK: Query history (↑ on an empty search, like a shell)
+
+    private lazy var queryHistory: [String] = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: queryHistoryFile))) ?? []
+    private let queryHistoryFile = Settings.directory.appendingPathComponent("query-history.json")
+    private var historyCursor: Int?
+
+    private func rememberQuery(_ text: String) {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return }
+        queryHistory.removeAll { $0 == q }
+        queryHistory.insert(q, at: 0)
+        if queryHistory.count > 50 { queryHistory.removeLast(queryHistory.count - 50) }
+        let snapshot = queryHistory, file = queryHistoryFile
+        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+    }
+
+    /// ↑ on the first row of an empty (or recalled) root search steps back through past queries.
+    private func recallOlderQuery() -> Bool {
+        guard mode == .root, results.selected == 0, query.isEmpty || historyCursor != nil else { return false }
+        let next = (historyCursor ?? -1) + 1
+        guard queryHistory.indices.contains(next) else { return historyCursor != nil }
+        field.stringValue = queryHistory[next]
+        field.currentEditor()?.moveToEndOfDocument(nil)
+        refresh()
+        historyCursor = next
+        return true
     }
 
     private func open(_ hit: Hit) {
@@ -1443,7 +1514,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func openActions() {
         let list = actions()
         guard !list.isEmpty else { return }
-        actionPanel.actions = list
+        actionPanel.all = list
         let h = min(actionPanel.preferredHeight, height - fieldHeight - footerHeight - 12) // long lists scroll
         actionPanel.frame = NSRect(x: width - 320, y: footerHeight + 6, width: 310, height: h)
         actionPanel.isHidden = false
@@ -1465,13 +1536,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
         if actionsOpen {
+            let down = key == kVK_DownArrow || (key == kVK_ANSI_N && flags == .control)
+            let up = key == kVK_UpArrow || (key == kVK_ANSI_P && flags == .control)
+            if down { actionPanel.selected = max(0, min(actionPanel.selected + 1, actionPanel.actions.count - 1)); return true }
+            if up { actionPanel.selected = max(actionPanel.selected - 1, 0); return true }
             switch key {
-            case kVK_DownArrow: actionPanel.selected = min(actionPanel.selected + 1, actionPanel.actions.count - 1)
-            case kVK_UpArrow: actionPanel.selected = max(actionPanel.selected - 1, 0)
-            case kVK_Return, kVK_ANSI_KeypadEnter: runActionFromPanel(actionPanel.selected)
-            case kVK_Escape: closeActions()
-            case kVK_ANSI_K where flags == .command: closeActions()
+            case kVK_Return where flags.isEmpty, kVK_ANSI_KeypadEnter where flags.isEmpty: runActionFromPanel(actionPanel.selected); return true
+            case kVK_Escape: if actionPanel.filter.isEmpty { closeActions() } else { actionPanel.filter = "" }; return true
+            case kVK_ANSI_K where flags == .command: closeActions(); return true
+            case kVK_Delete where flags.isEmpty: actionPanel.filter = String(actionPanel.filter.dropLast()); return true
             default: break
+            }
+            // An action's own shortcut runs it straight from the panel (⌘↵, ⇧↵, ⌘S…).
+            if let i = actionPanel.all.firstIndex(where: { $0.matches(event) }) {
+                let action = actionPanel.all[i]
+                closeActions()
+                action.run()
+                return true
+            }
+            // Typing filters the actions, as in Raycast.
+            if flags.subtracting(.shift).isEmpty, let typed = event.characters, !typed.isEmpty, typed.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+                actionPanel.filter += typed
             }
             return true
         }
@@ -1487,6 +1572,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if !query.isEmpty { field.stringValue = ""; refresh() } else if mode == .extensionCommand, extensionView?.canPop == true { extensionView?.popView() } else if mode != .root { enter(.root) } else { hide() }
             return true
         case kVK_DownArrow: move(1); return true
+        case kVK_UpArrow where flags.isEmpty: if !recallOlderQuery() { move(-1) }; return true
         case kVK_UpArrow: move(-1); return true
         case kVK_ANSI_N where flags == .control: move(1); return true
         case kVK_ANSI_P where flags == .control: move(-1); return true

@@ -366,10 +366,34 @@ struct PaletteAction {
     let title: String
     let shortcut: String
     let run: () -> Void
+
+    /// Whether a key event is this action's shortcut ("⌘↵", "⇧↵", "⌘S", "⌃X", "⌘⇧F").
+    func matches(_ event: NSEvent) -> Bool {
+        guard !shortcut.isEmpty else { return false }
+        var key = shortcut
+        var mods: NSEvent.ModifierFlags = []
+        for (symbol, flag) in [("⌘", NSEvent.ModifierFlags.command), ("⇧", .shift), ("⌥", .option), ("⌃", .control)] where key.contains(symbol) {
+            mods.insert(flag)
+            key = key.replacingOccurrences(of: symbol, with: "")
+        }
+        guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == mods else { return false }
+        switch key {
+        case "↵": return [36, 76].contains(Int(event.keyCode))
+        case "⌫": return event.keyCode == 51
+        default: return key.count == 1 && event.charactersIgnoringModifiers?.lowercased() == key.lowercased()
+        }
+    }
 }
 
 final class ActionPanelView: NSView {
-    var actions: [PaletteAction] = [] { didSet { selected = 0; top = 0; needsDisplay = true } }
+    /// Every action for the selection; `actions` is what the typed filter leaves (what's drawn and run).
+    var all: [PaletteAction] = [] { didSet { filter = ""; applyFilter() } }
+    var filter = "" { didSet { if filter != oldValue { applyFilter() } } }
+    private(set) var actions: [PaletteAction] = [] { didSet { selected = 0; top = 0; needsDisplay = true } }
+    private func applyFilter() {
+        let words = filter.lowercased().split(separator: " ")
+        actions = words.isEmpty ? all : all.filter { a in words.allSatisfy { a.title.lowercased().contains($0) } }
+    }
     var selected = 0 { didSet { keepVisible(); needsDisplay = true } }
     /// First drawn row: extensions can have more actions than fit, so the list scrolls with the selection.
     private var top = 0
@@ -382,7 +406,7 @@ final class ActionPanelView: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    var preferredHeight: CGFloat { CGFloat(actions.count) * rowHeight + 38 }
+    var preferredHeight: CGFloat { CGFloat(all.count) * rowHeight + 38 } // stays put while filtering
 
     override func draw(_ dirtyRect: NSRect) {
         let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
@@ -390,7 +414,18 @@ final class ActionPanelView: NSView {
         bg.fill()
         NSColor.separatorColor.setStroke()
         bg.stroke()
-        ("Actions" as NSString).draw(at: NSPoint(x: 12, y: 9), withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.tertiaryLabelColor])
+        if filter.isEmpty {
+            ("Actions" as NSString).draw(at: NSPoint(x: 12, y: 9), withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.tertiaryLabelColor])
+            let hint = "Type to filter" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor]
+            hint.draw(at: NSPoint(x: bounds.width - hint.size(withAttributes: attrs).width - 12, y: 9), withAttributes: attrs)
+        } else {
+            let text = NSMutableAttributedString(string: filter, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor])
+            if actions.isEmpty { text.append(NSAttributedString(string: "   no matching actions", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor])) }
+            text.draw(at: NSPoint(x: 12, y: 8))
+        }
+        NSColor.separatorColor.setFill()
+        NSRect(x: 8, y: 27, width: bounds.width - 16, height: 1).fill()
         for (i, a) in actions.enumerated() where i >= top && i < top + fitting {
             let y = 30 + CGFloat(i - top) * rowHeight
             let rect = NSRect(x: 4, y: y, width: bounds.width - 8, height: rowHeight)

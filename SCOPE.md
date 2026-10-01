@@ -532,6 +532,32 @@ Unimplemented requests seen across all of them: `UI/getSelectedText` (Color Pick
 - launchCommand(Background) of a view command is refused, as in Raycast. A menu-bar target that isn't active is a no-op.
 - Not implemented: BrowserExtension, WindowManagement beyond the active window, native `swift:`/`rust:` modules, `runInTerminal`, FileSearch.
 
+### Wox parity pass (2026-09-30)
+
+Done after a side-by-side audit of the Wox fork's launcher (`wox.core/ui/launcher/`):
+- The panel stays legible on white and busy backgrounds: a tint over the blur, a mask image instead of a layer corner radius (the radius leaked the blur at the corners), and a two-tone hairline.
+- Keycap footer hints (↵ primary, ⌘M, ⌘K). Holding ⌘ shows ⌘1–9 on the visible rows, counted from the first visible row.
+- ⌘M and right-click open a native context menu: Open With, Show in Finder, Copy Path or Name, Share, Move to Trash, then the ⌘K actions with their shortcuts.
+- The ⌘K panel filters as you type, ⌃N/⌃P move, and each action's own shortcut runs it from the panel.
+- CPU and memory pills on running apps:
+  - Uses `proc_pid_rusage` on the app and its direct children.
+  - Samples only while the palette is visible, on a utility queue.
+  - Checked against a busy `yes` process, which reads 99%.
+- ↑ on an empty search recalls past searches. The last 50 are kept in `query-history.json` and not backed up.
+- Files mode has a Quick Look preview with details.
+- Script commands in Raycast's format.
+
+Remaining Wox gaps, in rough priority order:
+- ⇧Tab to fill the query with the selected title.
+- ⌥↑/⌥↓ to jump between groups.
+- Per-query pins and a "Reset ranking" action.
+- Setting aliases and hotkeys from ⌘K.
+- A hide-on-blur option, and showing on the screen of the active window.
+- Dragging files in and out.
+- A selection hotkey.
+- A hotkey cheat sheet.
+- A "Doctor" health check.
+
 ### M2 progress (2026-09-30): the Windows shell, compiled but not yet run
 
 **Written in `windows/`, built only on the Mac.** It is WPF on .NET 8 rather than WinUI 3, following §10.4. It uses no NuGet packages: Win32 and shell COM are reached through raw P/Invoke, and the core is `bp_core.dll` behind the same C ABI.
