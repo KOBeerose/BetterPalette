@@ -95,6 +95,26 @@ extension Palette {
             worst = max(worst, (CACurrentMediaTime() - t0) * 1000)
         }
         modeTimes["logos_scroll_worst_frame"] = worst
+        // The same for emoji: every visible glyph is drawn each frame.
+        prepareSnapshot(mode: .emoji, query: "", actions: false)
+        var emojiWorst = 0.0, emojiTotal = 0.0, frames = 0.0
+        for i in stride(from: 0, to: 600, by: 9) {
+            let t0 = CACurrentMediaTime()
+            scrollResultsForTest(to: i)
+            renderResultsForTest()
+            let ms = (CACurrentMediaTime() - t0) * 1000
+            emojiWorst = max(emojiWorst, ms); emojiTotal += ms; frames += 1
+        }
+        modeTimes["emoji_scroll_worst_frame"] = emojiWorst
+        modeTimes["emoji_scroll_avg_frame"] = emojiTotal / frames
+        var typing = 0.0
+        for q in ["p", "po", "poi", "poin", "point", "poin", "poi", "po", "p", ""] {
+            let t0 = CACurrentMediaTime()
+            typeForTest(q)
+            renderResultsForTest()
+            typing = max(typing, (CACurrentMediaTime() - t0) * 1000)
+        }
+        modeTimes["emoji_typing_worst"] = typing
         out["perf_modes_ms"] = modeTimes
         prepareSnapshot(mode: .root, query: "", actions: false)
         out["perf_keystroke_ms"] = ["p50": times[times.count / 2], "p95": times[Int(Double(times.count) * 0.95)], "n": Double(times.count)]
@@ -290,6 +310,7 @@ enum Snapshot {
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
             p.snapshot(.fonts, query: "hel", dark: true, to: "\(dir)/36-fonts.png")
+            p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png") // first pass queues the bitmaps
             p.snapshot(.displays, query: "", dark: true, to: "\(dir)/37-displays.png")
             p.snapshot(.files, query: "~/Coding/", dark: true, to: "\(dir)/38-browse.png")
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
@@ -297,6 +318,8 @@ enum Snapshot {
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
+                p.snapshot(.emoji, query: "point", dark: true, to: "\(dir)/43-emoji-point.png")
+                p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png")
                 p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
                 ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
             }

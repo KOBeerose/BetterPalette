@@ -118,6 +118,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let modeChip = NSTextField(labelWithString: "")
     private let results = ResultsView()
     private let grid = ExtGridView() // extension Grid views; mirrors results.selected
+    private let emojiGrid = GlyphGrid() // the emoji mode's tiles; mirrors results.selected
     private let detail = DetailView()
     private let actionPanel = ActionPanelView()
     private let footer = FooterView()
@@ -216,8 +217,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let path = "/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/Resources/en.lproj/AppleName.strings"
             let names = (NSDictionary(contentsOfFile: path) as? [String: String]) ?? [:]
             emojiNames = names
-            emojiAll = names.sorted { $0.key.unicodeScalars.first!.value < $1.key.unicodeScalars.first!.value }
-                .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
+            // Unicode's order and groups (smileys first); anything Apple names that the list lacks goes last.
+            let ordered = Providers.emojiOrder()
+            // Only emoji this macOS can draw (Apple names every one it supports): newer Unicode ones show as "?".
+            emojiAll = ordered.filter { names.isEmpty || names[$0.emoji] != nil }.map { e in
+                var h = Hit(kind: .emoji, title: e.emoji, subtitle: names[e.emoji] ?? e.name, action: "emoji:\(e.emoji)")
+                h.detail = e.group
+                return h
+            }
+            if emojiAll.isEmpty {
+                emojiAll = names.sorted { $0.key.unicodeScalars.first!.value < $1.key.unicodeScalars.first!.value }
+                    .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
+            }
         }
         if logoMeta.isEmpty {
             logoMeta = Providers.logos(into: logoIndex)
@@ -327,6 +338,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         grid.onActivate = { [unowned self] in self.runAction(0) }
         content.addSubview(detail)
         content.addSubview(clipFilterBar)
+        content.addSubview(emojiGrid)
+        emojiGrid.isHidden = true
+        emojiGrid.clipsToBounds = true
+        emojiGrid.onSelect = { [unowned self] in self.results.selected = $0 }
+        emojiGrid.onActivate = { [unowned self] in self.runAction(0) }
         clipFilterBar.items = Self.clipFilters.map(\.0)
         clipFilterBar.isHidden = true
         clipFilterBar.onSelect = { [unowned self] i in
@@ -493,6 +509,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         content.frame = NSRect(x: 0, y: footerHeight, width: width, height: height - fieldHeight - footerHeight)
         footer.frame = NSRect(x: 0, y: 0, width: width, height: footerHeight)
         results.scale = s
+        emojiGrid.scale = s
         clipFilterBar.scale = s
         actionPanel.scale = s
         footer.scale = s
@@ -521,7 +538,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
         grid.frame = results.frame
         grid.isHidden = !extGrid
-        results.isHidden = mode == .ai || mode == .scriptOutput || extDetail || extGrid
+        results.isHidden = mode == .ai || mode == .scriptOutput || mode == .emoji || extDetail || extGrid
+        emojiGrid.isHidden = mode != .emoji
+        emojiGrid.frame = NSRect(x: 4, y: 4, width: width - 8, height: h - 8)
         if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
@@ -612,6 +631,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.showNumbers = false
         panel.orderOut(nil)
         AppStats.shared.stop()
+        GlyphGrid.clearCache() // emoji bitmaps are cheap to redo; memory while hidden isn't
         clockTimer?.invalidate()
         clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
@@ -761,6 +781,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard: refreshClipboard()
         case .emoji:
             hits = query.isEmpty ? emojiAll : emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji }
+            var cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
+            if query.isEmpty {
+                // Recently used first, then everything.
+                let recent = recentEmoji.prefix(16).map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "", action: "emoji:" + $0) }
+                cells = recent.map { GlyphGrid.Cell(glyph: $0.title, section: nil) } + cells
+                // One header per Unicode group ("Smileys & Emotion", "People & Body"…).
+                var last: String?
+                for i in hits.indices {
+                    let g = hits[i].detail ?? "All Emoji"
+                    if g != last { cells[recent.count + i].section = g; last = g }
+                }
+                if !recent.isEmpty { cells[0].section = "Recently Used" }
+                hits = recent + hits
+            } else if !cells.isEmpty { cells[0].section = "Results" }
             var rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
             // AI picks for descriptions the names don't cover ("celebrating a launch").
             let q = query.trimmingCharacters(in: .whitespaces)
@@ -772,12 +806,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     if !rows.isEmpty { rows[0].section = "Matches" }
                     hits = aiHits + hits
                     rows = aiRows + rows
+                    var aiCells = picks.map { GlyphGrid.Cell(glyph: $0, section: nil) }
+                    aiCells[0].section = "AI Picks"
+                    cells = aiCells + cells
                 } else if hits.count < 6 {
                     hits.append(Hit(kind: .command, title: "Ask AI for emoji: “\(q)”", subtitle: "", action: "emoji-ai:" + q))
                     rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: Settings.shared.data.aiProvider.label, icon: Icons.symbol("sparkles")))
+                    cells.append(GlyphGrid.Cell(glyph: "✨", section: "Ask AI for emoji: “\(q)”"))
                 }
             }
             results.rows = rows
+            emojiGrid.cells = cells
+            results.selected = 0
+            emojiGrid.selected = 0
         case .files:
             fileDebounce?.cancel()
             if FileSearch.isPath(query) {
@@ -1249,10 +1290,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
     /// Draws the list once offscreen, so lazy icons and text layout count in timings.
-    func scrollResultsForTest(to row: Int) { results.selected = min(row, max(0, results.rows.count - 1)) }
+    func scrollResultsForTest(to row: Int) {
+        if mode == .emoji { emojiGrid.selected = min(row, max(0, emojiGrid.cells.count - 1)) } else { results.selected = min(row, max(0, results.rows.count - 1)) }
+    }
 
     func renderResultsForTest() {
-        if let rep = results.bitmapImageRepForCachingDisplay(in: results.bounds) { results.cacheDisplay(in: results.bounds, to: rep) }
+        let view: NSView = mode == .emoji ? emojiGrid : results
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
     }
 
     /// Self-test: query pins, the inline alias prompt from ⌘K, the shortcuts sheet, dropped files.
@@ -1620,6 +1664,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) twice for Clipboard" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
+        case .emoji:
+            footer.left = selectedHit.map { $0.kind == .emoji ? ($0.subtitle.isEmpty ? $0.title : $0.subtitle.capitalizedFirst) : $0.title } ?? ""
         case .screenshots:
             let pending = Screenshots.shared.pending
             footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
@@ -2591,6 +2637,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .ai, chat.pendingApproval != nil {
             if key == kVK_Return || key == kVK_ANSI_KeypadEnter { chat.answerApproval(true, always: flags == .command); renderChat(); return true }
             if key == kVK_Escape { chat.answerApproval(false); renderChat(); return true }
+        }
+
+        // The emoji grid: arrows move in two dimensions.
+        if mode == .emoji, flags.isEmpty, !actionsOpen, let next = emojiGrid.neighbor(of: results.selected, keyCode: key) {
+            emojiGrid.selected = next
+            return true
         }
 
         // Extension grids: arrows move in two dimensions.

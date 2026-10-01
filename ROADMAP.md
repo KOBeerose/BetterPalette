@@ -127,6 +127,13 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2c.8 | **Onboarding:** bigger type and spacing, highlight cards, dark icon tiles, the hotkey drawn as real keys, balanced text, narrower permission rows, an AI icon and provider picker, "Import a File…" (detects Raycast JSON, text replacements .plist, Maccy .sqlite, CSV). Confetti replaced by a glowing keyboard asking you to press your hotkey, which closes the tour and opens the palette | ✅ |
 | 2c.9 | **svgl first launch:** the last settled render of a view command is cached and shown at once while the extension starts. Actions stay off until the live render lands. Never for OAuth or password extensions | ✅ |
 
+### Emoji (2026-10-01)
+
+| # | Item | Status |
+|---|---|---|
+| 2c.10 | **Emoji grid, Raycast style:** 8 tiles per row, Recently Used, then Unicode groups in Unicode order (`windows/data/emoji.tsv`, shared with Windows), the selected tile outlined, the name in the footer, 2D arrows. Glyphs are rasterised once off the main thread into a bounded cache (cleared on hide), with up to 16 drawn on the spot per frame. Scroll worst frame 11 → 2 ms, typing 26 → 7 ms; both limits are in `test.sh` (the old guard only timed opening a mode, never scrolling it) | ✅ |
+| 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ☐ |
+
 ## Phase 4: documentation (for another agent)
 
 - **4.1 User manual site, in the style and spirit of manual.raycast.com.** ☐

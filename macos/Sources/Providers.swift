@@ -170,10 +170,31 @@ enum Providers {
                 }
             }
         }
+        // Unicode's keywords ("smileys", "celebration"…) make search find more than the name.
+        var keywords: [String: String] = [:]
+        for e in emojiOrder() { keywords[e.emoji] = e.keywords }
         for (emoji, name) in names {
-            index.add(.emoji, emoji, name, "emoji:\(emoji)", keywords: name)
+            index.add(.emoji, emoji, name, "emoji:\(emoji)", keywords: name + " " + (keywords[emoji] ?? ""))
         }
         return names.count
+    }
+
+    struct OrderedEmoji { let emoji: String; let name: String; let group: String; let keywords: String }
+
+    /// Unicode's emoji-test.txt order (smileys first, flags last), with a group per emoji for section headers.
+    static func emojiOrder() -> [OrderedEmoji] {
+        guard let url = Bundle.main.url(forResource: "emoji", withExtension: "tsv"), let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        let groups: [(String, String)] = [("smileys", "Smileys & Emotion"), ("people", "People & Body"), ("body", "People & Body"), ("animals", "Animals & Nature"),
+                                          ("nature", "Animals & Nature"), ("food", "Food & Drink"), ("drink", "Food & Drink"), ("travel", "Travel & Places"),
+                                          ("places", "Travel & Places"), ("activities", "Activities"), ("objects", "Objects"), ("symbols", "Symbols"), ("flags", "Flags")]
+        return text.split(separator: "\n").compactMap { line in
+            guard !line.hasPrefix("#") else { return nil }
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 3 else { return nil }
+            let words = Set(f[2].split(separator: " ").map(String.init))
+            let group = groups.first { words.contains($0.0) }?.1 ?? "Other"
+            return OrderedEmoji(emoji: f[0], name: f[1], group: group, keywords: f[2])
+        }
     }
 
     // MARK: SVG logos (simple-icons, CC0, bundled at build time)
