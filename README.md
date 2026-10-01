@@ -8,65 +8,86 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 ## Using it
 
-**Opening it:** ⌃⌥Space opens the palette. ⌃⌥V opens clipboard history. You can change both hotkeys in Settings (⌘, or the menu-bar icon).
+**Opening it:** ⌃⌥Space opens the palette (or double-tap a modifier: Settings → General). ⌃⌥V opens clipboard history; pressing the palette hotkey twice does too. Settings: ⌘, or the menu-bar icon. The menu bar also has the next meeting, recent copies and Caffeinate.
 
-**What you can type:**
+**The palette:** Raycast 2 style. Results swap instantly as you type, with answer cards for calculations and conversions. Palette size (Compact / Comfortable / Large), close-on-click-outside, Esc behaviour and "reopen with what you last typed" are in Settings → General → Palette.
+
+### What you can type
 
 | Type | You get |
 |---|---|
-| An app name | The app |
-| A System Settings pane (`wifi`, `displays`) | That pane |
-| `!yt lofi` or `lofi yt!` | A bang search (13k bangs, offline) |
-| `2*(3+4)` | Calculator |
-| `100 usd`, `$20`, `100 usd to eur` | Currency conversion (default CAD, ECB rates) |
-| `5 km to mi`, `72 f to c`, `1 gb to mib` | Unit conversion |
-| `google.com` | Opens it directly |
-| `ddg <text>`, `google <text>` | Quicklinks |
+| An app name, a System Settings pane (`wifi`) | The app or pane, with CPU and memory pills for running apps |
+| `!yt lofi`, `lofi yt!` | A bang search (13k bangs, offline) |
+| `2*(3+4)`, `15% of 80`, `25% off 399`, `399 + 13%` | Calculator and discount cards |
+| `100 usd`, `$20 to eur`, `5 km to mi`, `72 f to c` | Currency (ECB rates, default CAD) and units |
+| `days until 25 dec`, `days since 1 jan`, `friday + 10 days`, `in 45 days`, `3 weeks ago` | Date maths |
+| `time in tokyo`, `3pm paris in tokyo`, `paris vs tokyo`, `diff new york paris` | Time-zone cards |
+| `#ff8800`, `rgb(255 136 0)`, `hsl(32, 100%, 50%)` | Colour formats to copy (HEX, RGB, HSL, SwiftUI, AppKit, CSS) |
+| `hello in french`, `translate merci to english` | Translation (on-device on macOS 26, else your AI provider) |
+| `google.com`, `ddg <text>`, a quicklink keyword | URLs and quicklinks (web, app deep links, files, folders) |
+| `~/Projects/`, `/Applications` | Browses that folder; ⇥ steps in |
+| A mode keyword plus a space: `cb `, `e `, `logo `, `f `, `sn `, `ai ` | Jumps into that mode |
+| Anything, then ⇥ | Asks AI about it |
 
-**Keys in the palette:**
+### Keys
 
 | Key | Action |
 |---|---|
-| ↵ | Main action |
-| ⌘↵ | Second action |
-| ⇧↵ | Third action |
-| ⌘K | All actions (type to filter; each action's shortcut also works from there) |
-| ⌘M or right-click | Context menu: Open With, Show in Finder, Copy Path, Share, Move to Trash, plus the actions |
-| Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs that row |
-| ↑ on an empty search | Steps back through past searches |
-| ⇧⇥ | Puts the selected result's title in the search |
-| ⌥↑ / ⌥↓ | Jumps to the previous or next section |
-| Drag a row | Drags the app or file out (Finder, Dock, Mail…) |
-| Drop files on the list | Shows them as results, with their actions and context menu |
+| ↵ / ⌘↵ / ⇧↵ | Main, second and third action |
+| ⌘K or right-click | All actions. Type to filter, ⌃N/⌃P to move; each action's own shortcut works from the list too |
+| ⌘M | Native context menu: Open With, Show in Finder, Share, Move to Trash… |
+| Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs one |
+| ↑ on an empty search | Past searches |
+| ⇥ / ⇧⇥ | Enter a mode, or ask AI / put the selected title in the search |
+| ⌥↑ / ⌥↓ | Previous or next section |
+| Esc | Clears the text and leaves the mode in one press; on an empty search, closes (or "Esc closes at once" in Settings) |
+| Drag a row out / drop files in | Drags the app or file out / acts on dropped files |
 
-Type `keyboard shortcuts` for this list inside the palette.
+Type `keyboard shortcuts` in the palette for the full list.
 
-**From ⌘K on a result:** "Pin to “query”" makes that exact search open it first. "Set Alias…" asks for an alias inline. "Set Hotkey…" opens Settings → Commands. "Reset Ranking" forgets what it learned about that result.
+**On a result (⌘K):**
+- "Pin to “query”", "Set Alias…", "Set Hotkey…", "Reset Ranking", "Add to Favorites" (⌘⇧F).
+- On apps: Show Info (⌘I), Show Package Contents, Quit (⌘Q), Hide (⌘H), Force Quit, Uninstall… (the app and its `~/Library` leftovers go to the Trash), Hide from Search.
+- On images: Copy Text (OCR), Scan QR Code, Convert to PNG/JPEG/HEIC/TIFF, Resize to 50%.
 
-**Search Selection** (bind it a hotkey in Settings → Commands) searches the selected text, so you can select `100 usd` anywhere and see the conversion. Files selected in Finder become results with their actions.
-| ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z | Edit the search text |
-| Esc | Clear, then go back, then close |
+### Modes and commands
 
-**Modes** (from root search or the hotkey):
-- **Clipboard History:** ⇥ cycles the type filter, ⌘P pins, ⌃X deletes.
-- **Search Emoji**
-- **Search SVG Logos**
+- **Clipboard History.** Encrypted, with OCR for images.
+  - Filter bar (⇥ / ⌘T), "Information" table, favicons on links.
+  - Paste to <app> ↵, Copy ⌘↵, Plain text ⇧↵, Open Link ⌘O, Edit… ⌘E, Pin ⌘P, Delete ⌘D.
+- **Emoji, Brand Icons (simple-icons), Snippets** (with tags, ⇥ filters).
+- **Files.** Name or Contents (⇥ switches), with a Quick Look preview.
+- **Fonts.** Each family drawn in its own font.
+- **Screenshots.** Search by the text in them; OCR runs in the background and stays in memory.
+- **Menu Items of the front app.** Pin items with ⌘⇧P; pinned items also appear on the empty search while that app is in front.
+- **Running Apps, My Schedule** (join meetings), **Calculator History, Display Resolution**.
+- **Copy Text from Screen** (OCR), **Scan QR Code on Screen**, plus the same two for the clipboard image.
+- **Pick Color, Caffeinate, Quit All Applications, Quit All Except Frontmost**, and system commands such as Lock, Sleep and Empty Trash.
+- **Search Selection.** Give it a hotkey. Selected text becomes the search; Finder files become results.
 
-**Empty search:** shows the date and time, your recent items and the built-in commands.
+### AI
 
-**MCP tools in Ask AI:** add stdio MCP servers in Settings → AI, or import them from Claude Desktop. Ask AI can then call their tools with Anthropic, OpenAI-compatible providers or Ollama; Apple's on-device model can't. Each call asks first: ↵ allow · ⌘↵ always allow that tool · Esc deny. Environment values (tokens) are kept in `secrets.json`.
+Settings → AI. Pick Apple Intelligence (on-device), Ollama (local), OpenAI-compatible or Anthropic.
+- **Ask AI:** type `ai ` or press ⇥. ⌘↵ copies the answer, ⇧↵ pastes it, ⌘N starts a new chat.
+- **AI commands** on selected text, such as fixing spelling or translating.
+- **Agents:** each has its own instructions and model, and is a command with an alias or hotkey.
+- **Skills:** SKILL.md folders such as `~/.claude/skills`, loaded on demand.
+- **MCP servers:** stdio, or imported from Claude Desktop. Each tool call asks first: ↵ allow · ⌘↵ always · Esc deny. Env tokens are kept in `secrets.json`.
+- **Screen awareness:** "Ask AI About Screen Area / Front Window / Screen".
+- **Personalization:** "About you", plus an opt-in memory ("remember that…").
 
-**VMs and remote desktops:** while Parallels, VMware, UTM, Microsoft Remote Desktop, Citrix, Screen Sharing and similar apps are in front, BetterPalette's hotkeys and snippet expansion pause so the keys reach them. Edit the list in Settings → General.
+Tools, skills, memory and images need Anthropic, OpenAI-compatible or Ollama, not Apple's on-device model.
 
-**Running apps** show CPU and memory pills (app plus its helper processes), sampled about once a second only while the palette is open. Turn off in Settings → General.
+### More
 
-**Files** (`f` + space) shows a Quick Look preview with kind, size, modified date and location.
-
-**Script commands:** executable scripts with Raycast's `@raycast.*` headers in `~/Library/Application Support/BetterPalette/scripts` (or the folder set in Settings → Commands) become commands. Modes `silent`/`compact`/`inline` show the last output line as a HUD; `fullOutput` shows everything in the palette. `argument1` asks for an argument first. They run as you, unsandboxed, since they're your own scripts. A `hello.sh` example is written the first time.
-
-**Window commands** (Left Half, Maximize, and so on) are off by default. Turn them on in Settings → Features.
-
-**Self-test:** `~/Applications/BetterPalette.app/Contents/MacOS/BetterPalette --selftest out.json` prints the top results for sample queries.
+- **Script commands:** executable scripts with Raycast's `@raycast.*` headers in `~/Library/Application Support/BetterPalette/scripts` (or the folder set in Settings → Commands).
+  - Modes: `silent` and `compact` show the last line in a HUD; `fullOutput` shows everything in the palette.
+  - `argument1` asks for an argument first.
+  - They run as you.
+- **VMs and remote desktops:** hotkeys and snippet expansion pause while Parallels, VMware, UTM, Remote Desktop, Citrix, Screen Sharing and similar apps are in front. The list is in Settings → General.
+- **Window commands** (Left Half, Maximize…) are off by default; BetterModifiers does tiling and the hyper key.
+- **Self-test:** `~/Applications/BetterPalette.app/Contents/MacOS/BetterPalette --selftest out.json`. The full release checks are `bash scripts/test.sh`.
+- **Plan and status:** [ROADMAP.md](ROADMAP.md) (what's next) and [SCOPE.md](SCOPE.md) (why and how).
 
 ## Raycast extensions (early, M3a/M3b)
 

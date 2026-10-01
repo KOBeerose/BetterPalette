@@ -123,14 +123,14 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Phase 3: the rest of the catalogue
 
-- File search by content and path browsing (`/Users/…/` lists children, ⇥ completes).
-- Clipboard: rename and edit entries.
+- ✅ File search by content and path browsing (`/Users/…/` lists children, ⇥ steps in).
+- ✅ Clipboard: edit entries (rename isn't done).
 - Auto Quit for idle apps.
-- AI profile and memory (a local file).
+- ✅ AI profile and memory (a local file, owner-only, opt-in).
 - More window layouts: thirds, quarters, custom.
 - Emoji search with AI.
 - GIF search (needs an API key, e.g. Giphy or Tenor).
-- Caffeinate.
+- ✅ Caffeinate.
 - Contacts.
 
 ---
