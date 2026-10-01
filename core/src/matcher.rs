@@ -68,6 +68,9 @@ pub fn score(query: &Query, text: &Prepared) -> Option<i32> {
     if qi < m {
         return None;
     }
+    // The first query letter has to start a word ("saf" must not match "aSk About Front"),
+    // unless the query appears as one contiguous run ("fari" in Safari).
+    let contiguous = t.windows(m).any(|w| w == q.as_slice());
 
     let mut prev = vec![NEG; n];
     let mut cur = vec![NEG; n];
@@ -80,7 +83,11 @@ pub fn score(query: &Query, text: &Prepared) -> Option<i32> {
             cur[j] = if t[j] != qc {
                 NEG
             } else if i == 0 {
-                SCORE_MATCH + text.bonus[j]
+                if !contiguous && text.bonus[j] == 0 {
+                    NEG
+                } else {
+                    SCORE_MATCH + text.bonus[j]
+                }
             } else if j == 0 {
                 NEG
             } else {
@@ -113,5 +120,15 @@ mod tests {
         assert!(s("term", "Terminal") > s("term", "Microsoft Teams Remote"));
         assert!(s("xyz", "Safari").is_none());
         assert!(s("ss", "System Settings") > s("ss", "Messages"));
+    }
+
+    #[test]
+    fn first_letter_starts_a_word() {
+        assert!(s("saf", "Ask AI About Front Window").is_none());
+        assert!(s("saf", "Safari").is_some());
+        assert!(s("fari", "Safari").is_some()); // contiguous inside a word is fine
+        assert!(s("sfr", "Safari").is_some());
+        assert!(s("code", "Visual Studio Code").is_some());
+        assert!(s("shop", "Photoshop").is_some());
     }
 }

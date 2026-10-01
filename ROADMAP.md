@@ -90,7 +90,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ☐ |
 | 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ➡️ BetterModifiers already does it (Caps Lock → Hyper, HID remap). BetterPalette hotkeys accept ⌃⌥⇧⌘ chords. Decision: keep it there, like window tiling |
 | 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys aren't done |
-| 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ☐ |
+| 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ✅ ⌘K → Uninstall: the app plus its ~/Library leftovers, with sizes and a checklist, moved to the Trash |
 | 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ☐ |
 | 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ✅ 2026-10-01 |
 | 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ✅ ⌘K on image files: PNG, JPEG, HEIC, TIFF, 50%; never overwrites |
@@ -111,7 +111,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2b.9 | Every action's shortcut works straight from the list, not only inside ⌘K | ✅ |
 | 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ☐ |
 | 2b.12 | Perf: "svg + ⇥" was slow because opening logos read and parsed all 3.3k SVGs up front; rows now load icons lazily, only the visible ones (13 ms to open). App actions cached bundle ids (keystroke p95 7.7 → 1.4 ms). Mode-open timings are now in `test.sh` | ✅ |
-| 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ☐ |
+| 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ✅ the first query letter must start a word unless the query is contiguous (`core/src/matcher.rs`) |
 
 ## Phase 4: documentation (for another agent)
 
@@ -137,6 +137,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (Windows):** the WPF shell brought up to the Mac's UX where it ports: the Phase 1 look (cards, pills, Ctrl+K), palette size, Esc and reopen behaviour, number hints, the clipboard filter bar and Information table, "Paste to <app>", and colour, time-zone, date and quicklink answers. Compiled on the Mac only; see `windows/README.md` checklist items 20–30.
 - **2026-10-01 (2.9, 2.18, 2.21–2.23):**
   - Menu-item pins per app.
   - Double-tap modifier to open.

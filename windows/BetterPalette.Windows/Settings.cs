@@ -12,9 +12,88 @@ public sealed class Quicklink
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
-    /// <summary>"{argument}" is replaced by the typed text.</summary>
+    /// <summary>A web URL, an app deep link (notion://…, slack://…, ms-settings:…) or a file or folder path
+    /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///…). "{argument}" is replaced by the typed text.</summary>
     public string Url { get; set; } = "";
     public string Keyword { get; set; } = "";
+    /// <summary>The program to open it with (an .exe path); null = the default app. Same key as the Mac's.</summary>
+    public string? OpenWith { get; set; }
+    /// <summary>Searchable as "#tag" (and the bare word) in root search, as on the Mac.</summary>
+    public List<string> Tags { get; set; } = new();
+
+    /// <summary>The tags as "work, docs", for the settings grid.</summary>
+    [JsonIgnore]
+    public string TagsText
+    {
+        get => string.Join(", ", Tags);
+        set => Tags = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => t.TrimStart('#').ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToList();
+    }
+
+    [JsonIgnore] public bool TakesArgument => Url.Contains("{argument}", StringComparison.Ordinal);
+
+    /// <summary>A path rather than a URL: a drive letter, a UNC share, ~, an %ENV% variable or file://.</summary>
+    [JsonIgnore]
+    public bool IsFile
+    {
+        get
+        {
+            var u = Url.Trim();
+            return u.StartsWith('~') || u.StartsWith('%') || u.StartsWith(@"\\", StringComparison.Ordinal)
+                || u.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                || (u.Length >= 3 && char.IsAsciiLetter(u[0]) && u[1] == ':' && (u[2] == '\\' || u[2] == '/'));
+        }
+    }
+
+    /// <summary>What to open, with the argument filled in (percent-encoded for links, as typed for paths).</summary>
+    public string Target(string argument = "")
+    {
+        var u = Url.Trim();
+        if (IsFile)
+        {
+            if (u.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(u, UriKind.Absolute, out var file)) u = file.LocalPath;
+            if (u.StartsWith('~')) u = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + u[1..];
+            return Environment.ExpandEnvironmentVariables(u).Replace("{argument}", argument, StringComparison.Ordinal);
+        }
+        return u.Replace("{argument}", Uri.EscapeDataString(argument), StringComparison.Ordinal);
+    }
+
+    /// <summary>Where it points, for the row subtitle: the folder (with ~), the site's host, or the scheme.</summary>
+    [JsonIgnore]
+    public string Place
+    {
+        get
+        {
+            if (IsFile)
+            {
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var t = Target();
+                return home.Length > 0 && t.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + t[home.Length..] : t;
+            }
+            if (Uri.TryCreate(Url.Replace("{argument}", "x", StringComparison.Ordinal), UriKind.Absolute, out var uri) && uri.Host.Length > 0) return uri.Host;
+            var colon = Url.IndexOf(':');
+            return colon > 0 ? Url[..colon] : Url;
+        }
+    }
+
+    /// <summary>Opens it (with OpenWith when that program exists). The user wrote this link, so any
+    /// scheme or path is allowed here, unlike bang URLs (http and https only).</summary>
+    public void Open(string argument = "")
+    {
+        var target = Target(argument);
+        if (target.Length == 0) return;
+        System.Diagnostics.ProcessStartInfo start;
+        if (!string.IsNullOrWhiteSpace(OpenWith) && File.Exists(OpenWith))
+        {
+            start = new System.Diagnostics.ProcessStartInfo(OpenWith) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(OpenWith) ?? "" };
+            start.ArgumentList.Add(target); // quoted for us
+        }
+        else
+        {
+            start = new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true };
+        }
+        System.Diagnostics.Process.Start(start)?.Dispose();
+    }
 }
 
 public sealed class SettingsData
@@ -30,6 +109,15 @@ public sealed class SettingsData
     public bool SystemSettings { get; set; } = true;
     public bool SystemCommands { get; set; } = true;
     public bool ClipboardHistory { get; set; } = true;
+    /// <summary>Close the palette when you click outside it (Spotlight/Raycast). Off: it stays until Esc.</summary>
+    public bool HideOnBlur { get; set; } = true;
+    /// <summary>Palette size: 1.0 Compact (Raycast's metrics), 1.15 Comfortable, 1.3 Large.</summary>
+    public double PaletteScale { get; set; } = 1.15;
+    /// <summary>Reopening shows what you last typed (selected, so typing replaces it); reset after this many seconds (0 = never).</summary>
+    public bool KeepQuery { get; set; } = true;
+    public double KeepQueryFor { get; set; }
+    /// <summary>Esc closes the palette at once (keeping what you typed) instead of clearing it first.</summary>
+    public bool EscapeCloses { get; set; }
     /// <summary>Mica/acrylic behind the palette on Windows 11 22H2+ (off: solid dark).</summary>
     public bool Translucency { get; set; } = true;
     /// <summary>action → alias: typing the alias ranks that command first.</summary>

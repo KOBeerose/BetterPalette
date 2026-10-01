@@ -54,6 +54,29 @@
                     <CheckBox x:Name="SettingsPagesBox" Content="Windows Settings and Control Panel pages" />
                     <CheckBox x:Name="SystemCommandsBox" Content="System commands (lock, sleep, restart, shut down, empty recycle bin)" />
 
+                    <TextBlock Text="Palette" Style="{StaticResource Heading}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="Size" Style="{StaticResource Label}" />
+                        <ComboBox x:Name="ScaleBox" Width="180">
+                            <ComboBoxItem Content="Compact" Tag="1.0" />
+                            <ComboBoxItem Content="Comfortable" Tag="1.15" />
+                            <ComboBoxItem Content="Large" Tag="1.3" />
+                        </ComboBox>
+                    </StackPanel>
+                    <CheckBox x:Name="HideOnBlurBox" Content="Close when clicking outside it" />
+                    <CheckBox x:Name="EscapeClosesBox" Content="Esc closes it at once (keeps what you typed)" />
+                    <CheckBox x:Name="KeepQueryBox" Content="Reopen with what you last typed" />
+                    <StackPanel x:Name="KeepQueryForRow" Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="Start fresh after" Style="{StaticResource Label}" />
+                        <ComboBox x:Name="KeepQueryForBox" Width="180">
+                            <ComboBoxItem Content="Never" Tag="0" />
+                            <ComboBoxItem Content="1 minute" Tag="60" />
+                            <ComboBoxItem Content="5 minutes" Tag="300" />
+                            <ComboBoxItem Content="15 minutes" Tag="900" />
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock x:Name="EscapeHint" Style="{StaticResource Hint}" />
+
                     <TextBlock Text="Window" Style="{StaticResource Heading}" />
                     <CheckBox x:Name="TranslucencyBox" Content="Translucent background (acrylic, Windows 11 22H2 and later)" />
                     <CheckBox x:Name="TrayBox" Content="Show the tray icon" />
@@ -89,16 +112,21 @@
         <!-- Quicklinks -->
         <TabItem Header="Quicklinks">
             <DockPanel Margin="16">
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="Type the keyword, a space and your text: {argument} in the URL is replaced by it." />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="Web links, app deep links (notion://, slack://, vscode://, ms-settings:…) and files or folders (C:\Projects, ~\Documents, %USERPROFILE%\Downloads) all work. Type the keyword, a space and your text: {argument} is replaced by it. Open with: an .exe to open it in (empty: the default app). Tags are searchable as #tag." />
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
                     <Button x:Name="AddQuicklink" Content="Add" Padding="12,3" />
                     <Button x:Name="RemoveQuicklink" Content="Remove" Padding="12,3" Margin="8,0,0,0" />
+                    <Button x:Name="ChooseFileLink" Content="Choose File…" Padding="12,3" Margin="16,0,0,0" />
+                    <Button x:Name="ChooseFolderLink" Content="Choose Folder…" Padding="12,3" Margin="8,0,0,0" />
+                    <Button x:Name="ChooseOpenWith" Content="Open With…" Padding="12,3" Margin="8,0,0,0" />
                 </StackPanel>
                 <DataGrid x:Name="QuicklinkGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="2*" />
                         <DataGridTextColumn Header="Keyword" Binding="{Binding Keyword, UpdateSourceTrigger=PropertyChanged}" Width="*" />
-                        <DataGridTextColumn Header="URL" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="4*" />
+                        <DataGridTextColumn Header="Link" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="4*" />
+                        <DataGridTextColumn Header="Open with" Binding="{Binding OpenWith, UpdateSourceTrigger=PropertyChanged, TargetNullValue=''}" Width="2*" />
+                        <DataGridTextColumn Header="Tags" Binding="{Binding TagsText, UpdateSourceTrigger=LostFocus}" Width="*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>

@@ -2,7 +2,7 @@
 
 The Windows shell: **WPF on .NET 8 LTS**, x64, over the same Rust core as the Mac app (`core/`, C ABI in `core/include/bp_core.h`, loaded as `bp_core.dll`). WPF rather than WinUI 3 follows SCOPE.md §10.4: it's what Raycast's Windows app and Flow Launcher use, and it's mature on .NET.
 
-**Status (2026-09-30): written and compiled on macOS only.** It has never run. Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
+**Status (2026-10-01): written and compiled on macOS only.** It has never run. The 2026-10-01 pass brought it up to the Mac's current UX where it ports: the Raycast 2 look, palette size, Esc and "reopen with the last search" behaviour, the clipboard filter bar and Information table, and colour, time-zone, date-maths and quicklink answers. Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
 
 ## Build on the PC
 
@@ -79,6 +79,7 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | `Providers.cs` | The providers: apps, Windows Settings pages, bangs, emoji and commands. Mirrors `Providers.swift`. |
 | `ClipboardHistory.cs` | `AddClipboardFormatListener` monitor, privacy checks, encrypted store, copy back. |
 | `Currency.cs` | The daily ECB XML, cached at `%LOCALAPPDATA%\BetterPalette\ecb-rates.xml`. |
+| `Answers/` | Pure logic, no WPF: `ColorFormats.cs`, `WorldClock.cs` (time zones), `DateMath.cs` (dates and discounts) and `AnswerCards.cs` (the two-half card data). Ports of the Swift files of the same names. |
 | `Settings.cs`, `SettingsWindow.xaml(.cs)` | `settings.json` and the settings window (General, Clipboard, Quicklinks, Keywords, About). |
 | `SystemCommands.cs` | Lock, sleep, empty the recycle bin, sign out, restart, shut down. |
 | `Native/` | Win32, DWM, shell COM, DPAPI, the message window (hotkeys, clipboard, tray), and paste. |
@@ -91,16 +92,25 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Key | Action |
 |---|---|
 | ↵ / Ctrl+↵ / Shift+↵ | First, second and third action |
-| Ctrl+K | All actions (↑↓ ↵ Esc inside) |
-| Ctrl+1–9 | Run the nth result |
-| ↑ ↓, PgUp PgDn | Move |
-| Tab | Root: enter the mode under the cursor or keyword, or complete a bang or quicklink. Clipboard: cycle the type filter |
-| Esc | Clear, then go back to root, then close |
+| Ctrl+K, or right-click a row | All actions. Type to filter them; ↑↓ or Ctrl+N/P, ↵, Esc (clears the filter, then closes) |
+| Any action's shortcut | Runs it straight from the list, e.g. Ctrl+D, Ctrl+O, Ctrl+T, Ctrl+Shift+C |
+| Ctrl+1–9 | Run the nth *visible* row. Hold Ctrl alone for a moment to see the numbers |
+| ↑ ↓, Ctrl+N / Ctrl+P, PgUp PgDn | Move. Ctrl+P is Pin in clipboard history, as ⌘P is on the Mac |
+| Tab | Root: enter the mode under the cursor or keyword, or complete a bang or quicklink. Clipboard: cycle the type filter (Shift+Tab back) |
+| Esc | Clears the text *and* leaves the mode in one press; on an empty search it closes. With "Esc closes it at once" it closes straight away and keeps everything |
 | Backspace on an empty field | Back to root |
-| Clipboard: Ctrl+P / Ctrl+D / Ctrl+Shift+D | Pin / delete / delete all unpinned. The Mac's ⌃X stays Cut here |
+| Clipboard: Ctrl+P / Ctrl+D / Ctrl+T / Ctrl+O / Ctrl+Shift+D | Pin / delete / filter by type / open link or file / delete all unpinned. The Mac's ⌃X stays Cut here |
 | Ctrl+, / Ctrl+W | Settings / close |
 
 **What you can type:** the same as on the Mac (README.md): app names, Settings pages (`bluetooth`, `display`, `control panel`), `!yt lofi`, `2*(3+4)`, `100 usd`, `5 km to mi`, `google.com`, `ddg cats`, `cb …`, `e …`. An empty search shows the date and time, recents and commands.
+
+Answers drawn as two-half cards (input → answer), as on the Mac:
+- **Calculator and conversions:** `2*(3+4)`, `100 usd`, `5 km to mi`.
+- **Colours:** `#ff8800`, `#f80`, `rgb(255 136 0)`, `hsl(32, 100%, 50%)` list HEX, RGB, HSL and a CSS variable, each with a swatch; ↵ copies one.
+- **Time zones:** `3pm paris in tokyo`, `9:30 in london`, `paris vs tokyo`, `diff new york paris`, `time in tokyo`, `pst time`. Labels show the UTC offset (`UTC+9`), because Windows has no zone abbreviations.
+- **Dates:** `days until 25 dec`, `days since 1 jan`, `days between 1 mar and 30 jun`, `weeks until dec 25`, `today + 3 weeks`, `friday + 10 days`, `in 45 days`, `3 weeks ago`. Dates can be `today`/`tomorrow`/`yesterday`, weekdays (`friday`, `next fri`, `last monday`), `25 dec`, `25th of december 2027`, `dec 25`, `2026-12-25` or your own numeric format with a four-digit year (`25/12/2026`).
+- **Discounts:** `25% off 399`, `399 + 13%`, `399 - 25%`.
+- **Quicklinks** can point at files and folders (`C:\Projects`, `~\Documents`, `%USERPROFILE%\Downloads`) and app deep links (`notion://…`, `ms-settings:…`), open with a chosen program, and carry tags you can search as `#work`.
 
 **Where things are:**
 - `%APPDATA%\BetterPalette\settings.json`: settings.
@@ -108,7 +118,9 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 - `BP_HOME` overrides both folders.
 
 **Settings keys** are the Mac's, wherever they mean something here:
-- The same: `clipboardHotkey`, `defaultCurrency`, `searchEngine`, `bangs`, `systemSettings`, `systemCommands`, `clipboardHistory`, `clipboardRetentionDays`, `clipboardIgnoredApps`, `quicklinks`, `keywords`, `aliases` and `palettePosition`.
+- The same: `clipboardHotkey`, `defaultCurrency`, `searchEngine`, `bangs`, `systemSettings`, `systemCommands`, `clipboardHistory`, `clipboardRetentionDays`, `clipboardIgnoredApps`, `quicklinks` (with `openWith` and `tags`), `keywords`, `aliases` and `palettePosition`.
+- Palette behaviour, with the Mac's defaults: `paletteScale` (1.0 Compact, 1.15 Comfortable, 1.3 Large), `hideOnBlur` (true), `escapeCloses` (false), `keepQuery` (true) and `keepQueryFor` (seconds, 0 = never reset). They're in Settings → General → Palette.
+- `quicklinks[].openWith` is an `.exe` path here (an `.app` path from the Mac is ignored and the default app is used).
 - `hotkey` is the same key, but its value is a string such as `"Ctrl+Space"`, because the Mac's Carbon key codes don't apply here.
 - Windows only: `showTrayIcon` and `translucency`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
@@ -132,7 +144,9 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 **Implemented:**
 - **Window:** pre-created, cloaked window (PowerToys' trick); dark; acrylic via `DWMWA_SYSTEMBACKDROP_TYPE` on 22H2+ and solid dark elsewhere; rounded corners; per-monitor-v2 DPI; follows the mouse's monitor; drag to move, remembered.
 - **Hotkeys:** `RegisterHotKey` with `MOD_NOREPEAT`, configurable with a recorder; "hotkey twice → clipboard".
-- **Results:** a virtualized `ListBox` with a plain row template, section headers, footer hints, the Ctrl+K panel, keyword jumps and previews, and the empty-query glance.
+- **Results:** a virtualized `ListBox` with a plain row template; icons load only for rows that are realized on screen.
+- **The Raycast 2 look (ROADMAP Phase 1):** no divider under the search field; "Results" and "Use “q” with…" section headers; 38-pt rows with the subtitle at title size; floating footer pills (primary action ↵ | Actions Ctrl K) and a fade at the bottom of the list; answer cards; the Ctrl+K panel with the item's title on top, one keycap per key, "Search for actions…" at the bottom, type-to-filter and a 70 ms fade-in.
+- **Behaviour:** palette size (`paletteScale`; window, text, rows, icons, footer and Ctrl+K scale together), close on blur, Esc clears text and mode in one press, reopening restores the last search selected, right-click opens the actions, Ctrl+1–9 count from the first visible row with number hints while Ctrl is held, and every action's shortcut works from the list.
 - **Apps:**
   - Start Menu `.lnk`/`.url`/`.appref-ms` files from both Start Menus, deduped by target with the exe name as a keyword.
   - Registry App Paths.
@@ -146,10 +160,12 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
   - Frecency, learned abbreviations and aliases, saved across launches.
 - **Emoji:** 1,923 entries with Unicode names and group keywords, and recents.
 - **System commands:** lock, sleep, empty the recycle bin, sign out, restart, shut down.
-- **Clipboard history:** text, links, colours, images and files; preview pane, type filter, pin, delete, paste; paste as plain text into the previous window via `SendInput`.
+- **Clipboard history:** text, links, colours, images and files; a clickable type-filter bar (All, Text, Link, Image, File, Color; Tab or Ctrl+T); a framed preview with an "Information" table; "Paste to <app>" naming the window you came from; Open Link, Open and Show in Explorer for files, pin, delete, paste; paste as plain text into the previous window via `SendInput`.
+- **Answers:** colour formats, time-zone conversions, date maths and discounts, as cards (see "What you can type").
+- **Quicklinks:** web links, deep links, files and folders; Open With; tags; every quicklink is in root search, not only those with a keyword.
 - **App:** tray icon (Open / Clipboard / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 
-**Not ported yet:** brand logos, file search, snippets, AI, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons, world clock and onboarding. The core, and therefore ranking, is the same on both machines.
+**Not ported yet:** brand logos, file search, snippets, AI (and so the "Ask AI ⇥" hint), window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, calculator history, favourites and query pins, and onboarding. The core, and therefore ranking, is the same on both machines.
 
 **Known limitations:**
 - **Emoji in the list are monochrome.** WPF can't draw colour fonts. They paste in colour.
@@ -174,11 +190,23 @@ All of the following compiles; none of it has run:
 2. `dist\BetterPalette.exe --selftest out.json`:
    - The counts show apps > 50, settings ≈ 290, bangs ≈ 13k and emoji 1,923.
    - The `notepad`, `bluetooth`, `!yt lofi`, `2*(3+4)` (14) and `5 km to mi` queries look right.
+   - `timeZones`: `cities` is in the hundreds, and `Asia/Tokyo` and `Europe/Paris` aren't null. Null means .NET can't use ICU on this PC, and time-zone answers won't work.
+   - `answers` (the Mac's `answer:` strings from `scripts/test.sh`):
+     - `#ff8800`, `#f80`, `rgb(255 136 0)` and `hsl(32, 100%, 50%)` all start with `#FF8800 [HEX]`, and `colours` lists HEX, RGB, HSL and CSS variable.
+     - `3pm paris in tokyo` starts with `10:00 PM [3:00 PM Paris = 10:00 PM Tokyo` and ends in a card; `paris vs tokyo` mentions Tokyo; `diff new york paris` contains `New York = `; `time in tokyo` has `Tokyo · UTC+9`.
+     - `days until 25 dec`, `days since 1 jan`, `today + 3 weeks`, `in 45 days`, `3 weeks ago`, `friday + 10 days`, `dec 25 - 2 weeks` and `days until 2026-12-25` are all cards with the right dates.
+     - `25% off 399` starts with `299.25`, `399 + 13%` with `450.87`; `2*(3+4)` (`<2*(3+4) | Expression → 14 | Result>`) and `5 km to mi` (`Kilometres → … Miles`) are cards. `100 usd` has no rates in the self-test's empty data folder; check its card by hand (item 20).
+     - `notepad` has `§Results` (the section header).
+   - `sections:notepad` starts with `Results` and ends with `Use “notepad” with…`. `sections:2*(3+4)` has no `Results` before the card (the card is the first row and has no header).
+   - `actions:notepad` lists `Open [↵]`, `Show in Explorer [Ctrl ↵]`, `Copy Path [Shift ↵]`, `Copy Name [Ctrl Shift C]` and `Run as Administrator [Ctrl Shift ↵]`. If the top hit is the Store Notepad, it's `Open [↵]`, `Copy App ID [Ctrl ↵]` and `Copy Name [Ctrl Shift C]`.
+   - `actions:2*(3+4)` is `Copy 14 [↵]` and `Paste 14 [Ctrl ↵]`.
+   - `defaults`: `paletteScale` 1.15, `hideOnBlur` true, `keepQuery` true, `keepQueryFor` 0, `escapeCloses` false.
+   - `quicklinks`: `folder` is `indexed C:\Users\<you> [Quicklink · ~]`, `tag` is `found`, `typed` is `BP Test Search: hello world → https://example.com/?q=hello%20world`, `isFile` is `True True False`.
 3. **Startup:** launch it. Nothing flashes, and the tray icon appears. In Task Manager, note the memory while hidden.
 4. **Opening:**
    - Ctrl+Space opens instantly, centred near the top of the monitor under the mouse, with the field focused.
    - On 22H2+ it has an acrylic background and rounded corners.
-   - Esc clears, then closes. Clicking elsewhere closes it, and the previous app gets focus back.
+   - Esc clears (text and mode at once), then closes. Clicking elsewhere closes it, and the previous app gets focus back.
 5. **Apps:**
    - Type an app name and press ↵: it launches.
    - A Store app (Calculator, Terminal) launches.
@@ -214,3 +242,37 @@ All of the following compiles; none of it has run:
     - Launching the exe again shows the palette instead of starting a second copy.
     - Alt+F4 on the palette only hides it.
 19. **Latency:** it should feel instant. If typing lags, the next step is a custom-drawn results list (`OnRender`), as on the Mac.
+20. **The Raycast 2 look:**
+    - No line under the search field. Typing `notepad` shows a "Results" header over the first row and "Use “notepad” with…" over the web search.
+    - Rows: the subtitle is the same size as the title, in grey, on the same line. The accessory ("Application") is grey on the right.
+    - Footer: no bar or line. On the right, one pill with "Open ↵ | Actions Ctrl K"; in clipboard or emoji mode a pill on the left ("12 items"). The list's last row fades out above it.
+    - `2*(3+4)`, `100 usd`, `5 km to mi`: the first row is a tall card, "2*(3+4)" → "14", with an arrow disc in the middle and grey label pills ("Expression", "Result"; "US Dollar", "Canadian Dollar · ECB …"). ↵ copies the answer.
+21. **Action panel (Ctrl+K):**
+    - It fades in at the bottom right, the selected item's title on top, one keycap per key (Ctrl, Shift, ↵…), and "Search for actions…" at the bottom under a line.
+    - Typing filters it ("copy" leaves the Copy actions; "zzz" says "no matching actions"). Backspace edits the filter, Esc clears it, a second Esc closes the panel. The search field behind doesn't change.
+    - ↑↓ and Ctrl+N / Ctrl+P move; ↵ runs; an action's own shortcut runs it from inside the panel.
+    - Right-clicking a row selects it and opens the panel.
+22. **Shortcuts from the list:** on an app, Ctrl+Shift+C copies its name and Ctrl+Shift+↵ asks to run it as administrator, without opening Ctrl+K. Ctrl+A/C/V/X/Z still edit the search text.
+23. **Number hints:** hold Ctrl alone for a moment: Ctrl + 1…9 keycaps replace the accessories on the visible rows. Scroll down a few rows: Ctrl+1 runs the top *visible* row. Releasing Ctrl hides them. Ctrl+Space Ctrl+Space (the hotkey) shows no hints.
+24. **Palette size:** Settings → General → Palette → Size. Compact is 760×480, Comfortable (default) 874×552, Large 988×624 at 100% display scaling. Everything scales: text, rows, icons (still sharp), the footer and Ctrl+K. The change applies without a restart.
+25. **Esc and reopening:**
+    - Type `cb git`, press Esc once: back to an empty root search. Esc again closes.
+    - Type `notepad`, click elsewhere, reopen: `notepad` is back, selected, so typing replaces it. Enter `cb`, close, reopen: still in clipboard history.
+    - With "Start fresh after: 1 minute", reopening after a minute is empty.
+    - With "Esc closes it at once", Esc closes straight away, and reopening shows what you'd typed.
+    - With "Close when clicking outside it" off, clicking another window leaves the palette up; the hotkey brings it back to the front.
+26. **Clipboard history, the new parts:**
+    - A segmented bar (All, Text, Link, Image, File, Color, then a Tab keycap) sits above the list. Clicking a segment filters; Tab, Shift+Tab and Ctrl+T cycle.
+    - The preview is in a rounded frame; under it, "Information" lists Application, Type, Characters or Dimensions, Copied, with label left, value right and lines between.
+    - Opened over Notepad, the first action reads "Paste to Notepad" (Store apps: their window title; Explorer: "File Explorer"). ↵ pastes there.
+    - On a link, Ctrl+O opens it in the browser. On files, Ctrl+O opens them and Ctrl+Shift+O shows the first in Explorer. Ctrl+D deletes, Ctrl+P pins.
+    - Image thumbnails appear as you scroll, not all at once.
+27. **Colours:** `#ff8800` shows four rows (HEX, RGB, HSL, CSS variable) with an orange swatch; ↵ on RGB copies `rgb(255, 136, 0)`. `hsl(32, 100%, 50%)` gives the same HEX.
+28. **Time zones:** `3pm paris in tokyo` is a card: "3:00 PM" (Paris · UTC+2) → "10:00 PM" (Tokyo · UTC+9 · +7h) in summer. `9:30 in london` converts from your zone. `paris vs tokyo` and `diff new york paris` compare now. `time in tokyo` shows the time there. A city you'd expect, such as `rome`, `madrid` or `vancouver`, works a few seconds after launch.
+29. **Dates and discounts:** `days until 25 dec`, `today + 3 weeks`, `friday + 10 days`, `in 45 days`, `3 weeks ago`, `days until 25/12/2026` (with your date format) and `25% off 399` (299.25) are cards with the right answers. ↵ copies the answer.
+30. **Quicklinks:**
+    - Settings → Quicklinks → Choose Folder… makes a folder link (written with `~`). It's in root search by name, with the folder's own icon, and ↵ opens it in Explorer.
+    - Choose File… on a document; Open With… picks e.g. `notepad.exe`; ↵ opens the document in Notepad.
+    - A deep link such as `ms-settings:display` (no keyword) opens Settings → Display.
+    - Tags `work, docs`: `#work` finds the link.
+    - `ddg cats` still searches; a keyword link with `{argument}` but nothing typed puts `ddg ` in the field.

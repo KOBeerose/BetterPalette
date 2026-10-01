@@ -610,6 +610,17 @@ The checklist is in `windows/README.md`.
 - Logos, file search, snippets, AI, window commands, extensions, menu items, running apps, per-command hotkeys, favicons and onboarding.
 - Colour emoji in the list: WPF draws them monochrome.
 
+#### M2 update (2026-10-01): the Windows shell at the Mac's current UX, still compiled only
+
+Ported where it means something on Windows, with the Mac's settings keys and defaults. The checks still pass on this Mac: `dotnet build -c Release` with 0 warnings, and `cargo check --target x86_64-pc-windows-msvc`. The core is unchanged.
+- **Look (ROADMAP Phase 1):** no divider under the field; "Results" and "Use “q” with…" headers; 38-pt rows with the subtitle at title size; floating footer pills with a fade at the bottom of the list; answer cards; Ctrl+K with the item's title, per-key caps, "Search for actions…" at the bottom, type-to-filter, Ctrl+N/P, and every action's shortcut live from the list too.
+- **Behaviour:** `paletteScale` (a ScaleTransform over Compact metrics), `hideOnBlur`, `escapeCloses`, `keepQuery` and `keepQueryFor`; right-click opens the actions; Ctrl+1–9 count from the first visible row, with hints while Ctrl is held.
+- **Clipboard:** a clickable type-filter bar (Tab, Ctrl+T), a framed preview with an Information table, "Paste to <app>" (the previous window's exe description), Open Link, Delete (Ctrl+D) and Pin (Ctrl+P).
+- **Answers:** colour formats, time zones, date maths and discounts in `windows/BetterPalette.Windows/Answers/`, pure C# and unit-checked on this Mac in a scratch console. Dates use a small parser instead of NSDataDetector. Time zones are IANA ids through .NET's ICU support, with city names mapped from every Windows zone × region, built off the UI thread after launch. Labels show `UTC+9` because Windows has no zone abbreviations.
+- **Quicklinks:** files, folders and deep links, with `openWith` (an `.exe`) and `tags`. Every quicklink is indexed.
+- **Self-test:** `--selftest` now reports every answer type, section headers, action keycaps, the new defaults and quicklinks. The PC checklist (items 2 and 20–30) says what to expect.
+- **Not ported:** favicons, Pick Color, "Ask AI ⇥" (no AI on Windows yet), calculator history, favourites and query pins.
+
 ## 7. Risks
 
 | Risk | Mitigation |

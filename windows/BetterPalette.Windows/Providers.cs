@@ -213,9 +213,13 @@ internal static class Providers
         {
             foreach (var c in SystemCommands.All) index.Add(Kind.System, c.Title, "System", "sys:" + c.Id, c.Keywords);
         }
-        foreach (var q in settings.Quicklinks.Where(q => !string.IsNullOrWhiteSpace(q.Keyword)))
+        // Every quicklink is a root entry (folders and deep links don't need a keyword); tags are
+        // searchable as "#work" and "work", as on the Mac (macos/Sources/Providers.swift).
+        foreach (var q in settings.Quicklinks.Where(q => !string.IsNullOrWhiteSpace(q.Name) && !string.IsNullOrWhiteSpace(q.Url)))
         {
-            index.Add(Kind.Quicklink, q.Name, $"Quicklink · {q.Keyword} <query>", "quicklink:" + q.Id, q.Keyword);
+            var subtitle = q.TakesArgument && q.Keyword.Length > 0 ? $"Quicklink · {q.Keyword} <query>" : $"Quicklink · {q.Place}";
+            var keywords = string.Join(' ', new[] { q.Keyword }.Concat(q.Tags.Select(t => "#" + t)).Concat(q.Tags).Where(w => w.Length > 0));
+            index.Add(Kind.Quicklink, q.Name, subtitle, "quicklink:" + q.Id, keywords);
         }
     }
 }

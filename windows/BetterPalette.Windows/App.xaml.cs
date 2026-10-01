@@ -64,7 +64,7 @@ public partial class App : Application
         palette.OpenSettingsRequested += OpenSettings;
         palette.QuitRequested += Quit;
         palette.Prewarm();
-        palette.ReloadIndexes();
+        palette.ReloadIndexes(_ => WarmAnswers());
 
         RegisterHotkeys();
         UpdateTray();
@@ -85,6 +85,7 @@ public partial class App : Application
         if (now.ShowTrayIcon != old.ShowTrayIcon) UpdateTray();
         if (now.DefaultCurrency != old.DefaultCurrency) palette.SetDefaultCurrency(now.DefaultCurrency);
         if (now.Translucency != old.Translucency) palette.ApplyBackdrop(now.Translucency);
+        if (Math.Abs(now.PaletteScale - old.PaletteScale) > 0.001) palette.ApplyScale();
         if (now.ClipboardHistory != old.ClipboardHistory)
         {
             if (now.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher); else ClipboardHistory.Shared.Stop(messages);
@@ -159,6 +160,31 @@ public partial class App : Application
         }
         settingsWindow.Show();
         settingsWindow.Activate();
+    }
+
+    private bool answersWarmed;
+
+    /// <summary>Time-zone city names and currency names for the answer cards: built once, at low
+    /// priority, after the first index load, so no keystroke ever waits for them.</summary>
+    private void WarmAnswers()
+    {
+        if (answersWarmed) return;
+        answersWarmed = true;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Answers.WorldClock.Warm();
+                Answers.AnswerCards.Warm();
+            }
+            catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or System.Globalization.CultureNotFoundException or ArgumentException)
+            {
+                // Answers fall back to the built-in alias table.
+            }
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: false); // the culture scan is garbage now
+        })
+        { IsBackground = true, Name = "BetterPalette answers", Priority = ThreadPriority.BelowNormal };
+        thread.Start();
     }
 
     private FileSystemWatcher[] watchers = Array.Empty<FileSystemWatcher>();
@@ -237,10 +263,75 @@ public partial class App : Application
             }
             report["queries"] = queries;
             report["emoji:heart"] = new JsonArray(palette.TestQuery("heart", Mode.Emoji).Select(h => (JsonNode)JsonValue.Create(h.Title + " " + h.Subtitle)!).ToArray());
-            report["backdrop"] = Dwm.SupportsBackdrop;
-            report["os"] = Environment.OSVersion.VersionString;
-            File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            Shutdown();
+
+            // Answers built in the shell (not the core), in the Mac's format: "title [subtitle]", plus " card"
+            // when the first row is drawn as an answer card. scripts/test.sh checks the same strings on the Mac.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Answers.WorldClock.Warm();
+            Answers.AnswerCards.Warm();
+            report["answersWarmMs"] = sw.ElapsedMilliseconds;
+            report["timeZones"] = new JsonObject
+            {
+                ["cities"] = Answers.WorldClock.CityCount,
+                // IANA ids need ICU (Windows 10 1903+); null here means time-zone answers can't work on this PC.
+                ["Asia/Tokyo"] = Answers.WorldClock.FindZone("Asia/Tokyo")?.Id,
+                ["Europe/Paris"] = Answers.WorldClock.FindZone("Europe/Paris")?.Id,
+                ["local"] = TimeZoneInfo.Local.Id,
+            };
+            var answers = new JsonObject();
+            foreach (var q in new[]
+            {
+                "#ff8800", "#f80", "rgb(255 136 0)", "hsl(32, 100%, 50%)",
+                "3pm paris in tokyo", "9:30 in london", "paris vs tokyo", "diff new york paris", "time in tokyo", "pst time",
+                "days until 25 dec", "days since 1 jan", "today + 3 weeks", "in 45 days", "3 weeks ago", "days between 1 mar and 30 jun",
+                "friday + 10 days", "dec 25 - 2 weeks", "days until 2026-12-25", "weeks until 25 dec",
+                "25% off 399", "399 + 13%", "399 - 25%",
+                "100 usd", "5 km to mi", "2*(3+4)", "notepad",
+            })
+            {
+                var (hit, section, card) = palette.TestAnswer(q);
+                answers[q] = (hit == null ? "-" : $"{hit.Title} [{hit.Subtitle}]") + (card != null ? " card" : "")
+                    + (card != null ? $" <{card.Left} | {card.LeftLabel} → {card.Right} | {card.RightLabel}>" : section != null ? $" §{section}" : "");
+            }
+            report["answers"] = answers;
+            report["colours"] = new JsonArray(palette.TestQuery("#ff8800").Select(h => (JsonNode)JsonValue.Create($"{h.Subtitle}: {h.Title}")!).ToArray());
+            report["sections:notepad"] = new JsonArray(palette.TestSections("notepad").Select(t => (JsonNode)JsonValue.Create(t)!).ToArray());
+            report["sections:2*(3+4)"] = new JsonArray(palette.TestSections("2*(3+4)").Select(t => (JsonNode)JsonValue.Create(t)!).ToArray());
+            report["actions:notepad"] = new JsonArray(palette.TestActions("notepad").Select(t => (JsonNode)JsonValue.Create(t)!).ToArray());
+            report["actions:2*(3+4)"] = new JsonArray(palette.TestActions("2*(3+4)").Select(t => (JsonNode)JsonValue.Create(t)!).ToArray());
+
+            // Settings defaults that must match the Mac's keys (macos/Sources/Settings.swift).
+            var d = new SettingsData();
+            report["defaults"] = new JsonObject
+            {
+                ["paletteScale"] = d.PaletteScale, ["hideOnBlur"] = d.HideOnBlur, ["keepQuery"] = d.KeepQuery,
+                ["keepQueryFor"] = d.KeepQueryFor, ["escapeCloses"] = d.EscapeCloses,
+            };
+
+            // Quicklinks to folders (no keyword, no {argument}) are indexed and open the folder; tags search.
+            var folder = new Quicklink { Name = "BP Home Folder", Url = "~", Keyword = "", Tags = new() { "bptesttag" } };
+            var withArg = new Quicklink { Name = "BP Test Search", Url = "https://example.com/?q={argument}", Keyword = "bpq" };
+            var next = Settings.Data.Clone();
+            next.Quicklinks.Add(folder);
+            next.Quicklinks.Add(withArg);
+            Settings.Update(next); // the test run's own settings.json, in its temp folder
+            palette.ReloadIndexes(_ =>
+            {
+                var byName = palette.TestQuery("bp home folder").FirstOrDefault();
+                var byTag = palette.TestQuery("#bptesttag").FirstOrDefault();
+                var typed = palette.TestQuery("bpq hello world").FirstOrDefault();
+                report["quicklinks"] = new JsonObject
+                {
+                    ["folder"] = (byName?.Action == "quicklink:" + folder.Id ? "indexed " : "missing ") + folder.Target() + $" [{byName?.Subtitle}]",
+                    ["tag"] = byTag?.Action == "quicklink:" + folder.Id ? "found" : "missing",
+                    ["typed"] = typed == null ? "-" : $"{typed.Title} → {withArg.Target("hello world")}",
+                    ["isFile"] = $"{new Quicklink { Url = @"C:\Projects" }.IsFile} {new Quicklink { Url = @"%USERPROFILE%\Downloads" }.IsFile} {new Quicklink { Url = "notion://x" }.IsFile}",
+                };
+                report["backdrop"] = Dwm.SupportsBackdrop;
+                report["os"] = Environment.OSVersion.VersionString;
+                File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+                Shutdown();
+            });
         });
     }
 }

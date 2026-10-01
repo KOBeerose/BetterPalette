@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -27,6 +27,7 @@ enum Mode: Equatable, CaseIterable {
         case .shortcuts: "shortcuts"
         case .calcHistory: "calc-history"
         case .fonts: "fonts"
+        case .uninstall: "uninstall"
         case .extensionCommand: "extension"
         }
     }
@@ -53,6 +54,7 @@ enum Mode: Equatable, CaseIterable {
         case .shortcuts: "Search keyboard shortcuts…"
         case .calcHistory: "Search past calculations…"
         case .fonts: "Search fonts…"
+        case .uninstall: ""
         case .extensionCommand: "Search…"
         }
     }
@@ -74,6 +76,7 @@ enum Mode: Equatable, CaseIterable {
         case .shortcuts: "Keyboard Shortcuts"
         case .calcHistory: "Calculator History"
         case .fonts: "Fonts"
+        case .uninstall: "Uninstall"
         case .extensionCommand: "Extension"
         }
     }
@@ -142,6 +145,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
     private var fontFamilies: [String] = []
+    private var uninstallItems: [Uninstaller.Item] = []
+    private var uninstallName = ""
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
     private let recentsFile = Settings.directory.appendingPathComponent("recents.json")
@@ -741,6 +746,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let title = pendingPrompt?.title ?? ""
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
             results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
+        case .uninstall:
+            let checked = uninstallItems.filter(\.checked)
+            let total = ByteCountFormatter.string(fromByteCount: checked.map(\.size).reduce(0, +), countStyle: .file)
+            let measuring = uninstallItems.contains { $0.size == 0 }
+            hits = [Hit(kind: .command, title: "Move \(checked.count) item\(checked.count == 1 ? "" : "s") to Trash", subtitle: measuring ? "measuring…" : total, action: "uninstall:go")]
+                + uninstallItems.indices.map { Hit(kind: .command, title: uninstallItems[$0].url.lastPathComponent, subtitle: uninstallItems[$0].url.deletingLastPathComponent().path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), action: "uninstall:\($0)") }
+            var rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, accessory: "↵", icon: Icons.symbol("trash"))]
+            for (i, item) in uninstallItems.enumerated() {
+                var r = Row(title: item.url.lastPathComponent, subtitle: hits[i + 1].subtitle,
+                            accessory: (item.checked ? "☑︎  " : "☐  ") + (item.size > 0 ? ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file) : "…"),
+                            icon: NSWorkspace.shared.icon(forFile: item.url.path))
+                if i == 0 { r.section = "\(uninstallName) and its files · ↵ toggles an item" }
+                rows.append(r)
+            }
+            results.setRows(rows, keepingSelection: results.selected)
         case .fonts:
             if fontFamilies.isEmpty { fontFamilies = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") } }
             let q = query.lowercased()
@@ -1116,7 +1136,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             resetRanking(safari)
             out["reset_ranking"] = "\(before) → \(root.frecency.contains("zzrank") || root.frecency.contains(safari.action))"
         }
-        out["active_screen"] = Self.activeWindowScreen() == nil ? "none" : "found"
+        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        out["active_screen"] = Self.activeWindowScreen() != nil ? "found" : locked ? "locked" : "none"
         // Answer cards and colour formats (built in refreshRoot, not the core).
         for q in ["3pm paris in tokyo", "paris vs tokyo", "diff new york paris", "#ff8800", "hsl(32, 100%, 50%)", "100 usd", "days until 25 dec", "days since 1 jan", "today + 3 weeks", "25% off 399", "in 45 days", "3 weeks ago", "days between 1 mar and 30 jun", "friday + 10 days"] {
             prepareSnapshot(mode: .root, query: q, actions: false)
@@ -1144,6 +1165,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let halfWidth: String = half.first.flatMap { ImageText.cgImage(file: $0) }.map { "\($0.width)px" } ?? "-"
         out["convert"] = names.joined(separator: ",") + " " + halfWidth
         try? FileManager.default.removeItem(at: dir)
+        // Uninstall: a throwaway app with a leftover cache folder is found (nothing is trashed here).
+        let fakeID = "dev.kobetools.bptest.uninstall"
+        let fakeApp = FileManager.default.temporaryDirectory.appendingPathComponent("BPUninstallTest.app")
+        try? FileManager.default.createDirectory(at: fakeApp.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try? "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>\(fakeID)</string></dict></plist>"
+            .write(to: fakeApp.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
+        let fakeCache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/\(fakeID)")
+        try? FileManager.default.createDirectory(at: fakeCache, withIntermediateDirectories: true)
+        out["uninstall_items"] = Uninstaller.items(for: fakeApp.path).map { $0.url.lastPathComponent }.joined(separator: ",")
+            + " system:\(Uninstaller.canUninstall("/System/Applications/Calculator.app"))"
+        try? FileManager.default.removeItem(at: fakeCache)
+        try? FileManager.default.removeItem(at: fakeApp)
         // Quicklinks to folders open the folder (and are indexed even without a keyword).
         let folder = Quicklink(name: "BP Home Folder", url: "~", keyword: "")
         Settings.shared.data.quicklinks.append(folder)
@@ -1507,6 +1540,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func baseActions() -> [PaletteAction] {
+        if mode == .uninstall, let hit = selectedHit {
+            return [PaletteAction(title: hit.action == "uninstall:go" ? hit.title : "Include / Exclude", shortcut: "↵") { [unowned self] in self.open(hit) }]
+        }
         if mode == .extensionCommand { return extensionView?.actions(at: results.selected) ?? [] }
         if let hit = selectedHit, hit.action.hasPrefix("menu:"), let i = Int(hit.action.dropFirst(5)), menuCommands.indices.contains(i) {
             let item = menuCommands[i]
@@ -1615,6 +1651,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     list.append(PaletteAction(title: "Quit \(hit.title)", shortcut: "⌘Q") { [unowned self] in running.forEach { $0.terminate() }; HUD.show("Quitting \(hit.title)"); self.refreshSoon() })
                     list.append(PaletteAction(title: "Hide \(hit.title)", shortcut: "⌘H") { running.forEach { $0.hide() } })
                     list.append(PaletteAction(title: "Force Quit \(hit.title)", shortcut: "⌥⌘Q") { [unowned self] in running.forEach { $0.forceTerminate() }; self.refreshSoon() })
+                }
+                if Uninstaller.canUninstall(hit.action) {
+                    list.append(PaletteAction(title: "Uninstall \(hit.title)…", shortcut: "") { [unowned self] in self.startUninstall(hit) })
                 }
                 list.append(PaletteAction(title: "Hide from Search", shortcut: "") { [unowned self] in
                     Settings.shared.data.hiddenApps.append(hit.action)
@@ -1758,6 +1797,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
+    /// Lists the app and its leftovers (sizes measured in the background), all checked.
+    private func startUninstall(_ hit: Hit) {
+        uninstallName = hit.title
+        uninstallItems = Uninstaller.items(for: hit.action)
+        enter(.uninstall)
+        modeChip.stringValue = "Uninstall \(hit.title)"
+        layoutContent()
+        let urls = uninstallItems.map(\.url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let sizes = urls.map { max(1, Uninstaller.size(of: $0)) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.uninstallItems.map(\.url) == urls else { return }
+                for i in sizes.indices { self.uninstallItems[i].size = sizes[i] }
+                if self.mode == .uninstall { self.refresh() }
+            }
+        }
+    }
+
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
     /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
@@ -1882,6 +1939,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if hit.action.hasPrefix("shortcut:") { return }
+        if hit.action == "uninstall:go" {
+            let items = uninstallItems, name = uninstallName
+            hide()
+            Uninstaller.uninstall(items) { [weak self] moved, error in
+                HUD.show(error == nil ? "Uninstalled \(name): \(moved) item\(moved == 1 ? "" : "s") in the Trash" : "Couldn't move everything to the Trash")
+                self?.uninstallItems = []
+                self?.reloadIndexes()
+            }
+            return
+        }
+        if hit.action.hasPrefix("uninstall:"), let i = Int(hit.action.dropFirst(10)), uninstallItems.indices.contains(i) {
+            uninstallItems[i].checked.toggle()
+            refresh()
+            return
+        }
         if hit.action.hasPrefix("menupin:") {
             // Find the pinned item in the front app's menus now (they change), then press it.
             let path = String(hit.action.dropFirst(8))

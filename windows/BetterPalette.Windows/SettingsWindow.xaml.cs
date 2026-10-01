@@ -59,6 +59,12 @@ public partial class SettingsWindow : Window
         BangsBox.IsChecked = s.Bangs;
         SettingsPagesBox.IsChecked = s.SystemSettings;
         SystemCommandsBox.IsChecked = s.SystemCommands;
+        ScaleBox.SelectedItem = ScaleBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - s.PaletteScale)).First();
+        HideOnBlurBox.IsChecked = s.HideOnBlur;
+        EscapeClosesBox.IsChecked = s.EscapeCloses;
+        KeepQueryBox.IsChecked = s.KeepQuery;
+        KeepQueryForBox.SelectedItem = KeepQueryForBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - s.KeepQueryFor)).First();
+        UpdatePaletteHints(s);
         TranslucencyBox.IsChecked = s.Translucency;
         TranslucencyBox.IsEnabled = Dwm.SupportsBackdrop;
         TrayBox.IsChecked = s.ShowTrayIcon;
@@ -68,7 +74,7 @@ public partial class SettingsWindow : Window
         IgnoredBox.Text = string.Join(Environment.NewLine, s.ClipboardIgnoredApps);
 
         quicklinks.Clear();
-        foreach (var q in s.Quicklinks) quicklinks.Add(new Quicklink { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url });
+        foreach (var q in s.Quicklinks) quicklinks.Add(new Quicklink { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url, OpenWith = q.OpenWith, Tags = q.Tags.ToList() });
         QuicklinkGrid.ItemsSource = quicklinks;
 
         keywordRows.Clear();
@@ -102,6 +108,11 @@ public partial class SettingsWindow : Window
         BangsBox.Click += (_, _) => Change(s => s.Bangs = BangsBox.IsChecked == true);
         SettingsPagesBox.Click += (_, _) => Change(s => s.SystemSettings = SettingsPagesBox.IsChecked == true);
         SystemCommandsBox.Click += (_, _) => Change(s => s.SystemCommands = SystemCommandsBox.IsChecked == true);
+        ScaleBox.SelectionChanged += (_, _) => Change(s => s.PaletteScale = double.Parse((string)((ComboBoxItem)ScaleBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
+        HideOnBlurBox.Click += (_, _) => Change(s => s.HideOnBlur = HideOnBlurBox.IsChecked == true);
+        EscapeClosesBox.Click += (_, _) => { Change(s => s.EscapeCloses = EscapeClosesBox.IsChecked == true); UpdatePaletteHints(Settings.Data); };
+        KeepQueryBox.Click += (_, _) => { Change(s => s.KeepQuery = KeepQueryBox.IsChecked == true); UpdatePaletteHints(Settings.Data); };
+        KeepQueryForBox.SelectionChanged += (_, _) => Change(s => s.KeepQueryFor = double.Parse((string)((ComboBoxItem)KeepQueryForBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
         TranslucencyBox.Click += (_, _) => Change(s => s.Translucency = TranslucencyBox.IsChecked == true);
         TrayBox.Click += (_, _) => Change(s => s.ShowTrayIcon = TrayBox.IsChecked == true);
         LoginBox.Click += (_, _) => App.LaunchAtLogin = LoginBox.IsChecked == true;
@@ -128,6 +139,17 @@ public partial class SettingsWindow : Window
             QuicklinkGrid.ScrollIntoView(q);
         };
         RemoveQuicklink.Click += (_, _) => { if (QuicklinkGrid.SelectedItem is Quicklink q) { quicklinks.Remove(q); Commit(); } };
+        ChooseFileLink.Click += (_, _) => PickForQuicklink(folder: false);
+        ChooseFolderLink.Click += (_, _) => PickForQuicklink(folder: true);
+        ChooseOpenWith.Click += (_, _) =>
+        {
+            if (QuicklinkGrid.SelectedItem is not Quicklink q) { MessageBox.Show(this, "Select a quicklink first.", "BetterPalette"); return; }
+            var dialog = new Microsoft.Win32.OpenFileDialog { Title = $"Open “{q.Name}” with", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true };
+            if (dialog.ShowDialog(this) != true) return;
+            q.OpenWith = dialog.FileName;
+            QuicklinkGrid.Items.Refresh();
+            Commit();
+        };
         QuicklinkGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
         KeywordGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
         AliasGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
@@ -138,6 +160,43 @@ public partial class SettingsWindow : Window
         };
         OpenSettingsFolder.Click += (_, _) => OpenFolder(Settings.Directory);
         OpenDataFolder.Click += (_, _) => OpenFolder(Settings.LocalDirectory);
+    }
+
+    private void UpdatePaletteHints(SettingsData s)
+    {
+        KeepQueryForRow.IsEnabled = s.KeepQuery;
+        EscapeHint.Text = s.EscapeCloses
+            ? "Esc closes the palette; your text and mode stay for next time."
+            : "Esc clears the search and leaves any mode (cb, e…) in one press; Esc on an empty search closes."
+              + (s.KeepQuery ? " The last search comes back selected, so typing replaces it." : "");
+    }
+
+    /// <summary>Fills the selected quicklink (or a new one) with a file or folder path, written with ~ for the home folder.</summary>
+    private void PickForQuicklink(bool folder)
+    {
+        string? path;
+        if (folder)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Quicklink to a folder" };
+            path = dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+        }
+        else
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Quicklink to a file", CheckFileExists = true };
+            path = dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }
+        if (string.IsNullOrEmpty(path)) return;
+        if (QuicklinkGrid.SelectedItem is not Quicklink q)
+        {
+            q = new Quicklink { Name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path, Keyword = "" };
+            quicklinks.Add(q);
+            QuicklinkGrid.SelectedItem = q;
+        }
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        q.Url = home.Length > 0 && path.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..] : path;
+        if (q.Name == "New Quicklink") q.Name = Path.GetFileName(path.TrimEnd('\\'));
+        QuicklinkGrid.Items.Refresh();
+        Commit();
     }
 
     /// <summary>A read-only box that turns the next key combination into "Ctrl+Alt+V".</summary>
@@ -185,7 +244,11 @@ public partial class SettingsWindow : Window
         Change(s =>
         {
             s.Quicklinks = quicklinks.Where(q => q.Name.Trim().Length > 0 && q.Url.Trim().Length > 0)
-                .Select(q => new Quicklink { Id = q.Id, Name = q.Name.Trim(), Keyword = q.Keyword.Trim(), Url = q.Url.Trim() }).ToList();
+                .Select(q => new Quicklink
+                {
+                    Id = q.Id, Name = q.Name.Trim(), Keyword = q.Keyword.Trim(), Url = q.Url.Trim(),
+                    OpenWith = string.IsNullOrWhiteSpace(q.OpenWith) ? null : q.OpenWith.Trim().Trim('"'), Tags = q.Tags.ToList(),
+                }).ToList();
             foreach (var row in keywordRows)
             {
                 s.Keywords[row.Mode] = row.Words.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

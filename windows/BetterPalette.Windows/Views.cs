@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -12,8 +13,9 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-/// <summary>One drawn row. Plain properties, one PropertyChanged for the lazily loaded icon:
-/// rows are rebuilt on every keystroke, so they stay as small as possible.</summary>
+/// <summary>One drawn row. Plain properties, change notification only for what changes after the row
+/// is built (the lazily loaded icon, the Ctrl number hint): rows are rebuilt on every keystroke, so
+/// they stay as small as possible.</summary>
 public sealed class Row : INotifyPropertyChanged
 {
     public static readonly FontFamily SymbolFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
@@ -26,6 +28,8 @@ public sealed class Row : INotifyPropertyChanged
     public string Glyph { get; init; } = "";
     public bool GlyphIsEmoji { get; init; }
     public string? Section { get; set; }
+    /// <summary>Drawn as a two-half answer card (calculator, conversions, dates, time zones) instead of a row.</summary>
+    public Answers.AnswerCard? Card { get; set; }
 
     private ImageSource? icon;
     public ImageSource? Icon
@@ -39,21 +43,108 @@ public sealed class Row : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Loads the icon the first time the row is realized on screen (ResultsList), so only
+    /// the visible rows ever ask the shell for an icon or decrypt a thumbnail.</summary>
+    public Action<Row>? LazyIcon { get; init; }
+    private bool iconRequested;
+    public void RequestIcon()
+    {
+        if (iconRequested || LazyIcon == null) return;
+        iconRequested = true;
+        LazyIcon(this);
+    }
+
+    private string? numberHint;
+    /// <summary>"1"…"9" while Ctrl is held: drawn as Ctrl + n keycaps in place of the accessory.</summary>
+    public string? NumberHint
+    {
+        get => numberHint;
+        set
+        {
+            if (numberHint == value) return;
+            numberHint = value;
+            PropertyChanged?.Invoke(this, NumberHintChanged);
+            PropertyChanged?.Invoke(this, HintVisibilityChanged);
+            PropertyChanged?.Invoke(this, AccessoryVisibilityChanged);
+        }
+    }
+
     public FontFamily GlyphFont => GlyphIsEmoji ? EmojiFont : SymbolFont;
     public double GlyphSize => GlyphIsEmoji ? 19 : 16;
     public Visibility SectionVisibility => Section is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility GlyphVisibility => icon is null ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility SubtitleVisibility => Subtitle.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>The subtitle shares the title's line, in grey, a little apart (Raycast 2).</summary>
+    public string SubtitleSpaced => Subtitle.Length == 0 ? "" : "   " + Subtitle;
+    public Visibility RowVisibility => Card is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CardVisibility => Card is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility HintVisibility => numberHint is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility AccessoryVisibility => numberHint is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LeftLabelVisibility => string.IsNullOrEmpty(Card?.LeftLabel) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility RightLabelVisibility => string.IsNullOrEmpty(Card?.RightLabel) ? Visibility.Collapsed : Visibility.Visible;
 
     private static readonly PropertyChangedEventArgs IconChanged = new(nameof(Icon));
     private static readonly PropertyChangedEventArgs GlyphVisibilityChanged = new(nameof(GlyphVisibility));
+    private static readonly PropertyChangedEventArgs NumberHintChanged = new(nameof(NumberHint));
+    private static readonly PropertyChangedEventArgs HintVisibilityChanged = new(nameof(HintVisibility));
+    private static readonly PropertyChangedEventArgs AccessoryVisibilityChanged = new(nameof(AccessoryVisibility));
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-public sealed record PaletteAction(string Title, string Shortcut, Action Run);
+/// <summary>The results list: a virtualized ListBox that tells each row when its container is realized
+/// (also when a recycled container is reused), which is when the row loads its icon.</summary>
+public sealed class ResultsList : ListBox
+{
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        (item as Row)?.RequestIcon();
+    }
+}
+
+/// <summary>One "Information" line under the clipboard preview: label left, value right.</summary>
+public sealed record InfoRow(string Label, string Value);
+
+/// <summary>An action for the selection. `Shortcut` is written the Windows way ("↵", "Ctrl+↵",
+/// "Shift+↵", "Ctrl+Shift+D") and works straight from the list as well as inside Ctrl+K.</summary>
+public sealed record PaletteAction(string Title, string Shortcut, Action Run)
+{
+    /// <summary>One keycap per key: "Ctrl+Shift+D" → Ctrl, Shift, D.</summary>
+    public IReadOnlyList<string> Keycaps => Shortcut.Length == 0 ? Array.Empty<string>() : Shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Whether this key chord is the action's shortcut. Shift/Ctrl/Alt must match exactly.</summary>
+    public bool Matches(Key key, ModifierKeys mods)
+    {
+        if (Shortcut.Length == 0) return false;
+        var want = ModifierKeys.None;
+        string? keyName = null;
+        foreach (var part in Shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries))
+        {
+            switch (part)
+            {
+                case "Ctrl": want |= ModifierKeys.Control; break;
+                case "Shift": want |= ModifierKeys.Shift; break;
+                case "Alt": want |= ModifierKeys.Alt; break;
+                case "Win": want |= ModifierKeys.Windows; break;
+                default: keyName = part; break;
+            }
+        }
+        if (keyName == null || mods != want) return false;
+        return keyName switch
+        {
+            "↵" => key is Key.Enter,
+            "Del" => key is Key.Delete,
+            "⌫" => key is Key.Back,
+            "Tab" => key is Key.Tab,
+            "," => key is Key.OemComma,
+            _ when keyName.Length == 1 && char.IsAsciiLetter(keyName[0]) => key == Key.A + (char.ToUpperInvariant(keyName[0]) - 'A'),
+            _ when keyName.Length == 1 && char.IsAsciiDigit(keyName[0]) => key == Key.D0 + (keyName[0] - '0') || key == Key.NumPad0 + (keyName[0] - '0'),
+            _ => false,
+        };
+    }
+}
 
 /// <summary>Shell icons (IShellItemImageFactory) for apps and files, loaded on one STA thread and cached.</summary>
-internal sealed class IconLoader
+internal sealed class IconLoader : IDisposable
 {
     private readonly Dictionary<string, ImageSource?> cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly BlockingCollection<string> queue = new();
@@ -75,10 +166,14 @@ internal sealed class IconLoader
     public void Request(string parsingName, Row row)
     {
         if (cache.TryGetValue(parsingName, out var hit)) { if (hit != null) row.Icon = hit; return; }
+        if (queue.IsAddingCompleted) return;
         if (!waiting.TryGetValue(parsingName, out var rows)) waiting[parsingName] = rows = new List<Row>();
         rows.Add(row);
         if (pending.Add(parsingName)) queue.Add(parsingName);
     }
+
+    /// <summary>Ends the loader thread (the palette makes a new loader when its size changes).</summary>
+    public void Dispose() => queue.CompleteAdding();
 
     private void Work()
     {

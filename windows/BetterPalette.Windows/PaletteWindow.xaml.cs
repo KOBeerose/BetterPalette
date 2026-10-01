@@ -4,6 +4,10 @@
 // only uncloaks an already-rendered window: no WPF first-show cost, no open animation. Hiding uses
 // PowerToys Command Palette's trick (cloak, SW_HIDE so Windows picks the next foreground window,
 // then SW_SHOWNA while still cloaked): .examples/powertoys/src/modules/cmdpal/Microsoft.CmdPal.UI/MainWindow.xaml.cs:1109-1141.
+//
+// Keys follow SCOPE's "primary" rule: where the Mac uses ⌘, this uses Ctrl (⌘K → Ctrl+K, ⌘1 → Ctrl+1).
+// The Mac's ⌃N / ⌃P move the selection; here Ctrl+N moves down and Ctrl+P moves up, except where
+// Ctrl+P is an action's own shortcut (Pin, in clipboard history), because ⌘P is Pin on the Mac.
 
 using System.Diagnostics;
 using System.Globalization;
@@ -14,8 +18,10 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using BetterPalette.Answers;
 using BetterPalette.Core;
 using BetterPalette.Native;
 
@@ -33,7 +39,7 @@ internal static class ModeInfo
     {
         Mode.Clipboard => "Search clipboard history…",
         Mode.Emoji => "Search emoji…",
-        _ => "Search apps, settings, !bangs, math, 100 usd, 5 km to mi…",
+        _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
     public static string Title(this Mode m) => m switch { Mode.Clipboard => "Clipboard History", Mode.Emoji => "Emoji", _ => "BetterPalette" };
@@ -49,11 +55,19 @@ public partial class PaletteWindow : Window
         GlyphEmoji = "\uE76E", GlyphReload = "\uE72C", GlyphQuit = "\uE711", GlyphText = "\uE8A5", GlyphImage = "\uE91B",
         GlyphFile = "\uE8B7", GlyphColor = "\uE790";
 
+    /// <summary>The clipboard type filter, in bar order (the Mac's clipFilters).</summary>
+    private static readonly (string Label, ClipKind? Kind)[] ClipFilters =
+        { ("All", null), ("Text", ClipKind.Text), ("Link", ClipKind.Link), ("Image", ClipKind.Image), ("File", ClipKind.File), ("Color", ClipKind.Color) };
+
     private IntPtr hwnd;
     private bool cloakWorks;
     private bool shown;
     private IntPtr previousForeground;
+    private string? previousAppName;
+    private bool previousAppResolved;
+    private DateTime hiddenAt = DateTime.MinValue;
     private bool suppressText;
+    private double scale = 1.15;
 
     public Mode Mode { get; private set; } = Mode.Root;
     private CoreIndex root;
@@ -72,6 +86,17 @@ public partial class PaletteWindow : Window
     private readonly Dictionary<string, int> loaded = new();
     private IconLoader? icons;
     private int reloadGeneration;
+    private ScrollViewer? resultsScroll;
+    private readonly List<Border> filterSegments = new();
+
+    // Ctrl number hints: shown after Ctrl has been held alone for a beat (no flicker on Ctrl+K, Ctrl+C).
+    private readonly DispatcherTimer hintTimer;
+    private readonly List<Row> hinted = new();
+    private bool hintsSuppressed;
+
+    // Ctrl+K: every action for the selection, and what the typed filter leaves.
+    private List<PaletteAction> panelAll = new();
+    private string actionFilter = "";
 
     private static string RecentsFile => Path.Combine(Settings.LocalDirectory, "recents.json");
     private static string RecentEmojiFile => Path.Combine(Settings.LocalDirectory, "recent-emoji.json");
@@ -92,16 +117,28 @@ public partial class PaletteWindow : Window
         root = new CoreIndex();
         recents = ReadJson<List<RecentItem>>(RecentsFile) ?? new();
         recentEmoji = ReadJson<List<string>>(RecentEmojiFile) ?? recentEmoji;
+        hintTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher) { Interval = TimeSpan.FromMilliseconds(150) };
+        hintTimer.Tick += (_, _) => { hintTimer.Stop(); ShowHints(); };
 
         SourceInitialized += OnSourceInitialized;
-        Deactivated += (_, _) => HidePalette();
+        Deactivated += (_, _) =>
+        {
+            HideHints();
+            if (Settings.Data.HideOnBlur) HidePalette();
+        };
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewKeyUp += OnPreviewKeyUp;
+        PreviewTextInput += OnPreviewTextInput;
         SearchBox.TextChanged += (_, _) => OnTextChanged();
         Results.PreviewMouseLeftButtonDown += OnResultsMouseDown;
+        Results.PreviewMouseRightButtonDown += OnResultsRightMouseDown;
+        Results.SizeChanged += (_, e) => UpdateFade(e.NewSize.Height);
         ActionList.PreviewMouseLeftButtonDown += OnActionsMouseDown;
         SearchRow.MouseLeftButtonDown += OnDragArea;
         Footer.MouseLeftButtonDown += OnDragArea;
         ClipboardHistory.Shared.Changed += () => { if (shown && Mode == Mode.Clipboard) Refresh(keepSelection: true); };
+        BuildFilterBar();
+        ApplyScale();
         Enter(Mode.Root);
     }
 
@@ -116,7 +153,14 @@ public partial class PaletteWindow : Window
         // Cloak before the first show, so creating the window never flashes it.
         cloakWorks = Dwm.Cloak(hwnd, true);
         ApplyBackdrop(Settings.Data.Translucency);
-        icons = new IconLoader(Dispatcher, (int)Math.Round(24 * Win32.GetDpiForWindow(hwnd) / 96.0));
+        icons = new IconLoader(Dispatcher, IconPixels());
+    }
+
+    /// <summary>Icon bitmaps at the size they're drawn: 22 DIPs × palette scale × the monitor's DPI.</summary>
+    private int IconPixels()
+    {
+        double dpi = hwnd != IntPtr.Zero ? Win32.GetDpiForWindow(hwnd) : 96;
+        return Math.Max(16, (int)Math.Round(22 * scale * dpi / 96.0));
     }
 
     public void ApplyBackdrop(bool translucent)
@@ -127,8 +171,44 @@ public partial class PaletteWindow : Window
         {
             target.BackgroundColor = on ? Colors.Transparent : Color.FromRgb(0x1C, 0x1C, 0x1E);
         }
-        // With acrylic behind, a translucent tint keeps text contrast; without it, solid dark.
-        Root.Background = new SolidColorBrush(on ? Color.FromArgb(0xB8, 0x1C, 0x1C, 0x1E) : Color.FromRgb(0x1C, 0x1C, 0x1E));
+        // With acrylic behind, a tint of about 86% (ROADMAP 1.11) keeps text legible on any background; without it, solid dark.
+        Root.Background = new SolidColorBrush(on ? Color.FromArgb(0xDB, 0x1C, 0x1C, 0x1E) : Color.FromRgb(0x1C, 0x1C, 0x1E));
+    }
+
+    /// <summary>paletteScale: 1.0 Compact (Raycast's metrics), 1.15 Comfortable, 1.3 Large. The XAML is laid
+    /// out at Compact; the window grows and Root gets a ScaleTransform, so text, rows, icons, the footer
+    /// and Ctrl+K all scale together. Icons are re-rendered at the new size.</summary>
+    public void ApplyScale()
+    {
+        double s = Settings.Data.PaletteScale;
+        if (!(s >= 0.8 && s <= 1.6)) s = 1.15; // also NaN
+        double w = Math.Round(760 * s), h = Math.Round(480 * s);
+        Width = w;
+        Height = h;
+        var t = new ScaleTransform(w / 760, h / 480);
+        t.Freeze();
+        Root.LayoutTransform = t;
+        bool changed = Math.Abs(s - scale) > 0.001;
+        scale = s;
+        if (hwnd != IntPtr.Zero && changed)
+        {
+            icons?.Dispose();
+            icons = new IconLoader(Dispatcher, IconPixels());
+            clipThumbs.Clear();
+            Refresh(keepSelection: true);
+        }
+    }
+
+    /// <summary>The list's last row fades out over the footer (Raycast 2).</summary>
+    private void UpdateFade(double height)
+    {
+        if (height <= 60) { Results.OpacityMask = null; return; }
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        brush.GradientStops.Add(new GradientStop(Colors.Black, 0));
+        brush.GradientStops.Add(new GradientStop(Colors.Black, 1 - 14 / height));
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        brush.Freeze();
+        Results.OpacityMask = brush;
     }
 
     /// <summary>Called once at startup: maps the window (cloaked) so WPF renders it before the first hotkey.</summary>
@@ -138,25 +218,40 @@ public partial class PaletteWindow : Window
         HideWindowCore();
     }
 
+    private bool IsFrontmost => hwnd != IntPtr.Zero && Win32.GetForegroundWindow() == hwnd;
+
     /// <summary>The main hotkey. Pressed again on an empty root search it opens Clipboard History,
     /// so Ctrl+Space Ctrl+Space reaches the clipboard. Pressed again after that, it closes.</summary>
     public void PrimaryHotkey()
     {
+        SuppressHints();
         if (!shown) { ShowPalette(Mode.Root); return; }
+        // Still open behind another window (hideOnBlur off): bring it back instead of closing it.
+        if (!IsFrontmost) { ShowPalette(Mode); return; }
         if (Mode == Mode.Root && Query.Length == 0 && Settings.Data.ClipboardHistory) { Enter(Mode.Clipboard); return; }
         HidePalette();
     }
 
     public void Toggle(Mode requested)
     {
-        if (shown && Mode == requested) HidePalette(); else ShowPalette(requested);
+        SuppressHints();
+        if (shown && Mode == requested && IsFrontmost) HidePalette(); else ShowPalette(requested);
     }
 
     public void ShowPalette(Mode requested = Mode.Root)
     {
-        if (!shown || Mode != requested) Enter(requested);
+        var s = Settings.Data;
+        // Reopening keeps what you typed (and the mode you were in), selected so typing replaces it.
+        bool keep = !shown && requested == Mode.Root && s.KeepQuery && (Mode != Mode.Root || Query.Length > 0)
+            && (s.KeepQueryFor <= 0 || (DateTime.UtcNow - hiddenAt).TotalSeconds < s.KeepQueryFor);
         var fg = Win32.GetForegroundWindow();
-        if (fg != hwnd && fg != IntPtr.Zero) previousForeground = fg;
+        if (fg != hwnd && fg != IntPtr.Zero && fg != previousForeground)
+        {
+            previousForeground = fg;
+            previousAppResolved = false; // "Paste to <app>" is named again, lazily
+        }
+        if (keep) Refresh();
+        else if (!shown || Mode != requested) Enter(requested);
         Position();
         if (cloakWorks) Dwm.Cloak(hwnd, false); else Show();
         Win32.ForceForeground(hwnd);
@@ -170,8 +265,10 @@ public partial class PaletteWindow : Window
     public void HidePalette()
     {
         CloseActions();
+        HideHints();
         if (!shown) return;
         shown = false;
+        hiddenAt = DateTime.UtcNow;
         HideWindowCore();
     }
 
@@ -214,7 +311,7 @@ public partial class PaletteWindow : Window
 
     private void OnDragArea(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject d && IsInside(d, SearchBox)) return;
+        if (e.OriginalSource is DependencyObject d && (IsInside(d, SearchBox) || IsInside(d, FooterHints))) return;
         try { DragMove(); } catch (InvalidOperationException) { return; }
         // Remember the spot, relative to that monitor's work area.
         Win32.GetWindowRect(hwnd, out var r);
@@ -338,6 +435,7 @@ public partial class PaletteWindow : Window
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        ClipFilterBar.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         Refresh();
     }
 
@@ -378,6 +476,7 @@ public partial class PaletteWindow : Window
     private void Refresh(bool keepSelection = false)
     {
         int keep = Results.SelectedIndex;
+        hinted.Clear(); // the old rows (and their hints) are gone
         switch (Mode)
         {
             case Mode.Root: RefreshRoot(); break;
@@ -413,7 +512,8 @@ public partial class PaletteWindow : Window
     private void RefreshRoot()
     {
         var s = Settings.Data;
-        if (Query.Trim().Length == 0)
+        var trimmed = Query.Trim();
+        if (trimmed.Length == 0)
         {
             hits = GlanceHits();
             rows = new List<Row>(hits.Count);
@@ -434,11 +534,11 @@ public partial class PaletteWindow : Window
             found.RemoveAll(f => preview.Any(p => p.Action == f.Action));
             found.InsertRange(0, preview);
         }
-        // Quicklinks: "<keyword> <text>" becomes a search on that site.
+        // Quicklinks: "<keyword> <text>" opens that link with the text as {argument}.
         var parts = Query.Split(' ', 2);
-        if (parts.Length == 2 && parts[1].Length > 0 && s.Quicklinks.FirstOrDefault(q => string.Equals(q.Keyword, parts[0], StringComparison.OrdinalIgnoreCase)) is { } link)
+        if (parts.Length == 2 && parts[1].Length > 0 && s.Quicklinks.FirstOrDefault(q => q.Keyword.Length > 0 && string.Equals(q.Keyword, parts[0], StringComparison.OrdinalIgnoreCase)) is { } link)
         {
-            found.Insert(0, new Hit(Kind.Quicklink, $"{link.Name}: {parts[1]}", "Quicklink", link.Url.Replace("{argument}", Uri.EscapeDataString(parts[1]))));
+            found.Insert(0, new Hit(Kind.Quicklink, $"{link.Name}: {parts[1]}", "Quicklink", $"quicklink:{link.Id}\u001f{parts[1]}"));
         }
         // A command and a settings page with the same name: the command is what you meant.
         for (int i = 0; i < found.Count; i++)
@@ -447,16 +547,33 @@ public partial class PaletteWindow : Window
             int j = found.FindIndex(h => h.Kind == Kind.Setting && h.Title == found[i].Title);
             if (j >= 0 && j < i) (found[i], found[j]) = (found[j], found[i]);
         }
-        hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(Query.Trim()) } : h).ToList();
+        // Answers made here rather than in the core: time zones, date maths and discounts, then colours (first).
+        if ((WorldClock.Hit(Query) ?? WorldClock.Conversion(Query) ?? DateMath.Hit(Query)) is { } answer) found.Insert(0, answer);
+        found.InsertRange(0, ColorFormats.Hits(Query));
+        hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
         rows = new List<Row>(hits.Count);
+        bool fallbackShown = false;
         for (int i = 0; i < hits.Count; i++)
         {
-            string? section = null;
-            if (preview.Count > 0 && i == 0) section = preview[0].Detail;
-            if (preview.Count > 0 && i == preview.Count) section = "Results";
-            rows.Add(RowFor(hits[i], section));
+            var hit = hits[i];
+            var row = RowFor(hit, null);
+            // The top calculator, conversion, date or time-zone answer is a card (input → answer), Raycast style.
+            if (i == 0 && preview.Count == 0 && AnswerCards.For(hit, Query) is { } card) row.Card = card;
+            if (i == 0 && preview.Count > 0) row.Section = preview[0].Detail;
+            if (i == preview.Count && preview.Count > 0) row.Section = "Results";
+            if (i == 0 && preview.Count == 0 && row.Card == null && !IsFallback(hit)) row.Section = "Results";
+            if (i == 1 && preview.Count == 0 && rows[0].Card != null && !IsFallback(hit)) row.Section = "Results";
+            if (IsFallback(hit) && !fallbackShown)
+            {
+                fallbackShown = true;
+                row.Section = $"Use “{trimmed}” with…";
+            }
+            rows.Add(row);
         }
     }
+
+    /// <summary>Searching the web is the fallback, shown last under "Use “q” with…".</summary>
+    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web;
 
     /// <summary>Typing a keyword alone ("cb", "clip", "e") previews that feature: an entry row saying how
     /// to jump in, plus its first few options, so the sub-options are one ↓ away.</summary>
@@ -464,7 +581,7 @@ public partial class PaletteWindow : Window
     {
         var word = text.Trim().ToLowerInvariant();
         var s = Settings.Data;
-        if (s.Quicklinks.FirstOrDefault(q => string.Equals(q.Keyword, word, StringComparison.OrdinalIgnoreCase)) is { } link)
+        if (s.Quicklinks.FirstOrDefault(q => q.Keyword.Length > 0 && string.Equals(q.Keyword, word, StringComparison.OrdinalIgnoreCase)) is { } link)
         {
             return new() { new Hit(Kind.Quicklink, link.Name, "type a space, then your search", "hint:quicklink") { Detail = "Quicklink" } };
         }
@@ -502,6 +619,21 @@ public partial class PaletteWindow : Window
         return output;
     }
 
+    private static Quicklink? QuicklinkFor(string action)
+    {
+        if (!action.StartsWith("quicklink:", StringComparison.Ordinal)) return null;
+        var id = action.AsSpan(10);
+        int sep = id.IndexOf('\u001f');
+        if (sep >= 0) id = id[..sep];
+        return Guid.TryParse(id, out var guid) ? Settings.Data.Quicklinks.FirstOrDefault(q => q.Id == guid) : null;
+    }
+
+    private static string QuicklinkArgument(string action)
+    {
+        int sep = action.IndexOf('\u001f');
+        return sep >= 0 ? action[(sep + 1)..] : "";
+    }
+
     private Row RowFor(Hit hit, string? section)
     {
         if (hit.Kind == Kind.Clipboard && long.TryParse(hit.Action.AsSpan(5), out var id) && inlineClips.TryGetValue(id, out var c))
@@ -526,6 +658,14 @@ public partial class PaletteWindow : Window
             Kind.System => "System",
             _ => "",
         };
+        Action<Row>? lazy = null;
+        if (hit.Kind == Kind.App) lazy = r => icons?.Request(hit.Action, r);
+        if (QuicklinkFor(hit.Action) is { } link)
+        {
+            // A folder or file shows its own icon; a link with "Open with" shows that program's.
+            if (link.IsFile) { var path = link.Target(); lazy = r => icons?.Request(path, r); }
+            else if (!string.IsNullOrWhiteSpace(link.OpenWith)) { var exe = link.OpenWith; lazy = r => icons?.Request(exe, r); }
+        }
         var row = new Row
         {
             Title = hit.Title,
@@ -533,8 +673,9 @@ public partial class PaletteWindow : Window
             Accessory = accessory,
             Glyph = GlyphFor(hit),
             Section = section,
+            LazyIcon = lazy,
         };
-        if (hit.Kind == Kind.App) icons?.Request(hit.Action, row);
+        if (hit.Detail is { } d && d.StartsWith("swatch:", StringComparison.Ordinal) && ColorFormats.Parse(d[7..]) is { } rgb) row.Icon = Swatch(ToColor(rgb), 22);
         return row;
     }
 
@@ -563,9 +704,58 @@ public partial class PaletteWindow : Window
 
     // ---- Clipboard mode --------------------------------------------------------------------
 
+    private void BuildFilterBar()
+    {
+        for (int i = 0; i < ClipFilters.Length; i++)
+        {
+            int index = i;
+            var segment = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 0, 8, 0),
+                Background = Brushes.Transparent,
+                Child = new TextBlock { Text = ClipFilters[i].Label, FontSize = 11.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
+                Cursor = Cursors.Hand,
+            };
+            segment.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true; // keep focus in the field, and don't start a window drag
+                clipFilter = ClipFilters[index].Kind;
+                Refresh();
+            };
+            filterSegments.Add(segment);
+            ClipFilterSegments.Children.Add(segment);
+        }
+        UpdateFilterBar();
+    }
+
+    private static readonly Brush SegmentSelected = Frozen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush SegmentText = Frozen(new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)));
+    private static readonly Brush SegmentDim = Frozen(new SolidColorBrush(Color.FromRgb(0x8E, 0x8E, 0x93)));
+
+    private static Brush Frozen(Brush b) { b.Freeze(); return b; }
+
+    private void UpdateFilterBar()
+    {
+        int selected = Array.FindIndex(ClipFilters, f => f.Kind == clipFilter);
+        for (int i = 0; i < filterSegments.Count; i++)
+        {
+            filterSegments[i].Background = i == selected ? SegmentSelected : Brushes.Transparent;
+            ((TextBlock)filterSegments[i].Child).Foreground = i == selected ? SegmentText : SegmentDim;
+        }
+    }
+
+    private void CycleClipFilter(int step)
+    {
+        int i = Math.Max(0, Array.FindIndex(ClipFilters, f => f.Kind == clipFilter));
+        clipFilter = ClipFilters[(i + step + ClipFilters.Length) % ClipFilters.Length].Kind;
+        Refresh();
+    }
+
     private void RefreshClipboard()
     {
         clips = ClipboardHistory.Shared.Items(Query, clipFilter);
+        UpdateFilterBar();
         rows = new List<Row>(clips.Count);
         string? last = null;
         var today = DateTime.Now.Date;
@@ -573,7 +763,7 @@ public partial class PaletteWindow : Window
         {
             var local = c.Created.ToLocalTime().Date;
             var section = c.Pinned ? "Pinned" : local == today ? "Today" : local == today.AddDays(-1) ? "Yesterday" : "Earlier";
-            rows.Add(ClipRow(c, section != last ? section : null, rows.Count < 40));
+            rows.Add(ClipRow(c, section != last ? section : null));
             last = section;
         }
         hits = new();
@@ -586,37 +776,47 @@ public partial class PaletteWindow : Window
         }
     }
 
-    private Row ClipRow(ClipItem c, string? section, bool thumbnail = true)
+    private Row ClipRow(ClipItem c, string? section)
     {
+        Action<Row>? lazy = c.Kind switch
+        {
+            ClipKind.Image => r => RequestThumb(c, r),
+            ClipKind.File => r => icons?.Request(c.Text.Split('\n')[0], r),
+            _ => null,
+        };
         var row = new Row
         {
             Title = ClipTitle(c),
             Accessory = Relative(c.Created),
             Glyph = c.Kind switch { ClipKind.Link => GlyphLink, ClipKind.Image => GlyphImage, ClipKind.File => GlyphFile, ClipKind.Color => GlyphColor, _ => GlyphText },
             Section = section,
+            LazyIcon = lazy,
         };
-        if (c.Kind == ClipKind.Color && ParseColor(c.Text) is { } color) row.Icon = Swatch(color, 24);
-        else if (c.Kind == ClipKind.Image && thumbnail) RequestThumb(c, row);
-        else if (c.Kind == ClipKind.File) icons?.Request(c.Text.Split('\n')[0], row);
+        if (c.Kind == ClipKind.Color && ColorFormats.Parse(c.Text) is { } color) row.Icon = Swatch(ToColor(color), 22);
         return row;
     }
 
+    /// <summary>Decrypts and decodes a small thumbnail off the UI thread; only rows on screen ask.</summary>
     private void RequestThumb(ClipItem c, Row row)
     {
         if (clipThumbs.TryGetValue(c.Id, out var cached)) { row.Icon = cached; return; }
-        int px = 48;
+        int px = Math.Max(32, IconPixels() * 2);
         Task.Run(() =>
         {
             var png = ClipboardHistory.Shared.Image(c.Id);
             if (png == null) return null;
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.StreamSource = new MemoryStream(png);
-            bmp.DecodePixelWidth = px;
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.EndInit();
-            bmp.Freeze();
-            return (ImageSource)bmp;
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.StreamSource = new MemoryStream(png);
+                bmp.DecodePixelWidth = px;
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                bmp.Freeze();
+                return (ImageSource)bmp;
+            }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException) { return null; }
         }).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully && t.Result is { } img) { clipThumbs[c.Id] = img; row.Icon = img; }
@@ -641,17 +841,17 @@ public partial class PaletteWindow : Window
         return utc.ToLocalTime().ToString("MMM d", CultureInfo.CurrentCulture);
     }
 
-    private static Color? ParseColor(string text)
+    private static Color ToColor(ColorFormats.Rgb c)
     {
-        var t = text.Trim().TrimStart('#');
-        if (t.Length == 3) t = string.Concat(t.Select(ch => $"{ch}{ch}"));
-        if (t.Length != 6 || !int.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
-        return Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        static byte B(double v) => (byte)Math.Clamp(Math.Round(v * 255, MidpointRounding.AwayFromZero), 0, 255);
+        return Color.FromArgb(B(c.A), B(c.R), B(c.G), B(c.B));
     }
 
     private static ImageSource Swatch(Color color, double size)
     {
-        var drawing = new GeometryDrawing(new SolidColorBrush(color), null, new RectangleGeometry(new Rect(size * 0.12, size * 0.12, size * 0.76, size * 0.76), size * 0.2, size * 0.2));
+        var rect = new Rect(size * 0.07, size * 0.07, size * 0.86, size * 0.86);
+        var drawing = new GeometryDrawing(new SolidColorBrush(color), new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), Math.Max(1, size / 22)),
+            new RectangleGeometry(rect, size * 0.23, size * 0.23));
         var image = new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, size, size))), drawing } });
         image.Freeze();
         return image;
@@ -695,35 +895,32 @@ public partial class PaletteWindow : Window
     private void ShowClipDetail(ClipItem? c)
     {
         DetailImage.Source = null;
-        DetailMeta.Inlines.Clear();
         if (c == null)
         {
             DetailText.Text = clips.Count == 0
                 ? "Copy anything and it shows up here.\n\n↵ paste · Ctrl+↵ copy · Shift+↵ paste as plain text\nCtrl+P pin · Ctrl+D delete · Tab filter by type\n\nPassword-manager and excluded copies are never recorded."
                 : "";
             DetailText.Visibility = Visibility.Visible;
-            DetailSeparator.Visibility = Visibility.Collapsed;
+            PreviewFrame.Visibility = clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            InfoRows.ItemsSource = null;
+            InfoPanel.Visibility = Visibility.Collapsed;
             return;
         }
-        var meta = new List<(string, string)> { ("Application", c.AppName.Length == 0 ? "Unknown" : c.AppName), ("Type", c.Kind.ToString()) };
+        PreviewFrame.Visibility = Visibility.Visible;
+        var meta = new List<InfoRow> { new("Application", c.AppName.Length == 0 ? "Unknown" : c.AppName), new("Type", c.Kind.ToString()) };
         switch (c.Kind)
         {
-            case ClipKind.Image: meta.Add(("Dimensions", $"{c.Width} × {c.Height}")); break;
-            case ClipKind.File: meta.Add(("Files", c.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ToString(CultureInfo.CurrentCulture))); break;
+            case ClipKind.Image: meta.Add(new("Dimensions", $"{c.Width} × {c.Height}")); break;
+            case ClipKind.File: meta.Add(new("Files", c.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ToString(CultureInfo.CurrentCulture))); break;
             default:
                 int words = c.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-                meta.Add(("Characters", $"{c.Text.Length:N0} · {words:N0} words"));
+                meta.Add(new("Characters", $"{c.Text.Length:N0} · {words:N0} words"));
                 break;
         }
-        meta.Add(("Copied", c.Created.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
-        if (c.Pinned) meta.Add(("Pinned", "Yes"));
-        for (int i = 0; i < meta.Count; i++)
-        {
-            DetailMeta.Inlines.Add(new Run(meta[i].Item1 + "  ") { Foreground = (Brush)FindResource("Secondary"), FontWeight = FontWeights.Medium });
-            DetailMeta.Inlines.Add(new Run(meta[i].Item2));
-            if (i < meta.Count - 1) DetailMeta.Inlines.Add(new LineBreak());
-        }
-        DetailSeparator.Visibility = Visibility.Visible;
+        meta.Add(new("Copied", c.Created.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
+        if (c.Pinned) meta.Add(new("Pinned", "Yes"));
+        InfoRows.ItemsSource = meta.Take(7).ToList();
+        InfoPanel.Visibility = Visibility.Visible;
         if (c.Kind == ClipKind.Image)
         {
             DetailText.Visibility = Visibility.Collapsed;
@@ -735,19 +932,19 @@ public partial class PaletteWindow : Window
                     var bmp = new BitmapImage();
                     bmp.BeginInit();
                     bmp.StreamSource = new MemoryStream(png);
-                    bmp.DecodePixelWidth = Math.Min(c.Width, 900);
+                    bmp.DecodePixelWidth = Math.Clamp(c.Width, 1, 900);
                     bmp.CacheOption = BitmapCacheOption.OnLoad;
                     bmp.EndInit();
                     bmp.Freeze();
                     DetailImage.Source = bmp;
                 }
-                catch (Exception e) when (e is NotSupportedException or FileFormatException) { }
+                catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException) { }
             }
         }
-        else if (c.Kind == ClipKind.Color && ParseColor(c.Text) is { } color)
+        else if (c.Kind == ClipKind.Color && ColorFormats.Parse(c.Text) is { } color)
         {
             DetailText.Visibility = Visibility.Collapsed;
-            DetailImage.Source = Swatch(color, 200);
+            DetailImage.Source = Swatch(ToColor(color), 200);
         }
         else
         {
@@ -760,34 +957,75 @@ public partial class PaletteWindow : Window
     private void UpdateFooter()
     {
         var primary = Actions().FirstOrDefault()?.Title ?? "";
-        FooterLeft.Text = Mode switch
+        FooterPrimary.Visibility = primary.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FooterPrimaryText.Text = Truncate(primary, 40);
+        string left;
+        bool pill = Mode != Mode.Root;
+        switch (Mode)
         {
-            Mode.Clipboard => $"Clipboard · {clipFilter?.ToString() ?? "All"}  (Tab to filter)",
-            Mode.Emoji => "Emoji",
-            _ => Query.Length == 0
-                ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null))} + space: jump in"
-                : "BetterPalette",
-        };
-        FooterRight.Text = primary.Length == 0 ? "Ctrl+K Actions" : $"↵ {Truncate(primary, 40)}    Ctrl+K Actions";
+            case Mode.Clipboard:
+                var label = Array.Find(ClipFilters, f => f.Kind == clipFilter).Label ?? "All";
+                left = $"{clips.Count} item{(clips.Count == 1 ? "" : "s")}" + (clipFilter == null ? "" : $" · {label}");
+                break;
+            case Mode.Emoji:
+                left = "Emoji";
+                break;
+            default:
+                var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
+                left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
+                break;
+        }
+        FooterLeftPill.Visibility = pill && left.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FooterLeftText.Visibility = !pill && left.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FooterLeftPillText.Text = left;
+        FooterLeftText.Text = left;
     }
 
     // ---- Actions -----------------------------------------------------------------------------
 
-    /// <summary>Actions for the selection. Index 0 runs on ↵, 1 on Ctrl+↵, 2 on Shift+↵.</summary>
+    /// <summary>The app the palette was opened over, for "Paste to Notepad". Looked up once per
+    /// opening, and only when a clipboard item asks.</summary>
+    private string? PreviousAppName()
+    {
+        if (!previousAppResolved)
+        {
+            previousAppResolved = true;
+            try { previousAppName = Processes.WindowAppName(previousForeground); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { previousAppName = null; }
+        }
+        return previousAppName;
+    }
+
+    /// <summary>Actions for the selection. Index 0 runs on ↵, 1 on Ctrl+↵, 2 on Shift+↵; every action's
+    /// shortcut also works straight from the list.</summary>
     private List<PaletteAction> Actions()
     {
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
             if (SelectedClip is not { } c) return new();
-            return new()
+            var target = PreviousAppName();
+            var list = new List<PaletteAction>
             {
-                new("Paste", "↵", () => PasteClip(c, plain: false)),
+                new(target != null ? $"Paste to {target}" : "Paste", "↵", () => PasteClip(c, plain: false)),
                 new("Copy to Clipboard", "Ctrl+↵", () => { ClipboardHistory.Shared.Copy(c); HidePalette(); Hud.Show("Copied to clipboard"); }),
                 new("Paste as Plain Text", "Shift+↵", () => PasteClip(c, plain: true)),
-                new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ClipboardHistory.Shared.SetPinned(c.Id, !c.Pinned); Refresh(keepSelection: true); }),
-                new("Delete", "Ctrl+D", () => { ClipboardHistory.Shared.Delete(c.Id); clipThumbs.Remove(c.Id); Refresh(keepSelection: true); }),
-                new("Delete All Unpinned", "Ctrl+Shift+D", () => { ClipboardHistory.Shared.ClearUnpinned(); Refresh(); }),
             };
+            var text = c.Text.Trim();
+            if (c.Kind == ClipKind.Link && Uri.TryCreate(text, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
+            {
+                list.Add(new("Open Link", "Ctrl+O", () => { HidePalette(); ShellOpen(url.AbsoluteUri); }));
+            }
+            if (c.Kind == ClipKind.File)
+            {
+                var files = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                list.Add(new("Open", "Ctrl+O", () => { HidePalette(); foreach (var f in files) ShellOpen(f); }));
+                if (files.Length > 0) list.Add(new("Show in Explorer", "Ctrl+Shift+O", () => { HidePalette(); ShowInExplorer(files[0]); }));
+            }
+            list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ClipboardHistory.Shared.SetPinned(c.Id, !c.Pinned); Refresh(keepSelection: true); }));
+            if (Mode == Mode.Clipboard) list.Add(new("Filter by Type", "Ctrl+T", () => CycleClipFilter(1)));
+            list.Add(new("Delete", "Ctrl+D", () => { ClipboardHistory.Shared.Delete(c.Id); clipThumbs.Remove(c.Id); Refresh(keepSelection: true); }));
+            list.Add(new("Delete All Unpinned", "Ctrl+Shift+D", () => { ClipboardHistory.Shared.ClearUnpinned(); Refresh(); }));
+            return list;
         }
         if (SelectedHit is not { } hit) return new();
         switch (hit.Kind)
@@ -799,6 +1037,7 @@ public partial class PaletteWindow : Window
                     {
                         new("Open", "↵", () => Open(hit)),
                         new("Copy App ID", "Ctrl+↵", () => Copy(hit.Action[Providers.AppsFolderPrefix.Length..])),
+                        new("Copy Name", "Ctrl+Shift+C", () => Copy(hit.Title)),
                     };
                 }
                 return new()
@@ -806,7 +1045,8 @@ public partial class PaletteWindow : Window
                     new("Open", "↵", () => Open(hit)),
                     new("Show in Explorer", "Ctrl+↵", () => { HidePalette(); ShowInExplorer(hit.Action); }),
                     new("Copy Path", "Shift+↵", () => Copy(hit.Action)),
-                    new("Run as Administrator", "", () => Open(hit, admin: true)),
+                    new("Copy Name", "Ctrl+Shift+C", () => Copy(hit.Title)),
+                    new("Run as Administrator", "Ctrl+Shift+↵", () => Open(hit, admin: true)),
                 };
             case Kind.Calc or Kind.Convert or Kind.Glance:
                 var value = hit.Action.StartsWith("copy:", StringComparison.Ordinal) ? hit.Action[5..] : hit.Title;
@@ -819,6 +1059,16 @@ public partial class PaletteWindow : Window
                 };
             case Kind.Setting:
                 return new() { new("Open", "↵", () => Open(hit)), new("Copy Command", "Ctrl+↵", () => Copy(hit.Action["setting:".Length..])) };
+            case Kind.Quicklink when QuicklinkFor(hit.Action) is { } link:
+                var arg = QuicklinkArgument(hit.Action);
+                var where = link.Target(arg);
+                var quicklink = new List<PaletteAction>
+                {
+                    new(link.IsFile ? "Open" : where.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "Open in Browser" : "Open", "↵", () => Open(hit)),
+                    new(link.IsFile ? "Copy Path" : "Copy Link", "Ctrl+↵", () => Copy(where)),
+                };
+                if (link.IsFile) quicklink.Add(new("Show in Explorer", "Shift+↵", () => { HidePalette(); ShowInExplorer(where); }));
+                return quicklink;
             case Kind.Url or Kind.Web or Kind.Bang or Kind.Quicklink:
                 if (!hit.Action.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return new() { new("Open", "↵", () => Open(hit)) };
                 return new() { new("Open in Browser", "↵", () => Open(hit)), new("Copy URL", "Ctrl+↵", () => Copy(hit.Action)) };
@@ -833,7 +1083,17 @@ public partial class PaletteWindow : Window
         if (index >= 0 && index < list.Count) list[index].Run();
     }
 
-    private void RunNamed(params string[] titles) => Actions().FirstOrDefault(a => titles.Contains(a.Title))?.Run();
+    /// <summary>↵ runs the first action; a modified ↵ runs the action with that shortcut, or by position
+    /// (Ctrl+↵ second, Shift+↵ third) when none claims it.</summary>
+    private void RunEnter(ModifierKeys mods)
+    {
+        var list = Actions();
+        if (list.Count == 0) return;
+        if (mods == ModifierKeys.None) { list[0].Run(); return; }
+        if (list.FirstOrDefault(a => a.Matches(Key.Enter, mods)) is { } match) { match.Run(); return; }
+        int i = mods == ModifierKeys.Control ? 1 : mods == ModifierKeys.Shift ? 2 : -1;
+        if (i >= 0 && i < list.Count) list[i].Run();
+    }
 
     private void Open(Hit hit, bool admin = false)
     {
@@ -843,8 +1103,21 @@ public partial class PaletteWindow : Window
         if (action == "hint:quicklink") { SetQuery(Query.Trim() + " "); Refresh(); return; }
         if (action.StartsWith("quicklink:", StringComparison.Ordinal))
         {
-            var link = Settings.Data.Quicklinks.FirstOrDefault(q => "quicklink:" + q.Id == action);
-            if (link != null) { SetQuery(link.Keyword + " "); Refresh(); }
+            if (QuicklinkFor(action) is not { } link) return;
+            bool typed = action.Contains('\u001f');
+            if (link.TakesArgument && !typed && link.Keyword.Length > 0)
+            {
+                SetQuery(link.Keyword + " "); // ask for the argument right in the field
+                Refresh();
+                return;
+            }
+            RecordChoice("quicklink:" + link.Id);
+            HidePalette();
+            try { link.Open(QuicklinkArgument(action)); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Hud.Show($"Couldn't open {link.Name}: {e.Message}");
+            }
             return;
         }
         if (ModeInfo.ForCommand(action) is { } target) { Enter(target); return; }
@@ -907,6 +1180,12 @@ public partial class PaletteWindow : Window
         }
     }
 
+    private static void ShellOpen(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Hud.Show(e.Message); }
+    }
+
     private static void ShowInExplorer(string path)
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose(); }
@@ -959,20 +1238,52 @@ public partial class PaletteWindow : Window
         if (hit != null) Open(hit);
     }
 
-    // ---- Action panel ------------------------------------------------------------------------
+    // ---- Action panel (Ctrl+K) ---------------------------------------------------------------
 
     private bool ActionsOpen => ActionPanel.Visibility == Visibility.Visible;
 
     private void OpenActions()
     {
+        HideHints();
         var list = Actions();
         if (list.Count == 0) return;
-        ActionList.ItemsSource = list;
-        ActionList.SelectedIndex = 0;
+        panelAll = list;
+        actionFilter = "";
+        ActionTitle.Text = SelectedClip is { } c ? ClipTitle(c) : SelectedHit?.Title ?? Mode.Title();
+        ApplyActionFilter();
+        // Long lists scroll inside the panel; it never covers the search field.
+        ActionPanel.MaxHeight = Math.Max(120, ContentArea.ActualHeight - 8);
         ActionPanel.Visibility = Visibility.Visible;
+        // Raycast crossfades the panel in over a couple of frames; the list behind stays as it is.
+        ActionPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(70)));
     }
 
-    private void CloseActions() => ActionPanel.Visibility = Visibility.Collapsed;
+    private void CloseActions()
+    {
+        if (ActionPanel.Visibility != Visibility.Visible) return;
+        ActionPanel.BeginAnimation(OpacityProperty, null);
+        ActionPanel.Visibility = Visibility.Collapsed;
+        ActionList.ItemsSource = null;
+    }
+
+    /// <summary>Type-to-filter, as in Raycast: every typed word must appear in the action's title.</summary>
+    private void ApplyActionFilter()
+    {
+        var words = actionFilter.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var shown = words.Length == 0 ? panelAll : panelAll.Where(a => words.All(w => a.Title.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        ActionList.ItemsSource = shown;
+        ActionList.SelectedIndex = shown.Count > 0 ? 0 : -1;
+        ActionFilterText.Inlines.Clear();
+        if (actionFilter.Length == 0)
+        {
+            ActionFilterText.Inlines.Add(new Run("Search for actions…") { Foreground = (Brush)FindResource("Tertiary") });
+        }
+        else
+        {
+            ActionFilterText.Inlines.Add(new Run(actionFilter));
+            if (shown.Count == 0) ActionFilterText.Inlines.Add(new Run("   no matching actions") { Foreground = (Brush)FindResource("Tertiary"), FontSize = 12 });
+        }
+    }
 
     private void RunActionFromPanel(int i)
     {
@@ -981,18 +1292,85 @@ public partial class PaletteWindow : Window
         if (list != null && i >= 0 && i < list.Count) list[i].Run();
     }
 
+    private void MovePanel(int delta)
+    {
+        if (ActionList.Items.Count == 0) return;
+        ActionList.SelectedIndex = Math.Clamp(ActionList.SelectedIndex + delta, 0, ActionList.Items.Count - 1);
+        ActionList.ScrollIntoView(ActionList.SelectedItem);
+    }
+
+    // ---- Ctrl number hints -------------------------------------------------------------------
+
+    private ScrollViewer? ResultsScroll => resultsScroll ??= FindChild<ScrollViewer>(Results);
+
+    /// <summary>The first row on screen: with item scrolling, the scroll offset counts rows.</summary>
+    private int FirstVisibleRow() => Math.Max(0, (int)Math.Floor(ResultsScroll?.VerticalOffset ?? 0));
+
+    private void ShowHints()
+    {
+        if (!shown || ActionsOpen || hintsSuppressed || !Keyboard.IsKeyDown(Key.LeftCtrl) && !Keyboard.IsKeyDown(Key.RightCtrl)) return;
+        int top = FirstVisibleRow();
+        for (int i = 0; i < 9 && top + i < rows.Count; i++)
+        {
+            rows[top + i].NumberHint = (i + 1).ToString(CultureInfo.InvariantCulture);
+            hinted.Add(rows[top + i]);
+        }
+    }
+
+    private void HideHints()
+    {
+        hintTimer.Stop();
+        foreach (var r in hinted) r.NumberHint = null;
+        hinted.Clear();
+    }
+
+    /// <summary>The hotkey itself may involve Ctrl (Ctrl+Space): no hints until Ctrl is let go.</summary>
+    private void SuppressHints()
+    {
+        HideHints();
+        hintsSuppressed = Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
+    }
+
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found) return found;
+            if (FindChild<T>(child) is { } deeper) return deeper;
+        }
+        return null;
+    }
+
     // ---- Mouse -------------------------------------------------------------------------------
+
+    private int RowIndexAt(MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(Results, (DependencyObject)e.OriginalSource) is not ListBoxItem item) return -1;
+        return Results.ItemContainerGenerator.IndexFromContainer(item);
+    }
 
     private void OnResultsMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(Results, (DependencyObject)e.OriginalSource) is not ListBoxItem item) return;
-        int index = Results.ItemContainerGenerator.IndexFromContainer(item);
+        int index = RowIndexAt(e);
         if (index < 0) return;
         e.Handled = true; // keep keyboard focus in the search field
         CloseActions();
         Results.SelectedIndex = index;
         SelectionChanged();
         if (e.ClickCount >= 2) RunAction(0);
+    }
+
+    /// <summary>Right-click a row: select it and open its actions (Ctrl+K), as in Raycast and Wox.</summary>
+    private void OnResultsRightMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        int index = RowIndexAt(e);
+        if (index < 0) return;
+        e.Handled = true;
+        CloseActions();
+        Results.SelectedIndex = index;
+        SelectionChanged();
+        OpenActions();
     }
 
     private void OnActionsMouseDown(object sender, MouseButtonEventArgs e)
@@ -1008,39 +1386,64 @@ public partial class PaletteWindow : Window
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt | ModifierKeys.Windows);
-        e.Handled = HandleKey(key, mods);
+        e.Handled = HandleKey(key, mods, e.IsRepeat);
     }
 
-    private bool HandleKey(Key key, ModifierKeys mods)
+    private void OnPreviewKeyUp(object sender, KeyEventArgs e)
     {
-        if (ActionsOpen)
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.LeftCtrl or Key.RightCtrl)
         {
-            switch (key)
-            {
-                case Key.Down: ActionList.SelectedIndex = Math.Min(ActionList.SelectedIndex + 1, ActionList.Items.Count - 1); break;
-                case Key.Up: ActionList.SelectedIndex = Math.Max(ActionList.SelectedIndex - 1, 0); break;
-                case Key.Enter: RunActionFromPanel(ActionList.SelectedIndex); break;
-                case Key.Escape: CloseActions(); break;
-                case Key.K when mods == ModifierKeys.Control: CloseActions(); break;
-                case Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt: return false;
-            }
-            if (ActionList.SelectedItem != null) ActionList.ScrollIntoView(ActionList.SelectedItem);
-            return true;
+            HideHints();
+            if (!Keyboard.IsKeyDown(Key.LeftCtrl) && !Keyboard.IsKeyDown(Key.RightCtrl)) hintsSuppressed = false;
         }
+    }
+
+    /// <summary>While Ctrl+K is open, typing filters the actions instead of the search.</summary>
+    private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (!ActionsOpen) return;
+        e.Handled = true;
+        if (e.Text.Length == 0 || e.Text.Any(char.IsControl)) return;
+        actionFilter += e.Text;
+        ApplyActionFilter();
+    }
+
+    /// <summary>Text-editing chords stay with the search field even if an action claims the key.</summary>
+    private static bool IsEditingChord(Key key, ModifierKeys mods) =>
+        key is Key.Left or Key.Right or Key.Home or Key.End or Key.Back or Key.Delete or Key.Insert
+        || (mods == ModifierKeys.Control && key is Key.A or Key.C or Key.V or Key.X or Key.Z or Key.Y)
+        || (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.Z);
+
+    private bool HandleKey(Key key, ModifierKeys mods, bool repeat)
+    {
+        if (key is Key.LeftCtrl or Key.RightCtrl)
+        {
+            // Ctrl alone, held for a beat: number hints on the visible rows.
+            // (Keyboard.Modifiers may or may not include the Ctrl being pressed yet: accept both.)
+            if ((mods & ~ModifierKeys.Control) == ModifierKeys.None && !repeat && !hintsSuppressed && !ActionsOpen) { hintTimer.Stop(); hintTimer.Start(); }
+            return false;
+        }
+        if (key is Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return false;
+        HideHints();
+
+        if (ActionsOpen) return HandlePanelKey(key, mods);
 
         switch (key)
         {
             case Key.Escape:
-                if (Query.Length > 0) { SetQuery(""); Refresh(); }
-                else if (Mode != Mode.Root) Enter(Mode.Root);
+                // Esc clears the text and leaves the mode in one press, then closes; or closes at once (Settings).
+                if (Settings.Data.EscapeCloses) HidePalette();
+                else if (Mode != Mode.Root || Query.Length > 0) Enter(Mode.Root);
                 else HidePalette();
                 return true;
             case Key.Down when mods == ModifierKeys.None: Move(1); return true;
             case Key.Up when mods == ModifierKeys.None: Move(-1); return true;
             case Key.PageDown when mods == ModifierKeys.None: Move(8); return true;
             case Key.PageUp when mods == ModifierKeys.None: Move(-8); return true;
+            case Key.N when mods == ModifierKeys.Control: Move(1); return true;
             case Key.Enter:
-                RunAction(mods == ModifierKeys.Control ? 1 : mods == ModifierKeys.Shift ? 2 : 0);
+                RunEnter(mods);
                 return true;
             case Key.Tab when Mode == Mode.Root && mods == ModifierKeys.None:
                 if (ModeForKeyword(Query.Trim().ToLowerInvariant()) is { } jump) { Enter(jump); return true; }
@@ -1051,10 +1454,7 @@ public partial class PaletteWindow : Window
                 }
                 return true;
             case Key.Tab when Mode == Mode.Clipboard:
-                var order = new ClipKind?[] { null, ClipKind.Text, ClipKind.Link, ClipKind.Image, ClipKind.File, ClipKind.Color };
-                int i = Array.IndexOf(order, clipFilter);
-                clipFilter = order[(Math.Max(i, 0) + (mods == ModifierKeys.Shift ? order.Length - 1 : 1)) % order.Length];
-                Refresh();
+                CycleClipFilter(mods == ModifierKeys.Shift ? -1 : 1);
                 return true;
             case Key.Tab:
                 return true; // never move focus out of the field
@@ -1070,19 +1470,70 @@ public partial class PaletteWindow : Window
                 case Key.K: OpenActions(); return true;
                 case Key.OemComma: HidePalette(); OpenSettingsRequested?.Invoke(); return true;
                 case Key.W: HidePalette(); return true;
-                case Key.P when Mode == Mode.Clipboard: RunNamed("Pin", "Unpin"); return true;
-                case Key.D when Mode == Mode.Clipboard: RunNamed("Delete"); return true;
             }
+            // Ctrl+1…9 count from the first visible row, matching the hints shown while Ctrl is held.
             int n = key is >= Key.D1 and <= Key.D9 ? key - Key.D0 : key is >= Key.NumPad1 and <= Key.NumPad9 ? key - Key.NumPad0 : 0;
-            if (n > 0 && rows.Count >= n)
+            if (n > 0)
             {
-                Results.SelectedIndex = n - 1;
-                RunAction(0);
+                int i = FirstVisibleRow() + n - 1;
+                if (i < rows.Count)
+                {
+                    Results.SelectedIndex = i;
+                    SelectionChanged();
+                    RunAction(0);
+                }
                 return true;
             }
         }
-        if (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.D && Mode == Mode.Clipboard) { RunNamed("Delete All Unpinned"); return true; }
+        // Any action's own shortcut runs it straight from the list (Ctrl+D, Ctrl+O, Ctrl+P, Ctrl+T…), as in Raycast.
+        if (mods != ModifierKeys.None && !IsEditingChord(key, mods) && Actions().FirstOrDefault(a => a.Matches(key, mods)) is { } action)
+        {
+            action.Run();
+            return true;
+        }
+        if (key == Key.P && mods == ModifierKeys.Control) { Move(-1); return true; } // the Mac's ⌃P, when Ctrl+P isn't an action here
         return false; // the field handles typing, Ctrl+A/C/X/V/Z, Ctrl+←/→, IME
+    }
+
+    private bool HandlePanelKey(Key key, ModifierKeys mods)
+    {
+        switch (key)
+        {
+            case Key.Down when mods == ModifierKeys.None:
+            case Key.N when mods == ModifierKeys.Control:
+                MovePanel(1);
+                return true;
+            case Key.Up when mods == ModifierKeys.None:
+            case Key.P when mods == ModifierKeys.Control:
+                MovePanel(-1);
+                return true;
+            case Key.PageDown: MovePanel(8); return true;
+            case Key.PageUp: MovePanel(-8); return true;
+            case Key.Enter when mods == ModifierKeys.None:
+                RunActionFromPanel(ActionList.SelectedIndex);
+                return true;
+            case Key.Escape:
+                if (actionFilter.Length > 0) { actionFilter = ""; ApplyActionFilter(); } else CloseActions();
+                return true;
+            case Key.K when mods == ModifierKeys.Control:
+                CloseActions();
+                return true;
+            case Key.Back:
+                if (actionFilter.Length > 0) { actionFilter = actionFilter[..^1]; ApplyActionFilter(); }
+                return true;
+        }
+        // An action's own shortcut runs it from the panel too (Ctrl+↵, Shift+↵, Ctrl+D…).
+        if (mods != ModifierKeys.None && panelAll.FirstOrDefault(a => a.Matches(key, mods)) is { } action)
+        {
+            CloseActions();
+            action.Run();
+            return true;
+        }
+        // Plain (or shifted) keys produce text, which OnPreviewTextInput turns into the filter;
+        // everything else is swallowed so the search field behind doesn't change.
+        bool typing = mods is ModifierKeys.None or ModifierKeys.Shift
+            && key is not (Key.Left or Key.Right or Key.Home or Key.End or Key.Delete or Key.Insert or Key.Tab);
+        return !typing;
     }
 
     // ---- Helpers -----------------------------------------------------------------------------
@@ -1120,5 +1571,28 @@ public partial class PaletteWindow : Window
         SetQuery(text);
         RefreshRoot();
         return hits.Take(5).ToList();
+    }
+
+    /// <summary>The first root result for a query, its section header and its answer card, as the list would draw it.</summary>
+    public (Hit? Hit, string? Section, AnswerCard? Card) TestAnswer(string text)
+    {
+        TestQuery(text);
+        return (hits.FirstOrDefault(), rows.FirstOrDefault()?.Section, rows.FirstOrDefault()?.Card);
+    }
+
+    /// <summary>The section headers in order (blank for none), for --selftest.</summary>
+    public List<string> TestSections(string text)
+    {
+        TestQuery(text);
+        return rows.Where(r => r.Section != null).Select(r => r.Section!).ToList();
+    }
+
+    /// <summary>The Ctrl+K list for the first result of a query: "Title [Ctrl+↵]".</summary>
+    public List<string> TestActions(string text)
+    {
+        TestQuery(text);
+        Results.ItemsSource = rows;
+        Results.SelectedIndex = rows.Count > 0 ? 0 : -1;
+        return Actions().Select(a => a.Shortcut.Length == 0 ? a.Title : $"{a.Title} [{string.Join(" ", a.Keycaps)}]").ToList();
     }
 }
