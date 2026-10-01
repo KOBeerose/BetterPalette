@@ -84,6 +84,8 @@ checks = [
     ("image conversion: jpg, 50%%, no overwrite (%s)" % d["interactions"]["convert"], d["interactions"]["convert"] == "pic.jpg,pic (50%).png,pic 2.jpg 32px"),
     ("uninstall finds the app and its ~/Library leftovers; refuses system apps", d["interactions"]["uninstall_items"] == "BPUninstallTest.app,dev.kobetools.bptest.uninstall system:false"),
     ("fuzzy: 'saf' no longer matches 'Ask AI About Front Window'", "Ask AI About Front" not in d["root"]["saf"]),
+    ("display modes listed, one current per display (%s)" % d["interactions"]["display_modes"], int(d["interactions"]["display_modes"].split(" ")[0]) > 0 and not d["interactions"]["display_modes"].endswith("current:0")),
+    ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),

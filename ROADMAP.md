@@ -86,12 +86,12 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ✅ 2026-10-01 |
 | 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ✅ 2026-10-01 |
 | 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ✅ 2026-10-01 |
-| 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ☐ |
-| 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ☐ |
+| 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ✅ Search Screenshots: the screenshot folder, OCR in the background, kept in memory only (never on disk), lazy thumbnails, Quick Look preview |
+| 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ⏸ blocked: needs your Notion integration token (or OAuth). Plan: install Raycast's Notion extension (`scripts/install-extension.sh notion`) and fill in its token preference; a native fallback if the extension needs Raycast's OAuth proxy |
 | 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ➡️ BetterModifiers already does it (Caps Lock → Hyper, HID remap). BetterPalette hotkeys accept ⌃⌥⇧⌘ chords. Decision: keep it there, like window tiling |
 | 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys aren't done |
 | 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ✅ ⌘K → Uninstall: the app plus its ~/Library leftovers, with sizes and a checklist, moved to the Trash |
-| 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ☐ |
+| 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ✅ Change Display Resolution: one entry per resolution and display, current marked, ↵ switches. Named presets aren't done |
 | 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ✅ 2026-10-01 |
 | 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ✅ ⌘K on image files: PNG, JPEG, HEIC, TIFF, 50%; never overwrites |
 | 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ✅ menu bar: next meeting (Join), Recent Copies, Caffeinate (☕ in the bar) |
@@ -138,6 +138,13 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 ## Log
 
 - **2026-10-01 (Windows):** the WPF shell brought up to the Mac's UX where it ports: the Phase 1 look (cards, pills, Ctrl+K), palette size, Esc and reopen behaviour, number hints, the clipboard filter bar and Information table, "Paste to <app>", and colour, time-zone, date and quicklink answers. Compiled on the Mac only; see `windows/README.md` checklist items 20–30.
+- **2026-10-01 (2.15, 2.19, 2.20, 2b.11):**
+  - Screenshot search.
+  - Display resolution.
+  - Uninstall to Trash.
+  - Stricter fuzzy matching ("saf" no longer matches "Ask AI About Front Window").
+  - Windows parity round 2: Raycast 2 look, scaling, Esc and reopen, clipboard filter bar, answers in C#.
+  - Sturdier perf test (best of two passes).
 - **2026-10-01 (2.9, 2.18, 2.21–2.23):**
   - Menu-item pins per app.
   - Double-tap modifier to open.

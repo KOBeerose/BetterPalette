@@ -123,6 +123,8 @@ enum Providers {
         index.add(.command, "Ask AI About Screen", "AI · screen", "cmd:ai-screen", keywords: "screenshot vision see look explain display ai")
         index.add(.command, "Search Fonts", "BetterPalette", "cmd:fonts", keywords: "font typeface family typography")
         index.add(.command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", keywords: "awake sleep prevent amphetamine coffee display")
+        index.add(.command, "Change Display Resolution", "BetterPalette", "cmd:displays", keywords: "screen resolution scaled hidpi monitor refresh rate")
+        index.add(.command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", keywords: "screenshot capture find ocr image text")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")

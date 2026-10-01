@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall, displays, screenshots
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -28,6 +28,8 @@ enum Mode: Equatable, CaseIterable {
         case .calcHistory: "calc-history"
         case .fonts: "fonts"
         case .uninstall: "uninstall"
+        case .displays: "displays"
+        case .screenshots: "screenshots"
         case .extensionCommand: "extension"
         }
     }
@@ -55,6 +57,8 @@ enum Mode: Equatable, CaseIterable {
         case .calcHistory: "Search past calculations…"
         case .fonts: "Search fonts…"
         case .uninstall: ""
+        case .displays: "Search resolutions…"
+        case .screenshots: "Search screenshots by text, name or date…"
         case .extensionCommand: "Search…"
         }
     }
@@ -77,6 +81,8 @@ enum Mode: Equatable, CaseIterable {
         case .calcHistory: "Calculator History"
         case .fonts: "Fonts"
         case .uninstall: "Uninstall"
+        case .displays: "Display Resolution"
+        case .screenshots: "Screenshots"
         case .extensionCommand: "Extension"
         }
     }
@@ -146,6 +152,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var snippetTag: String? = nil
     private var fontFamilies: [String] = []
     private var uninstallItems: [Uninstaller.Item] = []
+    private var displayOptions: [DisplayModes.Option] = []
     private var uninstallName = ""
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
@@ -484,7 +491,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
-        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || mode == .screenshots || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -652,6 +659,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func enter(_ newMode: Mode) {
         historyCursor = nil
+        if newMode == .displays { displayOptions = [] }
+        if newMode == .screenshots {
+            Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refresh() } }
+            Screenshots.shared.refresh()
+        }
         defer { updateAskHint() }
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
@@ -746,6 +758,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let title = pendingPrompt?.title ?? ""
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
             results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
+        case .displays:
+            if displayOptions.isEmpty { displayOptions = DisplayModes.options() }
+            let q = query.lowercased()
+            let list = displayOptions.enumerated().filter { q.isEmpty || ($0.element.label + " " + $0.element.detail).lowercased().contains(q) }
+            hits = list.map { Hit(kind: .command, title: $0.element.label, subtitle: $0.element.detail, action: "display:\($0.offset)") }
+            var lastDisplay: String?
+            results.rows = list.map { i, o in
+                var r = Row(title: o.label, subtitle: o.detail.components(separatedBy: " · ").dropFirst().joined(separator: " · "), accessory: o.isCurrent ? "Current" : "",
+                            icon: Icons.symbol(o.isCurrent ? "checkmark.circle.fill" : "display"))
+                if o.displayName != lastDisplay { r.section = o.displayName; lastDisplay = o.displayName }
+                return r
+            }
+        case .screenshots:
+            let shots = Screenshots.shared.search(query)
+            hits = shots.map { Hit(kind: .file, title: $0.url.lastPathComponent, subtitle: $0.date.formatted(date: .abbreviated, time: .shortened), action: $0.url.path) }
+            let pending = Screenshots.shared.pending
+            results.rows = shots.isEmpty
+                ? [Row(title: Screenshots.shared.shots.isEmpty ? "No screenshots in \(Screenshots.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))" : "No screenshots match", subtitle: pending > 0 ? "reading text in \(pending) more…" : "", icon: Icons.symbol("camera.viewfinder"))]
+                : shots.map { s in Row(title: s.url.lastPathComponent, subtitle: "", accessory: relative(s.date), lazyIcon: { Screenshots.thumbnail(s.url) }) }
         case .uninstall:
             let checked = uninstallItems.filter(\.checked)
             let total = ByteCountFormatter.string(fromByteCount: checked.map(\.size).reduce(0, +), countStyle: .file)
@@ -1177,6 +1208,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             + " system:\(Uninstaller.canUninstall("/System/Applications/Calculator.app"))"
         try? FileManager.default.removeItem(at: fakeCache)
         try? FileManager.default.removeItem(at: fakeApp)
+        // Display modes are listed (never switched in a test); screenshot folder is scanned.
+        let modes = DisplayModes.options()
+        out["display_modes"] = "\(modes.count) current:\(modes.filter(\.isCurrent).count)"
+        prepareSnapshot(mode: .screenshots, query: "", actions: false)
+        out["screenshots_mode"] = "\(results.rows.count > 0)"
         // Quicklinks to folders open the folder (and are indexed even without a keyword).
         let folder = Quicklink(name: "BP Home Folder", url: "~", keyword: "")
         Settings.shared.data.quicklinks.append(folder)
@@ -1437,6 +1473,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         } else if mode == .fonts, let hit = selectedHit {
             detail.showAttributed(Self.fontSample(hit.title), scrollToEnd: false)
+        } else if mode == .screenshots {
+            if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
         } else if mode == .files {
             if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
         } else if mode == .logos, let hit = selectedHit {
@@ -1457,6 +1495,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / f + space: jump in" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
+        case .screenshots:
+            let pending = Screenshots.shared.pending
+            footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
         case .snippets: footer.left = "Snippets · " + (snippetTag.map { "#" + $0 } ?? "All") + (SnippetStore.shared.snippets.contains { !$0.tags.isEmpty } ? "  (⇥ to filter)" : "")
         default: footer.left = mode.title
         }
@@ -1939,6 +1980,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if hit.action.hasPrefix("shortcut:") { return }
+        if hit.action.hasPrefix("display:"), let i = Int(hit.action.dropFirst(8)), displayOptions.indices.contains(i) {
+            let o = displayOptions[i]
+            hide()
+            HUD.show(DisplayModes.apply(o) ? "\(o.displayName): \(o.label)" : "Couldn't switch \(o.displayName)")
+            displayOptions = []
+            return
+        }
         if hit.action == "uninstall:go" {
             let items = uninstallItems, name = uninstallName
             hide()
