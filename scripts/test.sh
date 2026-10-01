@@ -90,6 +90,7 @@ checks = [
     ("clipboard edit saves encrypted text and search finds it", d["interactions"].get("clip_edit") == "bp edited text found:true"),
     ("path browsing: /Appl → Applications/, ~/ from root opens Files", d["interactions"]["browse"] == "Applications/" and d["interactions"]["browse_from_root"] == "files true"),
     ("clipboard rename: stored sealed, searchable by name", d["interactions"].get("clip_rename") == "BP Named Clip"),
+    ("inline script command shows its output as the subtitle", d["interactions"].get("inline_script") == "BP Inline Script [inline ok]"),
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
@@ -121,6 +122,40 @@ if [[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]]; t
   check "svgl renders 1000+ logos as a grid, action runs" "python3 -c \"import json;d=json.load(open('$TMP/ext.json'));assert d['complete'] and d['item_count']>1000 and d['view_type']=='grid' and d['ran_action']\""
 else
   echo "  - skipped (svgl not installed: bash scripts/install-extension.sh svgl)"
+fi
+
+echo "==> Raycast API compatibility (built-in @compat extension, fixtures; nothing moved, opened or trashed)"
+"$BIN" --ext-test @compat "$TMP/compat.json" >/dev/null 2>&1
+python3 - "$TMP/compat.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+d = json.load(open(sys.argv[1]))
+s, n = d.get("extension_saw", {}), d.get("extension_saw", {}).get("native", {})
+nc = d.get("without_capabilities", {})
+checks = [
+    ("every Raycast runtime export resolves (%s missing)" % (s.get("missingExports") or "none"), s.get("missingExports") == []),
+    ("WindowManagement: desktops, windows, active window", s.get("desktops", [""])[0].startswith("1 1440x800 active") and len(s.get("windows", [])) == 3 and s.get("activeWindow") == "101 com.apple.Safari"),
+    ("WindowManagement: setWindowBounds moves across displays, goes full screen, refuses fixed-size windows",
+     d.get("fixture_windows_after", [None, None])[:2] == ["101@1 100,100 800×600 fullscreen", "102@2 10,20 900×500"] and s.get("resizeFixed", "").startswith("error")),
+    ("BrowserExtension: tabs, content in 3 formats, by tab id", len(s.get("tabs", [])) == 2 and s.get("content", {}).get("markdown", "").startswith("# BetterPalette") and s.get("content", {}).get("unknownTab", "").startswith("error")),
+    ("page scripts parse; JS-off and Automation errors explain the fix", s.get("pageScriptsParse") == [True, True, True] and "View → Developer" in d.get("explain", {}).get("chrome_js_off", "") and "Automation" in d.get("explain", {}).get("automation_denied", "")),
+    ("trash goes to the Trash and asks outside the extension's folders", s.get("trashOwn") == "ok" and any(e.endswith("(asks first)") for e in d.get("events", [])) and s.get("trashMissing", "").startswith("error")),
+    ("open() honours a Raycast Application; URLs with spaces", "  appId=com.apple.Safari" in d.get("events", []) and d.get("open_url_with_space") == "https://example.com/a%20b"),
+    ("runInTerminal is shown and quoted", any(e.startswith("Application/runInTerminal 'echo' 'it'") for e in d.get("events", []))),
+    ("native swift: modules (movecursor, fullscreen, Location, SafariTabs, contacts) and a clear error for the rest",
+     n.get("moveCursor", "").startswith(("Cursor moved", "Only one")) and n.get("fullScreen") == "ok" and n.get("location", "").startswith("Paris") and n.get("safariTabs") and n.get("contacts")
+     and "doesn't build" in n.get("unknownFunction", "") and n.get("notThenable") == "undefined"),
+    ("without a scanned capability, WindowManagement, BrowserExtension and native modules are refused",
+     all("install-time scan" in nc.get(k, "") for k in ("windows", "browser", "native"))),
+]
+ok = True
+for name, good in checks:
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
+    ok &= bool(good)
+sys.exit(0 if ok else 1)
+PY
+if [[ -d "$HOME/Library/Application Support/BetterPalette/extensions/window-layouts" ]] && grep -q '"windows"' "$HOME/Library/Application Support/BetterPalette/extensions/extensions.lock.json"; then
+  "$BIN" --ext-test window-layouts/horizontal-50-50 "$TMP/wl.json" >/dev/null 2>&1
+  check "window-layouts tiles the fixture windows 50/50" "python3 -c \"import json;d=json.load(open('$TMP/wl.json'));w=d['fixture_windows'];assert w[0].startswith('101@1 0,0 720') and w[1].startswith('102@1 720,0 720'), w\""
 fi
 
 echo "==> extension sandbox"

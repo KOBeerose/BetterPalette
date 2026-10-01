@@ -31,7 +31,7 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 |---|---|
 | **macOS app** | Daily-driver ready. v0.9.x, installed from source, `scripts/test.sh` green. |
 | **Windows shell (WPF)** | Compiles, but has never run. Next step: run `windows/build.ps1` and the checklist in `windows/README.md` on the PC. |
-| **Raycast extensions** | 12+ built from source and sandboxed. Gaps: BrowserExtension, WindowManagement beyond the active window, `runInTerminal`, the FileSearch API (SCOPE §11). |
+| **Raycast extensions** | 20+ built from source and sandboxed; WindowManagement, BrowserExtension, `runInTerminal` and 7 native Swift modules added 2026-10-01 (SCOPE "M3b, round 2"). Gaps: EventKit modules (Apple Reminders), BrowserExtension untried against a real browser, Form.FilePicker. |
 | **Settings window** | Redesigned Raycast-style on 2026-10-01: custom sidebar with search, icon tiles, page headers, back/forward, and a grouped commands table. |
 
 ---
@@ -51,7 +51,7 @@ Raycast 2.0 on the Mac, measured from 1080p frames, against BetterPalette:
 | 1.7 | Footer | **No bar**: floating pills. Bottom right: primary action ↵, Actions ⌘ K. Bottom left: a round `≡`, or the command name. The list runs under the pills and its last row fades. | Full-width bar with a separator | Transparent footer, hint pill on the right, mode or status pill on the left, bottom fade on the list |✅ |
 | 1.8 | Action panel | Crossfade of about 40–80 ms. Title = the selected item. Each row has an icon and **one keycap per key**. "Search for actions…" at the **bottom** with a separator. About 46% of the width. The list behind isn't dimmed. | Header "Actions", filter text at the top, shortcut as text | Match: title, per-key caps, bottom search line, short fade-in |✅ |
 | 1.9 | Answer cards | Calculator, conversions, dates and time zones show as a two-half card (input → answer) with small pill labels | Plain row | Custom-drawn card row for calc and convert, later dates and time zones |✅ |
-| 1.10 | Status and toasts | In the palette: the bottom-left pill shows progress and results ("Converted 1 image"). After the window closes: a dark pill at the bottom centre of the screen | HUD | Bottom-left status pill in the palette; HUD at the bottom centre | ☐ |
+| 1.10 | Status and toasts | In the palette: the bottom-left pill shows progress and results ("Converted 1 image"). After the window closes: a dark pill at the bottom centre of the screen | HUD | Bottom-left status pill in the palette; HUD at the bottom centre | ✅ 2026-10-01: footer pill with a spinner, then ✓ or ! (cleared after 3 s); extension toasts and image conversion use it; HUD when the palette is closed |
 | 1.11 | Material | Heavy blur under an 85–90% dark tint; monochrome except icons | Tint 78% over `.popover` | Tint about 85% |✅ |
 | 1.12 | Pushing into a view | A hard cut (one frame) | Hard cut | Keep | ✅ |
 
@@ -62,7 +62,7 @@ Settings window, from §c of the research:
 | 1.20 | Sidebar with "Search settings…", groups, colourful icon tiles | ✅ 2026-10-01 |
 | 1.21 | Page header: big icon, bold title, grey description; back/forward capsule | ✅ 2026-10-01 |
 | 1.22 | Commands as a Name / Type / Alias / Hotkey outline table with grouped, collapsible rows, "Add Alias" and "Record Hotkey" | ✅ 2026-10-01 |
-| 1.23 | Per-row "…" menus and "+" on cards (Raycast's skill folders and lists) | ☐ when the lists grow (skills, tags) |
+| 1.23 | Per-row "…" menus and "+" on cards (Raycast's skill folders and lists) | ✅ right-click Duplicate and Delete on Snippets and Quicklinks; "…" menus on skill folders and skills |
 
 ---
 
@@ -89,7 +89,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ✅ Search Screenshots: the screenshot folder, OCR in the background, kept in memory only (never on disk), lazy thumbnails, Quick Look preview |
 | 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ✅ installed Raycast's Notion extension (built from source, sandboxed). It asks for your Internal Integration Secret on first run (Notion → Settings → Connections → Develop integrations). Raycast's OAuth proxy is refused by design |
 | 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ➡️ BetterModifiers already does it (Caps Lock → Hyper, HID remap). BetterPalette hotkeys accept ⌃⌥⇧⌘ chords. Decision: keep it there, like window tiling |
-| 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys aren't done |
+| 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys: won't do, because a bare key as a global hotkey breaks typing; use double-tap, a Hyper chord (BetterModifiers) or an F-key |
 | 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ✅ ⌘K → Uninstall: the app plus its ~/Library leftovers, with sizes and a checklist, moved to the Trash |
 | 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ✅ Change Display Resolution: one entry per resolution and display, current marked, ↵ switches. Named presets (⌘S saves the current resolutions of all displays; ↵ loads) |
 | 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ✅ 2026-10-01 |
@@ -109,7 +109,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2b.7 | Clipboard: clickable type filter bar (⇥ / ⌘T), framed preview, "Information" table, favicons on links | ✅ |
 | 2b.8 | Clipboard actions: "Paste to <app>", Open Link (⌘O), Open or Show in Finder for files, Copy Recognized Text, Delete (⌘D), Filter by Type (⌘T) | ✅ |
 | 2b.9 | Every action's shortcut works straight from the list, not only inside ⌘K | ✅ |
-| 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ✅ Edit… (⌘E) for text, link and colour items in a small editor window, saved encrypted. Rename and paste stack aren't done |
+| 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ✅ Edit… (⌘E) for text, link and colour items in a small editor window, saved encrypted. Rename… (⌘R, sealed, searchable) and a paste stack (⌘⇧↵ adds, ⌥↵ pastes all, one per line) added 2026-10-01 |
 | 2b.12 | Perf: "svg + ⇥" was slow because opening logos read and parsed all 3.3k SVGs up front; rows now load icons lazily, only the visible ones (13 ms to open). App actions cached bundle ids (keystroke p95 7.7 → 1.4 ms). Mode-open timings are now in `test.sh` | ✅ |
 | 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ✅ the first query letter must start a word unless the query is contiguous (`core/src/matcher.rs`) |
 
@@ -133,11 +133,11 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 |---|---|---|
 | 2c.10 | **Emoji grid, Raycast style:** 8 tiles per row, Recently Used, then Unicode groups in Unicode order (`windows/data/emoji.tsv`, shared with Windows), the selected tile outlined, the name in the footer, 2D arrows. Glyphs are rasterised once off the main thread into a bounded cache (cleared on hide), with up to 16 drawn on the spot per frame. Scroll worst frame 11 → 2 ms, typing 26 → 7 ms; both limits are in `test.sh` (the old guard only timed opening a mode, never scrolling it) | ✅ |
 | 2c.12 | **Extensions settings, really fixed.** `--perf-settings` measured 7.3 s to open and 500 ms per change. Cause: about 30 preference controls (native checkboxes at roughly 100 ms each) in a grouped Form inside an HSplitView, which re-measured on every pass. Now a fixed-width pane, a lazy stack and drawn checkboxes: 0.29 s and 49 ms. `test.sh` now fails if any Settings page opens in more than 1 s or redraws in more than 250 ms | ✅ |
-| 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ☐ |
+| 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ✅ whole word, then word prefix, then inside a word or keyword; Unicode order breaks ties |
 
 ## Phase 4: documentation (for another agent)
 
-- **4.1 User manual site, in the style and spirit of manual.raycast.com.** ☐
+- **4.1 User manual site, in the style and spirit of manual.raycast.com.** ✅ 2026-10-01: 20 pages in `docs/manual/`, built by `scripts/build-docs.sh` into `docs/site/` (gitignored)
   - Per-feature pages: Launcher, Clipboard History, Snippets, Quicklinks, Calculator & answers, AI (agents, skills, MCP), Raycast extensions, Script Commands, Window commands, Settings, Keyboard shortcuts, Privacy.
   - Each page: what it does, how to open it, keys, settings, tips, and screenshots from `--snapshot`.
   - A static site generated from Markdown under `docs/`. No tracking.
@@ -149,7 +149,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 - ✅ Clipboard: edit entries (rename isn't done).
 - ✅ Auto Quit for idle apps (Settings → General, or ⌘K on an app).
 - ✅ AI profile and memory (a local file, owner-only, opt-in).
-- ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display. Custom layouts aren't done.
+- ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display, plus custom layouts as screen percentages (Settings → General).
 - ✅ Emoji search with AI ("Ask AI for emoji" when names don't match; picks shown first).
 - GIF search: Raycast's `gif-search` builds and installs, but sends every query to a third-party API (`api.thefinergifs.club`) as well as Giphy, and runs `/usr/bin/swift` (no sandbox). Not installed. Your call: `bash scripts/install-extension.sh gif-search`.
 - ✅ Caffeinate.
@@ -159,6 +159,29 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (round 4):**
+  - Emoji ranking, the footer status pill, clipboard rename and paste stack, row menus, custom window layouts.
+  - `inline` script commands show their output as the subtitle and honour `refreshTime`.
+  - User manual (`docs/`, `scripts/build-docs.sh`).
+  - Raycast API round 2:
+    - WindowManagement and BrowserExtension;
+    - `trash()` now moves files to the Trash (it was deleting them);
+    - static `swift:` imports, `open(…, application)`, `runInTerminal`;
+    - six native-module shims.
+  - Snapshots for the manual no longer show personal folders.
+
+- **2026-10-01 (extensions, compat round 2):**
+  - WindowManagement through Accessibility: desktops per display, front-to-back windows, setWindowBounds with desktopId and fullscreen.
+  - BrowserExtension through Apple Events: Safari, Chrome, Arc, Edge, Brave, Vivaldi; `getContent` as text, HTML or reader Markdown; an explained error when "Allow JavaScript from Apple Events" is off.
+  - Native `swift:` modules: static imports no longer crash the command. Answered natively: SafariTabs, fullscreen, movecursor, Location, QuitAllButFocused, contacts (asks first).
+  - `trash()` moves to the Trash instead of Vicinae's `rm -r`, and asks first outside the extension's own folders.
+  - `open()` honours Raycast Application objects.
+  - `runInTerminal` always shows the command and asks.
+  - Installer: `browser`/`windows` capabilities, and the native functions per module. The new host APIs are gated on them.
+  - `--ext-test @compat` added to `scripts/test.sh`.
+  - Tested: window-layouts, create-link, reader-mode, fullscreentext, move-cursor-next-display, single-focus, safari, facetime, menubar-weather.
+
+- **2026-10-01 (4.1, manual):** user manual in `docs/manual/*.md` (20 pages: basics, core and power features, settings, privacy, troubleshooting, Windows). `scripts/build-docs.sh` (python3 stdlib) renders `docs/site/`: one template, sidebar sections, title search in vanilla JS, graphite dark theme, keycaps, no external requests. The Keyboard Shortcuts table is read from `shortcutSheet` in `Palette.swift` at build time. The build fails on any broken internal link, anchor or image. Screenshots come from `--snapshot`, `--snapshot-settings` and `--snapshot-onboarding` (41 images, about 2.4 MB).
 - **2026-10-01 (Windows, round 3):** the WPF shell gains Calculator History, query history, query pins, favourites, Reset Ranking, Search Fonts, Caffeinate (tray checkmark), Quit All / Except Frontmost, Auto Quit (keyed by exe path), image conversion, double-tap to open, OCR (Windows.Media.Ocr, via the `net8.0-windows10.0.19041.0` TFM) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; key under DPAPI). QR codes skipped (no in-box decoder). Compiled on the Mac only; see `windows/README.md` checklist items 31–40.
 - **2026-10-01 (Windows):** the WPF shell brought up to the Mac's UX where it ports: the Phase 1 look (cards, pills, Ctrl+K), palette size, Esc and reopen behaviour, number hints, the clipboard filter bar and Information table, "Paste to <app>", and colour, time-zone, date and quicklink answers. Compiled on the Mac only; see `windows/README.md` checklist items 20–30.
 - **2026-10-01 (Phase 3):**

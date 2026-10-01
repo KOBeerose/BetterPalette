@@ -530,7 +530,77 @@ Unimplemented requests seen across all of them: `UI/getSelectedText` (Color Pick
 - OAuth: only PKCE with our custom scheme, so providers that require an https redirect (Google needs a reverse-DNS scheme; Slack needs https) need an OAuth app that accepts `betterpalette://`. After sign-in the command reopens in the palette, but launch arguments aren't re-asked. No refresh-token helper beyond what the extension does itself.
 - Toast actions show only in a view command's ⌘K. A no-view command's toast actions aren't reachable once the palette has closed.
 - launchCommand(Background) of a view command is refused, as in Raycast. A menu-bar target that isn't active is a no-op.
-- Not implemented: BrowserExtension, WindowManagement beyond the active window, native `swift:`/`rust:` modules, `runInTerminal`, FileSearch.
+- Not implemented: BrowserExtension, WindowManagement beyond the active window, native `swift:`/`rust:` modules, `runInTerminal`, FileSearch (the first four: see the next section).
+
+### M3b, round 2 (2026-10-01): WindowManagement, BrowserExtension, native modules, file APIs
+
+**How it hooks in.** As before: `bp-overlay.js` replaces the exports, and the host answers new `BP/*` RPCs. The sandbox is unchanged: the extension's Node process never touches windows, browsers or other apps itself. Each new host API is also gated on the install-time scan: only an extension whose `extensions.lock.json` lists `windows`, `browser` or `native` may call WindowManagement, BrowserExtension or a native module. Otherwise the call is refused with "reinstall it". The installer gained the `browser` and `windows` keys, and it lists which native functions are answered and which are missing.
+
+**Implemented** (`macos/Sources/Extensions/`):
+- **WindowManagement** (`ExtensionWindows.swift`, Accessibility; the AX helpers are duplicated from `WindowCommands.swift`):
+  - `getActiveWindow`, `getWindowsOnActiveDesktop` (front to back), `getDesktops`, `setWindowBounds` (position and/or size, `desktopId`, `"fullscreen"`), plus `DesktopType` and `canAccess`.
+  - macOS has no public Spaces API, so each display is one desktop (its current Space). `id` and `screenId` are the CGDirectDisplayID, `size` is the visible area (no menu bar or Dock), and the active desktop is the one holding the focused window, else the one under the mouse.
+  - Positions are relative to the top-left of the desktop's visible area. So `{0, 0, size}` fills it, a position read from a window round-trips (save and restore layouts), and `desktopId` moves the window to that display. Raycast doesn't document its coordinate space; this is the model window-layouts assumes.
+  - Only standard windows on the current Spaces, never our own. Window ids are CGWindowIDs, via the private `_AXUIElementGetWindow` (which Rectangle and AltTab use). AX calls run off the main thread with a 0.5 s timeout per app. Without Accessibility permission, calls reject with where to grant it.
+- **BrowserExtension** (`ExtensionBrowser.swift`, Apple Events, no browser extension):
+  - Supports Safari (and Technology Preview), Chrome, Arc, Edge, Brave, Vivaldi and Chromium. Only a browser that's already running is asked: the app you came from if it's a browser, else the one with the frontmost window.
+  - `getTabs`: title, URL and the active flag per window, in 3 Apple Events per window. Chrome-family incognito windows are skipped. Tab ids are small numbers kept in memory, so `getContent({tabId})` finds the tab again.
+  - `getContent`: `text`, `html`, or `markdown` (the default) of the main content, via a small in-page script run by `execute javascript` / `do JavaScript`; `cssSelector` works with text and html. Checked in a headless WKWebView: headings, links, emphasis, code, lists, quotes, tables and images.
+  - That needs the browser's "Allow JavaScript from Apple Events", which is off by default. The error says where to turn it on: Chrome-family View → Developer, or Safari's Develop menu once web-developer features are shown. Automation denials point to Privacy & Security → Automation.
+  - Privacy: nothing is cached or logged beyond the method name, and only scanned extensions may call it.
+- **Native `swift:` modules** (`ExtensionNative.swift`):
+  - Static imports were bundled as `require("swift:…")` and crashed the whole command at load. Now the overlay's require hook answers them, and `import("swift:…")` too. Each module is a stub whose implemented functions go to `BP/native`; any other function rejects with "needs Raycast's native module X (fn), which BetterPalette doesn't build", so only that command breaks.
+  - Native today:
+    - `color-picker.pickColor`;
+    - `SafariTabs.getLocalTabs` (Safari; never launches it);
+    - `fullscreen.fullScreen` (large type on the screen under the mouse; a click or Esc closes it);
+    - `movecursor.moveCursor`;
+    - `Location.getLocationFromAddress` (CLGeocoder);
+    - `QuitAllButFocused.quitButFront`;
+    - `contacts.fetchAllContacts`, which asks once per extension ("Share your contacts with …?", remembered in its `state.json`, which the sandbox denies to the extension).
+- **Files, apps, Terminal** (`ExtensionHost.swift`, overlay):
+  - **`trash()` used to delete.** Vicinae's runtime does `rm -r`. Now it moves the items to the Trash (`FileManager.trashItem`). Inside the extension's own data, support or temp folders, or with the sandbox off, it just happens. Anywhere else an alert lists the items first, because the extension couldn't write there itself. `Action.Trash` uses it too.
+  - `open(target, application)`: Raycast's Application objects (`bundleId`/`path`) were ignored, because Vicinae reads `.id`. App names are looked up in the usual folders, and URLs with spaces are percent-encoded. `Action.Open` honours `application` (Vicinae read `app`) and closes the window.
+  - `showInFinder`, `Action.ShowInFinder` ("Show in Finder"), `file://` paths, and an error for a missing file.
+  - `runInTerminal` and `Action.RunInTerminal` (Vicinae's API; Raycast has none). The command runs outside the sandbox, so you always see it, quoted, and are asked. It then runs from a private, self-deleting `.command` file in the app that opens those (Terminal), with no Apple Events needed. Raycast extensions that roll their own (`osascript … do script`) still need `child_process`.
+  - `Tool` and `captureMemorySnapshot`, which the compat module lacked. All 88 of Raycast's runtime exports now resolve (checked with `in`, since Vicinae answers unknown names with a throwing stub).
+
+**Compatibility** (`raycast/extensions@29c078c4`, `--ext-test` against the fixtures; 0 unimplemented requests in all of them):
+
+| Extension | Command | Status | Notes |
+|---|---|---|---|
+| Window Layouts (new) | horizontal-50-50, grid-3x3, centered-focus, pip (no-view) | Works | The two resizable fixture windows on the active desktop are tiled. The fixed-size one and the one on display 2 are left alone. |
+| Window Layouts | pick-layout (List) | Works | Lists the active desktop's windows and layouts; "Horizontal 70" → Apply Layout tiles them. With `BP_TEST_REAL_WINDOWS=1` it listed the real Chrome and Cursor windows (read only). |
+| Window Layouts | save-layout (Form) → restore-layout | Works | Saves 2 windows and restores them to the same positions (round trip). |
+| Create Link (new) | copy-markdown, copy-plain-text (no-view), show-tabs (List) | Works | `[title](url)` of the active tab, copied; the list shows both tabs with "Active". |
+| Reader Mode (new) | open-current-tab | Works | Reads the active tab and fetches its URL (the fixture's example.com page is a 404, shown as its error). |
+| Fullscreen Text (new) | fullscreen-text, fullscreen-selection | Works | Large type of the argument or the selection. |
+| Move Cursor to Next Display (new) | move-cursor-next-display | Works | "Cursor moved to next display." (no warp in tests). |
+| Single Focus (new) | index | Works | Its confirm alert, then quits 9 apps (captured, nothing quit in tests). |
+| Safari (new) | cloud-tabs | Works | Local tabs through `getLocalTabs`. The iCloud tabs need its own SQLite read of `~/Library/Containers/com.apple.Safari`, which needs Full Disk Access. |
+| FaceTime (new) | call (Form) | Works | Contacts through the consent prompt (a fixture contact in tests). |
+| Menubar Weather (new) | menubar-weather (menu bar) | Works | City → `getLocationFromAddress` → "18℃" with sections and the forecast submenu. |
+| Color Picker, svgl, Hacker News, tldr, @selftest | as before | Works | Regression runs after the overlay change. |
+
+**Tests:**
+- `--ext-test @compat`, a built-in extension through the real runtime, overlay and sandbox, checks all of the above against fixtures. Nothing on screen moves, and nothing is opened, trashed, quit or run:
+  - two displays and four windows (`ExtensionWindows.FakeWorld`);
+  - two tabs and a canned page;
+  - stub contacts and geocoding.
+- It also checks that an extension without the scanned capabilities is refused, that the page scripts parse, and the JS-off and Automation messages.
+- `scripts/test.sh` runs it, plus window-layouts when that's installed.
+- `BP_TEST_REAL_WINDOWS=1` and `BP_TEST_REAL_BROWSER=1` use the real windows or browser instead of the fixtures.
+
+**Remaining gaps:**
+- Not tried against a real browser yet: macOS asks for Automation once per browser, and a test run shouldn't put that prompt on screen. The scripts compile with `osacompile`, and the Markdown script was run in WebKit. Safari private windows can't be told apart over AppleScript, so they're listed. Firefox and Zen have no AppleScript tabs.
+- WindowManagement:
+  - no Spaces: a Space other than the current one isn't a desktop;
+  - fullscreen windows on their own Space are only visible while that Space is current;
+  - moving a window out of full screen waits 0.8 s for the animation;
+  - real `setWindowBounds` is only exercised by hand, because tests never move your windows.
+- Native modules not done: Apple Reminders and Menubar Calendar (EventKit; about 1,000 lines of Swift, and the app needs `NSRemindersFullAccessUsageDescription`), Messages, PDF Tools and PDF Search (PDFKit), Pivot, Sidecar, Display Reinitializer, Where Is My Cursor, Screen OCR, and all `rust:` modules (Windows-only builds).
+- The trash, contacts and Terminal prompts are NSAlerts. They're verified for the decision (which paths ask), not clicked in tests.
+- FileSearch and Wallpaper are Vicinae-only (Raycast has no such API), so they stay stubs. Form.FilePicker is still a typed path.
 
 ### Wox parity pass (2026-09-30)
 
@@ -780,7 +850,7 @@ Source: [A technical deep dive into the new Raycast](https://www.raycast.com/blo
 | System commands | ✅ | Quit All Apps, Toggle Do Not Disturb |
 | Emoji | ✅ with recents | Skin tones |
 | AI chat + AI commands on selected text | ✅ Apple on-device, Ollama, OpenAI-compatible, Anthropic; editable commands, ⇧↵ replaces the selection | Custom model routing |
-| Extensions | ✅ M3a + M3b: sandboxed, built from source; selection, AI, menu-bar commands, OAuth (own redirect), toast actions | BrowserExtension, native Swift/Rust modules |
+| Extensions | ✅ M3a + M3b: sandboxed, built from source; selection, AI, menu-bar commands, OAuth (own redirect), toast actions, WindowManagement, BrowserExtension (Apple Events), 7 native Swift modules | EventKit modules (Reminders), real-browser check |
 | Aliases and per-command hotkeys | ✅ Settings → Commands | — |
 | Onboarding | ✅ tour, with Raycast quicklink and snippet import | — |
 | Search Menu Items of the front app | ✅ `m` | — |

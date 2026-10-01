@@ -141,6 +141,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var agenda: [AgendaEvent] = []
     private var scripts: [ScriptCommand] = []
     private var pendingScript: ScriptCommand?
+    /// `inline` scripts: last output line per script, and when it ran.
+    private var inlineOutput: [String: (text: String, at: Date)] = [:]
+    private var inlineRunning = Set<String>()
     private var scriptOutputText = ""
     private var menuIndex = CoreIndex()
     private var menuApp: NSRunningApplication?
@@ -1262,7 +1265,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return Row(title: hit.title, subtitle: parent, accessory: "Menu Item", icon: NSWorkspace.shared.frontmostApplication?.icon.map { Icons.thumbnail($0) })
         }
         if hit.action.hasPrefix("script:") {
-            let glyph = scripts.first { $0.action == hit.action }?.icon
+            let script = scripts.first { $0.action == hit.action }
+            let glyph = script?.icon
+            if let script, script.mode == "inline" {
+                refreshInline(script)
+                let out = inlineOutput[script.action]?.text
+                return Row(title: hit.title, subtitle: out ?? "…", accessory: "Script", icon: glyph == nil ? Icons.symbol("terminal") : nil, glyph: glyph)
+            }
             return Row(title: hit.title, subtitle: hit.subtitle, accessory: "Script", icon: glyph == nil ? Icons.symbol("terminal") : nil, glyph: glyph)
         }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
@@ -1378,6 +1387,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             out["clip_rename"] = ClipboardHistory.shared.items(query: "BP Named Clip").first.map { $0.id == c.id ? $0.title : "-" } ?? "-"
             ClipboardHistory.shared.delete(c.id)
         }
+        prepareSnapshot(mode: .root, query: "bp inline script", actions: false)
+        out["inline_script"] = results.rows.first.map { "\($0.title) [\($0.subtitle)]" } ?? "-"
         // Path browsing: "/Appl" lists /Applications; "~/" typed in root switches to Files.
         prepareSnapshot(mode: .files, query: "/Appl", actions: false)
         out["browse"] = hits.first?.title ?? "-"
@@ -2502,7 +2513,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private var aiReplacesSelection = false
 
-    /// silent/compact/inline → a HUD with the last output line; fullOutput → the output in the palette.
+    /// `inline` scripts show their last output line as the row's subtitle; run again when stale.
+    private func refreshInline(_ script: ScriptCommand) {
+        if let last = inlineOutput[script.action], Date().timeIntervalSince(last.at) < script.refreshSeconds { return }
+        guard script.arguments.allSatisfy(\.optional), inlineRunning.insert(script.action).inserted else { return }
+        ScriptCommands.run(script, arguments: []) { [weak self] ok, output in
+            guard let self else { return }
+            self.inlineRunning.remove(script.action)
+            let line = output.split(separator: "\n").last.map(String.init) ?? ""
+            self.inlineOutput[script.action] = (ok ? line : "⚠️ " + line, Date())
+            if self.panel.isVisible, self.mode == .root { self.redrawRowsKeepingSelection() }
+        }
+    }
+
+    /// silent/compact → a HUD with the last output line; inline → the row's subtitle; fullOutput → the output in the palette.
     private func runScript(_ script: ScriptCommand, arguments: [String]) {
         if script.mode == "fullOutput" {
             scriptOutputText = "Running \(script.title)…"
@@ -2518,6 +2542,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if script.mode == "fullOutput" {
                 self.scriptOutputText = output + (ok ? "" : "\n\n⚠️ exited with an error")
                 if self.mode == .scriptOutput { self.refresh() }
+            } else if script.mode == "inline" {
+                self.inlineOutput[script.action] = (ok ? String(last) : "⚠️ " + String(last), Date())
+                HUD.show(ok ? String(last) : "\(script.title) failed")
             } else if !ok {
                 HUD.show("\(script.title) failed\(last.isEmpty ? "" : ": " + last)")
             } else if !last.isEmpty || script.mode != "silent" {

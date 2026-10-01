@@ -25,7 +25,10 @@
 // getSelectedFinderItems → BP/getSelectedFinderItems, toast actions → BP/toastActions (+ event
 // BP/toastAction), MenuBarExtra as host elements (ExtensionMenuBar.swift) and our own OAuth
 // redirect (ExtensionOAuth.swift). UI/getSelectedText uses Selection.swift on the app that was
-// frontmost when the command opened.
+// frontmost when the command opened. WindowManagement (ExtensionWindows.swift), BrowserExtension
+// (ExtensionBrowser.swift) and native `swift:` modules (ExtensionNative.swift) are answered here too,
+// only for extensions whose install-time scan found them; trash() asks before touching anything
+// outside the extension's own folders, and runInTerminal always shows the command and asks.
 
 import AppKit
 
@@ -319,7 +322,8 @@ final class ExtensionHost {
             "command_name": command.name, "extension_id": ext.name, "extension_name": ext.name,
             "owner_or_author_name": ext.author, "arguments": launchOptions.arguments, "preferences": ExtensionRegistry.preferences(ext, command).values,
             "launch_context": launchOptions.context, "launch_type": launchOptions.type,
-            "capabilities": ["browserExtension": false, "windowManagement": false, "wallpaper": false, "fileSearch": false],
+            // environment.canAccess(): both are answered by the host (ExtensionWindows, ExtensionBrowser).
+            "capabilities": ["browserExtension": true, "windowManagement": true, "wallpaper": false, "fileSearch": false],
         ]
     }
 
@@ -653,10 +657,12 @@ final class ExtensionHost {
                 return nil
             }
         case "Application/showInFileBrowser":
-            let target = (params["target"] as? String ?? "") as NSString
+            let path = Self.filePath(params["target"] as? String ?? "")
+            let select = params["select"] as? Bool ?? true
             onMain(id) { host in
-                if let capture = host.sideEffectOverride { capture(method, params); return nil }
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target.expandingTildeInPath)])
+                guard FileManager.default.fileExists(atPath: path) else { host.replyLater = "No such file: \(path)"; return nil }
+                if let capture = host.sideEffectOverride { capture(method, params.merging(["target": path]) { _, b in b }); return nil }
+                if select { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) } else { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 return nil
             }
         case "Application/list":
@@ -728,6 +734,24 @@ final class ExtensionHost {
         case "OAuth/removeTokens":
             let provider = params["id"] as? String
             onMain(id) { host in ExtensionOAuth.removeTokens(host.ext, provider: provider); return nil }
+        case "BP/getActiveWindow", "BP/getWindowsOnActiveDesktop", "BP/getDesktops", "BP/setWindowBounds":
+            answer(id, needing: "windows", api: "WindowManagement") { host, done in
+                ExtensionWindows.handle(method, params, sourceApp: host.sourceApp, record: host.sideEffectOverride, done: done)
+            }
+        case "BP/browserTabs", "BP/browserContent":
+            answer(id, needing: "browser", api: "BrowserExtension") { host, done in
+                ExtensionBrowser.handle(method, params, sourceApp: host.sourceApp, done: done)
+            }
+        case "BP/native":
+            let module = params["module"] as? String ?? "", fn = params["fn"] as? String ?? ""
+            let args = params["args"] as? [Any] ?? []
+            answer(id, needing: "native", api: "Native module \(module)") { host, done in ExtensionNative.call(module, fn, args, host: host, done: done) }
+        case "BP/trash":
+            let paths = (params["paths"] as? [String] ?? []).map(Self.filePath)
+            answer(id) { host, done in host.trash(paths, done) }
+        case "Application/runInTerminal":
+            let opts = params["opts"] as? [String: Any] ?? params
+            answer(id) { host, done in host.runInTerminal(opts, done) }
         case "FileSearch/search", "BrowserExtension/getTabs":
             noteUnimplemented(method)
             reply(id, [Any]())
@@ -745,6 +769,112 @@ final class ExtensionHost {
 
     /// Set by a main-queue handler to answer with an error instead of its result.
     private var replyLater: String?
+
+    /// Runs an asynchronous host service on the main queue and replies with its result or error.
+    /// With `capability`, only extensions whose install-time scan found it may call it (the built-in
+    /// test extensions, named bp-*, too in test runs): a capability no scan saw is never granted.
+    private func answer(_ id: Any, needing capability: String? = nil, api: String = "",
+                        _ work: @escaping (ExtensionHost, @escaping (Result<Any?, Error>) -> Void) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let capability, !(Settings.isTestRun && self.ext.name.hasPrefix("bp-")), !ExtensionSandbox.capabilities(of: self.ext.name).contains(capability) {
+                Self.log("[\(self.ext.name)/\(self.command.name)] refused \(api): no \(capability) capability in extensions.lock.json")
+                return self.replyError(id, "\(api) isn't allowed for \(self.ext.title): its install-time scan didn't find it. Reinstall it with scripts/install-extension.sh \(self.ext.name)")
+            }
+            work(self) { [weak self] result in
+                switch result {
+                case .success(let value): self?.reply(id, value)
+                case .failure(let error): self?.replyError(id, error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// Tests: note a side effect that a capture hook wants to see (nothing else happens).
+    func record(_ method: String, _ params: [String: Any]) { sideEffectOverride?(method, params) }
+
+    /// A path from an extension: `~`, file:// URLs and plain paths.
+    static func filePath(_ raw: String) -> String {
+        if raw.hasPrefix("file://"), let url = URL(string: raw), url.isFileURL { return url.path }
+        return (raw as NSString).expandingTildeInPath
+    }
+
+    // MARK: Trash and Terminal (main queue)
+
+    /// trash(): moves to the Trash, never deletes (Vicinae's runtime would `rm -r`). Inside the
+    /// extension's own folders (or with the sandbox off) it just happens; anywhere else you're asked
+    /// first, since the extension couldn't write there itself.
+    fileprivate func trash(_ paths: [String], _ done: @escaping (Result<Any?, Error>) -> Void) {
+        let fm = FileManager.default
+        guard !paths.isEmpty else { return done(.success(nil)) }
+        if let missing = paths.first(where: { !fm.fileExists(atPath: $0) }) { return done(.failure(Self.error("No such file: \(missing)"))) }
+        let own = [ExtensionRegistry.dataDirectory(for: ext.name), runtimeRoot.appendingPathComponent("support/\(ext.name)"),
+                   URL(fileURLWithPath: NSTemporaryDirectory())].map { ExtensionSandbox.realPath($0) + "/" }
+        let sandboxed = Settings.shared.data.sandboxExtensions && ExtensionSandbox.available
+        let outside = paths.filter { p in !own.contains { ExtensionSandbox.realPath(URL(fileURLWithPath: p)).hasPrefix($0) } }
+        if let capture = sideEffectOverride {
+            capture("BP/trash", ["target": paths.joined(separator: ", ") + (sandboxed && !outside.isEmpty ? " (asks first)" : "")])
+            return done(.success(nil))
+        }
+        if sandboxed && !outside.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Move \(paths.count == 1 ? "this item" : "\(paths.count) items") to the Trash?"
+            let shown = outside.prefix(8).map { ($0 as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
+            alert.informativeText = "“\(ext.title)” wants to move \(outside.count == 1 ? "it" : "them") to the Trash:\n\n\(shown)\(outside.count > 8 ? "\n…" : "")"
+            alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+            alert.addButton(withTitle: "Cancel")
+            alert.window.level = .modalPanel
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return done(.failure(Self.error("Cancelled"))) }
+        }
+        do {
+            for p in paths { try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) }
+            done(.success(nil))
+        } catch {
+            done(.failure(Self.error("Couldn't move to the Trash: \(error.localizedDescription)")))
+        }
+    }
+
+    /// runInTerminal (Vicinae's API and Action.RunInTerminal): the command runs in a new Terminal
+    /// window, outside the extension's sandbox, so you're always shown it and asked first. A private,
+    /// self-deleting .command file opens in the app that runs .command files (Terminal by default),
+    /// so no Apple Events permission is needed.
+    fileprivate func runInTerminal(_ opts: [String: Any], _ done: @escaping (Result<Any?, Error>) -> Void) {
+        let args = (opts["cmdline"] as? [Any] ?? []).map { "\($0)" }
+        guard !args.isEmpty else { return done(.failure(Self.error("Nothing to run"))) }
+        func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let line = args.map(quote).joined(separator: " ")
+        let directory = (opts["workingDirectory"] as? String).map(Self.filePath)
+        if let capture = sideEffectOverride {
+            capture("Application/runInTerminal", ["target": line + (directory.map { " in \($0)" } ?? "")])
+            return done(.success(true))
+        }
+        let alert = NSAlert()
+        alert.messageText = "Run this in Terminal?"
+        alert.informativeText = "“\(ext.title)” wants to run:\n\n\(line.count > 600 ? String(line.prefix(600)) + "…" : line)\n\nIt runs outside the extension sandbox, with your full permissions."
+        alert.addButton(withTitle: "Run in Terminal")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return done(.failure(Self.error("Cancelled"))) }
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bp-terminal", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = dir.appendingPathComponent(UUID().uuidString + ".command")
+        var script = "#!/bin/zsh\nrm -f -- \"$0\"\n"
+        if let title = opts["title"] as? String, !title.isEmpty { script += "printf '\\e]0;%s\\a' \(quote(title))\n" }
+        if let directory { script += "cd -- \(quote(directory)) || exit 1\n" }
+        script += line + "\n"
+        script += opts["hold"] as? Bool == true ? "echo; read -k 1 -s '?[Process completed: press any key]'\n" : "exit\n"
+        guard FileManager.default.createFile(atPath: file.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o700]) else {
+            return done(.failure(Self.error("Couldn't prepare the Terminal command")))
+        }
+        let terminal = NSWorkspace.shared.urlForApplication(toOpen: file) ?? URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            DispatchQueue.main.async { done(error.map { .failure(Self.error("Couldn't open Terminal: \($0.localizedDescription)")) } ?? .success(true)) }
+        }
+    }
+
+    static func error(_ message: String) -> Error { NSError(domain: "bp", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 
     /// Runs `work` on the main queue and replies with its result.
     private func onMain(_ id: Any, _ work: @escaping (ExtensionHost) -> Any?) {
@@ -844,14 +974,34 @@ final class ExtensionHost {
         if concealed { pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) }
     }
 
-    static func open(_ target: String, appId: String?) {
-        let url: URL
-        if let u = URL(string: target), let scheme = u.scheme, scheme.count > 1 { url = u } else { url = URL(fileURLWithPath: (target as NSString).expandingTildeInPath) }
-        guard let appId, !appId.isEmpty else { NSWorkspace.shared.open(url); return }
+    /// The URL `open(target)` means: a URL with a scheme (spaces and other unsafe characters
+    /// percent-encoded), else a file path (`~` expanded).
+    static func openURL(_ target: String) -> URL {
+        let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.range(of: #"^[A-Za-z][A-Za-z0-9+.-]+:"#, options: .regularExpression) != nil {
+            if let u = URL(string: t) { return u.isFileURL ? URL(fileURLWithPath: u.path) : u }
+            if let u = t.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed.union(CharacterSet(charactersIn: "#%"))).flatMap(URL.init(string:)) { return u }
+        }
+        return URL(fileURLWithPath: (t as NSString).expandingTildeInPath)
+    }
+
+    /// The app `open(target, application)` names: a bundle id, an .app path, or an app name.
+    static func appURL(_ appId: String) -> URL? {
         let fm = FileManager.default
-        let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appId)
-            ?? (fm.fileExists(atPath: appId) ? URL(fileURLWithPath: appId) : nil)
-            ?? ["/Applications", "/System/Applications", "/Applications/Utilities"].map { URL(fileURLWithPath: "\($0)/\(appId).app") }.first { fm.fileExists(atPath: $0.path) }
+        let path = filePath(appId)
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appId) { return url }
+        if path.hasSuffix(".app"), fm.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        let name = appId.hasSuffix(".app") ? String(appId.dropLast(4)) : appId
+        return ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+                NSHomeDirectory() + "/Applications", "/System/Library/CoreServices"]
+            .map { URL(fileURLWithPath: "\($0)/\(name).app") }.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    static func open(_ target: String, appId: String?) {
+        let url = openURL(target)
+        guard let appId, !appId.isEmpty else { NSWorkspace.shared.open(url); return }
+        let app = appURL(appId)
+        if app == nil { log("open: no app \(appId); using the default one") }
         if let app {
             NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         } else {

@@ -11,8 +11,9 @@
 #      scripts/esbuild-pin/package-lock.json. The user's own node/npm (fnm, brew) is never used.
 #   2. Copy the source to a temp dir; `npm ci --ignore-scripts --no-audit --no-fund` from its lockfile.
 #   3. esbuild each command (src/<cmd>.tsx|ts|jsx|js) to <cmd>.js, with @raycast/api and react external.
-#      Raycast's native swift:/rust: imports stay external too: they fail at run time (we don't build
-#      native code), so only the commands that need them break.
+#      Raycast's native swift:/rust: imports stay external too (we don't build native code):
+#      bp-overlay.js answers them, natively for the functions in ExtensionNative.swift, and with a
+#      clear error for the rest, so only the commands that need them break.
 #   4. Install package.json + <cmd>.js + assets/ into
 #      ~/Library/Application Support/BetterPalette/extensions/<name>/ (storage.json is kept),
 #      record source commit and bundle sha256s in extensions.lock.json, and print a capability
@@ -132,7 +133,8 @@ while read -r cmd mode; do
      --external:'swift:*' --external:'rust:*' \
      --log-level=warning --outfile="$WORK/out/$cmd.js")
   # Raycast's native modules (`import("swift:…")`) can't load in Node: route them to BetterPalette's
-  # overlay, which answers the ones it implements natively (color-picker) and explains the rest.
+  # overlay, which answers the ones it implements natively and explains the rest. (Static imports
+  # become require("swift:…"), which the overlay's require hook answers the same way.)
   perl -pi -e 's/\bimport\("((?:swift|rust):[^"]*)"\)/globalThis.__bpNative("$1")/g' "$WORK/out/$cmd.js"
   echo "  $cmd ($mode) → $cmd.js $(du -h "$WORK/out/$cmd.js" | cut -f1)"
   BUILT+=("$cmd")
@@ -167,6 +169,8 @@ CAPS = [
     ("ai", "AI (answered by BetterPalette's provider)", r"""\bAI\.ask\b|\buseAI\b"""),
     ("env", "reads environment variables", r"""process\.env\b"""),
     ("menubar", "menu-bar command", r"""\bMenuBarExtra\b"""),
+    ("browser", "reads browser tabs / page content", r"""\bBrowserExtension\b"""),
+    ("windows", "lists and moves windows", r"""\bWindowManagement\b"""),
 ]
 hits = {k: set() for k, _, _ in CAPS}
 for dirpath, dirs, files in os.walk(os.path.join(src, "src")):
@@ -191,7 +195,28 @@ if not found:
 if hits["child_process"] or hits["applescript"]:
     print("  !! can run programs/scripts: treat as fully trusted (the sandbox then allows running programs)")
 if hits["native"]:
-    print("  !! imports Swift/Rust code: not built; BetterPalette answers the ones it implements natively (color-picker), the rest fail with a clear message")
+    # Keep in sync with ExtensionNative.implemented (macos/Sources/Extensions/ExtensionNative.swift).
+    implemented = {"color-picker": ["pickColor"], "SafariTabs": ["getLocalTabs"], "fullscreen": ["fullScreen"], "movecursor": ["moveCursor"],
+                   "Location": ["getLocationFromAddress"], "QuitAllButFocused": ["quitButFront"], "contacts": ["fetchAllContacts"]}
+    used = {}
+    for rel in sorted(hits["native"]):
+        text = open(os.path.join(src, rel), encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r"""import\s*(?:\{([^}]*)\}|\*\s+as\s+\w+)?\s*(?:from\s*)?\(?\s*['"](?:swift|rust):([^'"]+)['"]""", text):
+            module = m.group(2).rstrip("/").split("/")[-1]
+            names = [n.strip().split(" as ")[0].strip() for n in (m.group(1) or "").split(",") if n.strip()]
+            used.setdefault(module, set()).update(names)
+        for m in re.finditer(r"""\{([^}]*)\}\s*=\s*await\s+import\(\s*['"](?:swift|rust):([^'"]+)['"]""", text):
+            module = m.group(2).rstrip("/").split("/")[-1]
+            used.setdefault(module, set()).update(n.strip().split(":")[0].strip() for n in m.group(1).split(",") if n.strip())
+    print("  !! imports Swift/Rust code, which isn't built: BetterPalette answers some functions natively, the rest fail with a clear message")
+    for module, names in sorted(used.items()):
+        have = [n for n in sorted(names) if n in implemented.get(module, [])]
+        lack = [n for n in sorted(names) if n not in implemented.get(module, [])]
+        print(f"     {module}: " + (f"native: {', '.join(have)}" if have else "") + ("; " if have and lack else "") + (f"missing: {', '.join(lack)}" if lack else "") + ("(module only)" if not names else ""))
+if hits["browser"]:
+    print("  browser tabs and page content come from the running browser over Apple Events (macOS asks once per browser)")
+if hits["windows"]:
+    print("  windows are listed and moved through Accessibility (BetterPalette needs Accessibility permission)")
 print(f"  dependencies: {', '.join(deps) or 'none'}")
 cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
 print(f"  commands: {', '.join(cmds)}")

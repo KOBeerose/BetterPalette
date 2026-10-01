@@ -1,0 +1,115 @@
+---
+title: AI
+section: Power features
+order: 20
+summary: Ask questions, rewrite selected text, run your own agents and give the model tools, using a provider you choose, or none at all.
+---
+
+# AI
+
+AI is off until you pick a provider. Everything here goes to that provider and nowhere else.
+
+## Choosing a provider
+
+Open **Settings → AI** and pick a **Provider**:
+
+| Provider | Where it runs | What you set |
+|---|---|---|
+| Apple Intelligence (on-device) | On this Mac. Free, and nothing leaves the machine | Nothing. The page shows whether it's ready (Apple Intelligence must be on, macOS 26) |
+| Ollama (local) | On this Mac, with models you download from ollama.com | Base URL (`http://localhost:11434`) and model (`llama3.2` by default) |
+| OpenAI-compatible | OpenAI, or any server with the same API, such as LM Studio | Base URL (`https://api.openai.com/v1`), model (`gpt-4o-mini`) and API key |
+| Anthropic | Anthropic's API | Base URL, model and API key |
+
+**Save Key** stores the key in `secrets.json` in BetterPalette's data folder, owner-only and never backed up.
+
+> **Note:** Apple's on-device model is good for quick answers and rewriting. Tools ([MCP](#mcp-servers)), [skills](#skills), [memory](#personalization-and-memory) and [images](#screen-awareness) need Anthropic, an OpenAI-compatible provider or Ollama.
+
+![Settings → AI](images/settings-ai.jpg)
+
+## Ask AI
+
+- Type `ai` or `ask` and a space, or run **Ask AI**.
+- From any search, press [[⇥]], or pick **Ask AI "your text"** at the bottom of the list.
+
+![Ask AI, waiting for a question](images/ask-ai.png)
+
+| Keys | Action |
+|---|---|
+| [[↵]] | Send |
+| [[⌘↵]] | Copy the answer |
+| [[⇧↵]] | Paste the answer into the app you were in |
+| [[⌘N]] | New chat |
+
+Answers stream in as they're written. The bottom-left pill shows which provider is answering.
+
+## AI commands on selected text
+
+Select text in any app, open the palette and type the command's name. The answer streams in, and [[⇧↵]] replaces your selection with it.
+
+The defaults are Fix Spelling and Grammar, Improve Writing, Make Shorter, Make More Professional, Summarize, Explain, Translate to English and Translate to French. Edit their instructions, remove them or add your own under **Settings → AI → AI Commands on selected text**. Each one is a command, so it can have an alias and a hotkey.
+
+## Agents
+
+An agent is an AI command with its own standing instructions. Add one under **Settings → AI → Agents**:
+
+- **Name**, which is also the command you type;
+- **Instructions**;
+- **Model**, if it should use a different model from the provider's default;
+- **Can load skills** and **Can use MCP tools**.
+
+Run it like any command, or give it an alias or hotkey in **Settings → Commands & Hotkeys**.
+
+## Skills
+
+Skills are folders with a `SKILL.md` file whose front matter has a `name` and a `description`, the convention Claude and other agents use. BetterPalette looks in:
+
+- `~/.claude/skills`
+- `~/.config/agents/skills`
+- `~/.agents/skills`
+- any folder you add in **Settings → AI → Skills**
+
+Ask AI sees each skill's name and description, and loads the full file only when it needs it, through a built-in `load_skill` tool. That tool only reads the skill's file, so it doesn't ask for approval. Switch individual skills off in the same section.
+
+## MCP servers
+
+MCP servers give Ask AI tools: reading files, querying a service, and so on. BetterPalette supports local (stdio) servers.
+
+- **Add Server**, then set its command (`npx`, `uvx`, `node` or a path), arguments and environment, and switch it on.
+- **Import from Claude Desktop** copies the servers from Claude Desktop's config.
+
+A server starts the first time Ask AI needs it and stays up until you quit. Servers run as you, unsandboxed, because they're your own commands. Environment values, which often hold tokens, are kept in `secrets.json`, not in the settings file.
+
+Before each tool call, the palette asks:
+
+| Keys | Answer |
+|---|---|
+| [[↵]] | Allow this call |
+| [[⌘↵]] | Always allow this tool |
+| [[Esc]] | Deny |
+
+**Ask before each tool call** can be switched off, and **Reset** clears the tools you always allowed.
+
+> **Note:** Remote (HTTP) MCP servers, and servers asking the client for things such as sampling, aren't supported.
+
+## Screen awareness
+
+Three commands send a picture of your screen with your question:
+
+- **Ask AI About Screen Area**: drag out an area;
+- **Ask AI About Front Window**;
+- **Ask AI About Screen**: the whole screen.
+
+The picture goes only to your provider, which needs a vision-capable model. The first capture asks for Screen Recording permission.
+
+## Personalization and memory
+
+Under **Settings → AI → Personalization**:
+
+- **About you**: a few lines the AI always knows, such as your job, your city or how brief you like answers.
+- **Let AI remember things you tell it**: off by default. When it's on, saying "remember that I prefer metric units" in Ask AI saves that fact. Facts are kept in `ai-memory.json` (owner-only, not backed up), listed in Settings, and can be deleted there.
+
+## Elsewhere in the app
+
+Your provider also answers [translation cards](calculator.md#translation) when on-device translation isn't available, **Ask AI for emoji** in the [emoji grid](emoji-and-icons.md#emoji), and Raycast extensions that use AI ([Raycast Extensions](extensions.md#ai-selection-and-the-menu-bar)).
+
+> **Privacy:** Keep work secrets away from personal API keys. With Apple Intelligence or Ollama, nothing leaves the Mac.

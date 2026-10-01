@@ -19,6 +19,8 @@ struct ScriptCommand {
     let package: String
     let icon: String?
     let arguments: [(placeholder: String, optional: Bool)]
+    /// `inline` scripts re-run when shown and older than this ("10s", "5m", "1h", "1d"; default 10 minutes).
+    var refreshSeconds: TimeInterval = 600
     var action: String { "script:" + path }
 }
 
@@ -45,9 +47,14 @@ enum ScriptCommands {
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
                 args.append((obj["placeholder"] as? String ?? "argument \(i)", obj["optional"] as? Bool ?? false))
             }
-            return ScriptCommand(path: path, title: title, mode: value("mode") ?? "silent", package: value("packageName") ?? "Script",
-                                 icon: value("icon").flatMap { $0.unicodeScalars.first?.properties.isEmoji == true && !$0.contains("/") ? $0 : nil },
-                                 arguments: args.map { (placeholder: $0.0, optional: $0.1) })
+            var command = ScriptCommand(path: path, title: title, mode: value("mode") ?? "silent", package: value("packageName") ?? "Script",
+                                        icon: value("icon").flatMap { $0.unicodeScalars.first?.properties.isEmoji == true && !$0.contains("/") ? $0 : nil },
+                                        arguments: args.map { (placeholder: $0.0, optional: $0.1) })
+            if let r = value("refreshTime"), let n = Double(r.dropLast()) {
+                let unit: [Character: Double] = ["s": 1, "m": 60, "h": 3600, "d": 86400]
+                command.refreshSeconds = max(10, n * (unit[r.last ?? "m"] ?? 60))
+            }
+            return command
         }
     }
 

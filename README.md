@@ -6,6 +6,8 @@ A private, native, fast keyboard launcher for macOS (Windows later). It's a Rust
 INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install to ~/Applications, launch
 ```
 
+**Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md). Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html`.
+
 ## Using it
 
 **Opening it:** ⌃⌥Space opens the palette (or double-tap a modifier: Settings → General). ⌃⌥V opens clipboard history; pressing the palette hotkey twice does too. Settings: ⌘, or the menu-bar icon. The menu bar also has the next meeting, recent copies and Caffeinate.

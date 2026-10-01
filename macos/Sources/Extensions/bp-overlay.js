@@ -8,7 +8,12 @@
 // module with these exports replaced:
 //   AI.ask (streamed), environment.canAccess(AI), getSelectedText (a real Error on failure),
 //   getSelectedFinderItems, MenuBarExtra (+ Item/Section/Submenu/Separator as host elements),
-//   showToast / Toast with primaryAction and secondaryAction, OAuth.PKCEClient's redirect URI.
+//   showToast / Toast with primaryAction and secondaryAction, OAuth.PKCEClient's redirect URI,
+//   WindowManagement and BrowserExtension (+ canAccess), trash (to the Trash, not `rm -r`),
+//   open(target, application) with Raycast Application objects, showInFinder, Action.Open /
+//   ShowInFinder / Trash, runInTerminal, Tool and captureMemorySnapshot. It also answers
+//   `swift:`/`rust:` imports (require hook and __bpNative) with stubs whose implemented functions
+//   go to the host.
 //
 // Requests go over the extension's own RPC transport (globalThis.vicinae.client.transport,
 // extension-manager/src/proto/api.ts:22-58) with BetterPalette-only methods, answered by
@@ -17,6 +22,9 @@
 //   BP/aiCancel {id}
 //   BP/getSelectedFinderItems {} → [path]
 //   BP/toastActions {toastId, actions: [{id, title, shortcut, style}]}; event BP/toastAction {id}
+//   BP/getActiveWindow, BP/getWindowsOnActiveDesktop, BP/getDesktops, BP/setWindowBounds (ExtensionWindows.swift)
+//   BP/browserTabs, BP/browserContent {tabId, format, cssSelector} (ExtensionBrowser.swift)
+//   BP/native {module, fn, args} (ExtensionNative.swift), BP/pickColor, BP/trash {paths}
 "use strict";
 
 const { isMainThread } = require("node:worker_threads");
@@ -46,6 +54,8 @@ function install() {
 		},
 		set(fn) {
 			current = function (id) {
+				// Static `import … from "swift:…"` is bundled as require("swift:…"): answer it here.
+				if (typeof id === "string" && /^(swift|rust):/.test(id)) return nativeModule(id);
 				const result = fn.call(this, id);
 				return id === "@raycast/api" ? raycastApi(result) : result;
 			};
@@ -56,19 +66,46 @@ function install() {
 
 const transport = () => globalThis.vicinae.client.transport;
 
-// Raycast's native Swift/Rust modules, rewritten at install time from `import("swift:…")`
-// (scripts/install-extension.sh). BetterPalette implements the ones it can natively.
-globalThis.__bpNative = async (spec) => {
-	if (/color-picker$/.test(spec)) {
-		return {
-			// {red, green, blue, alpha, colorSpace} in 0…1, or null if you pressed Esc.
-			pickColor: () => bp("BP/pickColor", {}),
-			pick_color: () => bp("BP/pickColor", {}),
-			extractColor: () => Promise.reject(new Error("Extracting colours from images isn't available in BetterPalette yet")),
-		};
-	}
-	throw new Error(`This command needs Raycast's native module ${spec}, which BetterPalette doesn't build`);
+// Raycast's native Swift/Rust modules: dynamic `import("swift:…")` is rewritten at install time to
+// __bpNative (scripts/install-extension.sh); static imports arrive through require above. Each module
+// becomes an object of async functions: the ones BetterPalette implements go to the host (BP/native,
+// ExtensionNative.swift; Color Picker's to BP/pickColor), any other rejects when called with a message
+// naming the module, so only the commands that use it break.
+const NATIVE = {
+	SafariTabs: ["getLocalTabs"],
+	fullscreen: ["fullScreen"],
+	movecursor: ["moveCursor"],
+	Location: ["getLocationFromAddress"],
+	QuitAllButFocused: ["quitButFront"],
+	contacts: ["fetchAllContacts"],
 };
+const nativeModules = new Map();
+function nativeModule(spec) {
+	if (nativeModules.has(spec)) return nativeModules.get(spec);
+	const name = spec.replace(/^(swift|rust):/, "").replace(/\/+$/, "").split("/").pop();
+	const impl = {};
+	for (const fn of NATIVE[name] || []) {
+		impl[fn] = (...args) => bp("BP/native", { module: name, fn, args }).catch((e) => Promise.reject(toError(e)));
+	}
+	if (name === "color-picker") {
+		// {red, green, blue, alpha, colorSpace} in 0…1, or null if you pressed Esc.
+		impl.pickColor = impl.pick_color = () => bp("BP/pickColor", {});
+		impl.extractColor = () => Promise.reject(new Error("Extracting colours from images isn't available in BetterPalette yet"));
+	}
+	const missing = (fn) => () =>
+		Promise.reject(new Error(`This command needs Raycast's native module ${spec} (${fn}), which BetterPalette doesn't build`));
+	const mod = new Proxy(impl, {
+		get(target, prop) {
+			if (typeof prop !== "string") return undefined;
+			if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+			if (prop === "then" || prop === "__esModule" || prop === "default" || prop === "toJSON") return undefined;
+			return missing(prop);
+		},
+	});
+	nativeModules.set(spec, mod);
+	return mod;
+}
+globalThis.__bpNative = async (spec) => nativeModule(spec);
 const bp = (method, params) => transport().request(method, params || {});
 const toError = (e) => (e instanceof Error ? e : new Error((e && e.message) || String(e)));
 const randomId = (prefix) => prefix + require("node:crypto").randomBytes(8).toString("hex");
@@ -84,6 +121,9 @@ function raycastApi(base) {
 			if (typeof prop === "string" && Object.prototype.hasOwnProperty.call(ours, prop)) return ours[prop];
 			return Reflect.get(target, prop, receiver);
 		},
+		has(target, prop) {
+			return (typeof prop === "string" && Object.prototype.hasOwnProperty.call(ours, prop)) || Reflect.has(target, prop);
+		},
 	});
 	return augmented;
 }
@@ -95,7 +135,10 @@ function patchEnvironment() {
 	if (process.env.BP_COMMAND_MODE) environ.commandMode = process.env.BP_COMMAND_MODE;
 	const canAccess = environ.canAccess;
 	// AI goes to BetterPalette's own provider; with none set up, AI.ask explains how to pick one.
-	environ.canAccess = (api) => (ours && api === ours.AI) || (typeof canAccess === "function" && canAccess(api));
+	// WindowManagement and BrowserExtension are answered by the host (it explains missing permissions).
+	environ.canAccess = (api) =>
+		(ours && (api === ours.AI || api === ours.WindowManagement || api === ours.BrowserExtension)) ||
+		(typeof canAccess === "function" && canAccess(api));
 }
 
 function overrides(base) {
@@ -247,6 +290,117 @@ function overrides(base) {
 			},
 		});
 	}
+
+	// MARK: WindowManagement (ExtensionWindows.swift, Accessibility): Raycast's shapes, with setWindowBounds.
+	const call = (method) => async (params) => {
+		try {
+			return await bp(method, params || {});
+		} catch (e) {
+			throw toError(e);
+		}
+	};
+	const DesktopType = { User: 0, FullScreen: 1, 0: "User", 1: "FullScreen" };
+	out.WindowManagement = {
+		DesktopType,
+		getActiveWindow: () => call("BP/getActiveWindow")(),
+		getWindowsOnActiveDesktop: () => call("BP/getWindowsOnActiveDesktop")(),
+		getDesktops: () => call("BP/getDesktops")(),
+		setWindowBounds: async (options) => {
+			if (!options || options.id === undefined) throw new Error("setWindowBounds needs a window id");
+			await call("BP/setWindowBounds")(options);
+		},
+	};
+
+	// MARK: BrowserExtension (ExtensionBrowser.swift, Apple Events to the running browser).
+	out.BrowserExtension = {
+		getTabs: () => call("BP/browserTabs")(),
+		getContent: (options) => {
+			const o = options || {};
+			return call("BP/browserContent")({
+				format: o.format || "markdown",
+				cssSelector: o.cssSelector ?? null,
+				tabId: typeof o.tabId === "number" ? o.tabId : null,
+			});
+		},
+	};
+
+	// MARK: Files and apps
+	// trash(): to the Trash (BP/trash), never Vicinae's `rm -r`.
+	out.trash = async (path) => {
+		const paths = (Array.isArray(path) ? path : [path]).map((p) => (p instanceof URL ? p.href : String(p)));
+		await call("BP/trash")({ paths });
+	};
+	// open(target, application): Raycast's Application objects carry bundleId/path, not Vicinae's id.
+	const appId = (app) => (!app ? undefined : typeof app === "string" ? app : app.bundleId || app.path || app.id || app.name);
+	out.open = async (target, application) => {
+		await call("Application/open")({ target: target instanceof URL ? target.href : String(target), appId: appId(application) });
+	};
+	out.showInFinder = async (path) => {
+		await call("Application/showInFileBrowser")({ target: path instanceof URL ? path.href : String(path), select: true });
+	};
+	// Vicinae stubs unknown names (a throwing proxy), so check what the module really exports.
+	if (!("runInTerminal" in base)) {
+		out.runInTerminal = async (args, options) => {
+			const o = options || {};
+			await call("Application/runInTerminal")({
+				opts: { cmdline: args, hold: !!o.hold, appId: o.appId, title: o.title, workingDirectory: o.workingDirectory },
+			});
+		};
+	}
+	// Actions whose Vicinae versions use the above internally (and Action.Open's `application` prop,
+	// which Vicinae calls `app`).
+	if (base.Action) {
+		const React = () => require("react");
+		const close = () => base.closeMainWindow && base.closeMainWindow().catch(() => {});
+		const failed = (title) => (e) => base.showToast && base.showToast({ style: (base.Toast && base.Toast.Style && base.Toast.Style.Failure) || "failure", title, message: toError(e).message });
+		const Open = ({ target, application, app, onOpen, ...props }) =>
+			React().createElement(base.Action, {
+				...props,
+				onAction: () => {
+					out.open(target, application || app).then(() => onOpen && onOpen(target), failed("Couldn't open"));
+					close();
+				},
+			});
+		const ShowInFinder = ({ path, onShow, title = "Show in Finder", ...props }) =>
+			React().createElement(base.Action, {
+				title,
+				...props,
+				onAction: () => {
+					out.showInFinder(path).then(() => onShow && onShow(path), failed("Couldn't show in Finder"));
+					close();
+				},
+			});
+		const Trash = ({ paths, onTrash, title, ...props }) =>
+			React().createElement(base.Action, {
+				title: title || "Move to Trash",
+				style: (base.Action.Style && base.Action.Style.Destructive) || "destructive",
+				...props,
+				onAction: async () => {
+					try {
+						await out.trash(paths);
+						if (onTrash) onTrash(paths);
+					} catch (e) {
+						if (toError(e).message !== "Cancelled") failed("Couldn't move to the Trash")(e);
+					}
+				},
+			});
+		Open.displayName = "Action.Open";
+		ShowInFinder.displayName = "Action.ShowInFinder";
+		Trash.displayName = "Action.Trash";
+		const replaced = { Open, ShowInFinder, Trash };
+		out.Action = new Proxy(base.Action, {
+			get(target, prop, receiver) {
+				if (typeof prop === "string" && Object.prototype.hasOwnProperty.call(replaced, prop)) return replaced[prop];
+				return Reflect.get(target, prop, receiver);
+			},
+		});
+		out.OpenAction = Open;
+		out.ShowInFinderAction = ShowInFinder;
+		out.TrashAction = Trash;
+	}
+	// Raycast exports Vicinae's compat module lacks.
+	if (!("captureMemorySnapshot" in base)) out.captureMemorySnapshot = async () => {};
+	if (!("Tool" in base)) out.Tool = { Confirmation: {} };
 
 	// MARK: OAuth: our own redirect, never Raycast's (raycast.com/redirect, raycast://).
 	const PKCE = base.OAuth && base.OAuth.PKCEClient;

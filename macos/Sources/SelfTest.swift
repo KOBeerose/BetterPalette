@@ -197,7 +197,10 @@ enum SelfTest {
         let script = ScriptCommands.directory.appendingPathComponent("selftest.sh")
         try? FileManager.default.createDirectory(at: ScriptCommands.directory, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: script.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Selftest Script\n# @raycast.mode compact\n# @raycast.argument1 { \"type\": \"text\", \"placeholder\": \"name\" }\necho start\necho \"hi $1\"\n".utf8), attributes: [.posixPermissions: 0o755])
+        let inline = ScriptCommands.directory.appendingPathComponent("inline.sh")
+        FileManager.default.createFile(atPath: inline.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Inline Script\n# @raycast.mode inline\n# @raycast.refreshTime 1h\necho first\necho inline ok\n".utf8), attributes: [.posixPermissions: 0o755])
         delegate.palette.reloadIndexes()
+        delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
@@ -310,22 +313,23 @@ enum Snapshot {
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
             p.statusForSnapshot("Converting 1 image…")
-            p.snapshot(.files, query: "~/", dark: true, to: "\(dir)/44-status-progress.png")
+            p.snapshot(.files, query: "/System/Applications/", dark: true, to: "\(dir)/44-status-progress.png")
             p.statusForSnapshot("Saved photo.jpg", .success)
-            p.snapshot(.files, query: "~/", dark: true, to: "\(dir)/45-status-done.png")
+            p.snapshot(.files, query: "/System/Applications/", dark: true, to: "\(dir)/45-status-done.png")
             p.statusForSnapshot(nil)
             p.snapshot(.fonts, query: "hel", dark: true, to: "\(dir)/36-fonts.png")
             p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png") // first pass queues the bitmaps
             p.snapshot(.displays, query: "", dark: true, to: "\(dir)/37-displays.png")
-            p.snapshot(.files, query: "~/Coding/", dark: true, to: "\(dir)/38-browse.png")
+            p.snapshot(.files, query: "/System/Applications/", dark: true, to: "\(dir)/38-browse.png") // the same on every Mac
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
+                // The files shot reuses the state prepared above, so it must come before any other mode.
+                p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
                 p.snapshot(.emoji, query: "point", dark: true, to: "\(dir)/43-emoji-point.png")
                 p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png")
-                p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
                 ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
             }
         }
@@ -359,6 +363,8 @@ enum Snapshot {
 // `--ext-test @selftest` runs a built-in test extension through the runtime: OAuth PKCE (state,
 // verifier, our redirect URI, the redirect, token storage, Raycast's proxy refused), toast actions,
 // AI.ask streaming, canAccess(AI), getSelectedText and getSelectedFinderItems.
+// `--ext-test @compat` does the same for WindowManagement, BrowserExtension, trash/open/showInFinder,
+// runInTerminal and native swift: modules, against fixtures (see compatTestExtension).
 // Stubs: BP_TEST_SELECTION, BP_TEST_FINDER_SELECTION (paths, one per line), BP_AI_PROVIDER=apple
 // or BP_AI_MOCK=<OpenAI-compatible URL>; without them selection and AI fail as they would unset.
 // `--snapshot` also shoots the svgl grid when it's installed.
@@ -378,6 +384,7 @@ enum ExtTest {
             NSApp.terminate(nil)
         }
         if target == "@selftest" { selfTestExtension(finish); return true }
+        if target == "@compat" { compatTestExtension(finish); return true }
         guard let (ext, command) = ExtensionRegistry.find("ext:" + target) else {
             finish(["error": "not installed: \(target) (in \(ExtensionRegistry.installDirectory.path))"])
             return true
@@ -460,6 +467,10 @@ enum ExtTest {
             report["runtime_status"] = status
             report["requests"] = host.requestCounts
             report["unimplemented_requests"] = host.unimplemented
+            // WindowManagement ran against the test fixture (ExtensionWindows.FakeWorld): where its windows ended up.
+            if let fake = ExtensionWindows.fake, host.requestCounts.keys.contains(where: { $0.hasPrefix("BP/") && ($0.contains("Window") || $0.contains("Desktop")) }) {
+                report["fixture_windows"] = fake.layout
+            }
             report["node_runtime"] = NodeRuntime.executable.path
             report["node_runtime_installed"] = NodeRuntime.isInstalled
             host.stop()
@@ -1082,6 +1093,165 @@ extension ExtTest {
             report["unimplemented_requests"] = host.unimplemented
             host.stop()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { try? FileManager.default.removeItem(at: root); finish(report) }
+        }
+    }
+}
+
+// MARK: - Raycast API compatibility (WindowManagement, BrowserExtension, files, native modules)
+
+extension ExtTest {
+    /// `--ext-test @compat`: a built-in extension that calls WindowManagement (against the
+    /// ExtensionWindows fixture), BrowserExtension (ExtensionBrowser's fixture), trash/open/showInFinder,
+    /// runInTerminal and the native-module shims through the real runtime, overlay and sandbox, then
+    /// checks that an extension whose scan lacks those capabilities is refused. Nothing is moved,
+    /// opened, trashed or run: side effects are captured.
+    static func compatTestExtension(_ finish: @escaping ([String: Any]) -> Void) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bp-compat-extension")
+        try? FileManager.default.removeItem(at: root)
+        func make(_ name: String, _ script: String) -> (InstalledExtension, ExtensionCommand) {
+            let dir = root.appendingPathComponent("extensions/\(name)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let manifest: [String: Any] = ["name": name, "title": name, "author": "bp", "commands": [["name": "index", "title": "Compat", "mode": "no-view"]]]
+            try? JSONSerialization.data(withJSONObject: manifest).write(to: dir.appendingPathComponent("package.json"))
+            try? Data(script.utf8).write(to: dir.appendingPathComponent("index.js"))
+            let command = ExtensionCommand(name: "index", title: "Compat", subtitle: "", mode: "no-view", keywords: [], icon: nil, manifest: manifest)
+            return (InstalledExtension(name: name, title: name, author: "bp", icon: nil, dir: dir, commands: [command], manifest: manifest), command)
+        }
+        // Raycast's runtime exports (research/raycast-analysis/rc_values.txt).
+        let raycastExports = ["AI", "Action", "ActionPanel", "ActionPanelItem", "ActionPanelSection", "ActionPanelSubmenu", "Alert",
+                              "AlertActionStyle", "BrowserExtension", "Cache", "Clipboard", "Color", "CopyToClipboardAction", "Detail", "Form",
+                              "FormCheckbox", "FormDatePicker", "FormDropdown", "FormDropdownItem", "FormDropdownSection", "FormSeparator",
+                              "FormTagPicker", "FormTagPickerItem", "FormTextArea", "FormTextField", "Grid", "Icon", "Image", "ImageMask",
+                              "Keyboard", "LaunchType", "List", "ListItem", "ListSection", "LocalStorage", "MenuBarExtra", "OAuth", "OpenAction",
+                              "OpenInBrowserAction", "OpenWithAction", "PasteAction", "PopToRootType", "PushAction", "ShowInFinderAction",
+                              "SubmitFormAction", "Toast", "ToastStyle", "Tool", "TrashAction", "WindowManagement", "allLocalStorageItems",
+                              "captureException", "captureMemorySnapshot", "clearClipboard", "clearLocalStorage", "clearSearchBar",
+                              "closeMainWindow", "confirmAlert", "copyTextToClipboard", "environment", "getApplications", "getDefaultApplication",
+                              "getFrontmostApplication", "getLocalStorageItem", "getPreferenceValues", "getSelectedFinderItems", "getSelectedText",
+                              "launchCommand", "open", "openCommandPreferences", "openExtensionPreferences", "pasteText", "popToRoot", "preferences",
+                              "randomId", "removeLocalStorageItem", "render", "setLocalStorageItem", "showHUD", "showInFinder", "showToast",
+                              "specialKeys", "trash", "unstable_AI", "updateCommandMetadata", "useActionPanel", "useId", "useNavigation",
+                              "useUnstableAI"]
+        let exportsJSON = String(data: (try? JSONSerialization.data(withJSONObject: raycastExports)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
+        let script = #"""
+            const api = require("@raycast/api");
+            const { WindowManagement, BrowserExtension, environment, Clipboard, trash, open, showInFinder, Action } = api;
+            const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+            exports.default = async function () {
+              const out = {};
+              const attempt = async (f) => { try { const v = await f(); return v === undefined ? "ok" : v; } catch (e) { return "error: " + ((e && e.message) || e); } };
+              out.pageScriptsParse = PAGESCRIPTS.map((js) => { try { new Function("return " + js); return true; } catch (e) { return e.message; } });
+              out.canAccess = { windowManagement: environment.canAccess(WindowManagement), browserExtension: environment.canAccess(BrowserExtension) };
+              out.missingExports = EXPORTS.filter((n) => !(n in api)); // Vicinae answers unknown names with a throwing stub
+              const desktops = await attempt(() => WindowManagement.getDesktops());
+              out.desktops = Array.isArray(desktops) ? desktops.map((d) => `${d.id} ${d.size.width}x${d.size.height}${d.active ? " active" : ""} type=${d.type}`) : desktops;
+              out.desktopTypeUser = WindowManagement.DesktopType.User;
+              const wins = await attempt(() => WindowManagement.getWindowsOnActiveDesktop());
+              out.windows = Array.isArray(wins) ? wins.map((w) => `${w.id} ${w.application && w.application.name} ${JSON.stringify(w.bounds)} resizable=${w.resizable} desktop=${w.desktopId}${w.active ? " active" : ""}`) : wins;
+              const active = await attempt(() => WindowManagement.getActiveWindow());
+              out.activeWindow = active && active.id ? `${active.id} ${active.application.bundleId}` : active;
+              if (Array.isArray(wins) && wins.some((w) => w.id === "102")) {
+                out.moveToDesktop2 = await attempt(() => WindowManagement.setWindowBounds({ id: "102", desktopId: "2", bounds: { position: { x: 10, y: 20 }, size: { width: 900 } } }));
+                out.fullscreen = await attempt(() => WindowManagement.setWindowBounds({ id: "101", bounds: "fullscreen" }));
+                out.resizeFixed = await attempt(() => WindowManagement.setWindowBounds({ id: "103", bounds: { size: { width: 500, height: 500 } } }));
+                out.missingWindow = await attempt(() => WindowManagement.setWindowBounds({ id: "999", bounds: { position: { x: 0 } } }));
+              } else if (active && active.id && typeof active.bounds === "object") {
+                out.setSameBounds = await attempt(() => WindowManagement.setWindowBounds({ id: active.id, bounds: active.bounds })); // a real window, not moved
+              }
+              const tabs = await attempt(() => BrowserExtension.getTabs());
+              out.tabs = Array.isArray(tabs) ? tabs.map((t) => `${t.id}${t.active ? " active" : ""} ${t.title} ${t.url}`) : tabs;
+              out.content = {
+                markdown: await attempt(() => BrowserExtension.getContent()),
+                text: await attempt(() => BrowserExtension.getContent({ format: "text" })),
+                html: String(await attempt(() => BrowserExtension.getContent({ format: "html" }))).slice(0, 40),
+                secondTab: Array.isArray(tabs) && tabs[1] ? await attempt(() => BrowserExtension.getContent({ tabId: tabs[1].id, format: "text" })) : "no tab",
+                unknownTab: await attempt(() => BrowserExtension.getContent({ tabId: 9999 })),
+                selectorWithMarkdown: await attempt(() => BrowserExtension.getContent({ cssSelector: "h1" })),
+              };
+              const own = path.join(os.tmpdir(), "bp-compat-trash.txt");
+              fs.writeFileSync(own, "x");
+              out.trashOwn = await attempt(() => trash(own));
+              out.trashOutside = await attempt(() => trash(["/etc/hosts"]));
+              out.trashMissing = await attempt(() => trash("/nonexistent/bp-file"));
+              out.trashedNothingForReal = fs.existsSync(own);
+              out.open = await attempt(() => open("https://example.com/a b", { name: "Safari", bundleId: "com.apple.Safari", path: "/Applications/Safari.app" }));
+              out.showInFinder = await attempt(() => showInFinder("/etc/hosts"));
+              out.showMissing = await attempt(() => showInFinder("/nonexistent/bp-file"));
+              out.runInTerminal = typeof api.runInTerminal === "function" ? await attempt(() => api.runInTerminal(["echo", "it's ok"], { workingDirectory: "~", hold: true })) : "missing";
+              out.actions = ["Open", "ShowInFinder", "Trash", "OpenWith", "CopyToClipboard"].map((n) => `${n}:${typeof Action[n]}`);
+              out.native = {
+                moveCursor: await attempt(() => require("swift:../swift/movecursor").moveCursor("next", "relative")),
+                moveCursorBadDirection: await attempt(() => require("swift:../swift/movecursor").moveCursor("up", "relative")),
+                fullScreen: await attempt(() => require("swift:../swift/fullscreen").fullScreen("Hello")),
+                location: await attempt(async () => { const l = await require("swift:../../swift/Location").getLocationFromAddress("Paris"); return `${l.locality} ${l.latitude}`; }),
+                safariTabs: await attempt(async () => (await require("swift:../../swift/SafariTabs").getLocalTabs("Safari")).map((t) => `${t.uuid} ${t.title}`)),
+                contacts: await attempt(async () => (await require("swift:../swift/contacts").fetchAllContacts()).map((c) => `${c.givenName} ${c.emailAddresses[0].value}`)),
+                quitButFront: await attempt(() => require("swift:../QuitAllButFocused").quitButFront()),
+                dynamicImport: await attempt(async () => typeof (await globalThis.__bpNative("swift:../swift/movecursor")).moveCursor),
+                unknownFunction: await attempt(() => require("swift:../swift/AppleReminders").getData()),
+                notThenable: typeof require("swift:../swift/AppleReminders").then,
+              };
+              await Clipboard.copy(JSON.stringify(out));
+            };
+            """#.replacingOccurrences(of: "EXPORTS", with: exportsJSON)
+            .replacingOccurrences(of: "PAGESCRIPTS", with: String(data: (try? JSONSerialization.data(withJSONObject: ["markdown", "text", "html"].map {
+                ExtensionBrowser.pageScript(format: $0, selector: $0 == "markdown" ? nil : "h1 > a[href='x']") })) ?? Data("[]".utf8), encoding: .utf8) ?? "[]")
+        // The same calls from an extension whose install-time scan found none of them: all refused.
+        let refusedScript = #"""
+            const { WindowManagement, BrowserExtension, Clipboard } = require("@raycast/api");
+            exports.default = async function () {
+              const attempt = async (f) => { try { await f(); return "allowed"; } catch (e) { return "error: " + ((e && e.message) || e); } };
+              await Clipboard.copy(JSON.stringify({
+                windows: await attempt(() => WindowManagement.getDesktops()),
+                browser: await attempt(() => BrowserExtension.getTabs()),
+                native: await attempt(() => require("swift:../swift/movecursor").moveCursor("next", "center")),
+              }));
+            };
+            """#
+        let (ext, command) = make("bp-compat", script)
+        let (other, otherCommand) = make("compat-nocaps", refusedScript)
+        var report: [String: Any] = ["extension": "@compat"]
+        func run(_ ext: InstalledExtension, _ command: ExtensionCommand, then: @escaping (Any, [String], ExtensionHost) -> Void) {
+            let host = ExtensionHost(extension: ext, command: command)
+            let capture = Capture()
+            capture.attach(host)
+            let base = host.sideEffectOverride
+            host.sideEffectOverride = { method, params in // open: keep the app it was asked to use
+                base?(method, params)
+                if method == "Application/open" { capture.events.append("  appId=\(params["appId"] ?? "none")") }
+            }
+            host.start()
+            poll(timeout: 40, { !capture.clipboard.isEmpty || !host.isRunning && host.renderCount == 0 && Date().timeIntervalSince(host.startedAt) > 20 }) { _ in
+                let text = capture.clipboard.first?["text"] as? String ?? ""
+                then((try? JSONSerialization.jsonObject(with: Data(text.utf8))) ?? text, capture.events, host)
+            }
+        }
+        run(ext, command) { saw, events, host in
+            report["extension_saw"] = saw
+            report["events"] = events
+            report["fixture_windows_after"] = ExtensionWindows.fake?.layout ?? "real windows"
+            report["requests"] = host.requestCounts
+            report["unimplemented_requests"] = host.unimplemented
+            host.stop()
+            report["explain"] = [
+                "chrome_js_off": ExtensionBrowser.explain("Executing JavaScript through AppleScript is turned off. To turn it on, from the menu bar, go to View > Developer > Allow JavaScript from Apple Events.", number: 12,
+                                                          browser: .init(bundleID: "com.google.Chrome", name: "Google Chrome", kind: .chromium)),
+                "safari_js_off": ExtensionBrowser.explain("You must enable the 'Allow JavaScript from Apple Events' option in Safari's Develop menu to use 'do JavaScript'.", number: 8,
+                                                          browser: .init(bundleID: "com.apple.Safari", name: "Safari", kind: .safari)),
+                "automation_denied": ExtensionBrowser.explain("Not authorized to send Apple events to Safari.", number: -1743,
+                                                              browser: .init(bundleID: "com.apple.Safari", name: "Safari", kind: .safari)),
+            ]
+            report["page_script_chars"] = ExtensionBrowser.pageScript(format: "markdown", selector: nil).count
+            report["open_url_with_space"] = ExtensionHost.openURL("https://example.com/a b").absoluteString
+            report["open_url_path"] = ExtensionHost.openURL("~/Desktop").path == NSHomeDirectory() + "/Desktop"
+            report["app_by_name"] = ExtensionHost.appURL("Safari")?.path ?? "none"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                run(other, otherCommand) { saw, _, host in
+                    report["without_capabilities"] = saw
+                    host.stop()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { try? FileManager.default.removeItem(at: root); finish(report) }
+                }
+            }
         }
     }
 }
