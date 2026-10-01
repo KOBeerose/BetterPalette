@@ -113,6 +113,20 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2b.12 | Perf: "svg + ⇥" was slow because opening logos read and parsed all 3.3k SVGs up front; rows now load icons lazily, only the visible ones (13 ms to open). App actions cached bundle ids (keystroke p95 7.7 → 1.4 ms). Mode-open timings are now in `test.sh` | ✅ |
 | 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ✅ the first query letter must start a word unless the query is contiguous (`core/src/matcher.rs`) |
 
+## Phase 2c: feedback round 3 (2026-10-01)
+
+| # | Item | Status |
+|---|---|---|
+| 2c.1 | **Crash:** the shortcut recorder used `kVK_F1...kVK_F20`, which is invalid because F1 is 122 and F20 is 90; any modifier-less key trapped. Fixed with an explicit set | ✅ |
+| 2c.2 | **Crash:** Apple Intelligence was asked again while a cancelled answer was still streaming (FoundationModels traps). A fresh session is now used when one is responding | ✅ |
+| 2c.3 | **Brand Icons:** SVGs re-rendered on every draw. Now rasterised once, off the main thread, and the list redraws per burst. Worst scroll frame 1.9 ms (checked in `test.sh`) | ✅ |
+| 2c.4 | **Keywords:** "svg" → the svgl extension; "logo", "brand", "icons" → built-in Brand Icons. Keywords can now target extension commands (`ext:<name>/<cmd>`); old settings are migrated | ✅ |
+| 2c.5 | **Clipboard images:** plain paste pastes the OCR text. OCR is no longer in the Information table; "Copy Text ⌘⇧C" shows in the footer | ✅ |
+| 2c.6 | **Color Picker:** "failed picking color" came from Raycast's Swift module, which isn't built. The installer now rewrites `import("swift:…")` to a BetterPalette shim; color-picker uses macOS's loupe, and other native modules fail with a clear message | ✅ |
+| 2c.7 | **Extensions settings:** lagged because manifests, preferences and the capability scan were re-read on every redraw and keystroke. Now a Raycast-style outline table (Name, Type, Alias, Hotkey, Enabled) with a details and preferences pane, loaded once per selection. Commands can be switched off | ✅ |
+| 2c.8 | **Onboarding:** bigger type and spacing, highlight cards, dark icon tiles, the hotkey drawn as real keys, balanced text, narrower permission rows, an AI icon and provider picker, "Import a File…" (detects Raycast JSON, text replacements .plist, Maccy .sqlite, CSV). Confetti replaced by a glowing keyboard asking you to press your hotkey, which closes the tour and opens the palette | ✅ |
+| 2c.9 | **svgl first launch:** the last settled render of a view command is cached and shown at once while the extension starts. Actions stay off until the live render lands. Never for OAuth or password extensions | ✅ |
+
 ## Phase 4: documentation (for another agent)
 
 - **4.1 User manual site, in the style and spirit of manual.raycast.com.** ☐

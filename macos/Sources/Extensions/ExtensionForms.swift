@@ -577,7 +577,11 @@ extension ExtensionView {
 
     /// Starts the command, asking for its required arguments first (openExtension / launchCommand).
     func start() {
-        if ExtensionRegistry.missingArguments(host.command, host.launchOptions.arguments).isEmpty { host.start() } else { showArguments() }
+        if ExtensionRegistry.missingArguments(host.command, host.launchOptions.arguments).isEmpty {
+            // Last session's results right away; the live render replaces them in a moment.
+            if host.launchOptions.arguments.isEmpty, let cached = RenderCache.load(ext: host.ext, command: host.command) { showCached(cached) }
+            host.start()
+        } else { showArguments() }
     }
 
     /// The command's arguments as a form; "Run" starts the command with them.

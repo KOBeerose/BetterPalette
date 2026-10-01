@@ -50,6 +50,50 @@ enum Importers {
 
     static var all: [ImportSource] { [raycast, wox, alfred, maccy, textReplacements] }
 
+    /// "Import a File…": works out what the file is and imports it. Raycast exports (.json: quicklinks
+    /// and snippets), macOS Text Replacements dragged out of System Settings (.plist), a Maccy
+    /// database (.sqlite), or a CSV of name,url[,keyword] quicklinks.
+    static func importFile(_ url: URL) -> ImportOutcome {
+        let ext = url.pathExtension.lowercased()
+        guard let data = try? Data(contentsOf: url) else { return ImportOutcome(status: "Couldn't read it", detail: url.lastPathComponent, ok: false) }
+        if ext == "json" || data.first == UInt8(ascii: "{") {
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], json["quicklinks"] != nil || json["snippets"] != nil {
+                return RaycastImport.run(path: url.path)
+            }
+        }
+        if ext == "plist", let items = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [[String: Any]] {
+            var added = 0, had = 0
+            for item in items {
+                guard let phrase = item["phrase"] as? String, let shortcut = item["shortcut"] as? String else { continue }
+                if SnippetStore.shared.snippets.contains(where: { $0.text == phrase }) { had += 1; continue }
+                SnippetStore.shared.snippets.append(Snippet(name: shortcut, keyword: shortcut, text: phrase))
+                added += 1
+            }
+            if added + had > 0 { return .counts([("snippet", added, had)]) }
+        }
+        if ["sqlite", "db", "sqlite3"].contains(ext) {
+            let items = SQLiteRead.maccyItems(url.path)
+            if !items.isEmpty {
+                var added = 0
+                for item in items.reversed() { if ClipboardHistory.shared.importItem(item) { added += 1 } }
+                return .counts([("clipboard item", added, items.count - added)])
+            }
+        }
+        if ext == "csv", let text = String(data: data, encoding: .utf8) {
+            var added = 0, had = 0
+            for line in text.split(whereSeparator: \.isNewline) {
+                let f = line.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"")) }
+                guard f.count >= 2, f[1].contains("://") || f[1].hasPrefix("/") || f[1].hasPrefix("~") else { continue }
+                if hasQuicklink(f[1]) { had += 1; continue }
+                Settings.shared.data.quicklinks.append(Quicklink(name: f[0], url: f[1], keyword: f.count > 2 ? f[2] : ""))
+                added += 1
+            }
+            if added + had > 0 { return .counts([("quicklink", added, had)]) }
+        }
+        return ImportOutcome(status: "Not a known format",
+                             detail: "Supported: a Raycast export (.json), macOS text replacements (.plist), a Maccy database (.sqlite), a CSV of name,url,keyword", ok: false)
+    }
+
     static func appIcon(_ bundleIDs: [String], paths: [String] = []) -> NSImage? {
         for id in bundleIDs { if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return NSWorkspace.shared.icon(forFile: url.path) } }
         for p in paths where FileManager.default.fileExists(atPath: p) { return NSWorkspace.shared.icon(forFile: p) }
@@ -272,21 +316,54 @@ struct ImportList: View {
     @State private var refresh = 0
 
     var body: some View {
+        // Only what's actually on this Mac; anything else goes through "Import a File…".
         let found = Importers.all.compactMap { s -> (ImportSource, String?)? in
             let d = s.detect()
-            return d != nil || s.needsFile ? (s, d) : nil
+            return d != nil ? (s, d) : nil
         }
         VStack(spacing: 10) {
             ForEach(found, id: \.0.id) { source, detail in
                 ImportSourceCard(source: source, detail: detail, result: results[source.id],
-                                 onImport: { results[source.id] = source.run() },
-                                 onChooseFile: source.needsFile ? { chooseRaycastFile() } : nil)
+                                 onImport: { results[source.id] = source.run() }, onChooseFile: nil)
             }
-            if found.count <= 1 {
-                Text("No Wox, Alfred, Maccy or text replacements found on this Mac.").font(.caption).foregroundStyle(.secondary)
+            if found.isEmpty {
+                Text("No Raycast export, Wox, Alfred, Maccy or text replacements found on this Mac.").font(.caption).foregroundStyle(.secondary)
             }
+            fileCard
         }
         .id(refresh)
+    }
+
+    private var fileCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "doc.badge.plus").font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinearGradient(colors: [Color(white: 0.26), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Import a File…").font(.headline)
+                Text(results["file"]?.detail ?? "A Raycast export, macOS text replacements (.plist), a Maccy database or a CSV of links. We'll work out which.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            if let r = results["file"] {
+                Label(r.status, systemImage: r.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(r.ok ? .green : .orange).font(.callout.weight(.medium)).lineLimit(1).fixedSize()
+            }
+            Button("Choose File…") { chooseFile() }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
+        if panel.runModal() == .OK, let url = panel.url {
+            if url.pathExtension.lowercased() == "json" { Importers.raycastPath = url.path }
+            results["file"] = Importers.importFile(url)
+        }
     }
 
     private func chooseRaycastFile() {

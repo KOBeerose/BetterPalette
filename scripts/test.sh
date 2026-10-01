@@ -112,7 +112,9 @@ PY
 
 echo "==> Raycast extension (svgl, built from source)"
 if [[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]]; then
-  "$BIN" --ext-test svgl/index "$TMP/ext.json" >/dev/null 2>&1
+  rm -f "$HOME/Library/Caches/BetterPalette/ext-render/svgl__index.json"
+  BP_RENDER_CACHE_TEST=1 "$BIN" --ext-test svgl/index "$TMP/ext.json" >/dev/null 2>&1
+  check "svgl's settled render is cached for an instant next launch" "test -s '$HOME/Library/Caches/BetterPalette/ext-render/svgl__index.json'"
   check "svgl renders 1000+ logos as a grid, action runs" "python3 -c \"import json;d=json.load(open('$TMP/ext.json'));assert d['complete'] and d['item_count']>1000 and d['view_type']=='grid' and d['ran_action']\""
 else
   echo "  - skipped (svgl not installed: bash scripts/install-extension.sh svgl)"

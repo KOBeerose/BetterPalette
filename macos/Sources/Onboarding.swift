@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import Carbon.HIToolbox
 
 final class Onboarding {
     static let shared = Onboarding()
@@ -18,7 +19,7 @@ final class Onboarding {
 
     func show() {
         if window == nil {
-            let view = OnboardingView(close: { [weak self] in self?.finish() })
+            let view = OnboardingView(close: { [weak self] in self?.finish() }, stepModel: step)
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "Welcome to BetterPalette"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -37,19 +38,32 @@ final class Onboarding {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// The hotkey pressed while the tour is open: on the last step that's the "try it" moment, so
+    /// close the tour and let the palette open (no Settings window on top of it).
+    func hotkeyPressed() -> Bool {
+        guard let w = window, w.isVisible, step.value == 6 else { return false }
+        Settings.shared.data.onboardingDone = true
+        w.close()
+        return true
+    }
+
+    /// The step on screen (the view writes it), so the hotkey knows it's the last one.
+    let step = OnboardingStep()
+
     private func finish() {
         Settings.shared.data.onboardingDone = true
         window?.close()
-        Celebration.confetti()
         onFinish()
     }
 }
 
+final class OnboardingStep: ObservableObject { @Published var value = 0 }
+
 struct OnboardingView: View {
     @ObservedObject var settings = Settings.shared
     @State var step = 0
-    @State private var celebrated = false
     let close: () -> Void
+    var stepModel: OnboardingStep? = nil
     private let steps = 7
 
     var body: some View {
@@ -65,7 +79,7 @@ struct OnboardingView: View {
                 default: done
                 }
             }
-            .frame(maxWidth: 860, maxHeight: .infinity)
+            .frame(maxWidth: 900, maxHeight: .infinity)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 56)
             .padding(.top, 44)
@@ -89,123 +103,290 @@ struct OnboardingView: View {
         }
         .frame(minWidth: 760, idealWidth: 900, maxWidth: .infinity, minHeight: 580, idealHeight: 680, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: step)
+        .onChange(of: step) { _, v in stepModel?.value = v }
     }
 
     private func title(_ t: String, _ subtitle: String) -> some View {
-        VStack(spacing: 6) {
-            Text(t).font(.system(size: 26, weight: .bold))
-            Text(subtitle).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 8) {
+            Text(t).font(.system(size: 30, weight: .bold))
+            Text(subtitle).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .padding(.bottom, 18)
+        .padding(.bottom, 22)
     }
 
     private var welcome: some View {
-        VStack(spacing: 16) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
-            title("BetterPalette", "A fast, private launcher for apps, files, clipboard, snippets, bangs, math, AI and Raycast extensions.")
-            VStack(alignment: .leading, spacing: 10) {
-                feature("bolt", "Native and instant", "AppKit window, Rust search core: results as you type.")
-                feature("lock.shield", "Private by default", "No telemetry, no updater. Clipboard encrypted on disk.")
-                feature("puzzlepiece.extension", "Raycast extensions", "Built from source and run in a sandbox.")
+        VStack(spacing: 0) {
+            Spacer(minLength: 10)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 120, height: 120).shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+                .padding(.bottom, 22)
+            Text("BetterPalette").font(.system(size: 36, weight: .bold))
+            Text("A fast, private launcher for apps, files, clipboard, snippets, bangs, math, AI and Raycast extensions.")
+                .font(.system(size: 16)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 560).padding(.top, 8)
+            Spacer(minLength: 24)
+            HStack(alignment: .top, spacing: 14) {
+                HighlightCard(symbol: "bolt.fill", title: "Native and instant", detail: "AppKit window, Rust search core: results as you type.")
+                HighlightCard(symbol: "lock.shield.fill", title: "Private by default", detail: "No telemetry, no updater. Clipboard encrypted on disk.")
+                HighlightCard(symbol: "puzzlepiece.extension.fill", title: "Raycast extensions", detail: "Built from source and run in a sandbox.")
             }
-        }
-    }
-
-    private func feature(_ symbol: String, _ name: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(Color.accentColor).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.headline)
-                Text(detail).foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 10)
         }
     }
 
     private var hotkey: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
             title("Pick your hotkey", "The one shortcut you'll press all day.")
-            ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
-                .controlSize(.large)
+            ShortcutKeys(shortcut: settings.data.hotkey, size: 64)
+                .padding(.bottom, 28)
             HStack(spacing: 10) {
                 ForEach([Shortcut.commandSpace, .controlOptionSpace, .optionSpace], id: \.self) { s in
-                    Button(s.label) { settings.data.hotkey = s }.buttonStyle(.bordered)
+                    let on = settings.data.hotkey == s
+                    Button { settings.data.hotkey = s } label: {
+                        HStack(spacing: 4) { ForEach(ShortcutKeys.parts(s).map { $0.word.isEmpty ? ($0.symbol.isEmpty ? "Space" : $0.symbol) : $0.symbol }, id: \.self) { KeyCap(text: $0) } }
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(on ? 0.1 : 0.04)))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.7) : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
                 }
+                ShortcutRecorder(shortcut: Binding(get: { nil }, set: { if let s = $0 { settings.data.hotkey = s } }), allowsNone: true, plain: true)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
             }
+            .padding(.bottom, 22)
             Toggle("Launch BetterPalette at login", isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 })).toggleStyle(.switch)
-            Text(verbatim: "⌘Space is the Raycast-style choice: turn off Spotlight's shortcut first in System Settings → Keyboard → Keyboard Shortcuts → Spotlight. Press the hotkey twice to jump straight to Clipboard History.")
-                .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 18)
+            VStack(spacing: 4) {
+                Text(verbatim: "⌘Space is the Raycast-style choice: first turn off Spotlight's shortcut in System Settings → Keyboard.")
+                Text(verbatim: "Tip: press your hotkey twice to jump straight to Clipboard History, from any app.")
+            }
+            .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Spacer(minLength: 0)
         }
     }
 
     private var features: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
             title("Choose your features", "Click to turn them on or off. You can change them later in Settings.")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 14)], spacing: 14) {
-                FeatureTile(symbol: "list.clipboard", title: "Clipboard History", detail: "Everything you copy, searchable. Encrypted, skips passwords.", isOn: $settings.data.clipboardHistory)
-                FeatureTile(symbol: "exclamationmark.circle", title: "!bangs", detail: "13,000 site searches, offline. Try !yt lofi or !gh wox.", isOn: $settings.data.bangs)
+                FeatureTile(symbol: "list.clipboard.fill", title: "Clipboard History", detail: "Everything you copy, searchable. Encrypted, skips passwords.", isOn: $settings.data.clipboardHistory)
+                FeatureTile(symbol: "exclamationmark.circle.fill", title: "!bangs", detail: "13,000 site searches, offline. Try !yt lofi or !gh wox.", isOn: $settings.data.bangs)
                 FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Dark Mode, Empty Trash, Restart.", isOn: $settings.data.systemCommands)
-                FeatureTile(symbol: "rectangle.split.2x1", title: "Window Commands", detail: "Halves and maximize.", badge: "Accessibility", isOn: $settings.data.windowCommands)
+                FeatureTile(symbol: "rectangle.split.2x1.fill", title: "Window Commands", detail: "Halves, thirds, quarters, next display.", badge: "Accessibility", isOn: $settings.data.windowCommands)
                 FeatureTile(symbol: "text.quote", title: "Snippet Expansion", detail: "Type ;sig anywhere, get your signature.", badge: "Input Monitoring", isOn: $settings.data.snippetExpansion)
-                FeatureTile(symbol: "gearshape.2", title: "System Settings", detail: "Jump straight to any Settings pane.", isOn: $settings.data.systemSettings)
+                FeatureTile(symbol: "gearshape.2.fill", title: "System Settings", detail: "Jump straight to any Settings pane.", isOn: $settings.data.systemSettings)
             }
+            Spacer(minLength: 0)
         }
     }
 
     private var permissions: some View {
         VStack(spacing: 14) {
+            Spacer(minLength: 0)
             title("Permissions", "Only for the features you picked. Grant opens the right pane with a tile to drag in.")
-            PermissionRow(permission: .accessibility, why: "Paste clipboard items and snippets into the app you were in, search menu items, move windows.")
-            if settings.data.snippetExpansion {
-                PermissionRow(permission: .inputMonitoring, why: "Watch typed keywords to expand snippets. Never in password fields.")
+            VStack(spacing: 12) {
+                PermissionRow(permission: .accessibility, why: "Paste clipboard items and snippets into the app you were in, search menu items, move windows.")
+                if settings.data.snippetExpansion {
+                    PermissionRow(permission: .inputMonitoring, why: "Watch typed keywords to expand snippets. Never in password fields.")
+                }
             }
+            .frame(maxWidth: 560)
             Text("Everything else works without them; pasting falls back to copying.").font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
         }
     }
 
     private var ai: some View {
-        VStack(spacing: 16) {
-            title("Quick answers with AI", "Optional. Type ai and a space, or pick Ask AI under any search.")
-            if AIProvider.appleAvailable {
-                Toggle(isOn: Binding(get: { settings.data.aiProvider == .apple }, set: { settings.data.aiProvider = $0 ? .apple : .none })) {
-                    Label("Use Apple Intelligence on this Mac (free, private, nothing leaves the machine)", systemImage: "sparkles")
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            DarkIcon(symbol: "sparkles", size: 72, tint: Color(red: 1, green: 0.42, blue: 0.48)).padding(.bottom, 20)
+            title("Quick answers with AI", "Optional. Type ai and a space, or press ⇥ after any search.")
+            Toggle("Use AI", isOn: Binding(get: { settings.data.aiProvider != .none },
+                                           set: { settings.data.aiProvider = $0 ? (AIProvider.appleAvailable ? .apple : .ollama) : .none }))
+                .toggleStyle(.switch).controlSize(.large).padding(.bottom, 18)
+            if settings.data.aiProvider != .none {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("Provider", selection: $settings.data.aiProvider) {
+                        ForEach(AIProvider.allCases.filter { $0 != .none && ($0 != .apple || AIProvider.appleAvailable) }) { Text($0.label).tag($0) }
+                    }
+                    Text(providerNote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                .toggleStyle(.switch)
-            } else {
-                Text("Apple Intelligence isn't available on this Mac. You can use Ollama (local), OpenAI-compatible or Anthropic in Settings → AI.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(16)
+                .frame(maxWidth: 460)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1)))
             }
-            Text("Other providers (Ollama, OpenAI-compatible, Anthropic) are in Settings → AI.").font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var providerNote: String {
+        switch settings.data.aiProvider {
+        case .apple: "On this Mac: free, private, nothing leaves the machine."
+        case .ollama: "Runs models locally with Ollama (ollama.com). Nothing leaves the Mac."
+        case .openai: "Add your API key in Settings → AI. Questions go to that provider."
+        case .anthropic: "Add your API key in Settings → AI. Questions go to Anthropic."
+        case .none: ""
         }
     }
 
     private var importStep: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
             title("Bring your stuff", "Found on this Mac. Nothing is changed in the other apps.")
             ImportList().frame(maxWidth: 620)
+            Spacer(minLength: 0)
         }
     }
 
     private var done: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 6) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
-                    .scaleEffect(celebrated ? 1 : 0.6).animation(.spring(response: 0.45, dampingFraction: 0.55), value: celebrated)
-                Text("You're all set").font(.system(size: 26, weight: .bold))
-                Text("Here's what to try first.").foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Text("You're all set").font(.system(size: 30, weight: .bold))
+            (Text("Press ") + Text(settings.data.hotkey.label).bold() + Text(" to open BetterPalette, from anywhere."))
+                .font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 8)
+            KeyboardPrompt(shortcut: settings.data.hotkey).padding(.vertical, 30)
+            HStack(spacing: 10) {
+                TipChip(keys: ["cb"], text: "clipboard")
+                TipChip(keys: ["!yt lofi"], text: "13k bangs")
+                TipChip(keys: ["100 usd"], text: "convert")
+                TipChip(keys: ["⌘K"], text: "every action")
+                TipChip(keys: ["⇥"], text: "ask AI")
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                TipCard(symbol: "command", title: "Open anywhere", keys: [settings.data.hotkey.label], detail: "Press it again for Clipboard History")
-                TipCard(symbol: "arrow.right.to.line", title: "Jump into a mode", keys: ["cb", "e", "sn", "m", "ai"], detail: "Type a keyword, then Space")
-                TipCard(symbol: "exclamationmark.circle", title: "Search any site", keys: ["!yt lofi"], detail: "13,000 bangs, offline · lofi yt! works too")
-                TipCard(symbol: "arrow.left.arrow.right", title: "Convert", keys: ["100 usd", "5 km to mi"], detail: "Currency, units, math, time zones")
-                TipCard(symbol: "filemenu.and.selection", title: "Every action", keys: ["⌘K"], detail: "For whatever result is selected")
-                TipCard(symbol: "keyboard", title: "Make it yours", keys: ["Settings", "Commands"], detail: "Aliases and hotkeys for anything")
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// A dark, Raycast-landing-page style icon: graphite tile, hairline edge, white glyph (optional tint).
+struct DarkIcon: View {
+    let symbol: String
+    var size: CGFloat = 42
+    var tint: Color = .white
+    var dim = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
+            .overlay(Image(systemName: symbol).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(dim ? Color.white.opacity(0.4) : tint))
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.35), radius: size * 0.08, y: size * 0.04)
+    }
+}
+
+private struct HighlightCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DarkIcon(symbol: symbol, size: 38)
+            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: 240, minHeight: 140, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08)))
+    }
+}
+
+/// One keyboard key, drawn like a real key: a symbol top-right and a word bottom-left for modifiers.
+struct KeyboardKey: View {
+    let symbol: String
+    var word: String = ""
+    var width: CGFloat = 1
+    var size: CGFloat = 48
+    var lit = false
+    @State private var pulse = false
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: [Color(white: lit ? 0.17 : 0.12), Color(white: lit ? 0.11 : 0.07)], startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(lit ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.85) : Color.white.opacity(0.1), lineWidth: lit ? 1.2 : 0.75)
+            if word.isEmpty {
+                Text(symbol).font(.system(size: size * 0.38, weight: .medium)).foregroundStyle(Color.white.opacity(lit ? 0.95 : 0.45))
+            } else {
+                VStack(alignment: .trailing) {
+                    Text(symbol).font(.system(size: size * 0.24, weight: .medium)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Spacer()
+                    Text(word).font(.system(size: size * 0.2, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .foregroundStyle(lit ? Color(red: 1, green: 0.62, blue: 0.58) : Color.white.opacity(0.4))
+                .padding(size * 0.13)
             }
         }
-        .onAppear {
-            celebrated = true
-            Celebration.confetti()
+        .frame(width: size * width, height: size)
+        .shadow(color: lit ? Color(red: 1, green: 0.35, blue: 0.3).opacity(pulse ? 0.65 : 0.25) : .clear, radius: lit ? (pulse ? 18 : 8) : 0)
+        .onAppear { if lit { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true } } }
+    }
+}
+
+/// The hotkey as keys: "⌘ command" + a wide "space".
+struct ShortcutKeys: View {
+    let shortcut: Shortcut
+    var size: CGFloat = 48
+    var lit = true
+    var body: some View {
+        HStack(spacing: size * 0.14) {
+            ForEach(Array(Self.parts(shortcut).enumerated()), id: \.offset) { _, p in
+                KeyboardKey(symbol: p.symbol, word: p.word, width: p.width, size: size, lit: lit)
+            }
         }
+    }
+
+    static func parts(_ s: Shortcut) -> [(symbol: String, word: String, width: CGFloat)] {
+        var out: [(String, String, CGFloat)] = []
+        if s.modifiers & UInt32(controlKey) != 0 { out.append(("⌃", "control", 1.5)) }
+        if s.modifiers & UInt32(optionKey) != 0 { out.append(("⌥", "option", 1.5)) }
+        if s.modifiers & UInt32(shiftKey) != 0 { out.append(("⇧", "shift", 1.5)) }
+        if s.modifiers & UInt32(cmdKey) != 0 { out.append(("⌘", "command", 1.7)) }
+        let key = KeyNames.name(s.keyCode)
+        out.append(key == "Space" ? ("", "", 4.2) : (key, "", key.count > 1 ? 1.6 : 1))
+        return out.map { (symbol: $0.0, word: $0.1, width: $0.2) }
+    }
+}
+
+/// The done screen: a dark keyboard's bottom row with the user's hotkey keys glowing.
+private struct KeyboardPrompt: View {
+    let shortcut: Shortcut
+    var body: some View {
+        let mods = shortcut.modifiers
+        let isSpace = KeyNames.name(shortcut.keyCode) == "Space"
+        let size: CGFloat = 54
+        VStack(spacing: size * 0.14) {
+            HStack(spacing: size * 0.14) {
+                ForEach(["Z", "X", "C", "V", "B", "N", "M", ",", "."], id: \.self) { k in
+                    KeyboardKey(symbol: k, size: size, lit: !isSpace && KeyNames.name(shortcut.keyCode) == k)
+                }
+            }
+            HStack(spacing: size * 0.14) {
+                KeyboardKey(symbol: "fn", size: size)
+                KeyboardKey(symbol: "⌃", word: "control", width: 1.15, size: size, lit: mods & UInt32(controlKey) != 0)
+                KeyboardKey(symbol: "⌥", word: "option", width: 1.15, size: size, lit: mods & UInt32(optionKey) != 0)
+                KeyboardKey(symbol: "⌘", word: "command", width: 1.4, size: size, lit: mods & UInt32(cmdKey) != 0)
+                KeyboardKey(symbol: isSpace ? "" : KeyNames.name(shortcut.keyCode), width: 4.6, size: size, lit: isSpace)
+                KeyboardKey(symbol: "⌘", word: "command", width: 1.4, size: size)
+                KeyboardKey(symbol: "⌥", word: "option", width: 1.15, size: size)
+            }
+        }
+        .mask(LinearGradient(colors: [.clear, .black, .black, .black], startPoint: .top, endPoint: .bottom))
+    }
+}
+
+private struct TipChip: View {
+    let keys: [String]
+    let text: String
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(keys, id: \.self) { KeyCap(text: $0) }
+            Text(text).font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(Capsule().fill(Color.white.opacity(0.05)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.08)))
     }
 }
 
@@ -236,10 +417,7 @@ private struct FeatureTile: View {
         Button { isOn.toggle() } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
-                    Image(systemName: symbol).font(.system(size: 20, weight: .medium))
-                        .frame(width: 42, height: 42)
-                        .foregroundStyle(isOn ? Color.black : Color.secondary)
-                        .background(RoundedRectangle(cornerRadius: 11).fill(isOn ? Color.white : Color.secondary.opacity(0.15)))
+                    DarkIcon(symbol: symbol, size: 42, dim: !isOn)
                     Spacer()
                     Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(isOn ? Color.primary : Color.secondary.opacity(0.5))
                 }
@@ -252,8 +430,8 @@ private struct FeatureTile: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(isOn ? 0.14 : 0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(isOn ? Color.primary.opacity(0.55) : Color.secondary.opacity(0.15), lineWidth: isOn ? 1.2 : 0.5))
+            .background(RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [Color.white.opacity(isOn ? 0.07 : 0.03), Color.white.opacity(0.015)], startPoint: .top, endPoint: .bottom)))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(isOn ? Color.white.opacity(0.35) : Color.white.opacity(0.08), lineWidth: isOn ? 1 : 0.5))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)

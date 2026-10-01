@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerHotkeys() {
         let s = Settings.shared.data
         if inhibitedBy != nil { Hotkeys.shared.unregisterAll(); updateStatusItem(); return }
-        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.primaryHotkey() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
+        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in _ = Onboarding.shared.hotkeyPressed(); palette.primaryHotkey() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }
         Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }

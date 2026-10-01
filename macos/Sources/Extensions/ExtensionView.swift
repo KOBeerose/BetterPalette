@@ -352,7 +352,7 @@ final class ExtensionView {
     var current: ExtScreen? { stack.last }
     var query: String { overlayActive ? overlayQuery : (queries.last ?? "") }
     var hasRendered: Bool { host.renderCount > 0 }
-    var isLoading: Bool { failure == nil && prefsForm == nil && (!hasRendered || current?.isLoading == true) }
+    var isLoading: Bool { failure == nil && prefsForm == nil && (!hasRendered || showingCached || current?.isLoading == true) }
     var canPop: Bool { stack.count > 1 || editing != nil || picker != nil || actionMenu != nil || prefsForm != nil }
     var placeholder: String {
         if let editing { return editing.field.placeholder ?? editing.field.title }
@@ -379,8 +379,18 @@ final class ExtensionView {
 
     // MARK: Rendering
 
-    private func rendered(_ views: [ExtNode?]) {
-        let oldCount = stack.count
+    /// True while the cached render from last time is on screen (no live handlers yet).
+    private(set) var showingCached = false
+
+    func showCached(_ root: ExtNode) {
+        rendered([root], cached: true)
+        showingCached = true
+    }
+
+    private func rendered(_ views: [ExtNode?], cached: Bool = false) {
+        let wasCached = showingCached
+        showingCached = false
+        let oldCount = wasCached ? 0 : stack.count
         var screens: [ExtScreen] = []
         for (i, node) in views.enumerated() {
             if i < nodes.count, let node, nodes[i] === node, i < stack.count { screens.append(stack[i]); continue } // unchanged view
@@ -398,7 +408,7 @@ final class ExtensionView {
         let depth = stack.count - 1
         if let screen = current {
             // Text typed before the first render still reaches onSearchTextChange (as Vicinae does).
-            if oldCount == 0, !(queries.last ?? "").isEmpty, let h = screen.onSearchTextChange {
+            if !cached, oldCount == 0, !(queries.last ?? "").isEmpty, let h = screen.onSearchTextChange {
                 searchEvents += 1
                 host.activate(h, [queries.last ?? "", searchEvents])
             }
@@ -406,7 +416,7 @@ final class ExtensionView {
             if let st = screen.searchText, st.count >= searchEvents, st.value != queries[depth] { queries[depth] = st.value }
             // First time a dropdown appears: resolve its value and tell the extension
             // (same order as Vicinae's host: value, remembered, defaultValue, first item).
-            if let dd = screen.dropdown, dropdownValues[depth] == nil {
+            if !cached, let dd = screen.dropdown, dropdownValues[depth] == nil {
                 let stored = dd.storeValue ? storedDropdown : nil
                 let valid = { (v: String?) in v.flatMap { v in dd.items.contains { $0.value == v } ? v : nil } }
                 if let v = dd.value ?? valid(stored) ?? dd.defaultValue ?? dd.items.first?.value {
@@ -444,7 +454,7 @@ final class ExtensionView {
         if overlayActive { overlayQueryChanged(text); return }
         guard text != query else { return }
         queries[queries.count - 1] = text
-        if let h = current?.onSearchTextChange {
+        if !showingCached, let h = current?.onSearchTextChange { // cached rows: the live render sends it
             searchEvents += 1
             host.activate(h, [text, searchEvents])
             if !localFiltering { pendingReset = true }
@@ -537,6 +547,7 @@ final class ExtensionView {
     /// ↵ runs the first action, ⌘↵ the second; the rest show their own shortcuts in ⌘K.
     /// Every command also gets "Configure Extension" (⌘⇧,) at the end.
     func actions(at index: Int) -> [PaletteAction] {
+        if showingCached { return [] } // last session's rows: their handlers belong to a process that's gone
         if let overlay = overlayActions(at: index) { return overlay }
         let own = extActions(at: index)
         let itemID = item(at: index)?.id

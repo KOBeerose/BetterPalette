@@ -30,6 +30,48 @@
 import AppKit
 
 /// One node of a UI/render snapshot: {"$t": type, …props, "children": […]}.
+/// The last settled render of a command's root view, shown instantly on the next launch while the
+/// extension starts ("stale while revalidate"); its actions stay disabled until the live render lands.
+/// Never for extensions that sign in or hold secrets (OAuth, password preferences): those results stay
+/// in memory only. Files live in Caches (not backed up) and are written at most once a second.
+enum RenderCache {
+    private static let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("BetterPalette/ext-render")
+    private static var pending: [String: DispatchWorkItem] = [:]
+    private static let lock = NSLock()
+
+    static func allowed(_ ext: InstalledExtension) -> Bool {
+        let caps = ExtensionSandbox.capabilities(of: ext.name)
+        if caps.contains("oauth") { return false }
+        let prefs = ExtensionRegistry.declaredPreferences(ext, nil) + ext.commands.flatMap { ExtensionRegistry.declaredPreferences(ext, $0) }
+        return !prefs.contains { $0.type == "password" }
+    }
+
+    private static func file(_ ext: InstalledExtension, _ command: ExtensionCommand) -> URL {
+        dir.appendingPathComponent("\(ext.name)__\(command.name).json")
+    }
+
+    static func save(_ root: [String: Any], ext: InstalledExtension, command: ExtensionCommand) {
+        guard command.isView, !Settings.isTestRun || ProcessInfo.processInfo.environment["BP_RENDER_CACHE_TEST"] != nil else { return }
+        let key = ext.name + "/" + command.name
+        let work = DispatchWorkItem {
+            guard allowed(ext), let data = try? JSONSerialization.data(withJSONObject: root) else { return }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: file(ext, command), options: .atomic)
+        }
+        lock.lock()
+        pending[key]?.cancel()
+        pending[key] = work
+        lock.unlock()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    static func load(ext: InstalledExtension, command: ExtensionCommand) -> ExtNode? {
+        guard command.isView, allowed(ext), let data = try? Data(contentsOf: file(ext, command)),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return ExtNode(root)
+    }
+}
+
 final class ExtNode {
     let type: String
     let props: [String: Any]
@@ -461,6 +503,10 @@ final class ExtensionHost {
                     if v["dirty"] as? Bool == true, let r = v["root"] as? [String: Any] { next.append(ExtNode(r)) } else { next.append(i < views.count ? views[i] : nil) }
                 }
                 views = next
+                // Remember a settled root view so the next launch can show it at once (RenderCache).
+                if list.count == 1, list[0]["dirty"] as? Bool == true, let r = list[0]["root"] as? [String: Any], r["isLoading"] as? Bool != true {
+                    RenderCache.save(r, ext: ext, command: command)
+                }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.stopping else { return }
                     self.renderCount += 1
