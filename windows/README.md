@@ -2,11 +2,12 @@
 
 The Windows shell: **WPF on .NET 8 LTS**, x64, over the same Rust core as the Mac app (`core/`, C ABI in `core/include/bp_core.h`, loaded as `bp_core.dll`). WPF rather than WinUI 3 follows SCOPE.md §10.4: it's what Raycast's Windows app and Flow Launcher use, and it's mature on .NET.
 
-**Status (2026-10-01): written and compiled on macOS only.** It has never run. The 2026-10-01 pass brought it up to the Mac's current UX where it ports: the Raycast 2 look, palette size, Esc and "reopen with the last search" behaviour, the clipboard filter bar and Information table, and colour, time-zone, date-maths and quicklink answers. Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
+**Status (2026-10-01): written and compiled on macOS only.** It has never run. The 2026-10-01 pass brought it up to the Mac's current UX where it ports: the Raycast 2 look, palette size, Esc and "reopen with the last search" behaviour, the clipboard filter bar and Information table, and colour, time-zone, date-maths and quicklink answers. A third pass the same day ported Calculator History, query history, query pins, favourites, Reset Ranking, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, double-tap to open, OCR and Ask AI (basics). Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
 
 ## Build on the PC
 
 You need:
+- Windows 10 version 2004 (build 19041) or later: the project targets `net8.0-windows10.0.19041.0` for the WinRT OCR API.
 - Rust, MSVC toolchain (the same as wintools' kanata: `rustup default 1.94.1-x86_64-pc-windows-msvc`). This also needs the Visual Studio Build Tools' C++ workload, for `link.exe`.
 - The .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8`.
 - ReBang checked out at `%USERPROFILE%\Coding\bang`, or pass `-Bangs`.
@@ -33,7 +34,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Bangs
 
 **Options:** `-SkipCore` reuses an existing DLL. `-Install` stops any running copy first.
 
-**Self-test:** `dist\BetterPalette.exe --selftest out.json` builds every index, runs sample queries and writes the top results and the counts. It uses its own temp data folder, never touches your settings or clipboard, and exits.
+**Self-test:** `dist\BetterPalette.exe --selftest out.json` builds every index, runs sample queries and writes the top results and the counts. It uses its own temp data folder, never touches your settings or clipboard, shows nothing on screen (no HUD), closes no windows (Quit All is only listed) and makes no network request (Ask AI is checked on its wire format), then exits. It toggles Caffeinate on and off once.
 
 ### Why `Cargo.toml` still says `["staticlib", "rlib"]`
 
@@ -51,6 +52,8 @@ DOTNET_CLI_TELEMETRY_OPTOUT=1 ~/.dotnet/dotnet build windows/BetterPalette.Windo
 
 The project sets `EnableWindowsTargeting`, so the Windows Desktop reference pack restores on macOS. `TreatWarningsAsErrors` is on, and the build has 0 warnings.
 
+The target framework is `net8.0-windows10.0.19041.0`, a Windows SDK TFM: it brings the WinRT projections (`Windows.Media.Ocr`, `Windows.Graphics.Imaging`) with no NuGet package, and puts `Microsoft.Windows.SDK.NET.dll` (about 25 MB) and `WinRT.Runtime.dll` next to the exe. Only `Ocr.cs` names a WinRT type, so that assembly loads the first time OCR runs, never at startup; it's left out of ReadyToRun (`PublishReadyToRunExclude`).
+
 ## Dependencies
 
 **No NuGet packages.** Win32 is reached through raw P/Invoke (`Native/`), and the shell COM interfaces (`IShellItem`, `IEnumShellItems`, `IShellItemImageFactory`, `IShellLinkW`) are declared by hand with `[ComImport]`.
@@ -59,6 +62,7 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 - `Microsoft.WindowsDesktop.App.Ref`: the WPF reference assemblies.
 - `Microsoft.NETCore.App.Host.win-x64`: the `.exe` launcher.
 - `Microsoft.NETCore.App.Crossgen2.win-x64`: for ReadyToRun only.
+- `Microsoft.Windows.SDK.NET.Ref`: the WinRT projections that come with the Windows SDK target framework.
 
 **What's used instead of packages:**
 
@@ -67,7 +71,10 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Clipboard store | Microsoft.Data.Sqlite | An encrypted append-only log (below) |
 | DPAPI | System.Security.Cryptography.ProtectedData | P/Invoke `CryptProtectData` |
 | Tray icon | WinForms `NotifyIcon` | `Shell_NotifyIcon` with a Win32 popup menu |
-| JSON, AES-GCM, HMAC, XML | — | The base library |
+| JSON, AES-GCM, HMAC, XML, HTTP | — | The base library (`HttpClient` streams Ask AI) |
+| OCR | Tesseract wrappers | `Windows.Media.Ocr` through the SDK target framework's projections |
+| Image conversion | ImageSharp, Magick.NET | WIC through `System.Windows.Media.Imaging` |
+| Global key watching (double-tap) | Hook libraries | `SetWindowsHookEx(WH_KEYBOARD_LL)` on its own thread |
 
 ## Layout
 
@@ -75,6 +82,13 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 |---|---|
 | `BetterPalette.Windows/App.xaml.cs` | Entry point: single instance, settings, hotkeys, tray, clipboard monitor, ECB rates, Start Menu watcher, `--selftest`. Mirrors `macos/Sources/main.swift`. |
 | `PaletteWindow.xaml(.cs)` | The palette: the pre-created cloaked window, modes (root, clipboard, emoji), keyword jumps, glance, actions, keys. Mirrors `Palette.swift`. |
+| `PaletteWindow.Modes.cs` | The same class: Calculator History, query history, pins, favourites, Reset Ranking, Search Fonts, the Ask AI chat, Auto Quit from Ctrl+K, image and OCR actions, and their self-test hooks. |
+| `History.cs` | `calc-history.json` (last 100) and `query-history.json` (last 50), written off the UI thread. |
+| `FontCatalog.cs` | The installed families (scanned once, in the background) and their styles. |
+| `AI.cs` | Providers, the DPAPI `SecretStore`, and the chat: the Mac's `request()` and `parse(line:)` wire formats, streamed with `HttpClient`. |
+| `AppControl.cs` | Caffeinate (`SetThreadExecutionState`), Quit All (`EnumWindows` + `WM_CLOSE`), Auto Quit (a foreground WinEvent hook and a one-minute check). |
+| `ImageConvert.cs`, `Ocr.cs` | WIC conversion next to the original; `Windows.Media.Ocr`. |
+| `Native/DoubleTap.cs` | The low-level keyboard hook and the tap detector. |
 | `Core/CoreIndex.cs` | P/Invoke into `bp_core.dll` with the exact C ABI. Mirrors `Core.swift`. |
 | `Providers.cs` | The providers: apps, Windows Settings pages, bangs, emoji and commands. Mirrors `Providers.swift`. |
 | `ClipboardHistory.cs` | `AddClipboardFormatListener` monitor, privacy checks, encrypted store, copy back. |
@@ -101,8 +115,23 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Backspace on an empty field | Back to root |
 | Clipboard: Ctrl+P / Ctrl+D / Ctrl+T / Ctrl+O / Ctrl+Shift+D | Pin / delete / filter by type / open link or file / delete all unpinned. The Mac's ⌃X stays Cut here |
 | Ctrl+, / Ctrl+W | Settings / close |
+| ↑ on an empty search | Past searches (the last 50), newest first; ↑ again goes further back |
+| Ctrl+Shift+F | Add to (or remove from) Favorites: pinned to the empty search |
+| Tab with text in root | When nothing else claims it: asks AI ("Ask AI ⇥" shows on the right of the field) |
+| Ask AI: ↵ / Ctrl+↵ / Shift+↵ / Ctrl+N | Send / copy the answer / paste it / new chat. ↑↓ and PgUp PgDn scroll the conversation |
+| Double-tap Ctrl, Alt or Shift | Opens the palette, like the hotkey (Settings → General; off by default) |
 
-**What you can type:** the same as on the Mac (README.md): app names, Settings pages (`bluetooth`, `display`, `control panel`), `!yt lofi`, `2*(3+4)`, `100 usd`, `5 km to mi`, `google.com`, `ddg cats`, `cb …`, `e …`. An empty search shows the date and time, recents and commands.
+**What you can type:** the same as on the Mac (README.md): app names, Settings pages (`bluetooth`, `display`, `control panel`), `!yt lofi`, `2*(3+4)`, `100 usd`, `5 km to mi`, `google.com`, `ddg cats`, `cb …`, `e …`, `ai …`/`ask …`. An empty search shows the date and time, favourites, recents and commands.
+
+**Commands and modes added in round 3:**
+- **Calculator History:** answers you copied or pasted (calculator, conversions, date and time-zone cards), last 100, searchable; ↵ copies one.
+- **Search Fonts:** every installed family, each name drawn in its own font, with a preview of its styles on the right. ↵ copies the name; Ctrl+Shift+C copies `font-family: "…";`; "Open Fonts Settings".
+- **Caffeinate:** keeps the PC and its display awake until you run it again. The row says "On" while it's on, and the tray menu has it with a checkmark.
+- **Quit All Applications / Quit All Except Frontmost:** sends every app's main windows `WM_CLOSE`, the X button's message, so unsaved work still asks; nothing is killed. Explorer and the shell are left alone. "Frontmost" is the app you opened the palette over.
+- **Copy Text from Clipboard Image:** OCR on the image on the clipboard; the text is copied.
+- **Ask AI:** a chat with your provider (Settings → AI). Also `ai `/`ask `, Tab on any search, or the "Ask AI “q”" row above the web search.
+- **Ctrl+K on a result:** "Pin to “q”" (typing exactly that search puts it first), "Add to Favorites", "Reset Ranking" (forgets how often and for which searches you picked it), "Remove from Recents" on the empty search, and on apps "Auto Quit After 30 Minutes Unused".
+- **Ctrl+K on images** (a copied image, copied image files, a quicklink to an image file): "Copy Text (OCR)"; on files also "Convert to PNG / JPEG / TIFF / BMP" and "Resize to 50%", written next to the original as `pic.jpg`, then `pic 2.jpg` (never overwritten), and shown in Explorer.
 
 Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Calculator and conversions:** `2*(3+4)`, `100 usd`, `5 km to mi`.
@@ -114,7 +143,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 
 **Where things are:**
 - `%APPDATA%\BetterPalette\settings.json`: settings.
-- `%LOCALAPPDATA%\BetterPalette\`: `clipboard.db` and `clipboard.key`, `clipboard-images\`, `frecency.tsv`, `recents.json`, `recent-emoji.json` and `ecb-rates.xml`.
+- `%LOCALAPPDATA%\BetterPalette\`: `clipboard.db` and `clipboard.key`, `clipboard-images\`, `frecency.tsv`, `recents.json`, `recent-emoji.json`, `calc-history.json`, `query-history.json`, `secrets.dat` (the AI key, DPAPI) and `ecb-rates.xml`.
 - `BP_HOME` overrides both folders.
 
 **Settings keys** are the Mac's, wherever they mean something here:
@@ -122,6 +151,9 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - Palette behaviour, with the Mac's defaults: `paletteScale` (1.0 Compact, 1.15 Comfortable, 1.3 Large), `hideOnBlur` (true), `escapeCloses` (false), `keepQuery` (true) and `keepQueryFor` (seconds, 0 = never reset). They're in Settings → General → Palette.
 - `quicklinks[].openWith` is an `.exe` path here (an `.app` path from the Mac is ignored and the default app is used).
 - `hotkey` is the same key, but its value is a string such as `"Ctrl+Space"`, because the Mac's Carbon key codes don't apply here.
+- Round 3, the Mac's keys: `queryPins` (search → action), `favorites` (`kind`/`title`/`subtitle`/`action`, as the Mac's RecentItem), `doubleTap` (`"control"`, `"option"` = Alt, `"shift"`; the Mac's `"command"` counts as off), `aiProvider` (`none`/`ollama`/`openai`/`anthropic`; the Mac's `apple` counts as off), `aiBaseURL`, `aiModel`, and `keywords.ai` (`ai`, `ask`).
+- `autoQuit` is app → minutes, as on the Mac, but **the app is the exe's full path** (`C:\Program Files\…\app.exe`, compared case-insensitively) instead of a bundle id. Bundle ids from a Mac file are kept but ignored. Store apps can't have a rule: they all run in one `ApplicationFrameHost` process.
+- The AI key is **not** a settings key: it's in `secrets.dat`, sealed with DPAPI (the Mac keeps it in `secrets.json`).
 - Windows only: `showTrayIcon` and `translucency`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
 - Keys this build doesn't know are kept when the file is saved.
@@ -163,9 +195,14 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Clipboard history:** text, links, colours, images and files; a clickable type-filter bar (All, Text, Link, Image, File, Color; Tab or Ctrl+T); a framed preview with an "Information" table; "Paste to <app>" naming the window you came from; Open Link, Open and Show in Explorer for files, pin, delete, paste; paste as plain text into the previous window via `SendInput`.
 - **Answers:** colour formats, time-zone conversions, date maths and discounts, as cards (see "What you can type").
 - **Quicklinks:** web links, deep links, files and folders; Open With; tags; every quicklink is in root search, not only those with a keyword.
-- **App:** tray icon (Open / Clipboard / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
+- **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
+- **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet:** brand logos, file search, snippets, AI (and so the "Ask AI ⇥" hint), window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, calculator history, favourites and query pins, and onboarding. The core, and therefore ranking, is the same on both machines.
+**Not ported yet:** brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+
+**Skipped on purpose:**
+- **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.
+- **HEIC output:** Windows has no in-box HEIC encoder. HEIC and WebP files can still be *read* when the Store codecs are installed.
 
 **Known limitations:**
 - **Emoji in the list are monochrome.** WPF can't draw colour fonts. They paste in colour.
@@ -173,12 +210,18 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Ctrl+Alt+V** is AltGr+V on some layouts.
 - **Pasting into elevated windows is blocked by Windows (UIPI).** The item is still copied.
 - **The settings window uses the standard light WPF controls.**
-- **Replaced indexes are leaked**, as on the Mac. The C ABI has no `lc_free`, and reloads are rare.
+- **Replaced indexes are leaked**, as on the Mac. The C ABI has no `lc_free`, and reloads are rare (Reset Ranking also reloads).
+- **Double-tap needs a low-level keyboard hook.** It sees which key went down or up system-wide (nothing else, nothing kept), runs on its own thread so it can't slow typing, and is only installed while a double-tap key is chosen. Alt Alt also toggles the focused app's menu bar.
+- **OCR needs an OCR language** (Settings → Time & language → Language & region → a language with "Optical character recognition"); otherwise the HUD says so.
+- **Image conversion** flattens JPEG and BMP onto white, writes 8 bits per channel, drops EXIF and doesn't apply EXIF rotation.
+- **Auto Quit** closes windows; an app that lives only in the tray has none, so it keeps running.
+- **Quit All and Auto Quit skip cloaked windows**, which includes windows on other virtual desktops (the Mac quits apps on every Space).
 
 ## Not verified on macOS
 
 All of the following compiles; none of it has run:
 - **Runtime:** the P/Invoke signatures against the real DLLs, shell COM interop, `RegisterHotKey`, `AddClipboardFormatListener` and the clipboard formats, `SendInput` paste, DPAPI, `Shell_NotifyIcon`, and the cloak/`SW_SHOWNA` trick under WPF.
+- **Round 3 runtime:** `SetThreadExecutionState`, `EnumWindows`/`WM_CLOSE` and the window filter (cloaked, tool and shell windows), `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`, `SetWindowsHookEx(WH_KEYBOARD_LL)` and its message loop, WinRT activation of `OcrEngine` and `BitmapDecoder`, WIC encoders, `Fonts.SystemFontFamilies` from a background thread, and `HttpClient` streaming. The pure parts (the tap detector, Auto Quit's rule, the AI wire formats and line parser, the history files, the settings keys) were checked on this Mac in a scratch console.
 - **Look:** acrylic/Mica with `WindowChrome`, the Segoe Fluent Icons code points, fonts, spacing and colours, and corner rounding.
 - **Behaviour:** focus stealing (`SetForegroundWindow` plus the `AttachThreadInput` fallback), positioning across mixed-DPI monitors, Store-app launch through `explorer.exe shell:AppsFolder\…`, and Settings page commands.
 - **Performance:** hidden memory, hotkey to first frame, and keystroke latency. These are the SCOPE budgets: ≤ 30 ms show and ≤ 1 frame keystroke. research/architecture.md allows ≤ 70 MB hidden for a .NET shell.
@@ -198,10 +241,26 @@ All of the following compiles; none of it has run:
      - `25% off 399` starts with `299.25`, `399 + 13%` with `450.87`; `2*(3+4)` (`<2*(3+4) | Expression → 14 | Result>`) and `5 km to mi` (`Kilometres → … Miles`) are cards. `100 usd` has no rates in the self-test's empty data folder; check its card by hand (item 20).
      - `notepad` has `§Results` (the section header).
    - `sections:notepad` starts with `Results` and ends with `Use “notepad” with…`. `sections:2*(3+4)` has no `Results` before the card (the card is the first row and has no header).
-   - `actions:notepad` lists `Open [↵]`, `Show in Explorer [Ctrl ↵]`, `Copy Path [Shift ↵]`, `Copy Name [Ctrl Shift C]` and `Run as Administrator [Ctrl Shift ↵]`. If the top hit is the Store Notepad, it's `Open [↵]`, `Copy App ID [Ctrl ↵]` and `Copy Name [Ctrl Shift C]`.
+   - `actions:notepad` lists `Open [↵]`, `Show in Explorer [Ctrl ↵]`, `Copy Path [Shift ↵]`, `Copy Name [Ctrl Shift C]` and `Run as Administrator [Ctrl Shift ↵]`, then `Add to Favorites [Ctrl Shift F]`, `Pin to “notepad”`, `Reset Ranking` and `Auto Quit After 30 Minutes Unused`. If the top hit is the Store Notepad, it's `Open [↵]`, `Copy App ID [Ctrl ↵]` and `Copy Name [Ctrl Shift C]`, then the same three without Auto Quit.
    - `actions:2*(3+4)` is `Copy 14 [↵]` and `Paste 14 [Ctrl ↵]`.
-   - `defaults`: `paletteScale` 1.15, `hideOnBlur` true, `keepQuery` true, `keepQueryFor` 0, `escapeCloses` false.
+   - `defaults`: `paletteScale` 1.15, `hideOnBlur` true, `keepQuery` true, `keepQueryFor` 0, `escapeCloses` false, `doubleTap` "", `aiProvider` "none", `aiBaseURL` "", `aiModel` "", `favorites`/`queryPins`/`autoQuit` 0, `keywords:ai` "ai,ask". `settingsKeys` is `queryPins,favorites,doubleTap,autoQuit,aiProvider,aiBaseURL,aiModel`.
    - `quicklinks`: `folder` is `indexed C:\Users\<you> [Quicklink · ~]`, `tag` is `found`, `typed` is `BP Test Search: hello world → https://example.com/?q=hello%20world`, `isFile` is `True True False`.
+   - Round 3:
+     - `calcHistory` starts with `2 ` and lists the `5 km to mi` answer, then `14 [2*(3+4)]`; `calcHistory:3+4` is `14`.
+     - `queryHistory` is `5 km to mi → 2*(3+4)`; `pin` is `cmd:settings`; `favorites` is `Favorites`; `resetRanking` is `True → False`.
+     - `fonts:arial` is about `3 Arial [Regular/…]` (Arial, Arial Black, Arial Nova…), and `fonts:count` is in the hundreds.
+     - `caffeinate` is `True False`.
+     - `quitAll` lists the apps you have open (it closes nothing); BetterPalette, Explorer and the taskbar are not in it.
+     - `autoQuit` is `due [C:\A\a.exe] active [] windowsRules 1`.
+     - `doubleTap` is `fire fire - - - - fire | parse Control Alt Shift None None`.
+     - `convert` is `pic.jpg,pic (50%).png,pic 2.jpg,pic.tiff,pic.bmp | half 32px #FF8800 | jpg corner 64px white` (the transparent half became white, not black).
+     - `imageActions` is `Copy Text (OCR), Convert to JPEG, Convert to TIFF, Convert to BMP, Resize to 50%`; `imageActions:jpg` has `Convert to PNG` instead of JPEG.
+     - `ocr` is `en-US: BetterPalette 2026` (your language tag first), or `unavailable (no OCR language installed)`.
+     - `ai:ollama` is `http://localhost:11434/api/chat [] {"model":"llama3.2","stream":true,"messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}]}`; `ai:openai` posts to `…/v1/chat/completions` with `[Authorization]`; `ai:anthropic` to `…/v1/messages` with `[x-api-key,anthropic-version]` and `"max_tokens":2048,"system":"SYS"`.
+     - `ai:parse` is `Hel|lo|null| world|null|null`.
+     - `askAi:notepad` is `Ask AI at N, web at N+1, section Use “notepad” with…, hint Visible`.
+     - `actions:ai` is `<b>You</b>hello<b>AI</b>Hi <b>there</b>, run <code>ls</code>. | Send [↵], Copy Answer [Ctrl+↵], Paste Answer [Shift+↵], New Chat [Ctrl+N]`.
+     - `secrets` is `roundtrip True, sealed True, removed True`.
 3. **Startup:** launch it. Nothing flashes, and the tray icon appears. In Task Manager, note the memory while hidden.
 4. **Opening:**
    - Ctrl+Space opens instantly, centred near the top of the monitor under the mouse, with the field focused.
@@ -276,3 +335,24 @@ All of the following compiles; none of it has run:
     - A deep link such as `ms-settings:display` (no keyword) opens Settings → Display.
     - Tags `work, docs`: `#work` finds the link.
     - `ddg cats` still searches; a keyword link with `{argument}` but nothing typed puts `ddg ` in the field.
+31. **Calculator and query history:**
+    - `2*(3+4)` ↵, `100 usd` Ctrl+↵ (pastes), `days until 25 dec` ↵. Then `Calculator History`: the three answers, newest first, with the expression in grey and "now" on the right. Typing `usd` filters. ↵ copies one.
+    - With the search empty, ↑ puts `days until 25 dec` back, ↑ again `100 usd`. Typing anything, then ↑, moves the selection as usual.
+    - `%LOCALAPPDATA%\BetterPalette\calc-history.json` and `query-history.json` exist.
+32. **Pins, favourites, Reset Ranking:**
+    - Type `no`, select Notepad, Ctrl+K → "Pin to “no”". Typing `no` again puts Notepad first, even above a calculator answer. Ctrl+K → "Unpin from “no”" undoes it.
+    - On any app, Ctrl+Shift+F: the empty search shows it under "Favorites", above "Recent", and it's gone from Recent. Ctrl+Shift+F again removes it.
+    - Pick an app three times by typing `zz…`; Ctrl+K → Reset Ranking: the HUD says so, and it no longer comes first for that text; it's gone from Recent.
+33. **Search Fonts:** `Search Fonts` lists every family, each drawn in its own font, with "N styles" on the right. The preview shows the name large, then Regular, Bold, Italic… sample lines. Typing `cons` leaves Consolas. ↵ copies "Consolas"; Ctrl+Shift+C copies `font-family: "Consolas";`. Opening it the first time shows "Loading fonts…" for a moment at most; typing stays instant.
+34. **Caffeinate:** run it: the HUD says "Caffeinated", the row's accessory says "On", the tray menu has Caffeinate checked and the tray tooltip ends in "· Caffeinated". `powercfg /requests` lists BetterPalette under DISPLAY and SYSTEM. Run it again (or click it in the tray): all of that is gone.
+35. **Quit All:** open Notepad (with unsaved text), Paint and Calculator. From Notepad, open the palette and run "Quit All Except Frontmost": Paint and Calculator close, Notepad stays. Run "Quit All Applications": Notepad asks to save (nothing is killed); Explorer windows, the taskbar and BetterPalette stay. An elevated window stays and the HUD mentions "refused".
+36. **Auto Quit:** Ctrl+K on Paint → "Auto Quit After 30 Minutes Unused": Settings → General → Auto Quit lists Paint with "30 min"; set it to "5 min". Leave Paint open but in the background for 6 minutes: it closes (with unsaved changes, it asks instead, and asks again only 5 minutes later). Using it in between resets the wait. Remove clears the rule.
+37. **Image conversion:** copy `photo.png` in Explorer, open clipboard history, Ctrl+K on it: Convert to JPEG writes `photo.jpg` next to it and selects it in Explorer; again gives `photo 2.jpg`; Resize to 50% gives `photo (50%).png` at half the size. A PNG with transparency becomes JPEG with a white background. The original is untouched.
+38. **Double-tap:** Settings → General → Or double-tap → Ctrl Ctrl. Tapping Ctrl twice quickly opens the palette (and, on an empty search, a second double-tap opens the clipboard, like the hotkey). Ctrl+C, Ctrl+V, holding Ctrl, or AltGr chords never open it. Typing stays as fast as before (no lag in a game or a fast typist's burst). Back to Off: no hook (the palette no longer reacts).
+39. **OCR:** take a screenshot of some text (Win+Shift+S). "Copy Text from Clipboard Image" copies its text (HUD "Copied N lines of text"); in clipboard history, Ctrl+K → "Copy Text (OCR)" on the image does the same; on a copied image *file* too. With no OCR language installed, the HUD explains how to add one. Task Manager: memory grows only after the first OCR (the WinRT assembly loads then).
+40. **Ask AI:**
+    - Settings → AI → Ollama (with `ollama serve` running and `llama3.2` pulled). Type `what is 2+2` and press Tab: the chat opens with "You" and "AI", and the answer streams in. ↵ with new text asks a follow-up in the same chat. Ctrl+↵ copies the answer, Shift+↵ pastes it into the app you came from, Ctrl+N clears the chat.
+    - "Ask AI ⇥" shows at the right of the field while typing in root, only when a provider is set. `ai ` jumps into the chat; Esc goes back, and the chat is still there when you return.
+    - "Ask AI “q”" sits just above the web search under "Use “q” with…".
+    - OpenAI-compatible and Anthropic: paste a key in Settings → AI → Save. `settings.json` has no key; `secrets.dat` doesn't contain it in plain text. A wrong key shows `⚠ HTTP 401: …` in the chat.
+    - With the provider Off, Tab does nothing extra, and `ai ` shows "AI is off. Pick a provider…".

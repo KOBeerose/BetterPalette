@@ -21,7 +21,11 @@ public sealed class Row : INotifyPropertyChanged
     public static readonly FontFamily SymbolFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     public static readonly FontFamily EmojiFont = new("Segoe UI Emoji");
 
+    public static readonly FontFamily TextFont = new("Segoe UI Variable Text, Segoe UI");
+
     public string Title { get; init; } = "";
+    /// <summary>The title's font: the UI font, or (Search Fonts) the family itself.</summary>
+    public FontFamily TitleFont { get; init; } = TextFont;
     public string Subtitle { get; init; } = "";
     public string Accessory { get; init; } = "";
     /// <summary>Drawn instead of an icon: a Segoe Fluent Icons code point, or an emoji.</summary>
@@ -204,6 +208,7 @@ internal static class Hud
 
     public static void Show(string text)
     {
+        if (Settings.IsTestRun) return; // --selftest is headless: nothing appears on screen
         if (window == null)
         {
             label = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)), FontSize = 13, FontWeight = FontWeights.Medium, Margin = new Thickness(18, 8, 18, 9) };

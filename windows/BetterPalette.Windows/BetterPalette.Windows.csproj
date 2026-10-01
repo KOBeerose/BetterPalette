@@ -5,7 +5,10 @@
        EnableWindowsTargeting; build.ps1 does the real build on the PC. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- A Windows SDK target framework gives the WinRT projections (Windows.Media.Ocr for OCR) without a NuGet
+         package; it also sets the minimum OS to Windows 10 2004 (build 19041). The projection assembly
+         (Microsoft.Windows.SDK.NET.dll, ~25 MB on disk) loads only when OCR first runs (see Ocr.cs). -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -31,6 +34,12 @@
     <!-- Privacy: no telemetry code, nothing the SDK adds at runtime either. -->
     <EventSourceSupport>false</EventSourceSupport>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Not precompiled: it's large and used only by OCR, so JIT on first use costs less than its R2R image. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+    <PublishReadyToRunExclude Include="WinRT.Runtime.dll" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\BetterPalette.ico" />

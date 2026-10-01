@@ -17,16 +17,23 @@ internal static class SystemCommands
         new("lock", "Lock Screen", "lock away computer", "\uE72E"),
         new("sleep", "Sleep", "suspend standby", "\uE708"),
         new("emptybin", "Empty Recycle Bin", "trash bin delete recycle", "\uE74D"),
+        new("quitall", "Quit All Applications", "close all apps exit", "\uE8BB"),
+        new("quitothers", "Quit All Except Frontmost", "close other apps exit hide others", "\uE8BB"),
         new("signout", "Sign Out", "log out logoff logout", "\uE748"),
         new("restart", "Restart", "reboot", "\uE777"),
         new("shutdown", "Shut Down", "power off turn off", "\uE7E8"),
     };
 
-    /// <summary>Runs `id`; returns a message for the HUD when something went wrong.</summary>
-    public static string? Run(string id)
+    /// <summary>Runs `id`; returns a message for the HUD when something went wrong (or, for Quit All, what it did).
+    /// `front` is the window the palette was opened over ("Quit All Except Frontmost" keeps its app).</summary>
+    public static string? Run(string id, IntPtr front = default)
     {
         switch (id)
         {
+            case "quitall":
+            case "quitothers":
+                // Graceful, as on the Mac: WM_CLOSE to each app's windows, so they still ask about unsaved work.
+                return AppWindows.QuitAll(exceptFront: id == "quitothers", front);
             case "lock":
                 return Win32.LockWorkStation() ? null : "Couldn't lock the screen";
             case "sleep":

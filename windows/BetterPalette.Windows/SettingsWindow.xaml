@@ -24,7 +24,7 @@
         </Style>
     </Window.Resources>
 
-    <TabControl Margin="10">
+    <TabControl x:Name="Tabs" Margin="10">
         <!-- General -->
         <TabItem Header="General">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -35,6 +35,16 @@
                         <Button x:Name="HotkeyReset" Content="Reset" Margin="8,0,0,0" Padding="10,2" />
                     </StackPanel>
                     <TextBlock Style="{StaticResource Hint}" Text="Click the box and press the new shortcut. Pressed twice on an empty search, it opens Clipboard History. Ctrl+Space may clash with an input-method switch on CJK keyboards." />
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="Or double-tap" Style="{StaticResource Label}" />
+                        <ComboBox x:Name="DoubleTapBox" Width="180">
+                            <ComboBoxItem Content="Off" Tag="" />
+                            <ComboBoxItem Content="Ctrl  Ctrl" Tag="control" />
+                            <ComboBoxItem Content="Alt  Alt" Tag="option" />
+                            <ComboBoxItem Content="Shift  Shift" Tag="shift" />
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="Tap the key twice, quickly, on its own. This watches key presses with a low-level keyboard hook (only which modifier went down or up; nothing is recorded), so it's off unless you pick one. Alt Alt also flicks the menu bar of the app you're in." />
 
                     <StackPanel Orientation="Horizontal" Margin="0,4">
                         <TextBlock Text="Default currency" Style="{StaticResource Label}" />
@@ -82,6 +92,21 @@
                     <CheckBox x:Name="TrayBox" Content="Show the tray icon" />
                     <CheckBox x:Name="LoginBox" Content="Launch at login" />
                     <Button x:Name="ResetPosition" Content="Reset palette position" HorizontalAlignment="Left" Padding="10,3" Margin="0,8,0,0" />
+
+                    <TextBlock Text="Auto Quit apps you're not using" Style="{StaticResource Heading}" />
+                    <DataGrid x:Name="AutoQuitGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              Height="120" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="App" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Program" Binding="{Binding Path}" IsReadOnly="True" Width="2*" />
+                            <DataGridComboBoxColumn x:Name="AutoQuitAfterColumn" Header="After" SelectedItemBinding="{Binding After, UpdateSourceTrigger=PropertyChanged}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button x:Name="AddAutoQuit" Content="Add App…" Padding="10,3" />
+                        <Button x:Name="RemoveAutoQuit" Content="Remove" Padding="10,3" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="They close after that long without being the app in front: BetterPalette sends their windows the same close message as the X button, so unsaved work still asks first. Also from Ctrl+K on an app. Keyed by the program's path (the Mac uses bundle ids); Store apps aren't supported." />
                 </StackPanel>
             </ScrollViewer>
         </TabItem>
@@ -158,6 +183,45 @@
             </DockPanel>
         </TabItem>
 
+        <!-- AI -->
+        <TabItem x:Name="AiTab" Header="AI">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="16">
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="Provider" Style="{StaticResource Label}" />
+                        <ComboBox x:Name="AiProviderBox" Width="220">
+                            <ComboBoxItem Content="Off" Tag="none" />
+                            <ComboBoxItem Content="Ollama (local)" Tag="ollama" />
+                            <ComboBoxItem Content="OpenAI-compatible" Tag="openai" />
+                            <ComboBoxItem Content="Anthropic" Tag="anthropic" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel x:Name="AiDetails">
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <TextBlock Text="Base URL" Style="{StaticResource Label}" />
+                            <TextBox x:Name="AiBaseUrlBox" Width="320" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <TextBlock Text="Model" Style="{StaticResource Label}" />
+                            <TextBox x:Name="AiModelBox" Width="320" />
+                        </StackPanel>
+                        <TextBlock x:Name="AiDefaultsHint" Style="{StaticResource Hint}" Margin="170,0,0,8" />
+                        <StackPanel x:Name="AiKeyRow" Orientation="Horizontal" Margin="0,4">
+                            <TextBlock Text="API key" Style="{StaticResource Label}" />
+                            <PasswordBox x:Name="AiKeyBox" Width="220" />
+                            <Button x:Name="AiKeySave" Content="Save" Margin="8,0,0,0" Padding="10,2" />
+                            <Button x:Name="AiKeyRemove" Content="Remove" Margin="8,0,0,0" Padding="10,2" />
+                        </StackPanel>
+                        <TextBlock x:Name="AiKeyStatus" Style="{StaticResource Hint}" Margin="170,0,0,8" />
+                    </StackPanel>
+                    <TextBlock Text="Using it" Style="{StaticResource Heading}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Type ai (or ask) and a space, or type anything and press Tab (&quot;Ask AI ⇥&quot;). ↵ sends, Ctrl+↵ copies the answer, Shift+↵ pastes it, Ctrl+N starts a new chat. Esc goes back; the chat stays until Ctrl+N." />
+                    <TextBlock Text="Privacy" Style="{StaticResource Heading}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Ollama runs on this PC, so nothing leaves it. OpenAI-compatible and Anthropic send what you ask (and the chat so far) to that provider, only when you send it. The key is stored in secrets.dat in the data folder, sealed with Windows DPAPI for your account; it is never written to settings.json." />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
         <!-- About -->
         <TabItem Header="About">
             <StackPanel Margin="16">
@@ -171,7 +235,7 @@
                     <Button x:Name="OpenDataFolder" Content="Open data folder" Padding="10,3" Margin="8,0,0,0" />
                 </StackPanel>
                 <TextBlock Text="Privacy" Style="{StaticResource Heading}" />
-                <TextBlock Style="{StaticResource Hint}" Text="No telemetry and no updater. The only request BetterPalette makes on its own is the daily ECB exchange-rate file. Clipboard history is encrypted at rest (AES-256-GCM, key protected by Windows DPAPI for your account)." />
+                <TextBlock Style="{StaticResource Hint}" Text="No telemetry and no updater. The only request BetterPalette makes on its own is the daily ECB exchange-rate file; Ask AI talks to the provider you chose, only when you send a question. Clipboard history is encrypted at rest (AES-256-GCM, key protected by Windows DPAPI for your account)." />
             </StackPanel>
         </TabItem>
     </TabControl>

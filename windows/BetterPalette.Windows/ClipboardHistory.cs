@@ -350,6 +350,13 @@ internal sealed partial class ClipboardHistory
         }
     }
 
+    /// <summary>The image on the clipboard now, as PNG bytes, or null ("Copy Text from Clipboard Image"). UI thread (the clipboard is STA).</summary>
+    public static byte[]? ReadClipboardImage()
+    {
+        try { return ReadPng(out _, out _); }
+        catch (Exception e) when (e is COMException or ExternalException or InvalidOperationException or NotSupportedException or FileFormatException or ArgumentException) { return null; }
+    }
+
     private static byte[]? ReadPng(out int width, out int height)
     {
         width = height = 0;

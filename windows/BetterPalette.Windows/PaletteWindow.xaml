@@ -80,7 +80,7 @@
                                Visibility="{Binding GlyphVisibility}" Foreground="#D1D1D6" Width="22" TextAlignment="Center"
                                HorizontalAlignment="Left" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,1" FontSize="14">
-                        <Run Text="{Binding Title, Mode=OneTime}" /><Run Text="{Binding SubtitleSpaced, Mode=OneTime}" Foreground="{StaticResource Secondary}" />
+                        <Run Text="{Binding Title, Mode=OneTime}" FontFamily="{Binding TitleFont, Mode=OneTime}" /><Run Text="{Binding SubtitleSpaced, Mode=OneTime}" Foreground="{StaticResource Secondary}" />
                     </TextBlock>
                     <TextBlock Grid.Column="2" Text="{Binding Accessory, Mode=OneTime}" FontSize="13" Foreground="{StaticResource Secondary}"
                                VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" Visibility="{Binding AccessoryVisibility}" />
@@ -205,6 +205,11 @@
                         Background="#1AFFFFFF" CornerRadius="6" Padding="8,2" Margin="0,0,10,0">
                     <TextBlock x:Name="ModeChipText" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" />
                 </Border>
+                <!-- "Ask AI ⇥" while typing in root with a provider set (Raycast's "Quick AI ⇥"); Tab sends the query. -->
+                <StackPanel x:Name="AskHint" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Ask AI" FontSize="12" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,3,0" />
+                    <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="Tab" Style="{StaticResource CapText}" /></Border>
+                </StackPanel>
                 <Grid VerticalAlignment="Center">
                     <TextBlock x:Name="Placeholder" FontSize="19" Foreground="#636366" IsHitTestVisible="False" Margin="2,0,0,0"
                                TextTrimming="CharacterEllipsis" />
@@ -234,6 +239,12 @@
                                        ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource RowContainer}" />
                 </DockPanel>
 
+                <!-- Ask AI: the conversation, newest at the bottom (scrolls with ↑↓ / PgUp PgDn while you type). -->
+                <ScrollViewer x:Name="ChatScroll" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="18,4,18,4" Focusable="False"
+                              VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock x:Name="ChatText" TextWrapping="Wrap" FontSize="13.5" LineHeight="20" Foreground="#F2F2F2" />
+                </ScrollViewer>
+
                 <!-- Detail pane (clipboard): a framed preview, then the "Information" table. -->
                 <Grid x:Name="Detail" Grid.Column="1" Visibility="Collapsed">
                     <Grid.RowDefinitions>
@@ -250,6 +261,11 @@
                                    RenderOptions.BitmapScalingMode="HighQuality" />
                         </Grid>
                     </Border>
+                    <!-- Fonts: the family in its own font, then each style on a sample line. -->
+                    <ScrollViewer x:Name="FontPreview" Grid.RowSpan="2" Visibility="Collapsed" Margin="16,12,12,8" Focusable="False"
+                                  VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="FontPreviewPanel" />
+                    </ScrollViewer>
                     <StackPanel x:Name="InfoPanel" Grid.Row="1" Margin="14,0,14,6">
                         <TextBlock Text="Information" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" Margin="0,7,0,5" />
                         <ItemsControl x:Name="InfoRows" Focusable="False">

@@ -94,11 +94,21 @@ public sealed class CoreIndex
     /// <summary>Every command-like item added (not bangs or emoji), for Settings → Keywords (aliases).</summary>
     public IReadOnlyList<Hit> Catalog => catalog;
 
+    private readonly Dictionary<string, Hit> byAction = new(StringComparer.Ordinal);
+
     public void Add(Kind kind, string title, string subtitle, string action, string keywords = "")
     {
         NativeMethods.lc_add_item(core, (byte)kind, Clean(title), Clean(subtitle), Clean(action), Clean(keywords));
-        if (CatalogKinds.Contains(kind)) catalog.Add(new Hit(kind, title, subtitle, action));
+        if (CatalogKinds.Contains(kind))
+        {
+            var hit = new Hit(kind, title, subtitle, action);
+            catalog.Add(hit);
+            byAction.TryAdd(action, hit);
+        }
     }
+
+    /// <summary>The catalog entry for an action (query pins, Reset Ranking): a dictionary lookup, cheap per keystroke.</summary>
+    public Hit? Find(string action) => byAction.GetValueOrDefault(action);
 
     public void AddBang(IEnumerable<string> triggers, string name, string url, uint rank) =>
         NativeMethods.lc_add_bang(core, Clean(string.Join(' ', triggers)), Clean(name), Clean(url), rank);

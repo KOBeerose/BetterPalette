@@ -20,7 +20,7 @@ internal static class Providers
 
     /// <summary>Start Menu shortcuts (all users + this user), App Paths, then Store apps from the AppsFolder.
     /// Deduped by target and by name, so a .lnk and its App Paths entry show once.</summary>
-    public static int Apps(CoreIndex index)
+    public static int Apps(CoreIndex index, Dictionary<string, string>? linkTargets = null)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -58,6 +58,8 @@ internal static class Providers
                 {
                     if (IsNoise(Path.GetFileNameWithoutExtension(target))) continue;
                     if (!targets.Add(target)) continue;
+                    // Shortcut → exe, so Ctrl+K (Auto Quit) knows the program without COM on the UI thread.
+                    if (linkTargets != null && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) linkTargets[file] = target;
                 }
                 var exe = target.Length > 0 ? Path.GetFileNameWithoutExtension(target) : "";
                 var keywords = exe.Length > 0 && !title.Contains(exe, StringComparison.OrdinalIgnoreCase) ? exe : "";
@@ -206,6 +208,11 @@ internal static class Providers
     {
         if (settings.ClipboardHistory) index.Add(Kind.Command, "Clipboard History", "BetterPalette", "cmd:clipboard", "paste history copy");
         index.Add(Kind.Command, "Search Emoji", "BetterPalette", "cmd:emoji", "emoji symbols smiley");
+        index.Add(Kind.Command, "Ask AI", "BetterPalette", "cmd:ai", "chat gpt llm claude ollama assistant");
+        index.Add(Kind.Command, "Calculator History", "BetterPalette", "cmd:calc-history", "calc math results past conversions history");
+        index.Add(Kind.Command, "Search Fonts", "BetterPalette", "cmd:fonts", "font typeface family typography");
+        index.Add(Kind.Command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", "awake sleep prevent amphetamine coffee display");
+        index.Add(Kind.Command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", "ocr read recognize text image extract");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");
         index.Add(Kind.Command, "Quit BetterPalette", "BetterPalette", "cmd:quit", "exit close");

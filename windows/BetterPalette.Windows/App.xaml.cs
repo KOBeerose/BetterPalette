@@ -21,6 +21,7 @@ public partial class App : Application
     private TrayIcon? tray;
     private CurrencyRates? rates;
     private SettingsWindow? settingsWindow;
+    private readonly DoubleTap doubleTap = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -72,6 +73,9 @@ public partial class App : Application
         rates = new CurrencyRates();
         rates.Start((date, r) => palette.SetRates(date, r));
         Settings.Changed += Apply;
+        Caffeinate.Changed += UpdateTray;
+        ConfigureDoubleTap();
+        AutoQuit.Shared.Configure(Settings.Data, Dispatcher);
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
         WatchStartMenu();
@@ -91,6 +95,8 @@ public partial class App : Application
             if (now.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher); else ClipboardHistory.Shared.Stop(messages);
         }
         if (now.ClipboardRetentionDays != old.ClipboardRetentionDays) ClipboardHistory.Shared.Prune();
+        if (now.DoubleTap != old.DoubleTap) ConfigureDoubleTap();
+        AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks))
         {
@@ -114,6 +120,10 @@ public partial class App : Application
         UpdateTray();
     }
 
+    /// <summary>The low-level keyboard hook exists only while a double-tap modifier is chosen.</summary>
+    private void ConfigureDoubleTap() =>
+        doubleTap.Configure(DoubleTap.Parse(Settings.Data.DoubleTap), Dispatcher, () => palette?.PrimaryHotkey());
+
     private void UpdateTray()
     {
         if (messages == null) return;
@@ -126,24 +136,27 @@ public partial class App : Application
                 MenuBuilder = TrayMenu,
             };
         }
-        tray.Show($"BetterPalette ({Settings.Data.Hotkey})");
+        tray.Show($"BetterPalette ({Settings.Data.Hotkey})" + (Caffeinate.IsOn ? " · Caffeinated" : ""));
     }
 
-    private IReadOnlyList<(string, Action?)> TrayMenu()
+    private IReadOnlyList<TrayItem> TrayMenu()
     {
         var s = Settings.Data;
         var summary = palette?.IndexSummary ?? new Dictionary<string, int>();
-        var items = new List<(string, Action?)>
+        var items = new List<TrayItem>
         {
-            ($"Open BetterPalette\t{s.Hotkey}", () => palette?.ShowPalette(Mode.Root)),
+            new($"Open BetterPalette\t{s.Hotkey}", () => palette?.ShowPalette(Mode.Root)),
         };
-        if (s.ClipboardHistory) items.Add(($"Clipboard History\t{s.ClipboardHotkey}", () => palette?.ShowPalette(Mode.Clipboard)));
-        items.Add(("-", null));
-        items.Add(($"{summary.GetValueOrDefault("apps")} apps · {summary.GetValueOrDefault("settings")} settings · {summary.GetValueOrDefault("bangs")} bangs", null));
-        items.Add(("Reload", () => palette?.ReloadIndexes()));
-        items.Add(("Settings…", OpenSettings));
-        items.Add(("-", null));
-        items.Add(("Quit BetterPalette", Quit));
+        if (s.ClipboardHistory) items.Add(new($"Clipboard History\t{s.ClipboardHotkey}", () => palette?.ShowPalette(Mode.Clipboard)));
+        items.Add(new("-", null));
+        // Quick access, as in the Mac's menu bar: Caffeinate with a checkmark while it's on.
+        items.Add(new("Caffeinate", () => Hud.Show(Caffeinate.Toggle() ? "Caffeinated: the PC and its display stay awake" : "Caffeinate off"), Caffeinate.IsOn));
+        items.Add(new("-", null));
+        items.Add(new($"{summary.GetValueOrDefault("apps")} apps · {summary.GetValueOrDefault("settings")} settings · {summary.GetValueOrDefault("bangs")} bangs", null));
+        items.Add(new("Reload", () => palette?.ReloadIndexes()));
+        items.Add(new("Settings…", OpenSettings));
+        items.Add(new("-", null));
+        items.Add(new("Quit BetterPalette", Quit));
         return items;
     }
 
@@ -216,6 +229,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        doubleTap.Dispose();
+        AutoQuit.Shared.Dispose();
+        if (Caffeinate.IsOn) Caffeinate.Toggle(); // the state ends with the thread anyway; be explicit
         foreach (var w in watchers) w.Dispose();
         tray?.Dispose();
         rates?.Dispose();
@@ -245,6 +261,172 @@ public partial class App : Application
     }
 
     // ---- Selftest --------------------------------------------------------------------------------
+
+    /// <summary>The 2026-10-01 round 3 ports: history, pins, favourites, Reset Ranking, fonts, Caffeinate, Quit All
+    /// (listed, never run), Auto Quit, double-tap, image conversion, OCR and Ask AI (wire format only, no network).
+    /// Expected values are in windows/README.md, checklist item 2.</summary>
+    private void RoundThreeSelfTest(JsonObject report)
+    {
+        foreach (var (k, v) in palette!.TestHistoryAndPins()) report[k] = v;
+        report["fonts:arial"] = palette.TestFonts("arial");
+        report["fonts:count"] = FontCatalog.LoadNow().Count;
+
+        // Caffeinate on, then off again (the PC is left as it was).
+        report["caffeinate"] = $"{Caffeinate.Toggle()} {Caffeinate.Toggle()}";
+
+        // Quit All: what it would close right now. Nothing is closed here.
+        var windows = AppWindows.List();
+        report["quitAll"] = $"{windows.Count} windows in {windows.Select(w => w.ExePath.ToLowerInvariant()).Distinct().Count()} apps: "
+            + string.Join(", ", windows.Select(w => w.ExeName).Distinct(StringComparer.OrdinalIgnoreCase).Take(12));
+
+        // Auto Quit's rule: idle past the limit and not in front.
+        var now = DateTime.UtcNow;
+        var rules = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { [@"C:\A\a.exe"] = 30, [@"C:\B\b.exe"] = 5 };
+        var last = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [@"C:\A\a.exe"] = now.AddMinutes(-31), [@"C:\B\b.exe"] = now.AddMinutes(-2) };
+        var due = AutoQuit.Due(rules, last, new[] { (@"C:\A\a.exe", false), (@"C:\B\b.exe", false), (@"C:\C\c.exe", false) }, now);
+        var dueActive = AutoQuit.Due(rules, last, new[] { (@"c:\a\A.EXE", true) }, now);
+        var macRules = new SettingsData { AutoQuit = new() { ["com.apple.Safari"] = 30, [@"C:\A\a.exe"] = 15 } };
+        report["autoQuit"] = $"due [{string.Join(",", due)}] active [{string.Join(",", dueActive)}] windowsRules {AutoQuit.Rules(macRules).Count}";
+
+        // Double-tap: synthetic key timings through the real detector (VK_LCONTROL 0xA2, VK_RMENU 0xA5, 'A' 0x41).
+        bool Taps(DoubleTap.Mods key, params (uint Vk, bool Down, uint T)[] events)
+        {
+            var detector = new DoubleTap.Detector(key);
+            bool fired = false;
+            foreach (var (vk, down, t) in events) fired |= detector.Feed(vk, down, t);
+            return fired;
+        }
+        report["doubleTap"] = string.Join(" ", new[]
+        {
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA2, false, 1100), (0xA2, true, 1200), (0xA2, false, 1290)),          // tap tap: fires
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA2, true, 1030), (0xA2, false, 1100), (0xA2, true, 1200), (0xA2, false, 1300)), // auto-repeat down: still fires
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA2, false, 1400), (0xA2, true, 1500), (0xA2, false, 1600)),          // held too long
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA2, false, 1100), (0xA2, true, 1600), (0xA2, false, 1700)),          // taps too far apart
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA2, false, 1100), (0x41, true, 1150), (0xA2, true, 1200), (0xA2, false, 1300)), // a key between
+            Taps(DoubleTap.Mods.Control, (0xA2, true, 1000), (0xA5, true, 1001), (0xA5, false, 1050), (0xA2, false, 1051),
+                 (0xA2, true, 1100), (0xA5, true, 1101), (0xA5, false, 1150), (0xA2, false, 1151)),                                     // AltGr (Ctrl+RAlt)
+            Taps(DoubleTap.Mods.Alt, (0xA4, true, 1000), (0xA4, false, 1100), (0xA4, true, 1200), (0xA4, false, 1300)),              // Alt Alt
+        }.Select(b => b ? "fire" : "-")) + $" | parse {DoubleTap.Parse("control")} {DoubleTap.Parse("option")} {DoubleTap.Parse("shift")} {DoubleTap.Parse("command")} {DoubleTap.Parse("")}";
+
+        // Image conversion in a scratch folder: a 64×64 PNG with a transparent half.
+        var dir = Path.Combine(Path.GetTempPath(), "bp-convert-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var src = Path.Combine(dir, "pic.png");
+            var pixels = new byte[64 * 64 * 4];
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                bool left = (i / 4) % 64 < 32;
+                pixels[i] = 0x00; pixels[i + 1] = 0x88; pixels[i + 2] = 0xFF; pixels[i + 3] = left ? (byte)0 : (byte)255; // BGRA: orange, left half transparent
+            }
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(64, 64, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 64 * 4)));
+            using (var f = File.Create(src)) png.Save(f);
+            var jpg = ImageConvert.Convert(new[] { src }, ImageConvert.Target.Jpeg);
+            var half = ImageConvert.Convert(new[] { src }, null, 0.5);
+            var again = ImageConvert.Convert(new[] { src }, ImageConvert.Target.Jpeg);
+            var tiff = ImageConvert.Convert(new[] { src }, ImageConvert.Target.Tiff);
+            var bmp = ImageConvert.Convert(new[] { src }, ImageConvert.Target.Bmp);
+            var names = jpg.Concat(half).Concat(again).Concat(tiff).Concat(bmp).Select(Path.GetFileName);
+            // Width, and one pixel: the opaque (right) edge of the half-size PNG, the transparent (left) corner of the JPEG.
+            string Probe(string file, bool rightEdge)
+            {
+                var frame = System.Windows.Media.Imaging.BitmapDecoder.Create(new Uri(file), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+                var px = new byte[4];
+                int x = rightEdge ? frame.PixelWidth - 1 : 0;
+                new System.Windows.Media.Imaging.FormatConvertedBitmap(frame, System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(new System.Windows.Int32Rect(x, 0, 1, 1), px, 4, 0);
+                bool white = px[0] >= 0xF0 && px[1] >= 0xF0 && px[2] >= 0xF0; // JPEG may round 255 down a little
+                return $"{frame.PixelWidth}px " + (white && !rightEdge ? "white" : $"#{px[2]:X2}{px[1]:X2}{px[0]:X2}");
+            }
+            report["convert"] = string.Join(",", names) + $" | half {(half.Count > 0 ? Probe(half[0], true) : "-")} | jpg corner {(jpg.Count > 0 ? Probe(jpg[0], false) : "-")}";
+            report["imageActions"] = string.Join(", ", palette.TestImageActions(src));
+            report["imageActions:jpg"] = string.Join(", ", palette.TestImageActions(Path.Combine(dir, "pic.jpg")));
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            report["convert"] = "failed: " + e.Message;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+
+        // OCR: render a line of text, then read it back through Windows.Media.Ocr.
+        report["ocr"] = SelfTestOcr();
+
+        // Ask AI: the Mac's wire formats (no network), the fallback row and hint, the chat pane, the DPAPI key store.
+        foreach (var p in new[] { "ollama", "openai", "anthropic" })
+        {
+            var (url, headers, body) = AiChat.Request(p, AiProviders.DefaultBaseUrl(p) + "/", AiProviders.DefaultModel(p), "SYS", new[] { ("user", "hi") }, "test-key");
+            report["ai:" + p] = $"{url} [{string.Join(",", headers.Select(h => h.Name))}] {body.ToJsonString()}";
+        }
+        report["ai:parse"] = string.Join("|", new[]
+        {
+            AiChat.Parse("{\"message\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"done\":false}", "ollama"),
+            AiChat.Parse("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"}}]}", "openai"),
+            AiChat.Parse("data: [DONE]", "openai"),
+            AiChat.Parse("data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" world\"}}", "anthropic"),
+            AiChat.Parse("event: content_block_delta", "anthropic"),
+            AiChat.Parse("data: {\"type\":\"message_start\",\"message\":{}}", "anthropic"),
+        }.Select(x => x ?? "null"));
+        var withAi = Settings.Data.Clone();
+        withAi.AiProvider = "ollama";
+        Settings.Update(withAi);
+        report["askAi:notepad"] = palette.TestAskAi("notepad");
+        report["actions:ai"] = palette.TestChatRender();
+        var noAi = Settings.Data.Clone();
+        noAi.AiProvider = "none";
+        Settings.Update(noAi);
+        try
+        {
+            SecretStore.Set("bp-selftest", "s3cret-value");
+            bool roundtrip = SecretStore.Get("bp-selftest") == "s3cret-value";
+            var raw = File.ReadAllBytes(Path.Combine(Settings.LocalDirectory, "secrets.dat"));
+            bool sealedOk = !System.Text.Encoding.UTF8.GetString(raw).Contains("s3cret", StringComparison.Ordinal);
+            SecretStore.Set("bp-selftest", null);
+            report["secrets"] = $"roundtrip {roundtrip}, sealed {sealedOk}, removed {!SecretStore.Has("bp-selftest")}";
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            report["secrets"] = "failed: " + e.Message;
+        }
+    }
+
+    /// <summary>"BetterPalette 2026" drawn black on white, OCR'd: "lang: text", or why not.</summary>
+    private static string SelfTestOcr()
+    {
+        try
+        {
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, 640, 120));
+                var text = new System.Windows.Media.FormattedText("BetterPalette 2026", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new System.Windows.Media.Typeface("Segoe UI"), 56, System.Windows.Media.Brushes.Black, 1.0);
+                dc.DrawText(text, new Point(24, 22));
+            }
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(640, 120, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            var bytes = ms.ToArray();
+            // Off the UI thread (no SynchronizationContext there), so waiting here can't deadlock.
+            var task = Task.Run(() => Ocr.RecognizeAsync(bytes));
+            if (!task.Wait(TimeSpan.FromSeconds(30))) return "timed out";
+            return $"{Task.Run(Ocr.EngineLanguage).Result}: {task.Result.Replace('\n', ' ')}";
+        }
+        catch (AggregateException e) when (e.GetBaseException() is Ocr.UnavailableException)
+        {
+            return "unavailable (no OCR language installed)";
+        }
+        catch (Exception e)
+        {
+            return $"failed: {e.GetBaseException().GetType().Name}: {e.GetBaseException().Message}";
+        }
+    }
 
     /// <summary>BetterPalette.exe --selftest out.json: builds the indexes (own temp data folder, never the
     /// user's), runs sample queries and writes the top results, then exits. No window, no hotkeys.</summary>
@@ -306,7 +488,13 @@ public partial class App : Application
             {
                 ["paletteScale"] = d.PaletteScale, ["hideOnBlur"] = d.HideOnBlur, ["keepQuery"] = d.KeepQuery,
                 ["keepQueryFor"] = d.KeepQueryFor, ["escapeCloses"] = d.EscapeCloses,
+                ["doubleTap"] = d.DoubleTap, ["aiProvider"] = d.AiProvider, ["aiBaseURL"] = d.AiBaseUrl, ["aiModel"] = d.AiModel,
+                ["favorites"] = d.Favorites.Count, ["queryPins"] = d.QueryPins.Count, ["autoQuit"] = d.AutoQuit.Count,
+                ["keywords:ai"] = string.Join(",", d.Keywords.GetValueOrDefault("ai") ?? new()),
             };
+            // The Mac's JSON key names for the new settings (macos/Sources/Settings.swift).
+            report["settingsKeys"] = string.Join(",", (JsonSerializer.SerializeToNode(d, Settings.Json) as JsonObject)!
+                .Select(p => p.Key).Where(k => k is "queryPins" or "favorites" or "doubleTap" or "autoQuit" or "aiProvider" or "aiBaseURL" or "aiModel"));
 
             // Quicklinks to folders (no keyword, no {argument}) are indexed and open the folder; tags search.
             var folder = new Quicklink { Name = "BP Home Folder", Url = "~", Keyword = "", Tags = new() { "bptesttag" } };
@@ -327,6 +515,7 @@ public partial class App : Application
                     ["typed"] = typed == null ? "-" : $"{typed.Title} → {withArg.Target("hello world")}",
                     ["isFile"] = $"{new Quicklink { Url = @"C:\Projects" }.IsFile} {new Quicklink { Url = @"%USERPROFILE%\Downloads" }.IsFile} {new Quicklink { Url = "notion://x" }.IsFile}",
                 };
+                RoundThreeSelfTest(report);
                 report["backdrop"] = Dwm.SupportsBackdrop;
                 report["os"] = Environment.OSVersion.VersionString;
                 File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));

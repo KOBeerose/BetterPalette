@@ -134,6 +134,21 @@ public sealed class SettingsData
     public Dictionary<string, List<string>> Keywords { get; set; } = DefaultKeywords();
     /// <summary>Where the user dragged the palette: its top-centre as fractions of the monitor's work area.</summary>
     public List<double>? PalettePosition { get; set; }
+    /// <summary>A search pinned to a result: typing exactly this (trimmed, lowercased) puts that action first.</summary>
+    public Dictionary<string, string> QueryPins { get; set; } = new();
+    /// <summary>Pinned to the empty search, in order (Ctrl+Shift+F on a result). Same shape as the Mac's RecentItem.</summary>
+    public List<RecentItem> Favorites { get; set; } = new();
+    /// <summary>Double-tap this modifier to open the palette: "" (off), "control", "option" (Alt here) or "shift".
+    /// The Mac's "command" has no Windows equivalent and is treated as off.</summary>
+    public string DoubleTap { get; set; } = "";
+    /// <summary>Auto Quit: app → minutes of not being in front. The Mac keys this by bundle id; Windows uses the
+    /// exe's full path (C:\…\app.exe, compared case-insensitively). Bundle-id keys from a Mac file are ignored.</summary>
+    public Dictionary<string, double> AutoQuit { get; set; } = new();
+    /// <summary>"none" | "ollama" | "openai" | "anthropic" ("apple" is Mac-only and counts as off). The API key is
+    /// in secrets.dat (DPAPI), never here.</summary>
+    public string AiProvider { get; set; } = "none";
+    [JsonPropertyName("aiBaseURL")] public string AiBaseUrl { get; set; } = "";
+    public string AiModel { get; set; } = "";
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -142,6 +157,7 @@ public sealed class SettingsData
     {
         ["clipboard"] = new() { "cb", "clip" },
         ["emoji"] = new() { "e", "emoji" },
+        ["ai"] = new() { "ai", "ask" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

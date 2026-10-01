@@ -31,18 +31,23 @@ internal static class Dpapi
     // Ties blobs to this app: another program calling CryptUnprotectData as the same user also needs this.
     private static readonly byte[] Entropy = "BetterPalette.clipboard.v1"u8.ToArray();
 
-    public static byte[] Protect(byte[] plain) => Run(plain, protect: true);
+    public static byte[] Protect(byte[] plain) => Run(plain, protect: true, Entropy);
 
-    public static byte[] Unprotect(byte[] sealedData) => Run(sealedData, protect: false);
+    public static byte[] Unprotect(byte[] sealedData) => Run(sealedData, protect: false, Entropy);
 
-    private static byte[] Run(byte[] input, bool protect)
+    /// <summary>With another app-specific entropy (secrets.dat uses its own, so the two blobs aren't interchangeable).</summary>
+    public static byte[] Protect(byte[] plain, byte[] entropy) => Run(plain, protect: true, entropy);
+
+    public static byte[] Unprotect(byte[] sealedData, byte[] entropy) => Run(sealedData, protect: false, entropy);
+
+    private static byte[] Run(byte[] input, bool protect, byte[] entropy)
     {
         var inHandle = GCHandle.Alloc(input, GCHandleType.Pinned);
-        var entHandle = GCHandle.Alloc(Entropy, GCHandleType.Pinned);
+        var entHandle = GCHandle.Alloc(entropy, GCHandleType.Pinned);
         try
         {
             var inBlob = new DATA_BLOB { cbData = input.Length, pbData = inHandle.AddrOfPinnedObject() };
-            var entBlob = new DATA_BLOB { cbData = Entropy.Length, pbData = entHandle.AddrOfPinnedObject() };
+            var entBlob = new DATA_BLOB { cbData = entropy.Length, pbData = entHandle.AddrOfPinnedObject() };
             bool ok = protect
                 ? CryptProtectData(ref inBlob, "BetterPalette", ref entBlob, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob)
                 : CryptUnprotectData(ref inBlob, IntPtr.Zero, ref entBlob, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out outBlob);

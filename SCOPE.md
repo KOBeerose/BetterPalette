@@ -621,6 +621,18 @@ Ported where it means something on Windows, with the Mac's settings keys and def
 - **Self-test:** `--selftest` now reports every answer type, section headers, action keycaps, the new defaults and quicklinks. The PC checklist (items 2 and 20–30) says what to expect.
 - **Not ported:** favicons, Pick Color, "Ask AI ⇥" (no AI on Windows yet), calculator history, favourites and query pins.
 
+#### M2 update, round 3 (2026-10-01): history, fonts, Caffeinate, Quit All, Auto Quit, images, OCR, Ask AI
+
+Still compiled only, on this Mac: `dotnet build -c Release` with 0 warnings, and `cargo check --target x86_64-pc-windows-msvc`. The core is unchanged. The pure parts (tap detector, Auto Quit's rule, AI wire formats and line parser, history files, settings keys) were run in a scratch console here; everything that touches Windows is in the PC checklist (`windows/README.md`, items 2 and 31–40).
+- **Ported, with the Mac's settings keys:** Calculator History (`calc-history.json`, last 100) and query history (↑ on an empty search, `query-history.json`, last 50); query pins (`queryPins`, Ctrl+K → Pin to “q”); favourites on the empty search (`favorites`, Ctrl+Shift+F); Reset Ranking and Remove from Recents; Search Fonts (each family in its own font, a styles preview, scanned once off the UI thread); Caffeinate (`SetThreadExecutionState`, with a tray checkmark); Quit All Applications / Except Frontmost (`WM_CLOSE` to each app's main windows, never a kill); Auto Quit (`autoQuit`); image conversion (PNG/JPEG/TIFF/BMP, Resize 50%, through WIC, never overwriting); double-tap Ctrl/Alt/Shift (`doubleTap`); OCR ("Copy Text from Clipboard Image", "Copy Text (OCR)"); Ask AI basics (`aiProvider`, `aiBaseURL`, `aiModel`; Ollama, OpenAI-compatible, Anthropic; streamed, the Mac's `request()` and `parse(line:)` formats; Tab and "Ask AI ⇥"; ↵ / Ctrl+↵ / Shift+↵ / Ctrl+N).
+- **Decisions:**
+  - The target framework is now `net8.0-windows10.0.19041.0`: the WinRT projections (`Windows.Media.Ocr`) without a NuGet package. Minimum OS: Windows 10 2004. `Microsoft.Windows.SDK.NET.dll` (~25 MB on disk) loads only when OCR first runs, and is left out of ReadyToRun.
+  - `autoQuit` is keyed by the exe's full path on Windows, not a bundle id; Mac keys are kept but ignored. Store apps share `ApplicationFrameHost`, so they can't have a rule.
+  - The AI key is in `secrets.dat`, a DPAPI-sealed JSON object with its own entropy, never in `settings.json` (the Mac's `secrets.json`).
+  - Double-tap uses a `WH_KEYBOARD_LL` hook, installed only while the setting is on, on its own thread with its own message loop; it reads only the key code and up/down, never swallows a key and ignores injected input.
+  - Quit All and Auto Quit leave cloaked windows alone, which includes other virtual desktops.
+- **Skipped:** QR decoding (no in-box Windows decoder), HEIC output (no in-box encoder), and in Ask AI: MCP, skills, agents, AI commands on the selection, memory and screenshots.
+
 ## 7. Risks
 
 | Risk | Mitigation |

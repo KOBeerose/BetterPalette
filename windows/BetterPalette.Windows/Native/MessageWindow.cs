@@ -137,6 +137,9 @@ internal readonly record struct Hotkey(uint Modifiers, uint VirtualKey, string L
     public override string ToString() => Label;
 }
 
+/// <summary>One tray menu line: "-" is a separator, no action greys it out, Checked draws a checkmark.</summary>
+internal sealed record TrayItem(string Title, Action? Run, bool Checked = false);
+
 /// <summary>The notification-area icon: left click opens the palette, right click shows a menu.</summary>
 internal sealed class TrayIcon : IDisposable
 {
@@ -171,7 +174,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly IntPtr icon;
     private bool added;
 
-    public Func<IReadOnlyList<(string Title, Action? Run)>>? MenuBuilder { get; set; }
+    public Func<IReadOnlyList<TrayItem>>? MenuBuilder { get; set; }
     public Action? OnClick { get; set; }
 
     public TrayIcon(MessageWindow window, string icoPath)
@@ -226,15 +229,16 @@ internal sealed class TrayIcon : IDisposable
 
     private void ShowMenu()
     {
-        var items = MenuBuilder?.Invoke() ?? Array.Empty<(string, Action?)>();
+        var items = MenuBuilder?.Invoke() ?? Array.Empty<TrayItem>();
         IntPtr menu = Win32.CreatePopupMenu();
         try
         {
             for (int i = 0; i < items.Count; i++)
             {
-                var (title, run) = items[i];
-                if (title == "-") Win32.AppendMenu(menu, Win32.MF_SEPARATOR, UIntPtr.Zero, null);
-                else Win32.AppendMenu(menu, run is null ? Win32.MF_GRAYED : Win32.MF_STRING, (UIntPtr)(uint)(i + 1), title);
+                var item = items[i];
+                if (item.Title == "-") { Win32.AppendMenu(menu, Win32.MF_SEPARATOR, UIntPtr.Zero, null); continue; }
+                uint flags = (item.Run is null ? Win32.MF_GRAYED : Win32.MF_STRING) | (item.Checked ? Win32.MF_CHECKED : 0);
+                Win32.AppendMenu(menu, flags, (UIntPtr)(uint)(i + 1), item.Title);
             }
             Win32.GetCursorPos(out var pt);
             // The owner must be foreground, or the menu never closes when clicking elsewhere.

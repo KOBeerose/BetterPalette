@@ -137,6 +137,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (Windows, round 3):** the WPF shell gains Calculator History, query history, query pins, favourites, Reset Ranking, Search Fonts, Caffeinate (tray checkmark), Quit All / Except Frontmost, Auto Quit (keyed by exe path), image conversion, double-tap to open, OCR (Windows.Media.Ocr, via the `net8.0-windows10.0.19041.0` TFM) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; key under DPAPI). QR codes skipped (no in-box decoder). Compiled on the Mac only; see `windows/README.md` checklist items 31–40.
 - **2026-10-01 (Windows):** the WPF shell brought up to the Mac's UX where it ports: the Phase 1 look (cards, pills, Ctrl+K), palette size, Esc and reopen behaviour, number hints, the clipboard filter bar and Information table, "Paste to <app>", and colour, time-zone, date and quicklink answers. Compiled on the Mac only; see `windows/README.md` checklist items 20–30.
 - **2026-10-01 (Phase 3):**
   - Path browsing and content search.

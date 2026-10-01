@@ -20,6 +20,19 @@ public partial class SettingsWindow : Window
         public string Words { get; set; } = "";
     }
 
+    /// <summary>One Auto Quit rule: the exe, and how long it may sit unused ("30 min").</summary>
+    public sealed class AutoQuitRow
+    {
+        public string Path { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string After { get; set; } = "30 min";
+    }
+
+    private static readonly (string Label, double Minutes)[] AutoQuitChoices = { ("5 min", 5), ("15 min", 15), ("30 min", 30), ("1 h", 60), ("2 h", 120), ("4 h", 240) };
+
+    private static string AfterLabel(double minutes) =>
+        AutoQuitChoices.OrderBy(c => Math.Abs(c.Minutes - minutes)).First().Label;
+
     public sealed class AliasRow
     {
         public string Title { get; init; } = "";
@@ -33,6 +46,7 @@ public partial class SettingsWindow : Window
     private readonly ObservableCollection<Quicklink> quicklinks = new();
     private readonly List<KeywordRow> keywordRows = new();
     private List<AliasRow> aliasRows = new();
+    private readonly ObservableCollection<AutoQuitRow> autoQuitRows = new();
     private bool loading;
 
     /// <summary>Releases the global hotkeys while a shortcut box records, so the current one can be pressed.</summary>
@@ -68,6 +82,18 @@ public partial class SettingsWindow : Window
         TranslucencyBox.IsChecked = s.Translucency;
         TranslucencyBox.IsEnabled = Dwm.SupportsBackdrop;
         TrayBox.IsChecked = s.ShowTrayIcon;
+        DoubleTapBox.SelectedItem = DoubleTapBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.DoubleTap) ?? DoubleTapBox.Items[0];
+        AutoQuitAfterColumn.ItemsSource = AutoQuitChoices.Select(c => c.Label).ToList();
+        autoQuitRows.Clear();
+        foreach (var (path, minutes) in AutoQuit.Rules(s).OrderBy(r => System.IO.Path.GetFileName(r.Key), StringComparer.CurrentCultureIgnoreCase))
+        {
+            autoQuitRows.Add(new AutoQuitRow { Path = path, Name = AppName(path), After = AfterLabel(minutes) });
+        }
+        AutoQuitGrid.ItemsSource = autoQuitRows;
+        AiProviderBox.SelectedItem = AiProviderBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == AiProviders.Normalize(s.AiProvider)) ?? AiProviderBox.Items[0];
+        AiBaseUrlBox.Text = s.AiBaseUrl;
+        AiModelBox.Text = s.AiModel;
+        UpdateAiHints(s);
         LoginBox.IsChecked = App.LaunchAtLogin;
         ClipboardBox.IsChecked = s.ClipboardHistory;
         RetentionBox.Text = s.ClipboardRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -78,7 +104,7 @@ public partial class SettingsWindow : Window
         QuicklinkGrid.ItemsSource = quicklinks;
 
         keywordRows.Clear();
-        foreach (var (mode, words) in s.Keywords.Where(k => k.Key is "clipboard" or "emoji")) keywordRows.Add(new KeywordRow { Mode = mode, Words = string.Join(", ", words) });
+        foreach (var (mode, words) in s.Keywords.Where(k => k.Key is "clipboard" or "emoji" or "ai" or "calc-history" or "fonts")) keywordRows.Add(new KeywordRow { Mode = mode, Words = string.Join(", ", words) });
         KeywordGrid.ItemsSource = keywordRows;
 
         aliasRows = catalog()
@@ -115,6 +141,43 @@ public partial class SettingsWindow : Window
         KeepQueryForBox.SelectionChanged += (_, _) => Change(s => s.KeepQueryFor = double.Parse((string)((ComboBoxItem)KeepQueryForBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
         TranslucencyBox.Click += (_, _) => Change(s => s.Translucency = TranslucencyBox.IsChecked == true);
         TrayBox.Click += (_, _) => Change(s => s.ShowTrayIcon = TrayBox.IsChecked == true);
+        DoubleTapBox.SelectionChanged += (_, _) => Change(s => s.DoubleTap = (string)((ComboBoxItem)DoubleTapBox.SelectedItem).Tag);
+        AddAutoQuit.Click += (_, _) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Auto Quit an app", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            if (!autoQuitRows.Any(r => string.Equals(r.Path, dialog.FileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                autoQuitRows.Add(new AutoQuitRow { Path = dialog.FileName, Name = AppName(dialog.FileName) });
+            }
+            CommitAutoQuit();
+        };
+        RemoveAutoQuit.Click += (_, _) => { if (AutoQuitGrid.SelectedItem is AutoQuitRow r) { autoQuitRows.Remove(r); CommitAutoQuit(); } };
+        AutoQuitGrid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(CommitAutoQuit);
+        AiProviderBox.SelectionChanged += (_, _) =>
+        {
+            Change(s => s.AiProvider = (string)((ComboBoxItem)AiProviderBox.SelectedItem).Tag);
+            UpdateAiHints(Settings.Data);
+        };
+        AiBaseUrlBox.LostFocus += (_, _) => Change(s => s.AiBaseUrl = AiBaseUrlBox.Text.Trim());
+        AiModelBox.LostFocus += (_, _) => Change(s => s.AiModel = AiModelBox.Text.Trim());
+        AiKeySave.Click += (_, _) =>
+        {
+            if (AiKeyBox.Password.Trim().Length == 0) return;
+            SecretStore.Set(AiChat.KeyName, AiKeyBox.Password.Trim());
+            AiKeyBox.Clear();
+            UpdateAiHints(Settings.Data);
+        };
+        AiKeyRemove.Click += (_, _) =>
+        {
+            SecretStore.Set(AiChat.KeyName, null);
+            AiKeyBox.Clear();
+            UpdateAiHints(Settings.Data);
+        };
         LoginBox.Click += (_, _) => App.LaunchAtLogin = LoginBox.IsChecked == true;
         ResetPosition.Click += (_, _) => Change(s => s.PalettePosition = null);
         ClipboardBox.Click += (_, _) => Change(s => s.ClipboardHistory = ClipboardBox.IsChecked == true);
@@ -160,6 +223,45 @@ public partial class SettingsWindow : Window
         };
         OpenSettingsFolder.Click += (_, _) => OpenFolder(Settings.Directory);
         OpenDataFolder.Click += (_, _) => OpenFolder(Settings.LocalDirectory);
+    }
+
+    private void UpdateAiHints(SettingsData s)
+    {
+        var provider = AiProviders.Normalize(s.AiProvider);
+        AiDetails.IsEnabled = provider != "none";
+        AiDefaultsHint.Text = provider == "none" ? "" : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
+        AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
+        AiKeyStatus.Visibility = AiKeyRow.Visibility;
+        AiKeyStatus.Text = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+    }
+
+    /// <summary>The exe's description ("Notepad"), else its file name.</summary>
+    private static string AppName(string path)
+    {
+        try
+        {
+            var d = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            if (!string.IsNullOrEmpty(d) && d.Length <= 40) return d;
+        }
+        catch (FileNotFoundException) { }
+        return Path.GetFileNameWithoutExtension(path);
+    }
+
+    /// <summary>Writes the Auto Quit grid back, keeping keys this build can't use (a Mac file's bundle ids).</summary>
+    private void CommitAutoQuit()
+    {
+        if (loading) return;
+        AutoQuitGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        Change(s =>
+        {
+            var kept = s.AutoQuit.Where(r => !(Path.IsPathFullyQualified(r.Key) && r.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                .ToDictionary(r => r.Key, r => r.Value);
+            foreach (var row in autoQuitRows)
+            {
+                kept[row.Path] = AutoQuitChoices.FirstOrDefault(c => c.Label == row.After) is { Label: not null } c ? c.Minutes : 30;
+            }
+            s.AutoQuit = kept;
+        });
     }
 
     private void UpdatePaletteHints(SettingsData s)

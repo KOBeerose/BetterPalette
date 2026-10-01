@@ -27,22 +27,52 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai }
 
 internal static class ModeInfo
 {
-    public static string Id(this Mode m) => m switch { Mode.Clipboard => "clipboard", Mode.Emoji => "emoji", _ => "root" };
+    /// <summary>The settings key for keywords and the root command that opens the mode (the Mac's Mode.id).</summary>
+    public static string Id(this Mode m) => m switch
+    {
+        Mode.Clipboard => "clipboard",
+        Mode.Emoji => "emoji",
+        Mode.CalcHistory => "calc-history",
+        Mode.Fonts => "fonts",
+        Mode.Ai => "ai",
+        _ => "root",
+    };
+
     public static string Command(this Mode m) => "cmd:" + m.Id();
-    public static Mode? ForCommand(string action) => action switch { "cmd:clipboard" => Mode.Clipboard, "cmd:emoji" => Mode.Emoji, _ => null };
+
+    public static Mode? ForCommand(string action) => action switch
+    {
+        "cmd:clipboard" => Mode.Clipboard,
+        "cmd:emoji" => Mode.Emoji,
+        "cmd:calc-history" => Mode.CalcHistory,
+        "cmd:fonts" => Mode.Fonts,
+        "cmd:ai" => Mode.Ai,
+        _ => null,
+    };
 
     public static string Placeholder(this Mode m) => m switch
     {
         Mode.Clipboard => "Search clipboard history…",
         Mode.Emoji => "Search emoji…",
+        Mode.CalcHistory => "Search past calculations…",
+        Mode.Fonts => "Search fonts…",
+        Mode.Ai => "Ask anything…",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
-    public static string Title(this Mode m) => m switch { Mode.Clipboard => "Clipboard History", Mode.Emoji => "Emoji", _ => "BetterPalette" };
+    public static string Title(this Mode m) => m switch
+    {
+        Mode.Clipboard => "Clipboard History",
+        Mode.Emoji => "Emoji",
+        Mode.CalcHistory => "Calculator History",
+        Mode.Fonts => "Fonts",
+        Mode.Ai => "AI",
+        _ => "BetterPalette",
+    };
 }
 
 public sealed record RecentItem(int Kind, string Title, string Subtitle, string Action);
@@ -53,7 +83,7 @@ public partial class PaletteWindow : Window
     private const string GlyphApp = "\uE71D", GlyphSetting = "\uE713", GlyphSearch = "\uE721", GlyphGlobe = "\uE774", GlyphCalc = "\uE8EF",
         GlyphConvert = "\uE8AB", GlyphCommand = "\uE756", GlyphLink = "\uE71B", GlyphClock = "\uE823", GlyphClipboard = "\uE77F",
         GlyphEmoji = "\uE76E", GlyphReload = "\uE72C", GlyphQuit = "\uE711", GlyphText = "\uE8A5", GlyphImage = "\uE91B",
-        GlyphFile = "\uE8B7", GlyphColor = "\uE790";
+        GlyphFile = "\uE8B7", GlyphColor = "\uE790", GlyphAi = "\uE8BD", GlyphHistory = "\uE81C", GlyphFont = "\uE8D2", GlyphAwake = "\uE706";
 
     /// <summary>The clipboard type filter, in bar order (the Mac's clipFilters).</summary>
     private static readonly (string Label, ClipKind? Kind)[] ClipFilters =
@@ -354,7 +384,8 @@ public partial class PaletteWindow : Window
             var counts = new Dictionary<string, int>();
             var index = new CoreIndex();
             var sw = Stopwatch.StartNew();
-            counts["apps"] = Providers.Apps(index);
+            var linkTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            counts["apps"] = Providers.Apps(index, linkTargets);
             if (s.SystemSettings) counts["settings"] = Providers.WindowsSettings(index);
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
             Providers.Commands(index, s);
@@ -377,6 +408,7 @@ public partial class PaletteWindow : Window
                 if (generation != reloadGeneration) return; // a newer reload is on its way
                 if (rates is { } r) index.SetRates("EUR", r.Date, r.Rates);
                 root = index;
+                appTargets = linkTargets;
                 if (emoji != null && emojiList != null)
                 {
                     emojiIndex = emoji;
@@ -425,24 +457,36 @@ public partial class PaletteWindow : Window
     private void Enter(Mode next)
     {
         Mode = next;
+        historyCursor = null;
         SetQuery("");
         Placeholder.Text = next.Placeholder();
         ModeChipText.Text = next.Title();
         ModeChip.Visibility = next == Mode.Root ? Visibility.Collapsed : Visibility.Visible;
         clipFilter = null;
         CloseActions();
-        bool split = next == Mode.Clipboard;
+        // Clipboard and Fonts split into list | preview; Ask AI swaps the list for the conversation.
+        bool split = next is Mode.Clipboard or Mode.Fonts;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
-        ClipFilterBar.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        ClipFilterBar.Visibility = next == Mode.Clipboard ? Visibility.Visible : Visibility.Collapsed;
+        FontPreview.Visibility = next == Mode.Fonts ? Visibility.Visible : Visibility.Collapsed;
+        if (next == Mode.Fonts) { PreviewFrame.Visibility = Visibility.Collapsed; InfoPanel.Visibility = Visibility.Collapsed; }
+        bool isChat = next == Mode.Ai;
+        Results.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
+        ChatScroll.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
+        if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
         Refresh();
+        if (isChat) RenderChat();
+        UpdateAskHint();
     }
 
     private void OnTextChanged()
     {
         Placeholder.Visibility = Query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (suppressText) return;
+        historyCursor = null;
+        UpdateAskHint();
         if (Mode == Mode.Root && KeywordJump(Query) is { } jump)
         {
             Enter(jump.Mode);
@@ -465,7 +509,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -482,6 +526,9 @@ public partial class PaletteWindow : Window
             case Mode.Root: RefreshRoot(); break;
             case Mode.Clipboard: RefreshClipboard(); break;
             case Mode.Emoji: RefreshEmoji(); break;
+            case Mode.CalcHistory: RefreshCalcHistory(); break;
+            case Mode.Fonts: RefreshFonts(); break;
+            case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
         }
         Results.ItemsSource = rows;
         Select(keepSelection ? Math.Min(Math.Max(keep, 0), Math.Max(rows.Count - 1, 0)) : 0);
@@ -550,6 +597,19 @@ public partial class PaletteWindow : Window
         // Answers made here rather than in the core: time zones, date maths and discounts, then colours (first).
         if ((WorldClock.Hit(Query) ?? WorldClock.Conversion(Query) ?? DateMath.Hit(Query)) is { } answer) found.Insert(0, answer);
         found.InsertRange(0, ColorFormats.Hits(Query));
+        // A result pinned to exactly this search goes first (Ctrl+K → Pin to “q”).
+        if (s.QueryPins.TryGetValue(trimmed.ToLowerInvariant(), out var pinnedAction))
+        {
+            int at = found.FindIndex(h => h.Action == pinnedAction);
+            if (at >= 0) { var pinned = found[at]; found.RemoveAt(at); found.Insert(0, pinned); }
+            else if (root.Find(pinnedAction) is { } entry) found.Insert(0, entry);
+        }
+        // "Ask AI “q”" just before the web search, when a provider is set up (the Mac's fallback row).
+        if (trimmed.Length >= 2 && AiProviders.IsOn(s))
+        {
+            int fallbackAt = found.FindIndex(h => h.Kind == Kind.Web);
+            found.Insert(fallbackAt < 0 ? found.Count : fallbackAt, new Hit(Kind.Command, $"Ask AI “{trimmed}”", AiProviders.Label(s.AiProvider), "cmd:ai:" + trimmed));
+        }
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
         rows = new List<Row>(hits.Count);
         bool fallbackShown = false;
@@ -573,7 +633,7 @@ public partial class PaletteWindow : Window
     }
 
     /// <summary>Searching the web is the fallback, shown last under "Use “q” with…".</summary>
-    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web;
+    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal);
 
     /// <summary>Typing a keyword alone ("cb", "clip", "e") previews that feature: an entry row saying how
     /// to jump in, plus its first few options, so the sub-options are one ↓ away.</summary>
@@ -609,12 +669,17 @@ public partial class PaletteWindow : Window
         var day = now.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
         var time = now.ToString("t", CultureInfo.CurrentCulture);
         var output = new List<Hit> { new(Kind.Glance, $"{day} · {time}", $"Week {ISOWeek.GetWeekOfYear(now)}", $"copy:{day}, {time}") };
-        foreach (var r in recents.Take(6)) output.Add(new Hit((Kind)r.Kind, r.Title, r.Subtitle, r.Action) { Detail = "Recent" });
+        // Favorites (Ctrl+Shift+F), in the order you added them, then recents that aren't favorites.
+        var favorites = Settings.Data.Favorites;
+        foreach (var f in favorites) output.Add(new Hit((Kind)f.Kind, f.Title, f.Subtitle, f.Action) { Detail = "Favorites" });
+        var favoriteActions = favorites.Select(f => f.Action).ToHashSet();
+        var shownRecents = recents.Where(r => !favoriteActions.Contains(r.Action)).Take(6).ToList();
+        foreach (var r in shownRecents) output.Add(new Hit((Kind)r.Kind, r.Title, r.Subtitle, r.Action) { Detail = "Recent" });
         var commands = new List<(string, string)> { ("Search Emoji", "cmd:emoji"), ("BetterPalette Settings", "cmd:settings") };
         if (Settings.Data.ClipboardHistory) commands.Insert(0, ("Clipboard History", "cmd:clipboard"));
         foreach (var (title, action) in commands)
         {
-            if (!recents.Take(6).Any(r => r.Action == action)) output.Add(new Hit(Kind.Command, title, "", action) { Detail = "Commands" });
+            if (!shownRecents.Any(r => r.Action == action) && !favoriteActions.Contains(action)) output.Add(new Hit(Kind.Command, title, "", action) { Detail = "Commands" });
         }
         return output;
     }
@@ -648,6 +713,8 @@ public partial class PaletteWindow : Window
         {
             Kind.App => "Application",
             Kind.Setting => "Settings",
+            Kind.Command when hit.Action == "cmd:caffeinate" => Caffeinate.IsOn ? "On" : "Command",
+            Kind.Command when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => "Ask AI",
             Kind.Command => ModeInfo.ForCommand(hit.Action) != null ? "Tab to open" : "Command",
             Kind.Bang => "Bang",
             Kind.Quicklink => "Quicklink",
@@ -697,6 +764,12 @@ public partial class PaletteWindow : Window
             "cmd:settings" => GlyphSetting,
             "cmd:reload" => GlyphReload,
             "cmd:quit" => GlyphQuit,
+            "cmd:ai" => GlyphAi,
+            "cmd:calc-history" => GlyphHistory,
+            "cmd:fonts" => GlyphFont,
+            "cmd:caffeinate" => GlyphAwake,
+            "cmd:ocr-clipboard" => GlyphText,
+            _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
         },
         _ => GlyphCommand,
@@ -889,6 +962,7 @@ public partial class PaletteWindow : Window
     private void SelectionChanged()
     {
         if (Mode == Mode.Clipboard) ShowClipDetail(SelectedClip);
+        if (Mode == Mode.Fonts) ShowFontPreview();
         UpdateFooter();
     }
 
@@ -970,6 +1044,15 @@ public partial class PaletteWindow : Window
             case Mode.Emoji:
                 left = "Emoji";
                 break;
+            case Mode.CalcHistory:
+                left = $"{hits.Count} calculation{(hits.Count == 1 ? "" : "s")}";
+                break;
+            case Mode.Fonts:
+                left = FontCatalog.Families == null ? "Loading fonts…" : $"{hits.Count} font{(hits.Count == 1 ? "" : "s")}";
+                break;
+            case Mode.Ai:
+                left = chat.IsStreaming ? "AI · answering…" : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
+                break;
             default:
                 var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
@@ -999,6 +1082,14 @@ public partial class PaletteWindow : Window
     /// <summary>Actions for the selection. Index 0 runs on ↵, 1 on Ctrl+↵, 2 on Shift+↵; every action's
     /// shortcut also works straight from the list.</summary>
     private List<PaletteAction> Actions()
+    {
+        if (Mode == Mode.Ai) return ChatActions();
+        var list = BaseActions();
+        AddMoreActions(list);
+        return list;
+    }
+
+    private List<PaletteAction> BaseActions()
     {
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
@@ -1080,7 +1171,9 @@ public partial class PaletteWindow : Window
     private void RunAction(int index)
     {
         var list = Actions();
-        if (index >= 0 && index < list.Count) list[index].Run();
+        if (index < 0 || index >= list.Count) return;
+        NoteUse();
+        list[index].Run();
     }
 
     /// <summary>↵ runs the first action; a modified ↵ runs the action with that shortcut, or by position
@@ -1089,10 +1182,10 @@ public partial class PaletteWindow : Window
     {
         var list = Actions();
         if (list.Count == 0) return;
-        if (mods == ModifierKeys.None) { list[0].Run(); return; }
-        if (list.FirstOrDefault(a => a.Matches(Key.Enter, mods)) is { } match) { match.Run(); return; }
+        if (mods == ModifierKeys.None) { NoteUse(); list[0].Run(); return; }
+        if (list.FirstOrDefault(a => a.Matches(Key.Enter, mods)) is { } match) { NoteUse(); match.Run(); return; }
         int i = mods == ModifierKeys.Control ? 1 : mods == ModifierKeys.Shift ? 2 : -1;
-        if (i >= 0 && i < list.Count) list[i].Run();
+        if (i >= 0 && i < list.Count) { NoteUse(); list[i].Run(); }
     }
 
     private void Open(Hit hit, bool admin = false)
@@ -1120,12 +1213,24 @@ public partial class PaletteWindow : Window
             }
             return;
         }
+        if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { Enter(Mode.Ai); SendAi(action[7..]); return; }
         if (ModeInfo.ForCommand(action) is { } target) { Enter(target); return; }
         if (action.StartsWith("copy:", StringComparison.Ordinal)) { Copy(action[5..]); return; }
         if (action.StartsWith("cmd:", StringComparison.Ordinal))
         {
             switch (action)
             {
+                case "cmd:caffeinate":
+                    RecordChoice(action);
+                    HidePalette();
+                    Hud.Show(Caffeinate.Toggle() ? "Caffeinated: the PC and its display stay awake" : "Caffeinate off");
+                    break;
+                case "cmd:ocr-clipboard":
+                    RecordChoice(action);
+                    var png = ClipboardHistory.ReadClipboardImage(); // on the UI thread: the clipboard is STA-only
+                    HidePalette();
+                    if (png == null) Hud.Show("No image on the clipboard"); else CopyTextFromImages(new[] { png });
+                    break;
                 case "cmd:settings": HidePalette(); OpenSettingsRequested?.Invoke(); break;
                 case "cmd:reload": ReloadIndexes(c => Hud.Show($"Reloaded: {c.GetValueOrDefault("apps")} apps")); break;
                 case "cmd:quit": QuitRequested?.Invoke(); break;
@@ -1136,7 +1241,7 @@ public partial class PaletteWindow : Window
         HidePalette();
         if (action.StartsWith("sys:", StringComparison.Ordinal))
         {
-            if (SystemCommands.Run(action[4..]) is { } message) Hud.Show(message);
+            if (SystemCommands.Run(action[4..], previousForeground) is { } message) Hud.Show(message);
             return;
         }
         Launch(hit, admin);
@@ -1195,7 +1300,7 @@ public partial class PaletteWindow : Window
     private void Remember(Hit hit)
     {
         if (hit.Kind is not (Kind.App or Kind.Setting or Kind.Command or Kind.Window or Kind.Quicklink or Kind.System)) return;
-        if (hit.Action.StartsWith("hint:", StringComparison.Ordinal)) return;
+        if (hit.Action.StartsWith("hint:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal)) return;
         recents.RemoveAll(r => r.Action == hit.Action);
         recents.Insert(0, new RecentItem((int)hit.Kind, hit.Title, hit.Subtitle, hit.Action));
         if (recents.Count > 12) recents.RemoveRange(12, recents.Count - 12);
@@ -1289,7 +1394,7 @@ public partial class PaletteWindow : Window
     {
         var list = ActionList.ItemsSource as List<PaletteAction>;
         CloseActions();
-        if (list != null && i >= 0 && i < list.Count) list[i].Run();
+        if (list != null && i >= 0 && i < list.Count) { NoteUse(); list[i].Run(); }
     }
 
     private void MovePanel(int delta)
@@ -1428,6 +1533,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
+        if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
 
         switch (key)
         {
@@ -1438,7 +1544,7 @@ public partial class PaletteWindow : Window
                 else HidePalette();
                 return true;
             case Key.Down when mods == ModifierKeys.None: Move(1); return true;
-            case Key.Up when mods == ModifierKeys.None: Move(-1); return true;
+            case Key.Up when mods == ModifierKeys.None: if (!RecallOlderQuery()) Move(-1); return true;
             case Key.PageDown when mods == ModifierKeys.None: Move(8); return true;
             case Key.PageUp when mods == ModifierKeys.None: Move(-8); return true;
             case Key.N when mods == ModifierKeys.Control: Move(1); return true;
@@ -1452,6 +1558,8 @@ public partial class PaletteWindow : Window
                     if (ModeInfo.ForCommand(hit.Action) is { } target) { Enter(target); return true; }
                     if (hit.Action.StartsWith("bang:", StringComparison.Ordinal) || hit.Action == "hint:quicklink") { Open(hit); return true; }
                 }
+                // Otherwise Tab asks AI about what you typed ("Ask AI ⇥").
+                if (Query.Trim() is { Length: > 0 } question && AiProviders.IsOn(Settings.Data)) { Enter(Mode.Ai); SendAi(question); }
                 return true;
             case Key.Tab when Mode == Mode.Clipboard:
                 CycleClipFilter(mods == ModifierKeys.Shift ? -1 : 1);
@@ -1488,6 +1596,7 @@ public partial class PaletteWindow : Window
         // Any action's own shortcut runs it straight from the list (Ctrl+D, Ctrl+O, Ctrl+P, Ctrl+T…), as in Raycast.
         if (mods != ModifierKeys.None && !IsEditingChord(key, mods) && Actions().FirstOrDefault(a => a.Matches(key, mods)) is { } action)
         {
+            NoteUse();
             action.Run();
             return true;
         }
@@ -1526,6 +1635,7 @@ public partial class PaletteWindow : Window
         if (mods != ModifierKeys.None && panelAll.FirstOrDefault(a => a.Matches(key, mods)) is { } action)
         {
             CloseActions();
+            NoteUse();
             action.Run();
             return true;
         }

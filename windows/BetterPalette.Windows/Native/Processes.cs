@@ -28,7 +28,8 @@ internal static class Processes
         return exe;
     }
 
-    private static string? ImagePath(uint pid)
+    /// <summary>The full exe path of process `pid`, or null (it exited, or it's protected).</summary>
+    public static string? ImagePath(uint pid)
     {
         if (pid == 0) return null;
         var process = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
@@ -42,7 +43,7 @@ internal static class Processes
         finally { Win32.CloseHandle(process); }
     }
 
-    private static string? WindowTitle(IntPtr hwnd)
+    public static string? WindowTitle(IntPtr hwnd)
     {
         var buffer = new char[256];
         int n = Win32.GetWindowText(hwnd, buffer, buffer.Length);
