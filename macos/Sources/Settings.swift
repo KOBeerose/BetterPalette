@@ -116,6 +116,10 @@ struct SettingsData: Codable, Equatable {
     var escapeCloses = false
     /// Apps hidden from search (paths).
     var hiddenApps: [String] = []
+    /// Double-tap this modifier to open the palette ("" = off).
+    var doubleTap = ""
+    /// Menu items pinned per app (bundle id → menu paths): first in menu search, and on the empty search while that app is in front.
+    var menuPins: [String: [String]] = [:]
     /// Open on the screen of the frontmost window instead of the screen under the mouse.
     var showOnActiveScreen = false
     /// MCP servers whose tools Ask AI can call (Anthropic, OpenAI-compatible, Ollama). Env values are in secrets.json.
@@ -190,6 +194,8 @@ struct SettingsData: Codable, Equatable {
         keepQueryFor = try c.decodeIfPresent(Double.self, forKey: .keepQueryFor) ?? d.keepQueryFor
         escapeCloses = try c.decodeIfPresent(Bool.self, forKey: .escapeCloses) ?? d.escapeCloses
         hiddenApps = try c.decodeIfPresent([String].self, forKey: .hiddenApps) ?? d.hiddenApps
+        doubleTap = try c.decodeIfPresent(String.self, forKey: .doubleTap) ?? d.doubleTap
+        menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
         mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
         mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm

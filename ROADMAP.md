@@ -80,21 +80,21 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.6 | **Quit All Apps** and **Quit All Except Frontmost** | S | | ✅ 2026-10-01 |
 | 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ✅ 2026-10-01 |
 | 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ✅ 2026-10-01 |
-| 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ☐ |
-| 2.10 | **Pinned favourites inside a mode or extension search** | S | | ☐ |
+| 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ✅ 2026-10-01 |
+| 2.10 | **Pinned favourites inside a mode or extension search** | S | | ✅ partly: clipboard pins, menu pins per app, favourites on the empty search, query pins. Pins inside extension lists aren't done |
 | 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ✅ 2026-10-01 |
 | 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ✅ 2026-10-01 |
 | 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ✅ 2026-10-01 |
 | 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ✅ 2026-10-01 |
 | 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ☐ |
 | 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ☐ |
-| 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ☐ |
-| 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ☐ |
+| 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ➡️ BetterModifiers already does it (Caps Lock → Hyper, HID remap). BetterPalette hotkeys accept ⌃⌥⇧⌘ chords. Decision: keep it there, like window tiling |
+| 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys aren't done |
 | 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ☐ |
 | 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ☐ |
-| 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ☐ |
-| 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ☐ |
-| 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ☐ |
+| 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ✅ 2026-10-01 |
+| 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ✅ ⌘K on image files: PNG, JPEG, HEIC, TIFF, 50%; never overwrites |
+| 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ✅ menu bar: next meeting (Join), Recent Copies, Caffeinate (☕ in the bar) |
 
 ## Phase 2b: feedback from daily use (2026-10-01)
 
@@ -137,6 +137,13 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (2.9, 2.18, 2.21–2.23):**
+  - Menu-item pins per app.
+  - Double-tap modifier to open.
+  - Font search, with each family drawn in its own font and a style preview.
+  - Image conversion.
+  - Caffeinate, plus menu-bar quick access.
+  - Decision: the hyper key stays in BetterModifiers.
 - **2026-10-01 (2.13, 2.14, 2b):**
   - Screen awareness: screen area, front window or whole screen to AI, with image formats for Anthropic, OpenAI and Ollama.
   - Translation cards: on-device Translation on macOS 26, otherwise the AI provider; weak-linked so macOS 14 still runs.

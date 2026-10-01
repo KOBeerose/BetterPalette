@@ -336,6 +336,9 @@ private struct GeneralPage: View {
                     ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
                 }
                 LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                Picker("Double-tap to open", selection: $settings.data.doubleTap) {
+                    ForEach(DoubleTap.Key.allCases) { Text($0.label).tag($0.rawValue) }
+                }
                 Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
             }
             Section("Palette") {

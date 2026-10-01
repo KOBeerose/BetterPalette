@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -26,6 +26,7 @@ enum Mode: Equatable, CaseIterable {
         case .prompt: "prompt"
         case .shortcuts: "shortcuts"
         case .calcHistory: "calc-history"
+        case .fonts: "fonts"
         case .extensionCommand: "extension"
         }
     }
@@ -51,6 +52,7 @@ enum Mode: Equatable, CaseIterable {
         case .prompt: ""
         case .shortcuts: "Search keyboard shortcuts…"
         case .calcHistory: "Search past calculations…"
+        case .fonts: "Search fonts…"
         case .extensionCommand: "Search…"
         }
     }
@@ -71,6 +73,7 @@ enum Mode: Equatable, CaseIterable {
         case .prompt: ""
         case .shortcuts: "Keyboard Shortcuts"
         case .calcHistory: "Calculator History"
+        case .fonts: "Fonts"
         case .extensionCommand: "Extension"
         }
     }
@@ -138,6 +141,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let clipFilterBar = FilterBar()
     private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
+    private var fontFamilies: [String] = []
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
     private let recentsFile = Settings.directory.appendingPathComponent("recents.json")
@@ -145,6 +149,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var rates: (date: String, rates: [String: Double])?
     private var loaded: [String: Int] = [:]
     var onOpenSettings: () -> Void = {}
+    /// Menu-bar state changed (Caffeinate).
+    var onStatusChange: () -> Void = {}
     var onOpenSettingsPage: (SettingsPage) -> Void = { _ in }
     /// The inline text prompt (.prompt mode): what ↵ does with the typed text.
     private var pendingPrompt: (title: String, submit: (String) -> Void)?
@@ -473,7 +479,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
-        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -714,17 +720,37 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             } else {
                 hits = menuIndex.query(query, limit: 80).filter { $0.action.hasPrefix("menu:") }
             }
+            // Pinned items for this app come first.
+            let pins = Set(menuApp?.bundleIdentifier.flatMap { Settings.shared.data.menuPins[$0] } ?? [])
+            if !pins.isEmpty {
+                let (pinned, rest) = (hits.filter { pins.contains($0.subtitle) }, hits.filter { !pins.contains($0.subtitle) })
+                hits = pinned + rest
+            }
             let icon = menuApp?.icon.map { Icons.thumbnail($0) }
+            var lastPinned: Bool?
             results.rows = menuLoading ? [Row(title: "Reading \(appName)'s menus…", subtitle: "", icon: icon)] : hits.map { hit in
                 let i = Int(hit.action.dropFirst(5)) ?? -1
                 let m = menuCommands.indices.contains(i) ? menuCommands[i] : nil
                 let parent = m.map { $0.path.components(separatedBy: " › ").dropLast().joined(separator: " › ") } ?? hit.subtitle
-                return Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
+                var row = Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
+                let isPinned = pins.contains(hit.subtitle)
+                if !pins.isEmpty, isPinned != lastPinned { row.section = isPinned ? "Pinned" : "\(appName) Menus"; lastPinned = isPinned }
+                return row
             }
         case .prompt:
             let title = pendingPrompt?.title ?? ""
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
             results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
+        case .fonts:
+            if fontFamilies.isEmpty { fontFamilies = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") } }
+            let q = query.lowercased()
+            let list = fontFamilies.filter { q.isEmpty || $0.lowercased().contains(q) }
+            hits = list.map { Hit(kind: .glance, title: $0, subtitle: "", action: "copy:" + $0) }
+            results.rows = list.isEmpty ? [Row(title: "No fonts named like “\(query)”", subtitle: "", icon: Icons.symbol("textformat"))]
+                : list.map { family in
+                    Row(title: family, subtitle: "", accessory: "\(NSFontManager.shared.availableMembers(ofFontFamily: family)?.count ?? 0) styles",
+                        icon: Icons.symbol("textformat"), fontFamily: family)
+                }
         case .calcHistory:
             let q = query.lowercased()
             let list = calcHistory.filter { q.isEmpty || $0.expression.lowercased().contains(q) || $0.result.lowercased().contains(q) }
@@ -975,6 +1001,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             agenda = [next]
             out.append(Hit(kind: .glance, title: next.title, subtitle: CalendarAgenda.timeLabel(next) + (next.meetingURL != nil ? " · ↵ to join" : ""), action: "event:\(next.id)"))
         }
+        // Menu items you pinned for the app in front ("commands for this app").
+        if let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier, let pins = Settings.shared.data.menuPins[bundle] {
+            for path in pins.prefix(6) {
+                var h = Hit(kind: .command, title: path.components(separatedBy: " › ").last ?? path, subtitle: path, action: "menupin:" + path)
+                h.detail = app.localizedName ?? "This App"
+                out.append(h)
+            }
+        }
         for f in Settings.shared.data.favorites {
             var h = Hit(kind: Kind(rawValue: f.kind) ?? .app, title: f.title, subtitle: f.subtitle, action: f.action)
             h.detail = "Favorites"
@@ -1018,6 +1052,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
         }
         if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
+        if hit.action.hasPrefix("menupin:") {
+            let parent = hit.subtitle.components(separatedBy: " › ").dropLast().joined(separator: " › ")
+            return Row(title: hit.title, subtitle: parent, accessory: "Menu Item", icon: NSWorkspace.shared.frontmostApplication?.icon.map { Icons.thumbnail($0) })
+        }
         if hit.action.hasPrefix("script:") {
             let glyph = scripts.first { $0.action == hit.action }?.icon
             return Row(title: hit.title, subtitle: hit.subtitle, accessory: "Script", icon: glyph == nil ? Icons.symbol("terminal") : nil, glyph: glyph)
@@ -1085,6 +1123,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let first = hits.first
             out["answer:" + q] = (first.map { "\($0.title) [\($0.subtitle)]" } ?? "-") + (results.rows.first?.card != nil ? " card" : "")
         }
+        // Fonts mode, menu pins for the app in front, Caffeinate, image conversion.
+        prepareSnapshot(mode: .fonts, query: "helvetica", actions: false)
+        out["fonts"] = "\(hits.count) \(hits.first?.title ?? "-")"
+        if let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
+            Settings.shared.data.menuPins[bundle] = ["File › BP Test Item"]
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            out["menu_pin_glance"] = hits.first { $0.action.hasPrefix("menupin:") }.map { "\($0.title) [\($0.detail ?? "")]" } ?? "-"
+            Settings.shared.data.menuPins[bundle] = nil
+        }
+        out["caffeinate"] = "\(Caffeinate.toggle()) \(Caffeinate.toggle())"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-convert-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let src = dir.appendingPathComponent("pic.png")
+        if let png = ImageText.png(CGImage.testPattern) { try? png.write(to: src) }
+        let jpg = ImageConvert.convert([src], to: .jpeg)
+        let half = ImageConvert.convert([src], to: nil, scale: 0.5)
+        let again = ImageConvert.convert([src], to: .jpeg)
+        let names: [String] = (jpg + half + again).map { $0.lastPathComponent }
+        let halfWidth: String = half.first.flatMap { ImageText.cgImage(file: $0) }.map { "\($0.width)px" } ?? "-"
+        out["convert"] = names.joined(separator: ",") + " " + halfWidth
+        try? FileManager.default.removeItem(at: dir)
         // Quicklinks to folders open the folder (and are indexed even without a keyword).
         let folder = Quicklink(name: "BP Home Folder", url: "~", keyword: "")
         Settings.shared.data.quicklinks.append(folder)
@@ -1343,6 +1402,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if ext.isDetailView || ext.showsSideDetail {
                 detail.showAttributed(ext.detailAttributed(at: results.selected, width: detail.bounds.width - 32), scrollToEnd: false)
             }
+        } else if mode == .fonts, let hit = selectedHit {
+            detail.showAttributed(Self.fontSample(hit.title), scrollToEnd: false)
         } else if mode == .files {
             if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
         } else if mode == .logos, let hit = selectedHit {
@@ -1419,6 +1480,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             list.append(PaletteAction(title: "Copy Text (OCR)", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: false) } })
             list.append(PaletteAction(title: "Scan QR Code", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: true) } })
         }
+        // Image files: convert or resize, written next to the original.
+        if let hit = selectedHit, hit.kind == .file, ImageText.isImage(URL(fileURLWithPath: hit.action)) {
+            let url = URL(fileURLWithPath: hit.action)
+            let targets = ImageConvert.Target.allCases.filter { $0.ext != url.pathExtension.lowercased() && !($0 == .jpeg && url.pathExtension.lowercased() == "jpeg") }
+            for t in targets {
+                list.append(PaletteAction(title: "Convert to \(t.label)", shortcut: "") { [unowned self] in self.convertImages([url], to: t, scale: 1) })
+            }
+            list.append(PaletteAction(title: "Resize to 50%", shortcut: "") { [unowned self] in self.convertImages([url], to: nil, scale: 0.5) })
+        }
+        if mode == .fonts, let hit = selectedHit {
+            list.append(PaletteAction(title: "Copy CSS font-family", shortcut: "⌘⇧C") { [unowned self] in self.copy("font-family: \"\(hit.title)\";") })
+            list.append(PaletteAction(title: "Open Font Book", shortcut: "") { [unowned self] in
+                self.hide()
+                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.FontBook") { NSWorkspace.shared.openApplication(at: app, configuration: .init()) }
+            })
+        }
         if mode == .root, query.isEmpty, let hit = selectedHit, recents.contains(where: { $0.action == hit.action }) {
             list.append(PaletteAction(title: "Remove from Recents", shortcut: "") { [unowned self] in
                 self.recents.removeAll { $0.action == hit.action }
@@ -1433,10 +1510,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .extensionCommand { return extensionView?.actions(at: results.selected) ?? [] }
         if let hit = selectedHit, hit.action.hasPrefix("menu:"), let i = Int(hit.action.dropFirst(5)), menuCommands.indices.contains(i) {
             let item = menuCommands[i]
-            return [PaletteAction(title: "Run “\(item.title)”", shortcut: item.shortcut.isEmpty ? "↵" : "↵  (\(item.shortcut))") { [unowned self] in
+            var list = [PaletteAction(title: "Run “\(item.title)”", shortcut: item.shortcut.isEmpty ? "↵" : "↵  (\(item.shortcut))") { [unowned self] in
                 self.hide()
                 if !MenuItems.press(item) { HUD.show("Couldn't run that menu item") }
             }]
+            if let bundle = menuApp?.bundleIdentifier {
+                let pinned = Settings.shared.data.menuPins[bundle]?.contains(item.path) == true
+                let appName = menuApp?.localizedName ?? "this app"
+                list.append(PaletteAction(title: pinned ? "Unpin" : "Pin to Top for \(appName)", shortcut: "⌘⇧P") { [unowned self] in
+                    var pins = Settings.shared.data.menuPins[bundle] ?? []
+                    if pinned { pins.removeAll { $0 == item.path } } else { pins.append(item.path) }
+                    Settings.shared.data.menuPins[bundle] = pins.isEmpty ? nil : pins
+                    HUD.show(pinned ? "Unpinned" : "Pinned: shows first here, and on the empty search while \(appName) is in front")
+                    self.refresh()
+                })
+            }
+            return list
         }
         if let hit = selectedHit, hit.action.hasPrefix("event:"), let e = agenda.first(where: { "event:" + $0.id == hit.action }) {
             var list: [PaletteAction] = []
@@ -1644,6 +1733,31 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return id
     }
 
+    /// Each style of a family, set in that style.
+    static func fontSample(_ family: String) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        out.append(NSAttributedString(string: family + "\n\n", attributes: [.font: NSFont(name: family, size: 26) ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 26) ?? .systemFont(ofSize: 26), .foregroundColor: NSColor.labelColor]))
+        for member in (NSFontManager.shared.availableMembers(ofFontFamily: family) ?? []).prefix(10) {
+            guard let name = member.first as? String, let style = member[1] as? String, let font = NSFont(name: name, size: 15) else { continue }
+            out.append(NSAttributedString(string: style + "\n", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor]))
+            out.append(NSAttributedString(string: "The quick brown fox jumps over the lazy dog 0123456789\n\n", attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
+        }
+        return out
+    }
+
+    /// Converts in the background; progress and the result show as a HUD.
+    private func convertImages(_ urls: [URL], to target: ImageConvert.Target?, scale: Double) {
+        hide()
+        HUD.show("Converting \(urls.count) image\(urls.count == 1 ? "" : "s")…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let written = ImageConvert.convert(urls, to: target, scale: scale)
+            DispatchQueue.main.async {
+                HUD.show(written.isEmpty ? "Couldn't convert that image" : "Saved \(written.map(\.lastPathComponent).joined(separator: ", "))")
+                if let first = written.first { NSWorkspace.shared.activateFileViewerSelecting([first]) }
+            }
+        }
+    }
+
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
     /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
@@ -1768,6 +1882,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if hit.action.hasPrefix("shortcut:") { return }
+        if hit.action.hasPrefix("menupin:") {
+            // Find the pinned item in the front app's menus now (they change), then press it.
+            let path = String(hit.action.dropFirst(8))
+            let app = NSWorkspace.shared.frontmostApplication
+            hide()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let item = MenuItems.load(for: app)?.first { $0.path == path }
+                DispatchQueue.main.async {
+                    guard let item else { HUD.show("“\(path)” isn't in \(app?.localizedName ?? "the app")'s menus right now"); return }
+                    if !MenuItems.press(item) { HUD.show("Couldn't run that menu item") }
+                }
+            }
+            return
+        }
         if hit.action.hasPrefix("quicklink:") {
             let parts = hit.action.dropFirst(10).split(separator: "\u{1f}", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard let link = Settings.shared.data.quicklinks.first(where: { $0.id.uuidString == parts[0] }) else { return }
@@ -1837,6 +1965,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
             case "cmd:selection": searchSelection()
+            case "cmd:caffeinate":
+                hide()
+                HUD.show(Caffeinate.toggle() ? "☕ Caffeinated: the Mac stays awake" : "Caffeinate off")
+                onStatusChange()
             case "cmd:ai-area", "cmd:ai-window", "cmd:ai-screen":
                 guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); return }
                 hide()

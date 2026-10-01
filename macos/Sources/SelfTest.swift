@@ -86,6 +86,17 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        // Double-tap ⌥: two quick taps fire; a slow pair, a held key, or ⌥ with a letter don't.
+        func run(_ events: [(NSEvent.ModifierFlags, Double, Bool)]) -> Bool {
+            var d = DoubleTap.Detector(key: .option)
+            return events.map { d.feed(flags: $0.0, at: $0.1, other: $0.2) }.contains(true)
+        }
+        out["double_tap"] = [
+            "quick": run([(.option, 0, false), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
+            "slow": run([(.option, 0, false), ([], 0.1, false), (.option, 0.8, false), ([], 0.9, false)]),
+            "held": run([(.option, 0, false), ([], 0.5, false), (.option, 0.6, false), ([], 1.2, false)]),
+            "chord": run([(.option, 0, false), (.option, 0.05, true), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
+        ]
         // OCR + QR in one Vision pass: a generated QR code next to known text.
         if let qr = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data("https://example.com/bp-qr".utf8), "inputCorrectionLevel": "M"])?.outputImage?
             .transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let qrCG = CIContext().createCGImage(qr, from: qr.extent) {

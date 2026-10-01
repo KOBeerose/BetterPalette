@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
+        palette.onStatusChange = { [unowned self] in updateStatusItem() }
         palette.onOpenSettingsPage = { [unowned self] in settingsWindow.show(page: $0) }
         DeepLinks.install(palette: palette, settings: settingsWindow)
         DistributedNotificationCenter.default().addObserver(forName: showNotification, object: nil, queue: .main) { [unowned self] _ in palette.show(mode: .root) }
@@ -24,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         palette.reloadIndexes()
         registerHotkeys()
+        DoubleTap.shared.onFire = { [unowned self] in if self.inhibitedBy == nil { self.palette.primaryHotkey() } }
+        if !Settings.isTestRun { DoubleTap.shared.configure(DoubleTap.Key(rawValue: Settings.shared.data.doubleTap) ?? .none) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] note in
             self.updateInhibit(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
         }
@@ -53,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applied = new
         if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
         if new.paletteScale != old.paletteScale { palette.applyScale() }
+        if new.doubleTap != old.doubleTap { DoubleTap.shared.configure(DoubleTap.Key(rawValue: new.doubleTap) ?? .none) }
         if new.hiddenApps != old.hiddenApps { palette.reloadIndexes() }
         if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
         if new.aliases != old.aliases { palette.applyAliases() }
@@ -122,6 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Self.menuBarIcon()
+        item.button?.appearsDisabled = false
+        item.button?.title = ""
+        if Caffeinate.isOn { item.length = NSStatusItem.variableLength; item.button?.title = "☕"; item.button?.imagePosition = .imageLeft } else { item.length = NSStatusItem.squareLength }
         item.button?.toolTip = "BetterPalette (\(Settings.shared.data.hotkey.label))"
         let menu = NSMenu()
         menu.delegate = self
@@ -157,6 +164,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if s.clipboardHistory {
             menu.addItem(withTitle: "Clipboard History    \(s.clipboardHotkey?.label ?? "")", action: #selector(openClipboard), keyEquivalent: "").target = self
         }
+        // Quick access: the next meeting, recent copies, Caffeinate.
+        if CalendarAgenda.shared.authorized, let next = CalendarAgenda.shared.next() {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: "\(next.meetingURL != nil ? "Join " : "")\(next.title) · \(CalendarAgenda.timeLabel(next))", action: #selector(joinNext(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = next.meetingURL
+            item.isEnabled = next.meetingURL != nil
+            menu.addItem(item)
+        }
+        if s.clipboardHistory {
+            let clips = ClipboardHistory.shared.items(limit: 6).filter { $0.kind != .image }
+            if !clips.isEmpty {
+                let sub = NSMenu()
+                for c in clips {
+                    let line = c.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
+                    let item = NSMenuItem(title: String(line.prefix(50)), action: #selector(copyClip(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = NSNumber(value: c.id)
+                    sub.addItem(item)
+                }
+                let parent = NSMenuItem(title: "Recent Copies", action: nil, keyEquivalent: "")
+                parent.submenu = sub
+                menu.addItem(parent)
+            }
+        }
+        let caffeinate = NSMenuItem(title: "Caffeinate", action: #selector(toggleCaffeinate), keyEquivalent: "")
+        caffeinate.target = self
+        caffeinate.state = Caffeinate.isOn ? .on : .off
+        menu.addItem(caffeinate)
         menu.addItem(.separator())
         let summary = palette.indexSummary
         let info = NSMenuItem(title: "\(summary["apps"] ?? 0) apps · \(summary["settings"] ?? 0) panes · \(summary["bangs"] ?? 0) bangs", action: nil, keyEquivalent: "")
@@ -170,6 +206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openPalette() { palette.show(mode: .root) }
+    @objc private func joinNext(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) } }
+    @objc private func copyClip(_ sender: NSMenuItem) {
+        guard let id = (sender.representedObject as? NSNumber)?.int64Value, let c = ClipboardHistory.shared.items(limit: 50).first(where: { $0.id == id }) else { return }
+        ClipboardHistory.shared.copy(c)
+        HUD.show("Copied to clipboard")
+    }
+    @objc private func toggleCaffeinate() { HUD.show(Caffeinate.toggle() ? "☕ Caffeinated: the Mac stays awake" : "Caffeinate off"); updateStatusItem() }
     @objc private func openClipboard() { palette.show(mode: .clipboard) }
     @objc private func openSettings() { settingsWindow.show() }
     @objc private func openWelcome() { Onboarding.shared.show() }

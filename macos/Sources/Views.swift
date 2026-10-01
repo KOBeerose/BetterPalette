@@ -33,6 +33,8 @@ struct Row {
     var card: AnswerCard? = nil // drawn as a two-half answer card (calculator, conversions)
     /// Made only when the row is drawn (thousands of logos: just the visible ones load).
     var lazyIcon: (() -> NSImage?)? = nil
+    /// Draw the title in this font family (font search).
+    var fontFamily: String? = nil
 }
 
 /// Raycast's answer card: "100 USD" → "141.83 CAD", each half with a small label pill.
@@ -235,6 +237,7 @@ final class ResultsView: NSView, NSDraggingSource {
     }
 
     private var titleFont = NSFont.systemFont(ofSize: 14)
+    private var familyFonts: [String: NSFont?] = [:]
     private var subtitleFont = NSFont.systemFont(ofSize: 14) // same size as the title, in grey (Raycast 2)
     private var accessoryFont = NSFont.systemFont(ofSize: 13)
     private var cardFont = NSFont.systemFont(ofSize: 24, weight: .medium)
@@ -313,7 +316,10 @@ final class ResultsView: NSView, NSDraggingSource {
             }
             // Title and subtitle share one line, Raycast style.
             let available = bounds.width - textX - accessoryWidth - 20
-            let titleAttrs: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            let rowFont = row.fontFamily.flatMap { family in
+                familyFonts[family] ?? { let f = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: titleFont.pointSize + 1); familyFonts[family] = f; return f }()
+            } ?? titleFont
+            let titleAttrs: [NSAttributedString.Key: Any] = [.font: rowFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
             let titleWidth = min(available, (row.title as NSString).size(withAttributes: titleAttrs).width + 2)
             (row.title as NSString).draw(with: NSRect(x: textX, y: y + textY, width: titleWidth, height: lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: titleAttrs)
             if !row.subtitle.isEmpty, available - titleWidth > 40 {
