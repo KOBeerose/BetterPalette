@@ -6,62 +6,257 @@ import AppKit
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, commands, extensions, clipboard, snippets, quicklinks, keywords, ai, importing, privacy, about
+    case general, commands, keywords, importing, privacy, about
+    case ai, clipboard, snippets, quicklinks, extensions
     var id: String { rawValue }
+
+    /// Sidebar groups, Raycast style: app-wide pages, then one entry per feature.
+    static let appPages: [SettingsPage] = [.general, .commands, .keywords, .importing, .privacy, .about]
+    static let featurePages: [SettingsPage] = [.ai, .clipboard, .snippets, .quicklinks, .extensions]
+
     var title: String {
         switch self {
         case .general: "General"
-        case .commands: "Commands"
-        case .extensions: "Extensions"
-        case .clipboard: "Clipboard"
+        case .commands: "Commands & Hotkeys"
+        case .extensions: "Raycast Extensions"
+        case .clipboard: "Clipboard History"
         case .snippets: "Snippets"
         case .quicklinks: "Quicklinks"
         case .keywords: "Keywords"
         case .ai: "AI"
         case .importing: "Import"
-        case .privacy: "Privacy"
+        case .privacy: "Privacy & Permissions"
         case .about: "About"
         }
     }
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: "gearshape.fill"
         case .commands: "command"
-        case .extensions: "puzzlepiece.extension"
-        case .clipboard: "list.clipboard"
+        case .extensions: "puzzlepiece.extension.fill"
+        case .clipboard: "list.clipboard.fill"
         case .snippets: "text.quote"
         case .quicklinks: "link"
         case .keywords: "character.cursor.ibeam"
         case .ai: "sparkles"
-        case .importing: "square.and.arrow.down"
-        case .privacy: "hand.raised"
-        case .about: "info.circle"
+        case .importing: "square.and.arrow.down.fill"
+        case .privacy: "hand.raised.fill"
+        case .about: "info.circle.fill"
         }
+    }
+    /// Icon tile gradient (top, bottom), like Raycast's colourful extension icons.
+    var colors: (Color, Color) {
+        switch self {
+        case .general: (Color(white: 0.55), Color(white: 0.35))
+        case .commands: (Color(red: 0.35, green: 0.45, blue: 0.95), Color(red: 0.22, green: 0.28, blue: 0.75))
+        case .keywords: (Color(red: 0.2, green: 0.75, blue: 0.75), Color(red: 0.1, green: 0.5, blue: 0.55))
+        case .importing: (Color(red: 0.3, green: 0.8, blue: 0.45), Color(red: 0.15, green: 0.55, blue: 0.3))
+        case .privacy: (Color(red: 0.3, green: 0.6, blue: 1.0), Color(red: 0.15, green: 0.4, blue: 0.85))
+        case .about: (Color(white: 0.5), Color(white: 0.3))
+        case .ai: (Color(red: 1.0, green: 0.4, blue: 0.45), Color(red: 0.85, green: 0.15, blue: 0.35))
+        case .clipboard: (Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 0.9, green: 0.4, blue: 0.1))
+        case .snippets: (Color(red: 1.0, green: 0.8, blue: 0.25), Color(red: 0.9, green: 0.6, blue: 0.05))
+        case .quicklinks: (Color(red: 0.25, green: 0.65, blue: 1.0), Color(red: 0.1, green: 0.45, blue: 0.9))
+        case .extensions: (Color(red: 0.7, green: 0.45, blue: 1.0), Color(red: 0.5, green: 0.25, blue: 0.85))
+        }
+    }
+    var summary: String {
+        switch self {
+        case .general: "Hotkeys, startup, where the palette opens and what root search includes."
+        case .commands: "Give any command an alias or a global hotkey. Script commands live here too."
+        case .keywords: "Words that jump straight into a mode when followed by a space, like “cb ” for the clipboard."
+        case .importing: "Bring quicklinks, snippets and clipboard history over from apps on this Mac. Read-only."
+        case .privacy: "Favicons, the extension sandbox and the macOS permissions BetterPalette uses."
+        case .about: "Version, what's indexed, and where your data lives."
+        case .ai: "Ask AI, AI commands on selected text and MCP tools. Bring your own provider, or stay on-device."
+        case .clipboard: "Encrypted history of what you copy, with OCR for images. Password managers are skipped."
+        case .snippets: "Reusable text with placeholders, searchable from the palette or expanded as you type."
+        case .quicklinks: "Keyword searches and links for the sites you use most."
+        case .extensions: "Raycast extensions built from source, each in its own sandbox."
+        }
+    }
+    /// Extra words for "Search settings…".
+    var keywords: String {
+        switch self {
+        case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause"
+        case .commands: "alias hotkey shortcut script scripts raycast folder"
+        case .keywords: "keyword mode jump prefix"
+        case .importing: "import raycast wox alfred maccy text replacements migrate"
+        case .privacy: "favicon private domains sandbox accessibility input monitoring calendar permissions"
+        case .about: "version index data folder logs"
+        case .ai: "ai provider ollama openai anthropic apple intelligence model key mcp tools servers claude commands"
+        case .clipboard: "clipboard history ignore apps retention ocr images"
+        case .snippets: "snippet expansion text placeholder"
+        case .quicklinks: "quicklink link url search site"
+        case .extensions: "extension raycast preferences install sandbox"
+        }
+    }
+}
+
+/// Which page is showing, with back/forward history (shared so `show(page:)` can navigate an open window).
+final class SettingsNavigation: ObservableObject {
+    @Published private(set) var page: SettingsPage
+    @Published private(set) var back: [SettingsPage] = []
+    @Published private(set) var forward: [SettingsPage] = []
+    init(_ page: SettingsPage) { self.page = page }
+
+    func go(_ p: SettingsPage) {
+        guard p != page else { return }
+        back.append(page)
+        forward = []
+        page = p
+    }
+    func goBack() { guard let p = back.popLast() else { return }; forward.append(page); page = p }
+    func goForward() { guard let p = forward.popLast() else { return }; back.append(page); page = p }
+}
+
+/// The macOS sidebar material behind SwiftUI content.
+private struct VisualEffect: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .sidebar
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .followsWindowActiveState
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// A Raycast-style rounded icon tile: gradient square, white SF Symbol.
+struct IconTile: View {
+    let symbol: String
+    let colors: (Color, Color)
+    var size: CGFloat = 20
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+            .fill(LinearGradient(colors: [colors.0, colors.1], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .overlay(Image(systemName: symbol).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(.white))
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.25), radius: size * 0.06, y: size * 0.03)
     }
 }
 
 struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
-    @State var page: SettingsPage = .general
+    @ObservedObject var nav: SettingsNavigation
+    @State private var search = ""
     let summary: () -> [String: Int]
     let catalog: () -> [Hit]
     let permissions: () -> (accessibility: Bool, postEvents: Bool)
 
+    init(page: SettingsPage = .general, nav: SettingsNavigation? = nil, summary: @escaping () -> [String: Int], catalog: @escaping () -> [Hit],
+         permissions: @escaping () -> (accessibility: Bool, postEvents: Bool)) {
+        self.nav = nav ?? SettingsNavigation(page)
+        self.summary = summary
+        self.catalog = catalog
+        self.permissions = permissions
+    }
+
+    private var matches: [SettingsPage] {
+        let words = search.lowercased().split(separator: " ")
+        return SettingsPage.allCases.filter { p in words.allSatisfy { (p.title + " " + p.keywords).lowercased().contains($0) } }
+    }
+
     var body: some View {
-        NavigationSplitView {
-            List(SettingsPage.allCases, selection: Binding(get: { page }, set: { if let p = $0 { page = p } })) { p in
-                Label(p.title, systemImage: p.symbol).tag(p)
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 228)
+                .background(VisualEffect())
+            Rectangle().fill(Color.black.opacity(0.35)).frame(width: 1)
+            VStack(spacing: 0) {
+                toolbar
+                content(nav.page)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .navigationSplitViewColumnWidth(170)
-        } detail: {
-            content(page)
-                .navigationTitle(page.title)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 820, minHeight: 560)
+        .frame(minWidth: 860, minHeight: 600)
+        .ignoresSafeArea()
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 40) // traffic lights
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search settings…", text: $search)
+                    .textFieldStyle(.plain)
+                    .onSubmit { if let first = matches.first { nav.go(first) } }
+                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if search.isEmpty {
+                        ForEach(SettingsPage.appPages) { row($0) }
+                        Color.clear.frame(height: 14)
+                        Text("Features").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
+                        ForEach(SettingsPage.featurePages) { row($0) }
+                    } else {
+                        ForEach(matches) { row($0) }
+                        if matches.isEmpty { Text("No settings match “\(search)”").font(.callout).foregroundStyle(.secondary).padding(10) }
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func row(_ p: SettingsPage) -> some View {
+        Button { nav.go(p) } label: {
+            HStack(spacing: 9) {
+                IconTile(symbol: p.symbol, colors: p.colors, size: 22)
+                Text(p.title).font(.system(size: 13, weight: nav.page == p ? .medium : .regular)).foregroundStyle(.primary).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(nav.page == p ? Color.primary.opacity(0.1) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button(action: nav.goBack) { Image(systemName: "chevron.left").frame(width: 30, height: 26) }.disabled(nav.back.isEmpty)
+                Button(action: nav.goForward) { Image(systemName: "chevron.right").frame(width: 30, height: 26) }.disabled(nav.forward.isEmpty)
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+    }
+
+    private func header(_ p: SettingsPage) -> some View {
+        VStack(spacing: 6) {
+            IconTile(symbol: p.symbol, colors: p.colors, size: 44)
+            Text(p.title).font(.system(size: 20, weight: .bold))
+            Text(p.summary).font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 4)
     }
 
     @ViewBuilder func content(_ p: SettingsPage) -> some View {
+        VStack(spacing: 0) {
+            header(p)
+            page(p)
+        }
+        .id(p) // fresh state per page, no animation bleed between pages
+    }
+
+    @ViewBuilder func page(_ p: SettingsPage) -> some View {
         switch p {
         case .general: GeneralPage()
         case .commands: CommandsPage(catalog: catalog())
@@ -71,7 +266,7 @@ struct SettingsView: View {
         case .quicklinks: QuicklinksPage()
         case .keywords: KeywordsPage()
         case .ai: AIPage()
-        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { Hint("Import from apps found on this Mac. Read-only: nothing changes in them. Duplicates are skipped."); ImportList() }.padding(20) }
+        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList() }.padding(20) }
         case .privacy: PrivacyPage(permissions: permissions())
         case .about: AboutPage(summary: summary(), permissions: permissions())
         }
@@ -198,23 +393,21 @@ private struct GeneralPage: View {
 
 // MARK: - Commands (aliases + hotkeys)
 
-private struct CommandRowItem: Identifiable { let hit: Hit; var id: String { hit.action } }
+/// A row in the commands table: a group (extension, "System", "Applications"…) or one command.
+private struct CommandNode: Identifiable {
+    let id: String
+    let title: String
+    let type: String
+    let hit: Hit?
+    var children: [CommandNode]?
+}
 
 private struct CommandsPage: View {
     @ObservedObject var settings = Settings.shared
     let catalog: [Hit]
     @State private var filter = ""
     @State private var onlyConfigured = false
-
-    private var items: [CommandRowItem] {
-        var seen = Set<String>()
-        let q = filter.lowercased()
-        return (catalog + extensionHits).filter { seen.insert($0.action).inserted }
-            .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) }
-            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.commandHotkeys[$0.action] != nil }
-            .sorted { ($0.kind.sortOrder, $0.title.lowercased()) < ($1.kind.sortOrder, $1.title.lowercased()) }
-            .map(CommandRowItem.init)
-    }
+    @State private var expanded: Set<String> = []
 
     private var extensionHits: [Hit] {
         ExtensionRegistry.installed.flatMap { ext in
@@ -222,52 +415,112 @@ private struct CommandsPage: View {
         }
     }
 
+    private static func group(of hit: Hit) -> String {
+        switch hit.kind {
+        case .app: return "Applications"
+        case .system: return "System"
+        case .window: return "Window Management"
+        case .snippet: return "Snippets"
+        case .quicklink: return "Quicklinks"
+        default:
+            if hit.action.hasPrefix("script:") { return "Script Commands" }
+            if hit.action.hasPrefix("aicmd:") { return "AI Commands" }
+            if hit.subtitle.isEmpty || hit.subtitle.hasPrefix("BetterPalette") { return "BetterPalette" }
+            return hit.subtitle == "Script" || hit.subtitle.hasSuffix("· Script") ? "Script Commands" : hit.subtitle
+        }
+    }
+
+    private var groups: [CommandNode] {
+        var seen = Set<String>()
+        let q = filter.lowercased()
+        let hits = (catalog + extensionHits).filter { seen.insert($0.action).inserted }
+            .filter { [.app, .command, .system, .window, .snippet, .quicklink].contains($0.kind) }
+            .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (settings.data.aliases[$0.action] ?? "").contains(q) }
+            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.commandHotkeys[$0.action] != nil }
+        let byGroup = Dictionary(grouping: hits, by: Self.group)
+        let order = ["BetterPalette", "AI Commands", "System", "Window Management", "Script Commands"]
+        return byGroup.keys.sorted { a, b in
+            let (ia, ib) = (order.firstIndex(of: a) ?? (a == "Applications" ? 99 : 50), order.firstIndex(of: b) ?? (b == "Applications" ? 99 : 50))
+            return ia != ib ? ia < ib : a.lowercased() < b.lowercased()
+        }.map { name in
+            let children = byGroup[name]!.sorted { $0.title.lowercased() < $1.title.lowercased() }
+                .map { CommandNode(id: $0.action, title: $0.title, type: $0.kind == .app ? "Application" : $0.kind.label, hit: $0, children: nil) }
+            let type = name == "Applications" ? "Group" : ExtensionRegistry.installed.contains { $0.title == name } ? "Extension" : "Group"
+            return CommandNode(id: "group:" + name, title: name, type: "\(type) · \(children.count)", hit: nil, children: children)
+        }
+    }
+
+    private func isExpanded(_ id: String) -> Binding<Bool> {
+        Binding(get: { !filter.isEmpty || onlyConfigured || expanded.contains(id) },
+                set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
+    }
+
     var body: some View {
+        let groups = self.groups
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                TextField("Filter commands", text: $filter).textFieldStyle(.roundedBorder).frame(maxWidth: 280)
-                Toggle("Only with alias or hotkey", isOn: $onlyConfigured)
-                Spacer()
-            }
-            HStack(spacing: 8) {
-                Text("Script commands folder").foregroundStyle(.secondary)
-                Text(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
-                Button("Change…") {
-                    let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
-                    if panel.runModal() == .OK, let url = panel.url { settings.data.scriptsDirectory = url.path }
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search commands, aliases…", text: $filter).textFieldStyle(.plain)
                 }
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
+                .frame(maxWidth: 300)
+                Toggle("Only with alias or hotkey", isOn: $onlyConfigured).toggleStyle(.checkbox)
+                Spacer()
+                Menu {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
+                    Button("Change Folder…") {
+                        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
+                        if panel.runModal() == .OK, let url = panel.url { settings.data.scriptsDirectory = url.path }
+                    }
+                } label: { Label("Script Commands", systemImage: "terminal") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
             }
-            Hint("Alias: type it exactly to put the command first (\"sf\" → Safari). Hotkey: runs the command from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
-            Table(items) {
-                TableColumn("Command") { item in
-                    HStack(spacing: 8) {
-                        if let icon = Icons.forHit(item.hit) ?? ExtensionRegistry.icon(for: item.hit.action) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.hit.title)
-                            Text(item.hit.kind.label + ([.app, .system].contains(item.hit.kind) || item.hit.subtitle.isEmpty ? "" : " · " + item.hit.subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Table(of: CommandNode.self) {
+                TableColumn("Name") { node in
+                    HStack(spacing: 7) {
+                        if let hit = node.hit ?? node.children?.first?.hit,
+                           let icon = Icons.forHit(hit) ?? ExtensionRegistry.icon(for: hit.action) {
+                            Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                         }
+                        Text(node.title).fontWeight(node.hit == nil ? .medium : .regular).lineLimit(1)
                     }
                 }
-                TableColumn("Alias") { item in
-                    TextField("", text: Binding(
-                        get: { settings.data.aliases[item.hit.action] ?? "" },
-                        set: { v in
-                            let a = v.trimmingCharacters(in: .whitespaces).lowercased()
-                            settings.data.aliases[item.hit.action] = a.isEmpty ? nil : a
-                        }), prompt: Text("none"))
-                    .textFieldStyle(.roundedBorder)
+                .width(min: 220, ideal: 300)
+                TableColumn("Type") { node in Text(node.type).foregroundStyle(.secondary).lineLimit(1) }.width(min: 90, ideal: 110, max: 140)
+                TableColumn("Alias") { node in
+                    if let hit = node.hit {
+                        TextField("", text: Binding(
+                            get: { settings.data.aliases[hit.action] ?? "" },
+                            set: { v in
+                                let a = v.trimmingCharacters(in: .whitespaces).lowercased()
+                                settings.data.aliases[hit.action] = a.isEmpty ? nil : a
+                            }), prompt: Text("Add Alias").foregroundStyle(.tertiary))
+                        .textFieldStyle(.plain)
+                    }
                 }
-                .width(90)
-                TableColumn("Hotkey") { item in
-                    ShortcutRecorder(shortcut: Binding(
-                        get: { settings.data.commandHotkeys[item.hit.action] },
-                        set: { settings.data.commandHotkeys[item.hit.action] = $0 }), allowsNone: true)
+                .width(min: 80, ideal: 100, max: 140)
+                TableColumn("Hotkey") { node in
+                    if let hit = node.hit {
+                        ShortcutRecorder(shortcut: Binding(
+                            get: { settings.data.commandHotkeys[hit.action] },
+                            set: { settings.data.commandHotkeys[hit.action] = $0 }), allowsNone: true, plain: true)
+                    }
                 }
-                .width(170)
+                .width(min: 120, ideal: 150, max: 190)
+            } rows: {
+                ForEach(groups) { group in
+                    DisclosureTableRow(group, isExpanded: isExpanded(group.id)) {
+                        ForEach(group.children ?? []) { TableRow($0) }
+                    }
+                }
             }
+            Hint("An alias, typed exactly, puts the command first (\"sf\" → Safari). A hotkey runs it from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
         }
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
     }
 }
 
@@ -595,12 +848,12 @@ private struct AIPage: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Image(systemName: c.symbol).frame(width: 18)
-                            TextField("Name", text: $c.name).textFieldStyle(.plain).font(.headline)
+                            TextField("", text: $c.name, prompt: Text("Name")).labelsHidden().textFieldStyle(.plain).font(.headline)
                             Spacer()
                             Button(role: .destructive) { settings.data.aiCommands.removeAll { $0.id == c.id } } label: { Image(systemName: "minus.circle") }
                                 .buttonStyle(.borderless)
                         }
-                        TextField("Instruction", text: $c.prompt, axis: .vertical).lineLimit(2...4).font(.callout).foregroundStyle(.secondary)
+                        TextField("", text: $c.prompt, prompt: Text("Instruction"), axis: .vertical).labelsHidden().textFieldStyle(.plain).lineLimit(2...4).font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)
                 }
@@ -746,18 +999,28 @@ final class SettingsWindowController {
     var summary: () -> [String: Int] = { [:] }
     var catalog: () -> [Hit] = { [] }
 
+    private let nav = SettingsNavigation(.general)
+
     func show(page: SettingsPage = .general) {
         if window == nil {
-            let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
+            let view = SettingsView(nav: nav, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "BetterPalette Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.toolbarStyle = .unified
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
-            w.setContentSize(NSSize(width: 860, height: 580))
-            w.center()
+            w.setFrameAutosaveName("BetterPaletteSettings")
+            if !w.setFrameUsingName("BetterPaletteSettings") {
+                // Relative to the screen, like the onboarding window.
+                let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                w.setContentSize(NSSize(width: min(1020, screen.width * 0.7), height: min(760, screen.height * 0.8)))
+                w.center()
+            }
             window = w
         }
+        nav.go(page)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -773,7 +1036,8 @@ enum SettingsSnapshot {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             for (n, page) in SettingsPage.allCases.enumerated() {
                 let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 580), styleMask: [.titled], backing: .buffered, defer: false)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                window.titlebarAppearsTransparent = true
                 window.contentView = NSHostingView(rootView: view)
                 window.appearance = NSAppearance(named: .darkAqua)
                 window.contentView?.layoutSubtreeIfNeeded()
@@ -781,7 +1045,7 @@ enum SettingsSnapshot {
                     content.cacheDisplay(in: content.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue).png"))
                 }
-                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 690, height: 560).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
+                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 770, height: 680).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
                 if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }

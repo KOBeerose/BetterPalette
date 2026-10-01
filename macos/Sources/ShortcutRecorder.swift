@@ -45,15 +45,27 @@ enum KeyNames {
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
     var allowsNone = false
+    /// Table style: plain text ("Record Hotkey" in grey) instead of a bordered button.
+    var plain = false
     @State private var recording = false
     @State private var monitor: Any?
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(action: toggle) {
-                Text(recording ? "Type a shortcut…" : (shortcut?.label ?? "None"))
-                    .frame(minWidth: 120)
-                    .foregroundStyle(recording ? Color.accentColor : Color.primary)
+            if plain {
+                Button(action: toggle) {
+                    Text(recording ? "Type a shortcut…" : (shortcut?.label ?? "Record Hotkey"))
+                        .foregroundStyle(recording ? Color.accentColor : shortcut == nil ? Color.secondary : Color.primary)
+                        .padding(.horizontal, shortcut == nil || recording ? 0 : 6).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(shortcut == nil || recording ? Color.clear : Color.primary.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(action: toggle) {
+                    Text(recording ? "Type a shortcut…" : (shortcut?.label ?? "None"))
+                        .frame(minWidth: 120)
+                        .foregroundStyle(recording ? Color.accentColor : Color.primary)
+                }
             }
             if allowsNone, shortcut != nil, !recording {
                 Button { shortcut = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
