@@ -104,10 +104,16 @@ enum Providers {
         index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")
         for s in SnippetStore.shared.snippets {
-            index.add(.snippet, s.name, s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)", "snippet:\(s.id.uuidString)", keywords: s.keyword + " " + String(s.text.prefix(80)))
+            index.add(.snippet, s.name, s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)", "snippet:\(s.id.uuidString)",
+                      keywords: ([s.keyword] + s.tags.map { "#" + $0 } + [String(s.text.prefix(80))]).joined(separator: " "))
         }
         index.add(.command, "Search Files", "BetterPalette", "cmd:files", keywords: "find spotlight documents finder")
         index.add(.command, "Search Selection", "BetterPalette · selected text or files", "cmd:selection", keywords: "selected text finder files highlight")
+        index.add(.command, "Copy Text from Screen", "BetterPalette · OCR", "cmd:ocr-screen", keywords: "ocr read recognize text image screenshot capture extract")
+        index.add(.command, "Scan QR Code on Screen", "BetterPalette", "cmd:qr-screen", keywords: "qr barcode decode scan code reader")
+        index.add(.command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", keywords: "ocr read recognize text image extract")
+        index.add(.command, "Scan QR Code in Clipboard Image", "BetterPalette", "cmd:qr-clipboard", keywords: "qr barcode decode scan")
+        index.add(.command, "Pick Color", "BetterPalette", "cmd:pick-color", keywords: "colour color picker eyedropper sample hex rgb")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
@@ -118,8 +124,10 @@ enum Providers {
         if settings.windowCommands {
             for c in windowCommands { index.add(.window, c.title, "Window", "window:\(c.id)", keywords: c.keywords) }
         }
-        for q in settings.quicklinks where !q.keyword.isEmpty {
-            index.add(.quicklink, q.name, "Quicklink · \(q.keyword) <query>", "quicklink:\(q.id.uuidString)", keywords: q.keyword)
+        for q in settings.quicklinks {
+            let place = q.isFile ? q.url.replacingOccurrences(of: NSHomeDirectory(), with: "~") : (URL(string: q.url)?.host ?? q.url.components(separatedBy: "://").first ?? "")
+            let subtitle = q.takesArgument && !q.keyword.isEmpty ? "Quicklink · \(q.keyword) <query>" : "Quicklink · \(place)"
+            index.add(.quicklink, q.name, subtitle, "quicklink:\(q.id.uuidString)", keywords: ([q.keyword] + q.tags.map { "#" + $0 } + q.tags).joined(separator: " "))
         }
         // Installed Raycast extensions (scripts/install-extension.sh): one root entry per command.
         for ext in ExtensionRegistry.reload() {

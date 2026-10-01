@@ -132,6 +132,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var fileDebounce: DispatchWorkItem?
     private var clips: [ClipItem] = []
     private var clipFilter: ClipItem.Kind? = nil
+    private var snippetTag: String? = nil
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
     private let recentsFile = Settings.directory.appendingPathComponent("recents.json")
@@ -596,6 +597,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.placeholderString = newMode == .extensionCommand ? extensionView?.placeholder : newMode.placeholder
         modeChip.stringValue = newMode == .root ? "" : newMode == .extensionCommand ? extensionView?.host.command.title ?? newMode.title : newMode.title
         clipFilter = nil
+        snippetTag = nil
         closeActions()
         layoutContent()
         refresh()
@@ -716,7 +718,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .snippets:
             let q = query.lowercased()
             hits = SnippetStore.shared.snippets
-                .filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.keyword.lowercased().contains(q) || $0.text.lowercased().contains(q) }
+                .filter { snippetTag == nil || $0.tags.contains(snippetTag!) }
+                .filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.keyword.lowercased().contains(q) || $0.text.lowercased().contains(q) || $0.tags.contains { "#" + $0 == q || $0 == q } }
                 .map { Hit(kind: .snippet, title: $0.name, subtitle: $0.keyword, action: "snippet:\($0.id.uuidString)") }
             results.rows = hits.isEmpty ? [Row(title: SnippetStore.shared.snippets.isEmpty ? "No snippets yet: add them in Settings → Snippets" : "No matches", subtitle: "", icon: Icons.symbol("text.quote"))]
                 : hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("text.quote")) }
@@ -761,13 +764,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let parts = query.split(separator: " ", maxSplits: 1).map(String.init)
         if parts.count == 2, let link = s.quicklinks.first(where: { $0.keyword.lowercased() == parts[0].lowercased() }) {
             let q = parts[1].addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? parts[1]
-            found.insert(Hit(kind: .quicklink, title: "\(link.name): \(parts[1])", subtitle: "Quicklink", action: link.url.replacingOccurrences(of: "{argument}", with: q)), at: 0)
+            _ = q
+            found.insert(Hit(kind: .quicklink, title: "\(link.name): \(parts[1])", subtitle: "Quicklink", action: "quicklink:\(link.id.uuidString)\u{1f}\(parts[1])"), at: 0)
         }
         // A command and a settings pane with the same name ("Lock Screen"): the command is what you meant.
         for (i, hit) in found.enumerated() where hit.kind == .system {
             if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
-        if let clock = WorldClock.hit(for: query) { found.insert(clock, at: 0) }
+        if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) { found.insert(clock, at: 0) }
+        found.insert(contentsOf: ColorFormats.hits(for: query), at: 0)
         // A result pinned to exactly this search goes first.
         if let action = s.queryPins[query.trimmingCharacters(in: .whitespaces).lowercased()] {
             if let i = found.firstIndex(where: { $0.action == action }) { found.insert(found.remove(at: i), at: 0) }
@@ -823,6 +828,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             guard let unit = amount.split(separator: " ").last.map(String.init), amount.contains(" ") else { return "" }
             if unit.count == 3, unit == unit.uppercased(), let name = Locale.current.localizedString(forCurrencyCode: unit) { return name }
             return Self.unitNames[unit] ?? unit
+        }
+        if let d = hit.detail, d.hasPrefix("card\u{1f}") {
+            let f = d.components(separatedBy: "\u{1f}")
+            if f.count == 5 { return AnswerCard(left: f[1], leftLabel: f[2], right: f[3], rightLabel: f[4]) }
         }
         switch hit.kind {
         case .calc:
@@ -947,6 +956,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
         var icon = Icons.forHit(hit)
+        if let d = hit.detail, d.hasPrefix("swatch:") { icon = ColorFormats.swatch(String(d.dropFirst(7))) }
+        if hit.kind == .quicklink, hit.action.hasPrefix("quicklink:"),
+           let link = Settings.shared.data.quicklinks.first(where: { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }) {
+            if link.isFile, let target = link.target() { icon = NSWorkspace.shared.icon(forFile: target.path) }
+            else if let app = link.openWith { icon = NSWorkspace.shared.icon(forFile: app) }
+            else if let target = link.target(), target.scheme?.hasPrefix("http") == true {
+                icon = Favicons.icon(for: target.absoluteString) { [weak self] in self?.redrawRowsKeepingSelection() } ?? icon
+            } else if let target = link.target(), let app = NSWorkspace.shared.urlForApplication(toOpen: target) { icon = NSWorkspace.shared.icon(forFile: app.path) }
+        }
         if [.url, .web, .quicklink, .bang].contains(hit.kind), hit.action.hasPrefix("http") {
             icon = Favicons.icon(for: hit.action) { [weak self] in self?.redrawRowsKeepingSelection() } ?? icon
         }
@@ -989,6 +1007,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             out["reset_ranking"] = "\(before) → \(root.frecency.contains("zzrank") || root.frecency.contains(safari.action))"
         }
         out["active_screen"] = Self.activeWindowScreen() == nil ? "none" : "found"
+        // Answer cards and colour formats (built in refreshRoot, not the core).
+        for q in ["3pm paris in tokyo", "paris vs tokyo", "diff new york paris", "#ff8800", "hsl(32, 100%, 50%)", "100 usd"] {
+            prepareSnapshot(mode: .root, query: q, actions: false)
+            let first = hits.first
+            out["answer:" + q] = (first.map { "\($0.title) [\($0.subtitle)]" } ?? "-") + (results.rows.first?.card != nil ? " card" : "")
+        }
+        // Quicklinks to folders open the folder (and are indexed even without a keyword).
+        let folder = Quicklink(name: "BP Home Folder", url: "~", keyword: "")
+        Settings.shared.data.quicklinks.append(folder)
+        reloadIndexes()
+        prepareSnapshot(mode: .root, query: "bp home folder", actions: false)
+        out["quicklink_folder"] = (hits.first?.action == "quicklink:\(folder.id.uuidString)" ? "indexed " : "missing ") + (folder.target()?.path ?? "-")
+        Settings.shared.data.quicklinks.removeAll { $0.id == folder.id }
         prepareSnapshot(mode: .shortcuts, query: "context", actions: false)
         out["shortcuts"] = hits.first?.title ?? "-"
         showDroppedFiles([URL(fileURLWithPath: "/Applications/Safari.app"), URL(fileURLWithPath: NSHomeDirectory())])
@@ -1241,6 +1272,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / f + space: jump in" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
+        case .snippets: footer.left = "Snippets · " + (snippetTag.map { "#" + $0 } ?? "All") + (SnippetStore.shared.snippets.contains { !$0.tags.isEmpty } ? "  (⇥ to filter)" : "")
         default: footer.left = mode.title
         }
         var hints: [FooterView.Hint] = []
@@ -1290,6 +1322,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             })
             list.append(PaletteAction(title: "Set Hotkey…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettingsPage(.commands) })
             list.append(PaletteAction(title: "Reset Ranking", shortcut: "") { [unowned self] in self.resetRanking(hit) })
+        }
+        let isImage = (selectedClip?.kind == .image) || (selectedHit.map { $0.kind == .file && ImageText.isImage(URL(fileURLWithPath: $0.action)) } ?? false)
+        if isImage {
+            list.append(PaletteAction(title: "Copy Text (OCR)", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: false) } })
+            list.append(PaletteAction(title: "Scan QR Code", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: true) } })
         }
         if mode == .root, query.isEmpty, let hit = selectedHit, recents.contains(where: { $0.action == hit.action }) {
             list.append(PaletteAction(title: "Remove from Recents", shortcut: "") { [unowned self] in
@@ -1387,7 +1424,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .setting, .url, .web, .bang, .quicklink:
             return [
                 PaletteAction(title: hit.kind == .setting ? "Open" : "Open in Browser", shortcut: "↵") { [unowned self] in self.open(hit) },
-                PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in self.copy(hit.action) },
+                PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in
+                    let link = Settings.shared.data.quicklinks.first { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }
+                    self.copy(hit.action.hasPrefix("quicklink:") ? (link?.target()?.absoluteString ?? "") : hit.action)
+                },
             ]
         case .snippet:
             guard let s = snippet(for: hit) else { return [] }
@@ -1425,6 +1465,36 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
         reloadIndexes() // the core only merges imported history, so rebuild from the filtered file
         HUD.show("Ranking reset for \(hit.title)")
+    }
+
+    /// OCR (copies the text) or QR decoding (copies the payload; a link opens the palette on it, never by itself).
+    func readImage(_ image: CGImage, qr: Bool) {
+        ImageText.analyze(image) { [weak self] r in
+            guard let self else { return }
+            let pb = NSPasteboard.general
+            if qr {
+                guard let code = r.codes.first else { HUD.show(r.text.isEmpty ? "No QR code found" : "No QR code found (there's text: try Copy Text)"); return }
+                pb.clearContents()
+                pb.setString(code, forType: .string)
+                if let url = URL(string: code), let scheme = url.scheme, ["http", "https"].contains(scheme.lowercased()) {
+                    self.show(mode: .root, query: code) // "Open …" is the first row; ↵ opens it
+                }
+                HUD.show(r.codes.count > 1 ? "\(r.codes.count) codes found, the first is copied" : "QR code copied: \(code.prefix(60))")
+            } else {
+                guard !r.text.isEmpty else { HUD.show(r.codes.isEmpty ? "No text found" : "No text, but there's a QR code: try Scan QR Code"); return }
+                pb.clearContents()
+                pb.setString(r.text, forType: .string)
+                let lines = r.text.split(separator: "\n").count
+                HUD.show("Copied \(lines) line\(lines == 1 ? "" : "s") of text")
+            }
+        }
+    }
+
+    /// The image behind the selection: an image clip, or an image file result.
+    private var selectedImage: CGImage? {
+        if let c = selectedClip, c.kind == .image { return ClipboardHistory.shared.image(c.id).flatMap(ImageText.cgImage) }
+        if let hit = selectedHit, hit.kind == .file, ImageText.isImage(URL(fileURLWithPath: hit.action)) { return ImageText.cgImage(file: URL(fileURLWithPath: hit.action)) }
+        return nil
     }
 
     /// Asks for one line of text in the search field itself (no modal window).
@@ -1523,6 +1593,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if hit.action.hasPrefix("shortcut:") { return }
+        if hit.action.hasPrefix("quicklink:") {
+            let parts = hit.action.dropFirst(10).split(separator: "\u{1f}", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let link = Settings.shared.data.quicklinks.first(where: { $0.id.uuidString == parts[0] }) else { return }
+            if link.takesArgument, parts.count < 2, !link.keyword.isEmpty {
+                field.stringValue = link.keyword + " " // ask for the argument right in the field
+                field.currentEditor()?.moveToEndOfDocument(nil)
+                refresh()
+                return
+            }
+            root.recordLaunch(hit.action.components(separatedBy: "\u{1f}")[0])
+            hide()
+            link.open(argument: parts.count > 1 ? parts[1] : "")
+            return
+        }
         if hit.action.hasPrefix("script:"), let script = (pendingScript?.action == hit.action ? pendingScript : nil) ?? scripts.first(where: { $0.action == hit.action }) {
             if mode != .scriptArgument, !script.arguments.isEmpty {
                 remember(hit)
@@ -1567,6 +1651,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
             case "cmd:selection": searchSelection()
+            case "cmd:pick-color":
+                hide()
+                ColorFormats.pick { [weak self] hex in
+                    guard let hex else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(hex, forType: .string)
+                    HUD.show("Copied \(hex)")
+                    self?.show(mode: .root, query: hex) // every other format, one ↵ away
+                }
+            case "cmd:ocr-screen", "cmd:qr-screen":
+                let qr = hit.action == "cmd:qr-screen"
+                hide()
+                ImageText.captureArea { [weak self] image in if let image { self?.readImage(image, qr: qr) } }
+            case "cmd:ocr-clipboard", "cmd:qr-clipboard":
+                hide()
+                if let image = ImageText.clipboardImage { readImage(image, qr: hit.action == "cmd:qr-clipboard") } else { HUD.show("No image on the clipboard") }
             case "cmd:calendar-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
             case "cmd:accessibility": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!); AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             default: break
@@ -1853,6 +1953,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             // Otherwise ⇥ asks AI about what you typed.
             let q = query.trimmingCharacters(in: .whitespaces)
             if !q.isEmpty, Settings.shared.data.aiProvider != .none { enter(.ai); sendAI(q) }
+            return true
+        case kVK_Tab where mode == .snippets:
+            // ⇥ cycles the tag filter (All → each tag), like the clipboard's type filter.
+            let tags = Array(Set(SnippetStore.shared.snippets.flatMap(\.tags))).sorted()
+            let order: [String?] = [nil] + tags
+            let i = order.firstIndex(where: { $0 == snippetTag }) ?? 0
+            snippetTag = order[(i + (flags == .shift ? order.count - 1 : 1)) % order.count]
+            refresh()
             return true
         case kVK_Tab where mode == .clipboard:
             let order: [ClipItem.Kind?] = [nil, .text, .link, .image, .file, .color]

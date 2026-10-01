@@ -41,7 +41,7 @@ BP_MCP_TEST_AI="http://127.0.0.1:$(cat "$TMP/aimock.port")/v1" BP_MCP_TEST_SERVE
 kill $AIMOCK 2>/dev/null
 python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
-d = json.load(open(sys.argv[1]))
+d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
 r, idx = d["root"], d["indexed"]
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
@@ -68,6 +68,11 @@ checks = [
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
     ("tool-call parsing: Anthropic, Ollama, OpenAI", d["tool_parse"] == {"anthropic": "Let me add.|m__add(2)", "ollama": "|m__add(4)", "openai": "|m__add(7)"}),
     ("hotkeys and snippets step aside for VM/remote apps (%s)" % d["inhibit"], d["inhibit"].endswith("(snippets paused: true) → 2") and " → 0 " in d["inhibit"]),
+    ("OCR + QR in one pass (%s)" % d.get("image_text", "-"), d.get("image_text", "").startswith("https://example.com/bp-qr |") and "5512" in d.get("image_text", "")),
+    ("time-zone cards: 3pm paris in tokyo, paris vs tokyo, diff new york paris", d["interactions"]["answer:3pm paris in tokyo"].startswith("10:00 PM [3:00 PM Paris = 10:00 PM Tokyo") and d["interactions"]["answer:3pm paris in tokyo"].endswith("card") and "Tokyo" in d["interactions"]["answer:paris vs tokyo"] and "New York = " in d["interactions"]["answer:diff new york paris"]),
+    ("colours: #ff8800 and hsl() give the same HEX", d["interactions"]["answer:#ff8800"].startswith("#FF8800") and d["interactions"]["answer:hsl(32, 100%, 50%)"].startswith("#FF8800")),
+    ("currency answer card", d["interactions"]["answer:100 usd"].endswith("card")),
+    ("folder quicklinks are indexed and open the folder", d["interactions"]["quicklink_folder"].startswith("indexed /")),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),
     ("Reset Ranking forgets learned picks", d["interactions"]["reset_ranking"] == "true → false"),

@@ -11,6 +11,20 @@ struct Snippet: Codable, Identifiable, Hashable {
     var name: String
     var keyword: String
     var text: String
+    var tags: [String] = []
+
+    init(id: UUID = UUID(), name: String, keyword: String, text: String, tags: [String] = []) {
+        self.id = id; self.name = name; self.keyword = keyword; self.text = text; self.tags = tags
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        keyword = try c.decodeIfPresent(String.self, forKey: .keyword) ?? ""
+        text = try c.decode(String.self, forKey: .text)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+    }
 
     func expanded() -> String {
         let now = Date()

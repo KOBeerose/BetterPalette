@@ -30,8 +30,49 @@ struct Shortcut: Codable, Equatable, Hashable {
 struct Quicklink: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
-    var url: String // "{argument}" is replaced by the typed text
+    /// A web URL, an app deep link (notion://…, slack://…) or a file/folder path (~/Projects).
+    /// "{argument}" is replaced by the typed text.
+    var url: String
     var keyword: String
+    /// App to open it with (path); nil = the default app.
+    var openWith: String? = nil
+    var tags: [String] = []
+
+    init(id: UUID = UUID(), name: String, url: String, keyword: String, openWith: String? = nil, tags: [String] = []) {
+        self.id = id; self.name = name; self.url = url; self.keyword = keyword; self.openWith = openWith; self.tags = tags
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        url = try c.decode(String.self, forKey: .url)
+        keyword = try c.decodeIfPresent(String.self, forKey: .keyword) ?? ""
+        openWith = try c.decodeIfPresent(String.self, forKey: .openWith)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+    }
+
+    var takesArgument: Bool { url.contains("{argument}") }
+    var isFile: Bool { url.hasPrefix("/") || url.hasPrefix("~") || url.hasPrefix("file://") }
+
+    /// The URL to open, with the argument filled in (percent-encoded for web links).
+    func target(argument: String = "") -> URL? {
+        if isFile {
+            let path = url.hasPrefix("file://") ? (URL(string: url)?.path ?? url) : (url as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: path.replacingOccurrences(of: "{argument}", with: argument))
+        }
+        let q = argument.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? argument
+        return URL(string: url.replacingOccurrences(of: "{argument}", with: q))
+    }
+
+    func open(argument: String = "") {
+        guard let target = target(argument: argument) else { return }
+        if let app = openWith, FileManager.default.fileExists(atPath: app) {
+            NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(target)
+        }
+    }
 }
 
 enum SearchEngine: String, Codable, CaseIterable, Identifiable {

@@ -698,6 +698,9 @@ private struct SnippetsPage: View {
                     Form {
                         TextField("Name", text: $store.snippets[i].name)
                         TextField("Keyword", text: $store.snippets[i].keyword, prompt: Text(";sig"))
+                        TextField("Tags", text: Binding(get: { store.snippets[i].tags.joined(separator: ", ") },
+                                                        set: { store.snippets[i].tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
+                                  prompt: Text("email, work"))
                         Section("Text") {
                             TextEditor(text: $store.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
                         }
@@ -759,19 +762,44 @@ private struct QuicklinkEditor: View {
     @Binding var link: Quicklink
     @State private var test = "hello world"
 
+    /// Apps that can open this link (the current choice stays listed even if it can't).
+    private var openWithApps: [String] {
+        var apps = link.target().map { NSWorkspace.shared.urlsForApplications(toOpen: $0).map(\.path) } ?? []
+        apps = Array(Set(apps)).sorted { FileManager.default.displayName(atPath: $0) < FileManager.default.displayName(atPath: $1) }
+        if let current = link.openWith, !apps.contains(current) { apps.insert(current, at: 0) }
+        return Array(apps.prefix(40))
+    }
+
     var body: some View {
         Form {
             TextField("Name", text: $link.name)
             TextField("Keyword", text: $link.keyword, prompt: Text("google"))
-            TextField("URL", text: $link.url, prompt: Text("https://www.google.com/search?q={argument}"))
-            Hint("{argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\".")
+            HStack {
+                TextField("Link", text: $link.url, prompt: Text("https://…?q={argument}, notion://…, ~/Projects"))
+                Button("Choose File or Folder…") {
+                    let panel = NSOpenPanel()
+                    panel.canChooseDirectories = true
+                    panel.canChooseFiles = true
+                    if panel.runModal() == .OK, let url = panel.url {
+                        link.url = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                        if link.name == "New Quicklink" { link.name = url.lastPathComponent }
+                    }
+                }
+            }
+            Picker("Open with", selection: Binding(get: { link.openWith ?? "" }, set: { link.openWith = $0.isEmpty ? nil : $0 })) {
+                Text("Default app").tag("")
+                ForEach(openWithApps, id: \.self) { app in
+                    Text(FileManager.default.displayName(atPath: app).replacingOccurrences(of: ".app", with: "")).tag(app)
+                }
+            }
+            TextField("Tags", text: Binding(get: { link.tags.joined(separator: ", ") },
+                                            set: { link.tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
+                      prompt: Text("work, docs"))
+            Hint("Web links, app deep links (notion://, slack://, vscode://…) and files or folders all work. {argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\". Tags are searchable as #tag.")
             Section("Try it") {
                 HStack {
                     TextField("Test text", text: $test)
-                    Button("Open") {
-                        let q = test.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? test
-                        if let url = URL(string: link.url.replacingOccurrences(of: "{argument}", with: q)) { NSWorkspace.shared.open(url) }
-                    }
+                    Button("Open") { link.open(argument: test) }
                 }
             }
         }

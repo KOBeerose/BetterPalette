@@ -72,13 +72,13 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 | Rank | Feature | Effort | Notes | Status |
 |---|---|---|---|---|
-| 2.1 | **Copy Text from Image (OCR)**: a screen area, the clipboard image, the selected image file | S | Vision, already used for clipboard OCR; `screencapture -i` for the area | ☐ in progress |
-| 2.2 | **QR code decoding**: screen area, clipboard, file; links open | S | `VNDetectBarcodesRequest` | ☐ in progress |
-| 2.3 | **Quicklinks to files, folders and app deep links**, with "Open With" | S | `Quicklink.url` accepts `file://` and app schemes; add an app picker | ☐ |
-| 2.4 | **Tags for snippets and quicklinks**, plus a tag filter | S | Schema field and ⇥ filter | ☐ |
-| 2.5 | **Colour picker and conversion**: pick from screen; typed `#hex`, `rgb()`, `hsl()` show a card with "Copy as…" | S | `NSColorSampler` | ☐ |
-| 2.6 | **Quit All Apps** and **Quit All Except Frontmost** | S | | ☐ |
-| 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ☐ |
+| 2.1 | **Copy Text from Image (OCR)**: a screen area, the clipboard image, the selected image file | S | Vision, already used for clipboard OCR; `screencapture -i` for the area | ✅ 2026-10-01 |
+| 2.2 | **QR code decoding**: screen area, clipboard, file; links open | S | `VNDetectBarcodesRequest` | ✅ 2026-10-01 |
+| 2.3 | **Quicklinks to files, folders and app deep links**, with "Open With" | S | `Quicklink.url` accepts `file://` and app schemes; add an app picker | ✅ 2026-10-01 |
+| 2.4 | **Tags for snippets and quicklinks**, plus a tag filter | S | Schema field and ⇥ filter | ✅ 2026-10-01 |
+| 2.5 | **Colour picker and conversion**: pick from screen; typed `#hex`, `rgb()`, `hsl()` show a card with "Copy as…" | S | `NSColorSampler` | ✅ 2026-10-01 |
+| 2.6 | **Quit All Apps** and **Quit All Except Frontmost** | S | | ✅ 2026-10-01 |
+| 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ✅ 2026-10-01 |
 | 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ☐ |
 | 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ☐ |
 | 2.10 | **Pinned favourites inside a mode or extension search** | S | | ☐ |
@@ -112,6 +112,13 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (features 2.1–2.7):**
+  - OCR and QR codes from a screen area, the clipboard or an image (one Vision pass).
+  - Quicklinks to files, folders and deep links, with Open With and tags. Also fixed: picking an indexed quicklink did nothing.
+  - Snippet tags with a ⇥ filter.
+  - Colour formats and Pick Color.
+  - Quit All Applications and Quit All Except Frontmost.
+  - Time-zone conversion cards (`3pm paris in tokyo`, `paris vs tokyo`, `diff new york paris`).
 - **2026-10-01 (UI pass, 1.3–1.11):**
   - 18 pt corners, an 86% tint, no divider under the search field.
   - An "Ask AI ⇥" hint; ⇥ now sends the query to AI.

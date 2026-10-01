@@ -15,6 +15,8 @@ enum SystemCommands {
         Command(id: "hiddenfiles", title: "Toggle Hidden Files in Finder", keywords: "dotfiles show hide", symbol: "eye"),
         Command(id: "emptytrash", title: "Empty Trash", keywords: "bin delete", symbol: "trash"),
         Command(id: "eject", title: "Eject All Disks", keywords: "unmount usb drive", symbol: "eject"),
+        Command(id: "quitall", title: "Quit All Applications", keywords: "close all apps exit", symbol: "xmark.circle"),
+        Command(id: "quitothers", title: "Quit All Except Frontmost", keywords: "close other apps exit hide others", symbol: "xmark.circle.fill"),
         Command(id: "logout", title: "Log Out", keywords: "sign out", symbol: "rectangle.portrait.and.arrow.right"),
         Command(id: "restart", title: "Restart", keywords: "reboot", symbol: "arrow.clockwise.circle"),
         Command(id: "shutdown", title: "Shut Down", keywords: "power off", symbol: "power"),
@@ -38,6 +40,16 @@ enum SystemCommands {
         // loginwindow shows the standard "Are you sure…?" confirmation for these.
         case "logout": return appleScript("tell application \"loginwindow\" to «event aevtlogo»")
         case "restart": return appleScript("tell application \"loginwindow\" to «event aevtrrst»")
+        case "quitall", "quitothers":
+            // Regular apps only (not Finder, not us); each app still asks about unsaved documents.
+            let me = ProcessInfo.processInfo.processIdentifier
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let apps = NSWorkspace.shared.runningApplications.filter {
+                $0.activationPolicy == .regular && $0.processIdentifier != me && $0.bundleIdentifier != "com.apple.finder"
+                    && !(id == "quitothers" && $0.processIdentifier == front)
+            }
+            apps.forEach { $0.terminate() }
+            return apps.isEmpty ? "No other apps to quit" : "Quitting \(apps.count) app\(apps.count == 1 ? "" : "s")"
         case "shutdown": return appleScript("tell application \"loginwindow\" to «event aevtrsdn»")
         default: return "Unknown system command"
         }

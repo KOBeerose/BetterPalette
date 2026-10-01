@@ -76,6 +76,20 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        // OCR + QR in one Vision pass: a generated QR code next to known text.
+        if let qr = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data("https://example.com/bp-qr".utf8), "inputCorrectionLevel": "M"])?.outputImage?
+            .transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let qrCG = CIContext().createCGImage(qr, from: qr.extent) {
+            let canvas = NSImage(size: NSSize(width: 700, height: 300), flipped: false) { r in
+                NSColor.white.setFill(); r.fill()
+                NSGraphicsContext.current?.cgContext.draw(qrCG, in: CGRect(x: 20, y: 20, width: 260, height: 260))
+                ("Order 5512" as NSString).draw(at: NSPoint(x: 320, y: 130), withAttributes: [.font: NSFont.systemFont(ofSize: 40, weight: .semibold), .foregroundColor: NSColor.black])
+                return true
+            }
+            if let cg = canvas.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let r = ImageText.analyze(cg)
+                out["image_text"] = (r.codes.first ?? "-") + " | " + r.text.replacingOccurrences(of: "\n", with: " ")
+            }
+        }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
