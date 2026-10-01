@@ -15,7 +15,11 @@ class Handler(BaseHTTPRequestHandler):
         names = [t["function"]["name"] for t in body.get("tools", [])]
         user = " ".join(str(m.get("content")) for m in body["messages"] if m.get("role") == "user")
         system = " ".join(str(m.get("content")) for m in body["messages"] if m.get("role") == "system")
-        if "skill" in user:
+        if "Translate into French" in user:
+            msg = {"role": "assistant", "content": "Bonjour (mock)"}
+        elif "image_url" in user and "data:image/png;base64," in user:
+            msg = {"role": "assistant", "content": "Saw a PNG screenshot"}
+        elif "skill" in user:
             # Skills flow: load the test skill, then quote it (and say whether the agent's instructions arrived).
             if not tool_msgs:
                 msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "call_s", "type": "function", "function": {

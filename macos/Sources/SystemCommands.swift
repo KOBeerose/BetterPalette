@@ -74,7 +74,7 @@ enum SystemCommands {
         return nil
     }
 
-    private static func appleScript(_ source: String) -> String? {
+    static func appleScript(_ source: String) -> String? {
         var error: NSDictionary?
         NSAppleScript(source: source)?.executeAndReturnError(&error)
         guard let error else { return nil }

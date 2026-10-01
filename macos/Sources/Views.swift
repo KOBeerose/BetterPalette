@@ -31,6 +31,8 @@ struct Row {
     var section: String? = nil // header drawn above this row
     var badges: [String] = [] // small pills before the accessory ("CPU 0.4%", "Mem 120 MB")
     var card: AnswerCard? = nil // drawn as a two-half answer card (calculator, conversions)
+    /// Made only when the row is drawn (thousands of logos: just the visible ones load).
+    var lazyIcon: (() -> NSImage?)? = nil
 }
 
 /// Raycast's answer card: "100 USD" → "141.83 CAD", each half with a small label pill.
@@ -162,9 +164,33 @@ final class ResultsView: NSView, NSDraggingSource {
         selected = min(index, max(0, rows.count - 1))
         needsDisplay = true
     }
-    let rowHeight: CGFloat = 38
-    let cardHeight: CGFloat = 104
-    let sectionHeight: CGFloat = 24
+    /// Palette size (Settings → General): every metric below scales with it.
+    var scale: CGFloat = 1 { didSet { applyScale(); needsDisplay = true } }
+    private(set) var rowHeight: CGFloat = 38
+    private(set) var cardHeight: CGFloat = 104
+    private(set) var sectionHeight: CGFloat = 24
+    private var iconSize: CGFloat = 22, textY: CGFloat = 10, capHeight: CGFloat = 18, textX: CGFloat = 48, lineHeight: CGFloat = 18
+
+    private func applyScale() {
+        let s = scale
+        titleFont = .systemFont(ofSize: 14 * s)
+        subtitleFont = .systemFont(ofSize: 14 * s)
+        accessoryFont = .systemFont(ofSize: 13 * s)
+        cardFont = .systemFont(ofSize: 24 * s, weight: .medium)
+        cardLabelFont = .systemFont(ofSize: 11 * s, weight: .medium)
+        sectionFont = .systemFont(ofSize: 11 * s, weight: .semibold)
+        glyphFont = .systemFont(ofSize: 20 * s)
+        capFont = .systemFont(ofSize: 11 * s, weight: .medium)
+        badgeFont = .monospacedDigitSystemFont(ofSize: 11 * s, weight: .regular)
+        rowHeight = round(38 * s)
+        cardHeight = round(104 * s)
+        sectionHeight = round(24 * s)
+        iconSize = round(22 * s)
+        lineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
+        textY = floor((rowHeight - lineHeight) / 2)
+        capHeight = round(18 * s)
+        textX = 15 + iconSize + round(11 * s)
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -208,15 +234,15 @@ final class ResultsView: NSView, NSDraggingSource {
         while selected > lastVisible(from: top) && top < rows.count - 1 { top += 1 }
     }
 
-    private static let titleFont = NSFont.systemFont(ofSize: 14)
-    private static let subtitleFont = NSFont.systemFont(ofSize: 14) // same size as the title, in grey (Raycast 2)
-    private static let accessoryFont = NSFont.systemFont(ofSize: 13)
-    private static let cardFont = NSFont.systemFont(ofSize: 24, weight: .medium)
-    private static let cardLabelFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    private static let sectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
-    private static let glyphFont = NSFont.systemFont(ofSize: 20)
-    private static let capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    private static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private var titleFont = NSFont.systemFont(ofSize: 14)
+    private var subtitleFont = NSFont.systemFont(ofSize: 14) // same size as the title, in grey (Raycast 2)
+    private var accessoryFont = NSFont.systemFont(ofSize: 13)
+    private var cardFont = NSFont.systemFont(ofSize: 24, weight: .medium)
+    private var cardLabelFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    private var sectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    private var glyphFont = NSFont.systemFont(ofSize: 20)
+    private var capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    private var badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
 
     /// The row's rect in view coordinates, if it's on screen (context menus pop up under it).
     func rect(of index: Int) -> NSRect? {
@@ -239,7 +265,7 @@ final class ResultsView: NSView, NSDraggingSource {
             let row = rows[index]
             if y + height(of: index) > bounds.height + 1 { break } // no half-drawn rows under the footer
             if let section = row.section {
-                (section as NSString).draw(at: NSPoint(x: 14, y: y + 6), withAttributes: [.font: Self.sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
+                (section as NSString).draw(at: NSPoint(x: 14, y: y + round(6 * scale)), withAttributes: [.font: sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
                 y += sectionHeight
             }
             let rect = NSRect(x: 0, y: y, width: bounds.width, height: ownHeight(index))
@@ -254,47 +280,46 @@ final class ResultsView: NSView, NSDraggingSource {
                 index += 1
                 continue
             }
-            let iconRect = NSRect(x: 15, y: y + 8, width: 22, height: 22)
+            let iconRect = NSRect(x: 15, y: y + floor((rowHeight - iconSize) / 2), width: iconSize, height: iconSize)
             if let glyph = row.glyph {
-                (glyph as NSString).draw(in: iconRect.offsetBy(dx: 0, dy: -2), withAttributes: [.font: Self.glyphFont])
+                (glyph as NSString).draw(in: iconRect.offsetBy(dx: 0, dy: -2), withAttributes: [.font: glyphFont])
             } else {
-                row.icon?.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                (row.icon ?? row.lazyIcon?())?.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
             var accessoryWidth: CGFloat = 0
             let number = index - top + 1
             if showNumbers, number <= 9 {
                 var x = bounds.width - 12
                 for key in [String(number), "⌘"] {
-                    let w = drawCap(key, at: NSPoint(x: x - 20, y: y + 10), font: Self.capFont, minWidth: 20)
+                    let w = drawCap(key, at: NSPoint(x: x - 20 * scale, y: y + floor((rowHeight - capHeight) / 2)), height: capHeight, font: capFont, minWidth: 20 * scale)
                     x -= w + 3
                 }
                 accessoryWidth = bounds.width - 12 - x
             } else {
                 if !row.accessory.isEmpty {
-                    accessoryWidth = min(200, (row.accessory as NSString).size(withAttributes: [.font: Self.accessoryFont]).width + 8)
-                    (row.accessory as NSString).draw(with: NSRect(x: bounds.width - accessoryWidth - 12, y: y + 10, width: accessoryWidth, height: 18),
+                    accessoryWidth = min(200, (row.accessory as NSString).size(withAttributes: [.font: accessoryFont]).width + 8)
+                    (row.accessory as NSString).draw(with: NSRect(x: bounds.width - accessoryWidth - 12, y: y + textY + 1, width: accessoryWidth, height: lineHeight),
                                                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                                     attributes: [.font: Self.accessoryFont, .foregroundColor: NSColor.secondaryLabelColor])
+                                                     attributes: [.font: accessoryFont, .foregroundColor: NSColor.secondaryLabelColor])
                 }
                 var x = bounds.width - 12 - accessoryWidth - (row.accessory.isEmpty ? 0 : 6)
                 for badge in row.badges.reversed() {
-                    let w = ceil((badge as NSString).size(withAttributes: [.font: Self.badgeFont]).width) + 14
+                    let w = ceil((badge as NSString).size(withAttributes: [.font: badgeFont]).width) + 14
                     x -= w
-                    drawCap(badge, at: NSPoint(x: x, y: y + 10), font: Self.badgeFont, textColor: .secondaryLabelColor, padding: 7)
+                    drawCap(badge, at: NSPoint(x: x, y: y + floor((rowHeight - capHeight) / 2)), height: capHeight, font: badgeFont, textColor: .secondaryLabelColor, padding: 7)
                     x -= 6
                 }
                 accessoryWidth = bounds.width - 12 - x
             }
             // Title and subtitle share one line, Raycast style.
-            let textX: CGFloat = 48
             let available = bounds.width - textX - accessoryWidth - 20
-            let titleAttrs: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            let titleAttrs: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
             let titleWidth = min(available, (row.title as NSString).size(withAttributes: titleAttrs).width + 2)
-            (row.title as NSString).draw(with: NSRect(x: textX, y: y + 10, width: titleWidth, height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: titleAttrs)
+            (row.title as NSString).draw(with: NSRect(x: textX, y: y + textY, width: titleWidth, height: lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: titleAttrs)
             if !row.subtitle.isEmpty, available - titleWidth > 40 {
-                (row.subtitle as NSString).draw(with: NSRect(x: textX + titleWidth + 9, y: y + 10, width: available - titleWidth - 9, height: 18),
+                (row.subtitle as NSString).draw(with: NSRect(x: textX + titleWidth + 9, y: y + textY, width: available - titleWidth - 9, height: lineHeight),
                                                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                                attributes: [.font: Self.subtitleFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para])
+                                                attributes: [.font: subtitleFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para])
             }
             y += rowHeight
             index += 1
@@ -309,11 +334,11 @@ final class ResultsView: NSView, NSDraggingSource {
         para.lineBreakMode = .byTruncatingTail
         for (i, (text, label)) in [(card.left, card.leftLabel), (card.right, card.rightLabel)].enumerated() {
             let area = NSRect(x: rect.minX + CGFloat(i) * half + 16, y: rect.minY, width: half - 32, height: rect.height)
-            let attrs: [NSAttributedString.Key: Any] = [.font: Self.cardFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
-            (text as NSString).draw(with: NSRect(x: area.minX, y: area.minY + 22, width: area.width, height: 32), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+            let attrs: [NSAttributedString.Key: Any] = [.font: cardFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            (text as NSString).draw(with: NSRect(x: area.minX, y: area.minY + 22 * scale, width: area.width, height: 32 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
             if !label.isEmpty {
-                let w = ceil((label as NSString).size(withAttributes: [.font: Self.cardLabelFont]).width) + 16
-                drawCap(label, at: NSPoint(x: area.midX - w / 2, y: area.minY + 64), height: 20, font: Self.cardLabelFont, textColor: .secondaryLabelColor, padding: 8)
+                let w = ceil((label as NSString).size(withAttributes: [.font: cardLabelFont]).width) + 16
+                drawCap(label, at: NSPoint(x: area.midX - w / 2, y: area.minY + 64 * scale), height: 20 * scale, font: cardLabelFont, textColor: .secondaryLabelColor, padding: 8)
             }
         }
         NSColor.separatorColor.setFill()
@@ -358,6 +383,55 @@ final class ResultsView: NSView, NSDraggingSource {
     }
 }
 
+// MARK: - Filter bar (clipboard type filter, Wox/Raycast style segments)
+
+final class FilterBar: NSView {
+    var items: [String] = [] { didSet { needsDisplay = true } }
+    var selected = 0 { didSet { if selected != oldValue { needsDisplay = true } } }
+    var hint = "⇥"
+    var scale: CGFloat = 1 { didSet { needsDisplay = true } }
+    var onSelect: (Int) -> Void = { _ in }
+    private var frames: [NSRect] = []
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let font = NSFont.systemFont(ofSize: 11.5 * scale, weight: .medium)
+        let h = bounds.height
+        var x: CGFloat = 0
+        frames = []
+        let widths = items.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 16 * scale }
+        let total = widths.reduce(0, +) + 6
+        let outline = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 0.5, width: total - 1, height: h - 1), xRadius: 7, yRadius: 7)
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        outline.fill()
+        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+        outline.stroke()
+        x = 3
+        for (i, item) in items.enumerated() {
+            let r = NSRect(x: x, y: 3, width: widths[i], height: h - 6)
+            frames.append(r)
+            if i == selected {
+                NSColor.labelColor.withAlphaComponent(0.14).setFill()
+                NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+            }
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: i == selected ? NSColor.labelColor : NSColor.secondaryLabelColor]
+            let size = (item as NSString).size(withAttributes: attrs)
+            (item as NSString).draw(at: NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2), withAttributes: attrs)
+            x += widths[i]
+        }
+        if !hint.isEmpty, total + 30 < bounds.width {
+            drawCap(hint, at: NSPoint(x: total + 8, y: floor((h - 18 * scale) / 2)), height: 18 * scale, font: .systemFont(ofSize: 10.5 * scale, weight: .medium),
+                    textColor: .tertiaryLabelColor, minWidth: 18 * scale)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let i = frames.firstIndex(where: { $0.contains(p) }) { selected = i; onSelect(i) }
+    }
+}
+
 // MARK: - Detail pane (clipboard and logo previews)
 
 final class DetailView: NSView {
@@ -388,14 +462,22 @@ final class DetailView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// "Information" rows under the preview (Raycast's clipboard detail): label left, value right.
+    private var metaLines: [(String, String)] = []
+    private let metaRow: CGFloat = 24, metaHeader: CGFloat = 28
+    private var metaHeight: CGFloat { fullHeight || metaLines.isEmpty ? 0 : metaHeader + CGFloat(metaLines.count) * metaRow + 6 }
+    /// The framed preview area (image or text) above the information rows.
+    private var previewRect: NSRect {
+        fullHeight ? bounds.insetBy(dx: 8, dy: 8) : NSRect(x: 12, y: metaHeight + 8, width: bounds.width - 24, height: max(40, bounds.height - metaHeight - 20))
+    }
+
     override func layout() {
         super.layout()
-        let metaHeight: CGFloat = fullHeight ? 8 : 92
-        meta.frame = NSRect(x: 14, y: 8, width: bounds.width - 28, height: metaHeight - 16)
-        let content = NSRect(x: 8, y: metaHeight, width: bounds.width - 16, height: bounds.height - metaHeight - 8)
-        imageView.frame = content.insetBy(dx: 12, dy: 12)
-        scroll.frame = content
-        textView.frame = NSRect(origin: .zero, size: NSSize(width: content.width, height: max(content.height, textView.frame.height)))
+        meta.isHidden = true
+        let content = previewRect
+        imageView.frame = content.insetBy(dx: 10, dy: 10)
+        scroll.frame = fullHeight ? content : content.insetBy(dx: 4, dy: 4)
+        textView.frame = NSRect(origin: .zero, size: NSSize(width: scroll.frame.width, height: max(scroll.frame.height, textView.frame.height)))
     }
 
     private var separatorVisible = true { didSet { needsDisplay = true } }
@@ -403,16 +485,42 @@ final class DetailView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
         if !fullHeight { NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill() }
-        if separatorVisible { NSRect(x: 8, y: 84, width: bounds.width - 16, height: 1).fill() }
+        guard !fullHeight else { return }
+        if !imageView.isHidden || !scroll.isHidden {
+            let frame = NSBezierPath(roundedRect: previewRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+            NSColor.labelColor.withAlphaComponent(0.035).setFill()
+            frame.fill()
+            NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+            frame.lineWidth = 1
+            frame.stroke()
+        }
+        guard !metaLines.isEmpty else { return }
+        let x = 14.0, w = bounds.width - 28
+        var y = metaHeight - metaHeader
+        ("Information" as NSString).draw(at: NSPoint(x: x, y: y + 7), withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
+        let para = NSMutableParagraphStyle()
+        para.alignment = .right
+        para.lineBreakMode = .byTruncatingTail
+        for (label, value) in metaLines {
+            y -= metaRow
+            NSColor.separatorColor.setFill()
+            NSRect(x: x, y: y + metaRow - 0.5, width: w, height: 0.5).fill()
+            let labelAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
+            let lw = ceil((label as NSString).size(withAttributes: labelAttrs).width)
+            (label as NSString).draw(at: NSPoint(x: x, y: y + 4), withAttributes: labelAttrs)
+            (value as NSString).draw(with: NSRect(x: x + lw + 12, y: y + 4, width: w - lw - 12, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                     attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor, .paragraphStyle: para])
+        }
     }
 
     /// Rich text filling the whole pane (AI chat); no image or metadata block.
     func showAttributed(_ text: NSAttributedString, scrollToEnd: Bool) {
         imageView.isHidden = true
         scroll.isHidden = false
-        meta.attributedStringValue = NSAttributedString()
+        metaLines = []
         separatorVisible = false
         fullHeight = true
+        needsDisplay = true
         textView.textStorage?.setAttributedString(text)
         needsLayout = true
         layoutSubtreeIfNeeded()
@@ -429,15 +537,10 @@ final class DetailView: NSView {
         imageView.image = image
         textView.string = String((text ?? "").prefix(20_000))
         textView.scrollToBeginningOfDocument(nil)
-        let m = NSMutableAttributedString()
-        let lines = lines.filter { !$0.1.isEmpty }
-        separatorVisible = !lines.isEmpty
-        for (i, (k, v)) in lines.enumerated() {
-            m.append(NSAttributedString(string: k + "  ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor]))
-            m.append(NSAttributedString(string: v + (i < lines.count - 1 ? "\n" : ""), attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))
-        }
-        meta.attributedStringValue = m
+        metaLines = Array(lines.filter { !$0.1.isEmpty }.map { ($0.0, $0.1.replacingOccurrences(of: "\n", with: " ")) }.prefix(7))
+        separatorVisible = !metaLines.isEmpty
         needsLayout = true
+        needsDisplay = true
     }
 }
 
@@ -480,13 +583,15 @@ final class ActionPanelView: NSView {
     var selected = 0 { didSet { keepVisible(); needsDisplay = true } }
     /// First drawn row: extensions can have more actions than fit, so the list scrolls with the selection.
     private var top = 0
-    private let headerHeight: CGFloat = 30, searchHeight: CGFloat = 42
+    var scale: CGFloat = 1 { didSet { needsDisplay = true } }
+    private var headerHeight: CGFloat { round(30 * scale) }
+    private var searchHeight: CGFloat { round(42 * scale) }
     private var fitting: Int { max(1, Int((bounds.height - headerHeight - searchHeight - 4) / rowHeight)) }
     private func keepVisible() {
         if selected < top { top = selected } else if selected >= top + fitting { top = selected - fitting + 1 }
     }
     var onActivate: (Int) -> Void = { _ in }
-    let rowHeight: CGFloat = 34
+    var rowHeight: CGFloat { round(34 * scale) }
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
@@ -494,8 +599,8 @@ final class ActionPanelView: NSView {
 
     var preferredHeight: CGFloat { CGFloat(all.count) * rowHeight + headerHeight + searchHeight + 4 } // stays put while filtering
 
-    private static let titleFont = NSFont.systemFont(ofSize: 13.5)
-    private static let capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    private var titleFont: NSFont { .systemFont(ofSize: 13.5 * scale) }
+    private var capFont: NSFont { .systemFont(ofSize: 11 * scale, weight: .medium) }
 
     /// "⌘⇧F" → ["⌘", "⇧", "F"]; free text like "↵  (⌘S)" stays text (nil).
     static func keycaps(_ shortcut: String) -> [String]? {
@@ -528,9 +633,9 @@ final class ActionPanelView: NSView {
             var right = bounds.width - 14
             if let caps = Self.keycaps(a.shortcut) {
                 for key in caps.reversed() {
-                    let w = max(20, ceil((key as NSString).size(withAttributes: [.font: Self.capFont]).width) + 10)
+                    let w = max(20, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10)
                     right -= w
-                    drawCap(key, at: NSPoint(x: right, y: y + 8), height: 19, font: Self.capFont, minWidth: 20)
+                    drawCap(key, at: NSPoint(x: right, y: y + floor((rowHeight - 19 * scale) / 2)), height: 19 * scale, font: capFont, minWidth: 20 * scale)
                     right -= 3
                 }
             } else if !a.shortcut.isEmpty {
@@ -539,8 +644,8 @@ final class ActionPanelView: NSView {
                 right -= w
                 (a.shortcut as NSString).draw(at: NSPoint(x: right, y: y + 9), withAttributes: attrs)
             }
-            (a.title as NSString).draw(with: NSRect(x: 16, y: y + 8, width: max(0, right - 24), height: 18), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                       attributes: [.font: Self.titleFont, .foregroundColor: NSColor.labelColor])
+            (a.title as NSString).draw(with: NSRect(x: 16, y: y + floor((rowHeight - 18 * scale) / 2), width: max(0, right - 24), height: 18 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                       attributes: [.font: titleFont, .foregroundColor: NSColor.labelColor])
         }
         // "Search for actions…" at the bottom, as in Raycast 2.
         let searchTop = bounds.height - searchHeight
@@ -578,9 +683,11 @@ final class FooterView: NSView {
     var plain = false
     override var isFlipped: Bool { true }
 
-    private static let labelAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.8)]
-    private static let secondaryAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
-    private static let capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    var scale: CGFloat = 1 { didSet { needsDisplay = true } }
+    private var labelAttrs: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: 12 * scale, weight: .medium), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.8)] }
+    private var secondaryAttrs: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: 12 * scale), .foregroundColor: NSColor.secondaryLabelColor] }
+    private var capFont: NSFont { .systemFont(ofSize: 11 * scale, weight: .medium) }
+    private var capHeight: CGFloat { round(18 * scale) }
 
     private func pill(_ rect: NSRect) {
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: rect.height / 2.6, yRadius: rect.height / 2.6)
@@ -596,35 +703,35 @@ final class FooterView: NSView {
         var w: CGFloat = 0
         for (n, hint) in hints.enumerated() {
             if n > 0 { w += 21 }
-            w += ceil((hint.label as NSString).size(withAttributes: n == 0 ? Self.labelAttrs : Self.secondaryAttrs).width) + 6
-            for key in hint.keys { w += max(18, ceil((key as NSString).size(withAttributes: [.font: Self.capFont]).width) + 10) + 3 }
+            w += ceil((hint.label as NSString).size(withAttributes: n == 0 ? labelAttrs : secondaryAttrs).width) + 6
+            for key in hint.keys { w += max(capHeight, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10) + 3 }
         }
         return w
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let pillHeight: CGFloat = 28
+        let pillHeight: CGFloat = round(28 * scale)
         let pillY = floor((bounds.height - pillHeight) / 2)
         var x = bounds.width - (plain ? 0 : 10)
         if !hints.isEmpty {
             let groupWidth = hintsWidth
             if !plain { pill(NSRect(x: x - groupWidth - 20, y: pillY, width: groupWidth + 20, height: pillHeight)); x -= 10 }
-            let capY = floor((bounds.height - 18) / 2)
+            let capY = floor((bounds.height - capHeight) / 2)
             for (n, hint) in hints.enumerated().reversed() {
                 for key in hint.keys.reversed() {
-                    let w = max(18, ceil((key as NSString).size(withAttributes: [.font: Self.capFont]).width) + 10)
+                    let w = max(capHeight, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10)
                     x -= w
-                    drawCap(key, at: NSPoint(x: x, y: capY), font: Self.capFont)
+                    drawCap(key, at: NSPoint(x: x, y: capY), height: capHeight, font: capFont, minWidth: capHeight)
                     x -= 3
                 }
-                let attrs = n == 0 ? Self.labelAttrs : Self.secondaryAttrs
+                let attrs = n == 0 ? labelAttrs : secondaryAttrs
                 let size = (hint.label as NSString).size(withAttributes: attrs)
                 x -= ceil(size.width) + 3
                 (hint.label as NSString).draw(at: NSPoint(x: x, y: floor((bounds.height - size.height) / 2)), withAttributes: attrs)
                 if n > 0 {
                     x -= 10
                     NSColor.separatorColor.setFill()
-                    NSRect(x: x, y: capY + 2, width: 1, height: 14).fill()
+                    NSRect(x: x, y: capY + 2, width: 1, height: capHeight - 4).fill()
                     x -= 10
                 }
             }
@@ -633,16 +740,16 @@ final class FooterView: NSView {
         guard !left.isEmpty else { return }
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
-        var attrs = Self.secondaryAttrs
+        var attrs = secondaryAttrs
         attrs[.paragraphStyle] = para
         let maxWidth = max(0, x - 30)
         let textWidth = min(maxWidth, ceil((left as NSString).size(withAttributes: attrs).width) + 2)
         if leftPill {
             pill(NSRect(x: 10, y: pillY, width: textWidth + 24, height: pillHeight))
             attrs[.foregroundColor] = NSColor.labelColor.withAlphaComponent(0.75)
-            (left as NSString).draw(with: NSRect(x: 22, y: pillY + 6, width: textWidth, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+            (left as NSString).draw(with: NSRect(x: 22, y: pillY + floor((pillHeight - 16 * scale) / 2), width: textWidth, height: 16 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
         } else {
-            (left as NSString).draw(with: NSRect(x: 16, y: pillY + 6, width: maxWidth, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+            (left as NSString).draw(with: NSRect(x: 16, y: pillY + floor((pillHeight - 16 * scale) / 2), width: maxWidth, height: 16 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
         }
     }
 }

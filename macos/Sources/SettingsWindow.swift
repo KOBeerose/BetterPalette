@@ -338,6 +338,39 @@ private struct GeneralPage: View {
                 LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
                 Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
             }
+            Section("Palette") {
+                Picker("Size", selection: $settings.data.paletteScale) {
+                    Text("Compact").tag(1.0)
+                    Text("Comfortable").tag(1.15)
+                    Text("Large").tag(1.3)
+                }
+                .pickerStyle(.segmented)
+                Toggle("Close when clicking outside it", isOn: $settings.data.hideOnBlur)
+                Toggle("Esc closes it at once (keeps what you typed)", isOn: $settings.data.escapeCloses)
+                Toggle("Reopen with what you last typed", isOn: $settings.data.keepQuery)
+                if settings.data.keepQuery {
+                    Picker("Start fresh after", selection: $settings.data.keepQueryFor) {
+                        Text("Never").tag(0.0)
+                        Text("1 minute").tag(60.0)
+                        Text("5 minutes").tag(300.0)
+                        Text("15 minutes").tag(900.0)
+                    }
+                }
+                Hint(settings.data.escapeCloses
+                     ? "Esc closes the palette; your text and mode stay for next time."
+                     : "Esc clears the search and leaves any mode (cb, svg…) in one press; Esc on an empty search closes. The last search comes back selected, so typing replaces it.")
+                if !settings.data.hiddenApps.isEmpty {
+                    LabeledContent("Hidden from search: \(settings.data.hiddenApps.count) app\(settings.data.hiddenApps.count == 1 ? "" : "s")") {
+                        Menu("Unhide") {
+                            ForEach(settings.data.hiddenApps, id: \.self) { path in
+                                Button(FileManager.default.displayName(atPath: path)) { settings.data.hiddenApps.removeAll { $0 == path } }
+                            }
+                            Divider()
+                            Button("Unhide All") { settings.data.hiddenApps = [] }
+                        }.fixedSize()
+                    }
+                }
+            }
             Section("Pause hotkeys and snippets while these apps are in front") {
                 let installed = settings.data.inhibitApps.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
                 ForEach(installed, id: \.self) { id in
@@ -367,7 +400,6 @@ private struct GeneralPage: View {
             Section("Startup") {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
-                Toggle("Close the palette when clicking outside it", isOn: $settings.data.hideOnBlur)
                 Toggle("Open on the screen of the active window (instead of the mouse's)", isOn: $settings.data.showOnActiveScreen)
                 LabeledContent("Palette position") {
                     HStack {

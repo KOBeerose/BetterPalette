@@ -60,6 +60,43 @@ enum ImageText {
         }
     }
 
+    /// The frontmost app's front window, or the whole main display (no crosshair).
+    static func captureWindow(_ done: @escaping (CGImage?) -> Void) {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let id = list.first(where: { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 })?[kCGWindowNumber as String] as? Int
+        else { captureScreen(done); return }
+        capture(["-x", "-o", "-l", String(id)], done)
+    }
+
+    static func captureScreen(_ done: @escaping (CGImage?) -> Void) { capture(["-x", "-m"], done) }
+
+    private static func capture(_ args: [String], _ done: @escaping (CGImage?) -> Void) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("bp-capture-\(UUID().uuidString).png")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            p.arguments = args + [file.path]
+            try? p.run()
+            p.waitUntilExit()
+            let image = cgImage(file: file)
+            try? FileManager.default.removeItem(at: file)
+            DispatchQueue.main.async { done(image) }
+        }
+    }
+
+    /// PNG, scaled so the long side is at most `maxSide` (what vision models read well; fewer tokens).
+    static func png(_ image: CGImage, maxSide: Int = 1568) -> Data? {
+        let scale = min(1, Double(maxSide) / Double(max(image.width, image.height)))
+        let w = Int(Double(image.width) * scale), h = Int(Double(image.height) * scale)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let scaled = ctx.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: scaled).representation(using: .png, properties: [:])
+    }
+
     /// Runs `analyze` in the background and hands back the result on the main queue.
     static func analyze(_ image: CGImage, done: @escaping (Result) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {

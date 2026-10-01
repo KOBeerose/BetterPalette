@@ -135,6 +135,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var fileDebounce: DispatchWorkItem?
     private var clips: [ClipItem] = []
     private var clipFilter: ClipItem.Kind? = nil
+    private let clipFilterBar = FilterBar()
+    private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
     private var clipThumbs: [Int64: NSImage] = [:]
     private var recents: [RecentItem] = []
@@ -149,7 +151,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
-    private let width: CGFloat = 760, height: CGFloat = 480, fieldHeight: CGFloat = 58, footerHeight: CGFloat = 34
+    // Set by applyScale() from Settings → General → Palette size.
+    private var width: CGFloat = 760, height: CGFloat = 480, fieldHeight: CGFloat = 66, footerHeight: CGFloat = 40
+    private var scale: CGFloat = 1
 
     override init() {
         panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -295,8 +299,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
         grid.onActivate = { [unowned self] in self.runAction(0) }
         content.addSubview(detail)
+        content.addSubview(clipFilterBar)
+        clipFilterBar.items = Self.clipFilters.map(\.0)
+        clipFilterBar.isHidden = true
+        clipFilterBar.onSelect = { [unowned self] i in self.clipFilter = Self.clipFilters[i].1; self.refresh() }
         blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 18))
-        results.onContextMenu = { [unowned self] _ in self.showContextMenu() }
+        results.onContextMenu = { [unowned self] _ in self.openActions() } // right-click = ⌘K, as in Raycast and Wox
         results.dragURL = { [unowned self] i in
             guard self.mode != .clipboard, self.hits.indices.contains(i) else { return nil }
             let hit = self.hits[i]
@@ -305,7 +313,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.onDropFiles = { [unowned self] in self.showDroppedFiles($0) }
         panel.onFlagsChanged = { [unowned self] in self.modifiersChanged($0) }
         AppStats.shared.onUpdate = { [weak self] in self?.refreshStatBadges() }
-        layoutContent()
+        applyScale()
     }
 
     // MARK: ⌘ number hints, app stats
@@ -440,12 +448,42 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 48, y: r.maxY - 4), in: results)
     }
 
+    /// Palette size: Compact is Raycast's metrics; Comfortable and Large scale everything (window, text, rows, icons).
+    func applyScale() {
+        let s = CGFloat(Settings.shared.data.paletteScale)
+        scale = s
+        width = round(760 * s)
+        height = round(480 * s)
+        fieldHeight = round(66 * s) // a roomy search row: easy to grab and drag
+        footerHeight = round(40 * s)
+        panel.setContentSize(NSSize(width: width, height: height))
+        panel.contentView?.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        field.font = .systemFont(ofSize: round(19 * s))
+        modeChip.font = .systemFont(ofSize: round(12 * s), weight: .semibold)
+        content.frame = NSRect(x: 0, y: footerHeight, width: width, height: height - fieldHeight - footerHeight)
+        footer.frame = NSRect(x: 0, y: 0, width: width, height: footerHeight)
+        results.scale = s
+        clipFilterBar.scale = s
+        actionPanel.scale = s
+        footer.scale = s
+        askHint.scale = s
+        layoutContent()
+        panel.invalidateShadow()
+    }
+
     private func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
         let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
+        clipFilterBar.isHidden = mode != .clipboard
+        if mode == .clipboard {
+            let barH = round(26 * scale)
+            clipFilterBar.scale = scale
+            clipFilterBar.frame = NSRect(x: 12, y: h - barH - 2, width: listWidth - 20, height: barH)
+            results.frame.size.height -= barH + 6
+        }
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
@@ -455,9 +493,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
-        let hintWidth: CGFloat = askHint.isHidden ? 0 : 96
-        field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth - hintWidth, height: 28)
-        askHint.frame = NSRect(x: width - 18 - hintWidth, y: height - fieldHeight + 15, width: hintWidth, height: 30)
+        let hintWidth: CGFloat = askHint.isHidden ? 0 : round(96 * scale)
+        let fieldFont = field.font ?? .systemFont(ofSize: 19)
+        let fh = ceil(fieldFont.ascender - fieldFont.descender + fieldFont.leading) + 6
+        let fieldY = height - fieldHeight + floor((fieldHeight - fh) / 2) + 2
+        field.frame = NSRect(x: 18 + chipWidth, y: fieldY, width: width - 36 - chipWidth - hintWidth, height: fh)
+        modeChip.frame = NSRect(x: 18, y: fieldY + floor((fh - round(18 * scale)) / 2), width: chipWidth, height: round(18 * scale))
+        askHint.frame = NSRect(x: width - 18 - hintWidth, y: fieldY + floor((fh - round(30 * scale)) / 2), width: hintWidth, height: round(30 * scale))
     }
 
     // MARK: Show / hide
@@ -475,7 +517,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func show(mode requested: Mode = .root, query initial: String? = nil) {
-        if !panel.isVisible || mode != requested {
+        // Reopening keeps what you typed (and the mode you were in), selected so typing replaces it.
+        let s = Settings.shared.data
+        let keep = !panel.isVisible && requested == .root && initial == nil && s.keepQuery && (mode != .root || !query.isEmpty)
+            && (s.keepQueryFor <= 0 || Date().timeIntervalSince(hiddenAt) < s.keepQueryFor) && mode != .prompt
+        if keep {
+            refresh()
+        } else if !panel.isVisible || mode != requested {
             enter(requested)
         }
         if let initial { field.stringValue = initial; controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) }
@@ -516,7 +564,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) }
     }
 
+    private var hiddenAt = Date.distantPast
+
     func hide() {
+        hiddenAt = Date()
         closeActions()
         numbersWork?.cancel()
         results.showNumbers = false
@@ -740,7 +791,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
                 let slug = String(hit.action.dropFirst(5))
-                return Row(title: hit.title, subtitle: "", icon: Icons.logo(slug: slug, hex: logoMeta[slug]?.hex ?? "888888"))
+                let hex = logoMeta[slug]?.hex ?? "888888"
+                return Row(title: hit.title, subtitle: "", lazyIcon: { Icons.logo(slug: slug, hex: hex) })
             }
         }
         results.selected = mode == .extensionCommand ? extensionView?.takePreferredSelection() ?? 0 : 0
@@ -782,6 +834,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) ?? DateMath.hit(for: query) { found.insert(clock, at: 0) }
         found.insert(contentsOf: ColorFormats.hits(for: query), at: 0)
+        if let t = Translator.parse(query) {
+            let q = query
+            let text = Translator.translation(t) { [weak self] in if let self, self.panel.isVisible, self.mode == .root, self.query == q { self.refresh() } } ?? "Translating…"
+            var h = Hit(kind: .glance, title: text, subtitle: "Translation · \(Translator.languageName(t.target))", action: "copy:" + text)
+            h.detail = WorldClock.card(left: t.text, leftLabel: "Original", right: text, rightLabel: Translator.languageName(t.target))
+            found.insert(h, at: 0)
+        }
         // A result pinned to exactly this search goes first.
         if let action = s.queryPins[query.trimmingCharacters(in: .whitespaces).lowercased()] {
             if let i = found.firstIndex(where: { $0.action == action }) { found.insert(found.remove(at: i), at: 0) }
@@ -990,6 +1049,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
+    /// Draws the list once offscreen, so lazy icons and text layout count in timings.
+    func renderResultsForTest() {
+        if let rep = results.bitmapImageRepForCachingDisplay(in: results.bounds) { results.cacheDisplay(in: results.bounds, to: rep) }
+    }
 
     /// Self-test: query pins, the inline alias prompt from ⌘K, the shortcuts sheet, dropped files.
     func selfTestInteractions() -> [String: String] {
@@ -1165,6 +1228,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refreshClipboard() {
         clips = ClipboardHistory.shared.items(query: query, kind: clipFilter)
+        clipFilterBar.selected = Self.clipFilters.firstIndex { $0.1 == clipFilter } ?? 0
+        results.rows = clipRows()
+    }
+
+    private func cycleClipFilter(_ step: Int) {
+        let order = Self.clipFilters.map(\.1)
+        let i = order.firstIndex(where: { $0 == clipFilter }) ?? 0
+        clipFilter = order[(i + step + order.count) % order.count]
+        refresh()
+    }
+
+    private func clipRows() -> [Row] {
         let cal = Calendar.current
         var rows: [Row] = []
         var lastSection: String?
@@ -1178,7 +1253,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let empty = query.isEmpty && clipFilter == nil ? "Nothing copied yet" : "No matches"
             rows = [Row(title: empty, subtitle: "", icon: Icons.symbol("list.clipboard"))]
         }
-        results.rows = rows
+        return rows
     }
 
     private func clipTitle(_ c: ClipItem) -> String {
@@ -1194,7 +1269,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func clipIcon(_ c: ClipItem) -> NSImage? {
         switch c.kind {
         case .text: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("doc.plaintext")
-        case .link: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("link")
+        case .link:
+            // The site's own favicon (never for private domains), else the app it was copied from.
+            let link = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if link.hasPrefix("http"), let icon = Favicons.icon(for: link, loaded: { [weak self] in
+                guard let self, self.mode == .clipboard, self.panel.isVisible else { return }
+                self.results.setRows(self.clipRows(), keepingSelection: self.results.selected)
+            }) { return icon }
+            return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("link")
         case .file: return Icons.file(String(c.text.split(separator: "\n").first ?? ""))
         case .color:
             let color = NSColor(hex: c.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .gray
@@ -1277,7 +1359,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         switch mode {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
-            footer.left = "Clipboard · \(filter)  (⇥ to filter)"
+            footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)")
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / f + space: jump in" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
@@ -1391,26 +1473,70 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if mode == .clipboard || selectedHit?.kind == .clipboard {
             guard let c = selectedClip else { return [] }
-            return [
-                PaletteAction(title: "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
+            // "Paste to Claude": the app you were in is still frontmost (the palette doesn't activate).
+            let target = NSWorkspace.shared.frontmostApplication.flatMap { $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0.localizedName }
+            var list = [
+                PaletteAction(title: target.map { "Paste to \($0)" } ?? "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
                 PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
                 PaletteAction(title: "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
+            ]
+            let text = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if c.kind == .link, let url = URL(string: text) {
+                list.append(PaletteAction(title: "Open Link", shortcut: "⌘O") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
+            }
+            if c.kind == .file {
+                let urls = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
+                list.append(PaletteAction(title: "Open", shortcut: "⌘O") { [unowned self] in self.hide(); urls.forEach { NSWorkspace.shared.open($0) } })
+                list.append(PaletteAction(title: "Show in Finder", shortcut: "⌘⇧O") { [unowned self] in self.hide(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
+            }
+            if c.kind == .image, !c.ocr.isEmpty {
+                list.append(PaletteAction(title: "Copy Recognized Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
+            }
+            list += [
                 PaletteAction(title: "Save as Snippet", shortcut: "⌘S") { [unowned self] in
                     SnippetStore.shared.add(name: String(self.clipTitle(c).prefix(40)), text: c.text); HUD.show("Saved as snippet")
                 },
                 PaletteAction(title: c.pinned ? "Unpin" : "Pin", shortcut: "⌘P") { [unowned self] in ClipboardHistory.shared.setPinned(c.id, !c.pinned); self.refresh() },
-                PaletteAction(title: "Delete", shortcut: "⌃X") { [unowned self] in ClipboardHistory.shared.delete(c.id); self.refresh() },
+                PaletteAction(title: "Filter by Type", shortcut: "⌘T") { [unowned self] in self.cycleClipFilter(1) },
+                PaletteAction(title: "Delete", shortcut: "⌘D") { [unowned self] in ClipboardHistory.shared.delete(c.id); self.refresh() },
                 PaletteAction(title: "Delete All Unpinned", shortcut: "⌃⇧X") { [unowned self] in ClipboardHistory.shared.clearUnpinned(); self.refresh() },
             ]
+            return list
         }
         guard let hit = selectedHit else { return [] }
         switch hit.kind {
         case .app, .file:
-            return [
+            let url = URL(fileURLWithPath: hit.action)
+            var list = [
                 PaletteAction(title: "Open", shortcut: "↵") { [unowned self] in self.open(hit) },
-                PaletteAction(title: "Show in Finder", shortcut: "⌘↵") { [unowned self] in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: hit.action)]); self.hide() },
+                PaletteAction(title: "Show in Finder", shortcut: "⌘↵") { [unowned self] in NSWorkspace.shared.activateFileViewerSelecting([url]); self.hide() },
                 PaletteAction(title: "Copy Path", shortcut: "⇧↵") { [unowned self] in self.copy(hit.action) },
+                PaletteAction(title: "Copy Name", shortcut: "⌘⇧C") { [unowned self] in self.copy(url.deletingPathExtension().lastPathComponent) },
+                PaletteAction(title: "Show Info in Finder", shortcut: "⌘I") { [unowned self] in
+                    self.hide()
+                    _ = SystemCommands.appleScript("tell application \"Finder\"\nactivate\nopen information window of (POSIX file \"\(hit.action)\" as alias)\nend tell")
+                },
             ]
+            if hit.kind == .app {
+                list.append(PaletteAction(title: "Show Package Contents", shortcut: "⌥⌘I") { [unowned self] in
+                    self.hide(); NSWorkspace.shared.activateFileViewerSelecting([url.appendingPathComponent("Contents")])
+                })
+                let running = Self.bundleID(hit.action).map { NSRunningApplication.runningApplications(withBundleIdentifier: $0) } ?? []
+                if !running.isEmpty {
+                    list.append(PaletteAction(title: "Quit \(hit.title)", shortcut: "⌘Q") { [unowned self] in running.forEach { $0.terminate() }; HUD.show("Quitting \(hit.title)"); self.refreshSoon() })
+                    list.append(PaletteAction(title: "Hide \(hit.title)", shortcut: "⌘H") { running.forEach { $0.hide() } })
+                    list.append(PaletteAction(title: "Force Quit \(hit.title)", shortcut: "⌥⌘Q") { [unowned self] in running.forEach { $0.forceTerminate() }; self.refreshSoon() })
+                }
+                list.append(PaletteAction(title: "Hide from Search", shortcut: "") { [unowned self] in
+                    Settings.shared.data.hiddenApps.append(hit.action)
+                    HUD.show("\(hit.title) hidden from search (Settings → General to undo)")
+                    self.reloadIndexes()
+                })
+                list.append(PaletteAction(title: "Reindex Apps", shortcut: "") { [unowned self] in
+                    self.reloadIndexes(); HUD.show("Reindexed \(self.loaded["apps"] ?? 0) apps")
+                })
+            }
+            return list
         case .calc, .convert, .glance:
             let value = hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
             return [
@@ -1508,6 +1634,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let hit = selectedHit, hit.kind == .file, ImageText.isImage(URL(fileURLWithPath: hit.action)) { return ImageText.cgImage(file: URL(fileURLWithPath: hit.action)) }
         return nil
     }
+
+    private static var bundleIDs: [String: String] = [:]
+    /// Bundle id for an app path, cached (reading Info.plist on every selection change shows up in typing latency).
+    static func bundleID(_ path: String) -> String? {
+        if let id = bundleIDs[path] { return id }
+        let id = Bundle(url: URL(fileURLWithPath: path))?.bundleIdentifier
+        bundleIDs[path] = id ?? ""
+        return id
+    }
+
+    private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
     /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
     private func leaveAgent() {
@@ -1700,6 +1837,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
             case "cmd:selection": searchSelection()
+            case "cmd:ai-area", "cmd:ai-window", "cmd:ai-screen":
+                guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); return }
+                hide()
+                let capture = hit.action == "cmd:ai-area" ? ImageText.captureArea : hit.action == "cmd:ai-window" ? ImageText.captureWindow : ImageText.captureScreen
+                // Let the palette leave the screen before the shot.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    capture { [weak self] image in
+                        guard let self, let image, let png = ImageText.png(image) else { return }
+                        self.show(mode: .ai)
+                        self.chat.attachments = [png]
+                        self.field.placeholderString = "Ask about this screenshot…"
+                        self.renderChat()
+                    }
+                }
             case "cmd:pick-color":
                 hide()
                 ColorFormats.pick { [weak self] hex in
@@ -1817,11 +1968,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             var hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
                 : "Ask anything with \(provider.label). ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N starts over."
             if let agent = chat.agent { hint = "\(agent.name)\(agent.model.isEmpty ? "" : " · " + agent.model)\n\(agent.instructions.prefix(300))\n\n" + hint }
+            if !chat.attachments.isEmpty { hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint }
             out.append(NSAttributedString(string: hint, attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         for m in chat.messages {
             let who = m.role == "user" ? "You" : "AI"
-            out.append(NSAttributedString(string: who + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
+            out.append(NSAttributedString(string: who + (m.images.isEmpty ? "" : " · 📎 screenshot") + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
             let text = m.content.isEmpty && m.role == "assistant" ? "…" : m.content
             let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
                 ?? NSMutableAttributedString(string: text)
@@ -1905,7 +2057,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         actionPanel.all = list
         actionPanel.title = mode == .clipboard ? "Clipboard" : selectedHit?.title ?? mode.title
         let h = min(actionPanel.preferredHeight, height - fieldHeight - footerHeight - 12) // long lists scroll
-        let w: CGFloat = 350 // about 46% of the window, as in Raycast 2
+        let w: CGFloat = round(350 * scale) // about 46% of the window, as in Raycast 2
         actionPanel.frame = NSRect(x: width - w - 10, y: footerHeight + 4, width: w, height: h)
         // Raycast crossfades the panel in over a couple of frames; the list behind stays as it is.
         actionPanel.alphaValue = 0
@@ -1968,7 +2120,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
         switch key {
         case kVK_Escape:
-            if !query.isEmpty { field.stringValue = ""; refresh() } else if mode == .extensionCommand, extensionView?.canPop == true { extensionView?.popView() } else if mode != .root { enter(.root) } else { hide() }
+            // Esc clears everything at once (text and mode: cb, svg…), then closes; or closes at once (Settings).
+            if Settings.shared.data.escapeCloses { hide(); return true }
+            if mode == .extensionCommand, !query.isEmpty { field.stringValue = ""; refresh() }
+            else if mode == .extensionCommand, extensionView?.canPop == true { extensionView?.popView() }
+            else if mode != .root || !query.isEmpty { enter(.root) }
+            else { hide() }
             return true
         case kVK_DownArrow: move(1); return true
         case kVK_UpArrow where flags.isEmpty: if !recallOlderQuery() { move(-1) }; return true
@@ -2013,10 +2170,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return true
         case kVK_Tab where mode == .clipboard:
-            let order: [ClipItem.Kind?] = [nil, .text, .link, .image, .file, .color]
-            let i = order.firstIndex(where: { $0 == clipFilter }) ?? 0
-            clipFilter = order[(i + (flags == .shift ? order.count - 1 : 1)) % order.count]
-            refresh()
+            cycleClipFilter(flags == .shift ? -1 : 1)
             return true
         case kVK_Tab where mode == .extensionCommand:
             extensionView?.cycleDropdown(flags == .shift ? -1 : 1)
@@ -2064,6 +2218,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         }
         if flags == [.command, .shift], chars == "z" { panel.undoManager?.redo(); return true }
+        // Any action's own shortcut runs it straight from the list (⌘D, ⌘O, ⌘Q, ⌘I…), as in Raycast.
+        if !flags.isEmpty, mode != .extensionCommand, let action = actions().first(where: { $0.matches(event) }) {
+            action.run()
+            return true
+        }
         if flags == [.command, .shift], chars == "f" { runNamed("Add to Favorites", "Remove from Favorites"); return true }
         if mode == .clipboard, flags == .control, key == kVK_ANSI_X { runNamed("Delete"); return true }
         if mode == .clipboard, flags == [.control, .shift], key == kVK_ANSI_X { runNamed("Delete All Unpinned"); return true }

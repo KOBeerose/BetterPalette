@@ -84,8 +84,8 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.10 | **Pinned favourites inside a mode or extension search** | S | | ☐ |
 | 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ✅ 2026-10-01 |
 | 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ✅ 2026-10-01 |
-| 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ☐ |
-| 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ☐ |
+| 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ✅ 2026-10-01 |
+| 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ✅ 2026-10-01 |
 | 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ☐ |
 | 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ☐ |
 | 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ☐ |
@@ -95,6 +95,31 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ☐ |
 | 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ☐ |
 | 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ☐ |
+
+## Phase 2b: feedback from daily use (2026-10-01)
+
+| # | Item | Status |
+|---|---|---|
+| 2b.1 | Right-click opens the ⌘K panel. Apps get Open Containing Folder, Copy Name, Show Info (⌘I), Show Package Contents, Quit (⌘Q), Hide (⌘H), Force Quit, Hide from Search, Reindex. ⌘M stays the native menu | ✅ |
+| 2b.2 | Option to keep the palette open when clicking outside (Settings → General → Palette) | ✅ |
+| 2b.3 | Reopening restores the last search and mode, selected so typing replaces it; optional "start fresh after" | ✅ |
+| 2b.4 | Esc clears text and mode in one press, then closes; or a toggle makes Esc close at once and keep everything | ✅ |
+| 2b.5 | Palette size: Compact (Raycast metrics), Comfortable (default, ×1.15), Large (×1.3). Window, text, rows, icons, footer and ⌘K all scale | ✅ |
+| 2b.6 | Taller search row (66 pt × scale), so there's more room to drag the window | ✅ |
+| 2b.7 | Clipboard: clickable type filter bar (⇥ / ⌘T), framed preview, "Information" table, favicons on links | ✅ |
+| 2b.8 | Clipboard actions: "Paste to <app>", Open Link (⌘O), Open or Show in Finder for files, Copy Recognized Text, Delete (⌘D), Filter by Type (⌘T) | ✅ |
+| 2b.9 | Every action's shortcut works straight from the list, not only inside ⌘K | ✅ |
+| 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ☐ |
+| 2b.12 | Perf: "svg + ⇥" was slow because opening logos read and parsed all 3.3k SVGs up front; rows now load icons lazily, only the visible ones (13 ms to open). App actions cached bundle ids (keystroke p95 7.7 → 1.4 ms). Mode-open timings are now in `test.sh` | ✅ |
+| 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ☐ |
+
+## Phase 4: documentation (for another agent)
+
+- **4.1 User manual site, in the style and spirit of manual.raycast.com.** ☐
+  - Per-feature pages: Launcher, Clipboard History, Snippets, Quicklinks, Calculator & answers, AI (agents, skills, MCP), Raycast extensions, Script Commands, Window commands, Settings, Keyboard shortcuts, Privacy.
+  - Each page: what it does, how to open it, keys, settings, tips, and screenshots from `--snapshot`.
+  - A static site generated from Markdown under `docs/`. No tracking.
+  - Sources: README.md, the "Keyboard Shortcuts" sheet in `Palette.swift`, SCOPE.md and this file.
 
 ## Phase 3: the rest of the catalogue
 
@@ -112,6 +137,10 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (2.13, 2.14, 2b):**
+  - Screen awareness: screen area, front window or whole screen to AI, with image formats for Anthropic, OpenAI and Ollama.
+  - Translation cards: on-device Translation on macOS 26, otherwise the AI provider; weak-linked so macOS 14 still runs.
+  - Feedback round 2b: see the table above.
 - **2026-10-01 (2.8, 2.11, 2.12):**
   - Date math and discount cards (`days until 25 dec`, `friday + 10 days`, `25% off 399`), using NSDataDetector.
   - Calculator History: answers you used, last 100.

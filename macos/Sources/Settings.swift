@@ -107,6 +107,15 @@ struct SettingsData: Codable, Equatable {
     var appStats = true
     /// Close the palette when you click outside it (Spotlight/Raycast behaviour). Off: it stays until Esc.
     var hideOnBlur = true
+    /// Palette size: 1.0 Compact (Raycast's metrics), 1.15 Comfortable, 1.3 Large.
+    var paletteScale = 1.15
+    /// Reopening shows what you last typed (selected, so typing replaces it); reset after this many seconds (0 = never).
+    var keepQuery = true
+    var keepQueryFor: Double = 0
+    /// Esc closes the palette at once (keeping what you typed) instead of clearing it first.
+    var escapeCloses = false
+    /// Apps hidden from search (paths).
+    var hiddenApps: [String] = []
     /// Open on the screen of the frontmost window instead of the screen under the mouse.
     var showOnActiveScreen = false
     /// MCP servers whose tools Ask AI can call (Anthropic, OpenAI-compatible, Ollama). Env values are in secrets.json.
@@ -176,6 +185,11 @@ struct SettingsData: Codable, Equatable {
         appStats = try c.decodeIfPresent(Bool.self, forKey: .appStats) ?? d.appStats
         queryPins = try c.decodeIfPresent([String: String].self, forKey: .queryPins) ?? d.queryPins
         hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
+        paletteScale = try c.decodeIfPresent(Double.self, forKey: .paletteScale) ?? d.paletteScale
+        keepQuery = try c.decodeIfPresent(Bool.self, forKey: .keepQuery) ?? d.keepQuery
+        keepQueryFor = try c.decodeIfPresent(Double.self, forKey: .keepQueryFor) ?? d.keepQueryFor
+        escapeCloses = try c.decodeIfPresent(Bool.self, forKey: .escapeCloses) ?? d.escapeCloses
+        hiddenApps = try c.decodeIfPresent([String].self, forKey: .hiddenApps) ?? d.hiddenApps
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
         mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
         mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm

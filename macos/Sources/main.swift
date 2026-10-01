@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let old = applied
         applied = new
         if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
+        if new.paletteScale != old.paletteScale { palette.applyScale() }
+        if new.hiddenApps != old.hiddenApps { palette.reloadIndexes() }
         if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
         if new.aliases != old.aliases { palette.applyAliases() }
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }

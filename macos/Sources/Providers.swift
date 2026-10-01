@@ -14,7 +14,7 @@ enum Providers {
         var count = 0
         func add(_ path: String) {
             let url = URL(fileURLWithPath: path)
-            guard seen.insert(url.resolvingSymlinksInPath().path).inserted else { return }
+            guard seen.insert(url.resolvingSymlinksInPath().path).inserted, !Settings.shared.data.hiddenApps.contains(path) else { return }
             // /Applications/Safari.app and its Cryptexes copy are the same app: dedupe by bundle id.
             if let id = Bundle(url: url)?.bundleIdentifier, !bundleIDs.insert(id).inserted { return }
             count += 1
@@ -118,6 +118,9 @@ enum Providers {
         index.add(.command, "Scan QR Code in Clipboard Image", "BetterPalette", "cmd:qr-clipboard", keywords: "qr barcode decode scan")
         index.add(.command, "Pick Color", "BetterPalette", "cmd:pick-color", keywords: "colour color picker eyedropper sample hex rgb")
         index.add(.command, "Calculator History", "BetterPalette", "cmd:calc-history", keywords: "calc math results past conversions history")
+        index.add(.command, "Ask AI About Screen Area", "AI · screen", "cmd:ai-area", keywords: "screenshot vision see look explain image ai capture region")
+        index.add(.command, "Ask AI About Front Window", "AI · screen", "cmd:ai-window", keywords: "screenshot vision see look explain window ai")
+        index.add(.command, "Ask AI About Screen", "AI · screen", "cmd:ai-screen", keywords: "screenshot vision see look explain display ai")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")

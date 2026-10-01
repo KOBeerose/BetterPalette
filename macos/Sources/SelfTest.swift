@@ -70,6 +70,16 @@ extension Palette {
         }
         times.sort()
         out["perf_slow"] = slow
+        // Opening the big modes (3.3k logos, 3.7k emoji) and typing in them must stay instant.
+        var modeTimes: [String: Double] = [:]
+        for (name, m, q) in [("logos", Mode.logos, ""), ("logos_g", Mode.logos, "g"), ("emoji", Mode.emoji, ""), ("clipboard", Mode.clipboard, "")] {
+            let t0 = CACurrentMediaTime()
+            prepareSnapshot(mode: m, query: q, actions: false)
+            renderResultsForTest()
+            modeTimes[name] = (CACurrentMediaTime() - t0) * 1000
+        }
+        out["perf_modes_ms"] = modeTimes
+        prepareSnapshot(mode: .root, query: "", actions: false)
         out["perf_keystroke_ms"] = ["p50": times[times.count / 2], "p95": times[Int(Double(times.count) * 0.95)], "n": Double(times.count)]
         out["script_command"] = ["indexed": top(rootIndex, "bp selftest script", 1), "output": SelfTest.scriptOutput]
         let me = AppStats.shared.stat(forPath: Bundle.main.bundleURL.path)
@@ -95,12 +105,23 @@ extension Palette {
     }
 }
 
+extension CGImage {
+    /// A small solid image for tests.
+    static var testPattern: CGImage {
+        let ctx = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 0.5, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        return ctx.makeImage()!
+    }
+}
+
 enum SelfTest {
     static let files = FileSearch()
     static let aiChat = AIChat()
     static var scriptOutput = "-"
     static let mcpChat = AIChat()
     static let skillChat = AIChat()
+    static let visionChat = AIChat()
     static var mcpApprovals = 0
 
     static func runIfRequested(_ delegate: AppDelegate) {
@@ -147,6 +168,10 @@ enum SelfTest {
             }
             skillChat.agent = AIAgent(name: "Tester", instructions: "AGENT-MARK", useMCP: false)
             skillChat.send("use the skill please") {}
+            // Screen awareness: an attached PNG goes to the provider in its image format.
+            if let png = ImageText.png(CGImage.testPattern) { visionChat.attachments = [png] }
+            visionChat.send("what is on my screen?") {}
+            _ = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {}
         }
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
@@ -156,6 +181,9 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
+            report["vision"] = visionChat.lastAnswer
+            report["translation"] = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {} ?? "pending"
+            report["translation_parse"] = Translator.parse("translate good morning to french").map { "\($0.text)|\($0.target)" } ?? "-"
             report["skill_loop"] = skillChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")
             report["skills_found"] = Skills.scan().map(\.name)
             report["mcp_tool_loop"] = "\(mcpApprovals) approval(s): " + mcpChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")

@@ -66,6 +66,8 @@ checks = [
     ("file search", len(d.get("files_scope_md", [])) >= 1),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
+    ("translation: parse + on-device or AI fallback (%s)" % d["translation"], d["translation_parse"] == "good morning|fr" and d["translation"] not in ("pending", "") and not d["translation"].startswith("⚠️")),
+    ("screen awareness: attached screenshot reaches the provider as an image", d["vision"] == "Saw a PNG screenshot"),
     ("skills: SKILL.md found, loaded on demand, agent instructions reach the model", d["skills_found"] == ["bp-test-skill"] and "📘 Using skill bp-test-skill" in d["skill_loop"] and "Skill says BP-SKILL-OK follow these steps agent=yes" in d["skill_loop"]),
     ("tool-call parsing: Anthropic, Ollama, OpenAI", d["tool_parse"] == {"anthropic": "Let me add.|m__add(2)", "ollama": "|m__add(4)", "openai": "|m__add(7)"}),
     ("hotkeys and snippets step aside for VM/remote apps (%s)" % d["inhibit"], d["inhibit"].endswith("(snippets paused: true) → 2") and " → 0 " in d["inhibit"]),
@@ -83,6 +85,7 @@ checks = [
     ("keyboard shortcuts sheet", d["interactions"]["shortcuts"].startswith("Context menu")),
     ("dropped files become results with a context menu", d["interactions"]["dropped"].startswith("2 files Show in Finder")),
     ("app stats sample running apps (self: %s)" % d["app_stats_self"], d["app_stats_count"] > 3 and d["app_stats_self"].startswith("CPU")),
+    ("opening logos/emoji/clipboard and typing there < 60 ms (%s)" % {k: round(v) for k, v in d["perf_modes_ms"].items()}, max(d["perf_modes_ms"].values()) < 60),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
 ok = True

@@ -47,7 +47,28 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct ChatMessage { let role: String; var content: String }
+struct ChatMessage {
+    let role: String
+    var content: String
+    /// PNGs sent with this message (screen awareness); base64 on the wire.
+    var images: [Data] = []
+
+    /// This message in a provider's format, images included.
+    func wire(_ provider: AIProvider) -> [String: Any] {
+        guard !images.isEmpty else { return ["role": role, "content": content] }
+        let b64 = images.map { $0.base64EncodedString() }
+        switch provider {
+        case .anthropic:
+            return ["role": role, "content": b64.map { ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": $0]] as [String: Any] }
+                + [["type": "text", "text": content]]]
+        case .openai:
+            return ["role": role, "content": [["type": "text", "text": content] as [String: Any]]
+                + b64.map { ["type": "image_url", "image_url": ["url": "data:image/png;base64," + $0]] as [String: Any] }]
+        default: // Ollama: an `images` array on the message
+            return ["role": role, "content": content, "images": b64]
+        }
+    }
+}
 
 final class AIChat {
     private(set) var messages: [ChatMessage] = []
@@ -56,6 +77,8 @@ final class AIChat {
     var system = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly."
     /// The custom agent this chat runs as (its instructions, model, skills and tools), or nil for plain Ask AI.
     var agent: AIAgent?
+    /// Screenshots waiting to go with the next question ("Ask AI About Screen…").
+    var attachments: [Data] = []
 
     /// A tool call waiting for your OK (shown in the chat; ↵ allow · ⌘↵ always · Esc deny).
     struct PendingApproval { let title: String; let detail: String; fileprivate let resolve: (Bool, Bool) -> Void }
@@ -82,7 +105,13 @@ final class AIChat {
         guard s.aiProvider != .none else { return }
         answerApproval(false)
         task?.cancel()
-        messages.append(ChatMessage(role: "user", content: prompt))
+        messages.append(ChatMessage(role: "user", content: prompt, images: attachments))
+        attachments = []
+        if s.aiProvider == .apple, !(messages.last?.images.isEmpty ?? true) {
+            messages.append(ChatMessage(role: "assistant", content: "⚠️ Apple's on-device model can't see images. Pick Anthropic, an OpenAI-compatible provider or an Ollama vision model in Settings → AI."))
+            update()
+            return
+        }
         messages.append(ChatMessage(role: "assistant", content: ""))
         let history = Array(messages.dropLast())
         var system = self.system
@@ -172,6 +201,28 @@ final class AIChat {
 
     var lastAnswer: String { messages.last { $0.role == "assistant" }?.content ?? "" }
 
+    /// One question, one answer, no history or streaming (translation and other quick helpers).
+    @MainActor
+    static func quick(_ prompt: String, system: String = "You are a precise assistant. Follow the instruction exactly.") async throws -> String {
+        let s = Settings.shared.data
+        if s.aiProvider == .apple {
+            #if canImport(FoundationModels)
+            if #available(macOS 26, *) {
+                return try await LanguageModelSession(instructions: system).respond(to: prompt).content.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            #endif
+            throw MCPError.failed("Apple Intelligence needs macOS 26")
+        }
+        let request = try toolRequest(provider: s.aiProvider, base: s.aiBaseURL.isEmpty ? s.aiProvider.defaultBaseURL : s.aiBaseURL,
+                                      model: s.aiModel.isEmpty ? s.aiProvider.defaultModel : s.aiModel, system: system,
+                                      wire: [["role": "user", "content": prompt]], tools: [])
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], let turn = parseToolTurn(json, provider: s.aiProvider) else {
+            throw MCPError.failed("Unexpected response")
+        }
+        return turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: MCP tool loop
 
     struct ToolCall { let id: String; let name: String; let arguments: [String: Any] }
@@ -182,7 +233,7 @@ final class AIChat {
         let provider = s.aiProvider
         let base = s.aiBaseURL.isEmpty ? provider.defaultBaseURL : s.aiBaseURL
         let model = s.aiModel.isEmpty ? provider.defaultModel : s.aiModel
-        var wire: [[String: Any]] = history.map { ["role": $0.role, "content": $0.content] }
+        var wire: [[String: Any]] = history.map { $0.wire(provider) }
         let byName = Dictionary(tools.map { ($0.qualified, $0) }, uniquingKeysWith: { a, _ in a })
         let toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found."
         for _ in 0..<8 {
@@ -263,17 +314,19 @@ final class AIChat {
         switch provider {
         case .anthropic:
             url = URL(string: trimmed + "/v1/messages")
-            body = ["model": model, "max_tokens": 4096, "system": system, "messages": wire,
-                    "tools": tools.map { ["name": $0.qualified, "description": String($0.description.prefix(1024)), "input_schema": $0.schema] as [String: Any] }]
+            body = ["model": model, "max_tokens": 4096, "system": system, "messages": wire]
+            if !tools.isEmpty { body["tools"] = tools.map { ["name": $0.qualified, "description": String($0.description.prefix(1024)), "input_schema": $0.schema] as [String: Any] } }
             headers["x-api-key"] = SecretStore.get("ai-api-key") ?? ""
             headers["anthropic-version"] = "2023-06-01"
         case .openai:
             url = URL(string: trimmed + "/chat/completions")
-            body = ["model": model, "messages": [["role": "system", "content": system]] + wire, "tools": functions]
+            body = ["model": model, "messages": [["role": "system", "content": system]] + wire]
+            if !tools.isEmpty { body["tools"] = functions }
             headers["Authorization"] = "Bearer \(SecretStore.get("ai-api-key") ?? "")"
         case .ollama:
             url = URL(string: trimmed + "/api/chat")
-            body = ["model": model, "stream": false, "messages": [["role": "system", "content": system]] + wire, "tools": functions]
+            body = ["model": model, "stream": false, "messages": [["role": "system", "content": system]] + wire]
+            if !tools.isEmpty { body["tools"] = functions }
         case .none, .apple:
             throw MCPError.failed("Tools need Anthropic, an OpenAI-compatible provider or Ollama")
         }
@@ -319,7 +372,7 @@ final class AIChat {
 
     private static func request(provider: AIProvider, base: String, model: String, system: String, history: [ChatMessage]) throws -> URLRequest {
         let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
-        let turns = history.map { ["role": $0.role, "content": $0.content] }
+        let turns = history.map { $0.wire(provider) }
         var body: [String: Any]
         var url: URL?
         var headers = ["Content-Type": "application/json"]
