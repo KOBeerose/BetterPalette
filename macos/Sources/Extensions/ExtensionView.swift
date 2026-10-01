@@ -462,8 +462,39 @@ final class ExtensionView {
         applyFilter()
     }
 
+    // MARK: Pins (⌘⇧P on an item): first in the command's list, under "Pinned"
+
+    private var pinKey: String { ExtensionRegistry.action(host.ext, host.command) }
+    private func pinID(_ item: ExtItem) -> String { item.id.isEmpty ? item.title : item.id }
+    private func isPinned(_ item: ExtItem) -> Bool { Settings.shared.data.extensionPins[pinKey]?.contains(pinID(item)) == true }
+
+    func togglePin(_ item: ExtItem) {
+        var pins = Settings.shared.data.extensionPins[pinKey] ?? []
+        if let i = pins.firstIndex(of: pinID(item)) { pins.remove(at: i) } else { pins.append(pinID(item)) }
+        Settings.shared.data.extensionPins[pinKey] = pins.isEmpty ? nil : pins
+        applyFilter()
+        onChange(false)
+    }
+
+    /// Pinned items of the command's first view move to the top, in the order they were pinned.
+    private func withPinsFirst(_ items: [ExtItem]) -> [ExtItem] {
+        guard stack.count == 1, let pins = Settings.shared.data.extensionPins[pinKey], !pins.isEmpty else { return items }
+        let pinned = items.filter(isPinned).sorted { (pins.firstIndex(of: pinID($0)) ?? 0) < (pins.firstIndex(of: pinID($1)) ?? 0) }
+        guard !pinned.isEmpty else { return items }
+        let moved = pinned.map { p in
+            var copy = ExtItem(id: p.id, title: p.title, subtitle: p.subtitle, keywords: p.keywords, icon: p.icon, accessory: p.accessory,
+                               actions: p.actions, detail: p.detail, section: "Pinned")
+            copy.detailMetadata = p.detailMetadata
+            copy.hasDetail = p.hasDetail
+            copy.grid = p.grid
+            return copy
+        }
+        return moved + items.filter { !isPinned($0) }
+    }
+
     private func applyFilter() {
         generation += 1
+        defer { visible = withPinsFirst(visible) }
         let items = current?.items ?? []
         let words = (queries.last ?? "").lowercased().split(separator: " ").map(String.init)
         guard localFiltering, !words.isEmpty else { visible = items; return }
@@ -558,6 +589,10 @@ final class ExtensionView {
         // The current toast's actions (Toast.primaryAction / secondaryAction), after the item's own.
         list += host.toastActions.map { t in PaletteAction(title: t.title, shortcut: t.shortcut?.label ?? "") { [weak self] in self?.host.runToastAction(t) } }
         // Action.OpenExtensionPreferences already lands on our preferences form.
+        if let item = item(at: index), current?.kind == "list" || current?.kind == "grid", stack.count == 1 {
+            let pinned = isPinned(item)
+            list.append(PaletteAction(title: pinned ? "Unpin" : "Pin to Top", shortcut: "⌘⇧P") { [weak self] in self?.togglePin(item) })
+        }
         if !own.contains(where: { $0.title == "Configure Extension" }) { list.append(configureAction) }
         return list
     }

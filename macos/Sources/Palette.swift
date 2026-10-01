@@ -2848,6 +2848,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             action.run()
             return true
         }
+        // ⌘⇧P pins the item (unless the extension claimed it above).
+        if mode == .extensionCommand, flags == [.command, .shift], chars == "p",
+           let pin = extensionView?.actions(at: results.selected).first(where: { $0.title == "Pin to Top" || $0.title == "Unpin" }) {
+            pin.run()
+            return true
+        }
         if flags == .command {
             let editor = (panel.firstResponder as? NSText) ?? field.currentEditor() // also a password field laid over it
             switch chars {

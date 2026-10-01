@@ -81,7 +81,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ✅ 2026-10-01 |
 | 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ✅ 2026-10-01 |
 | 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ✅ 2026-10-01 |
-| 2.10 | **Pinned favourites inside a mode or extension search** | S | | ✅ partly: clipboard pins, menu pins per app, favourites on the empty search, query pins. Pins inside extension lists aren't done |
+| 2.10 | **Pinned favourites inside a mode or extension search** | S | | ✅ partly: clipboard pins, menu pins per app, favourites on the empty search, query pins. Pins inside extension lists added 2026-10-01: ⌘⇧P or ⌘K → Pin to Top, shown first under "Pinned" in that command's list or grid |
 | 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ✅ 2026-10-01 |
 | 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ✅ 2026-10-01 |
 | 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ✅ 2026-10-01 |

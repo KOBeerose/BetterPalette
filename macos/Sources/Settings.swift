@@ -132,6 +132,8 @@ struct SettingsData: Codable, Equatable {
     var disabledCommands: [String] = []
     /// Your own window layouts (fractions of the screen's visible area), shown as window commands.
     var customLayouts: [WindowLayout] = []
+    /// Items pinned to the top of an extension command's list ("ext:name/cmd" → item ids or titles).
+    var extensionPins: [String: [String]] = [:]
     /// Display presets: name → (display uuid → mode id).
     var displayPresets: [String: [String: Int32]] = [:]
     /// Menu items pinned per app (bundle id → menu paths): first in menu search, and on the empty search while that app is in front.
@@ -218,6 +220,7 @@ struct SettingsData: Codable, Equatable {
         autoQuit = try c.decodeIfPresent([String: Double].self, forKey: .autoQuit) ?? d.autoQuit
         disabledCommands = try c.decodeIfPresent([String].self, forKey: .disabledCommands) ?? d.disabledCommands
         customLayouts = try c.decodeIfPresent([WindowLayout].self, forKey: .customLayouts) ?? d.customLayouts
+        extensionPins = try c.decodeIfPresent([String: [String]].self, forKey: .extensionPins) ?? d.extensionPins
         displayPresets = try c.decodeIfPresent([String: [String: Int32]].self, forKey: .displayPresets) ?? d.displayPresets
         menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
