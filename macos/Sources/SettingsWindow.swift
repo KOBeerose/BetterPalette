@@ -289,13 +289,20 @@ private struct MasterDetail<Item: Identifiable, Row: View, Editor: View>: View {
     @ViewBuilder let editor: (Item.ID) -> Editor
     var onAdd: (() -> Void)?
     var onRemove: ((Item.ID) -> Void)?
+    var onDuplicate: ((Item.ID) -> Void)? = nil
     var empty = "Nothing here yet."
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 List(selection: $selection) {
-                    ForEach(items) { item in row(item).tag(item.id) }
+                    ForEach(items) { item in
+                        row(item).tag(item.id)
+                            .contextMenu {
+                                if let onDuplicate { Button("Duplicate") { onDuplicate(item.id) } }
+                                if let onRemove { Button("Delete", role: .destructive) { onRemove(item.id) } }
+                            }
+                    }
                 }
                 .listStyle(.inset)
                 if onAdd != nil || onRemove != nil {
@@ -328,6 +335,15 @@ private struct GeneralPage: View {
     @ObservedObject var settings = Settings.shared
     @State private var launchAtLogin = Settings.shared.launchAtLogin
     private let currencies = ["CAD", "USD", "EUR", "GBP", "MAD", "JPY", "CHF", "AUD", "CNY", "INR", "MXN", "BRL"]
+
+    private func percent(_ label: String, _ value: Binding<Double>) -> some View {
+        HStack(spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField("", value: Binding(get: { (value.wrappedValue * 100).rounded() }, set: { value.wrappedValue = min(1, max(0, $0 / 100)) }), format: .number)
+                .labelsHidden().frame(width: 40).multilineTextAlignment(.trailing)
+            Text("%").font(.caption).foregroundStyle(.secondary)
+        }
+    }
 
     var body: some View {
         Form {
@@ -443,6 +459,22 @@ private struct GeneralPage: View {
                 Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
+            }
+            if settings.data.windowCommands {
+                Section {
+                    ForEach($settings.data.customLayouts) { $l in
+                        HStack(spacing: 8) {
+                            TextField("", text: $l.name, prompt: Text("Name")).labelsHidden().frame(minWidth: 120)
+                            percent("X", $l.x); percent("Y", $l.y); percent("W", $l.width); percent("H", $l.height)
+                            Button { settings.data.customLayouts.removeAll { $0.id == l.id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                    Button("Add Layout") { settings.data.customLayouts.append(WindowLayout(name: "Left 60%", x: 0, y: 0, width: 0.6, height: 1)) }
+                } header: {
+                    Text("Custom window layouts")
+                } footer: {
+                    Hint("Percent of the screen (Y from the top). Each layout is a window command: search it, or give it an alias or hotkey in Commands & Hotkeys.")
+                }
             }
         }
         .formStyle(.grouped)
@@ -908,6 +940,11 @@ private struct SnippetsPage: View {
             }, onRemove: { id in
                 store.snippets.removeAll { $0.id == id }
                 selection = nil
+            }, onDuplicate: { id in
+                guard let s = store.snippets.first(where: { $0.id == id }) else { return }
+                let copy = Snippet(name: s.name + " copy", keyword: "", text: s.text, tags: s.tags)
+                store.snippets.append(copy)
+                selection = copy.id
             }, empty: "Select a snippet, or press + to add one.")
             Divider()
             HStack {
@@ -947,6 +984,11 @@ private struct QuicklinksPage: View {
         }, onRemove: { id in
             settings.data.quicklinks.removeAll { $0.id == id }
             selection = nil
+        }, onDuplicate: { id in
+            guard let q = settings.data.quicklinks.first(where: { $0.id == id }) else { return }
+            let copy = Quicklink(name: q.name + " copy", url: q.url, keyword: "", openWith: q.openWith, tags: q.tags)
+            settings.data.quicklinks.append(copy)
+            selection = copy.id
         }, empty: "Select a quicklink, or press + to add one.")
     }
 }

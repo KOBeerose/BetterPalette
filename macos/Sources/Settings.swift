@@ -27,6 +27,12 @@ struct Shortcut: Codable, Equatable, Hashable {
     }
 }
 
+struct WindowLayout: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var x = 0.0, y = 0.0, width = 0.5, height = 1.0 // 0…1 of the visible frame, y from the top
+}
+
 struct Quicklink: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
@@ -124,6 +130,8 @@ struct SettingsData: Codable, Equatable {
     var autoQuit: [String: Double] = [:]
     /// Commands switched off in Settings → Raycast Extensions (hidden from search).
     var disabledCommands: [String] = []
+    /// Your own window layouts (fractions of the screen's visible area), shown as window commands.
+    var customLayouts: [WindowLayout] = []
     /// Display presets: name → (display uuid → mode id).
     var displayPresets: [String: [String: Int32]] = [:]
     /// Menu items pinned per app (bundle id → menu paths): first in menu search, and on the empty search while that app is in front.
@@ -209,6 +217,7 @@ struct SettingsData: Codable, Equatable {
         doubleTap = try c.decodeIfPresent(String.self, forKey: .doubleTap) ?? d.doubleTap
         autoQuit = try c.decodeIfPresent([String: Double].self, forKey: .autoQuit) ?? d.autoQuit
         disabledCommands = try c.decodeIfPresent([String].self, forKey: .disabledCommands) ?? d.disabledCommands
+        customLayouts = try c.decodeIfPresent([WindowLayout].self, forKey: .customLayouts) ?? d.customLayouts
         displayPresets = try c.decodeIfPresent([String: [String: Int32]].self, forKey: .displayPresets) ?? d.displayPresets
         menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen

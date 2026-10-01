@@ -27,6 +27,8 @@ struct ClipItem {
     var truncated: Bool = false
     /// Text recognised in an image (Vision, on-device), so screenshots are searchable.
     var ocr: String = ""
+    /// A name you gave it (Rename…), shown instead of the content; encrypted like the rest.
+    var title: String = ""
 }
 
 final class ClipboardHistory {
@@ -66,6 +68,7 @@ final class ClipboardHistory {
         exec("ALTER TABLE items ADD COLUMN sealed BLOB") // fails harmlessly once the column exists
         exec("ALTER TABLE items ADD COLUMN sealed_image BLOB")
         exec("ALTER TABLE items ADD COLUMN sealed_preview BLOB") // first previewLimit chars of long texts
+        exec("ALTER TABLE items ADD COLUMN sealed_title BLOB") // Rename… (nil = derived from the content)
         exec("ALTER TABLE items ADD COLUMN sealed_ocr BLOB") // text recognised in images
         migratePlaintext()
         backfillPreviews()
@@ -142,7 +145,7 @@ final class ClipboardHistory {
 
     private func loadCache() {
         var stmt: OpaquePointer?
-        let sql = "SELECT id, kind, COALESCE(sealed_preview, sealed), sealed_preview IS NOT NULL, sealed_ocr, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
+        let sql = "SELECT id, kind, COALESCE(sealed_preview, sealed), sealed_preview IS NOT NULL, sealed_ocr, app_name, app_bundle, created, pinned, width, height, sealed_title FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         var out: [ClipItem] = []
@@ -158,7 +161,8 @@ final class ClipboardHistory {
                 pinned: sqlite3_column_int(stmt, 8) != 0,
                 width: Int(sqlite3_column_int64(stmt, 9)), height: Int(sqlite3_column_int64(stmt, 10)),
                 truncated: sqlite3_column_int(stmt, 3) != 0,
-                ocr: columnBlob(stmt, 4).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? ""))
+                ocr: columnBlob(stmt, 4).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? "",
+                title: columnBlob(stmt, 11).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? ""))
         }
         cache = out
         Memory.releaseFreedPages() // decrypting big items leaves freed pages behind
@@ -338,7 +342,7 @@ final class ClipboardHistory {
     /// Newest first, pinned on top. `query` matches text case-insensitively.
     func items(query: String = "", kind: ClipItem.Kind? = nil, limit: Int = 300) -> [ClipItem] {
         var out = cache.lazy.filter { kind == nil || $0.kind == kind }
-        if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.ocr.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
+        if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query) || $0.ocr.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
         return Array(out.prefix(limit))
     }
 
@@ -352,6 +356,19 @@ final class ClipboardHistory {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_int64(stmt, 1, id)
         return sqlite3_step(stmt) == SQLITE_ROW ? columnBlob(stmt, 0) : nil
+    }
+
+    /// Names an item (empty clears the name). Stored sealed, like its content.
+    func rename(_ id: Int64, _ title: String) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "UPDATE items SET sealed_title = ? WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        bindBlob(stmt, 1, t.isEmpty ? nil : seal(Data(t.utf8)))
+        sqlite3_bind_int64(stmt, 2, id)
+        sqlite3_step(stmt)
+        loadCache()
+        onChange()
     }
 
     /// Reloads the in-memory list now (imports batch their reload; tests need it at once).

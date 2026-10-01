@@ -89,6 +89,7 @@ checks = [
     ("display modes listed, one current per display (%s)" % d["interactions"]["display_modes"], int(d["interactions"]["display_modes"].split(" ")[0]) > 0 and "current:0" not in d["interactions"]["display_modes"] and "preset:0" not in d["interactions"]["display_modes"]),
     ("clipboard edit saves encrypted text and search finds it", d["interactions"].get("clip_edit") == "bp edited text found:true"),
     ("path browsing: /Appl → Applications/, ~/ from root opens Files", d["interactions"]["browse"] == "Applications/" and d["interactions"]["browse_from_root"] == "files true"),
+    ("clipboard rename: stored sealed, searchable by name", d["interactions"].get("clip_rename") == "BP Named Clip"),
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),

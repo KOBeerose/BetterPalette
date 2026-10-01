@@ -141,6 +141,7 @@ enum Providers {
         }
         if settings.windowCommands {
             for c in windowCommands { index.add(.window, c.title, "Window", "window:\(c.id)", keywords: c.keywords) }
+            for l in settings.customLayouts { index.add(.window, l.name, "Window · custom", "window:custom:\(l.id.uuidString)", keywords: "window layout custom") }
         }
         for q in settings.quicklinks {
             let place = q.isFile ? q.url.replacingOccurrences(of: NSHomeDirectory(), with: "~") : (URL(string: q.url)?.host ?? q.url.components(separatedBy: "://").first ?? "")

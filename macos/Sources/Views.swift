@@ -685,6 +685,23 @@ final class FooterView: NSView {
     var hints: [Hint] = [] { didSet { if hints != oldValue { needsDisplay = true } } }
     /// Left text in its own pill (the mode name or a status), or plain grey text (root hints).
     var leftPill = false { didSet { if leftPill != oldValue { needsDisplay = true } } }
+    /// A status in the left pill, Raycast style: a spinner while working, then ✓ or ! (wins over `left`).
+    enum StatusKind { case progress, success, failure }
+    var status: (text: String, kind: StatusKind)? {
+        didSet {
+            needsDisplay = true
+            spinTimer?.invalidate()
+            spinTimer = nil
+            if status?.kind == .progress {
+                spinTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
+                    self?.spin += 0.35
+                    self?.needsDisplay = true
+                }
+            }
+        }
+    }
+    private var spinTimer: Timer?
+    private var spin: CGFloat = 0
     /// No pill behind the hints (the "Ask AI ⇥" hint in the search field).
     var plain = false
     override var isFlipped: Bool { true }
@@ -694,6 +711,32 @@ final class FooterView: NSView {
     private var secondaryAttrs: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: 12 * scale), .foregroundColor: NSColor.secondaryLabelColor] }
     private var capFont: NSFont { .systemFont(ofSize: 11 * scale, weight: .medium) }
     private var capHeight: CGFloat { round(18 * scale) }
+
+    private func drawStatus(_ s: (text: String, kind: StatusKind), maxX: CGFloat, pillY: CGFloat, pillHeight: CGFloat) {
+        var attrs = labelAttrs
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        attrs[.paragraphStyle] = para
+        let icon = round(12 * scale)
+        let textWidth = min(max(0, maxX - 60), ceil((s.text as NSString).size(withAttributes: attrs).width) + 2)
+        pill(NSRect(x: 10, y: pillY, width: textWidth + icon + 32, height: pillHeight))
+        let c = NSPoint(x: 22 + icon / 2, y: pillY + pillHeight / 2)
+        switch s.kind {
+        case .progress:
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: c, radius: icon / 2 - 1, startAngle: spin * 57, endAngle: spin * 57 + 270)
+            arc.lineWidth = 1.6
+            arc.lineCapStyle = .round
+            NSColor.labelColor.withAlphaComponent(0.8).setStroke()
+            arc.stroke()
+        case .success, .failure:
+            let symbol = NSImage(systemSymbolName: s.kind == .success ? "checkmark.circle.fill" : "exclamationmark.circle.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: icon, weight: .semibold).applying(.init(paletteColors: [s.kind == .success ? .systemGreen : .systemRed])))
+            symbol?.draw(in: NSRect(x: c.x - icon / 2, y: c.y - icon / 2, width: icon, height: icon), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        (s.text as NSString).draw(with: NSRect(x: 22 + icon + 8, y: pillY + floor((pillHeight - 16 * scale) / 2), width: textWidth, height: 16 * scale),
+                                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+    }
 
     private func pill(_ rect: NSRect) {
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: rect.height / 2.6, yRadius: rect.height / 2.6)
@@ -742,6 +785,10 @@ final class FooterView: NSView {
                 }
             }
             x -= plain ? 0 : 20
+        }
+        if let status {
+            drawStatus(status, maxX: x - 20, pillY: pillY, pillHeight: pillHeight)
+            return
         }
         guard !left.isEmpty else { return }
         let para = NSMutableParagraphStyle()

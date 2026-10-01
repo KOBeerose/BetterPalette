@@ -309,6 +309,11 @@ enum Snapshot {
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
+            p.statusForSnapshot("Converting 1 image…")
+            p.snapshot(.files, query: "~/", dark: true, to: "\(dir)/44-status-progress.png")
+            p.statusForSnapshot("Saved photo.jpg", .success)
+            p.snapshot(.files, query: "~/", dark: true, to: "\(dir)/45-status-done.png")
+            p.statusForSnapshot(nil)
             p.snapshot(.fonts, query: "hel", dark: true, to: "\(dir)/36-fonts.png")
             p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png") // first pass queues the bitmaps
             p.snapshot(.displays, query: "", dark: true, to: "\(dir)/37-displays.png")

@@ -157,6 +157,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let clipFilterBar = FilterBar()
     private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
+    /// Clipboard items queued with ⌘⇧↵, pasted together with ⌥↵ (in the order added).
+    private var pasteStack: [Int64] = []
     private var fontFamilies: [String] = []
     private var aiEmoji: [String: [String]] = [:]
     private var uninstallItems: [Uninstaller.Item] = []
@@ -626,6 +628,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func hide() {
         hiddenAt = Date()
+        footer.status = nil
         closeActions()
         numbersWork?.cancel()
         results.showNumbers = false
@@ -780,7 +783,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .root: refreshRoot()
         case .clipboard: refreshClipboard()
         case .emoji:
-            hits = query.isEmpty ? emojiAll : emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji }
+            hits = query.isEmpty ? emojiAll : rankEmoji(emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji })
             var cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
             if query.isEmpty {
                 // Recently used first, then everything.
@@ -1289,6 +1292,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
+    func statusForSnapshot(_ text: String?, _ kind: FooterView.StatusKind = .progress) { footer.status = text.map { ($0, kind) } }
     /// Draws the list once offscreen, so lazy icons and text layout count in timings.
     func scrollResultsForTest(to row: Int) {
         if mode == .emoji { emojiGrid.selected = min(row, max(0, emojiGrid.cells.count - 1)) } else { results.selected = min(row, max(0, results.rows.count - 1)) }
@@ -1370,6 +1374,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let c = ClipboardHistory.shared.items(query: "bp edit me").first {
             ClipboardHistory.shared.updateText(c.id, kind: c.kind, "bp edited text")
             out["clip_edit"] = (ClipboardHistory.shared.fullText(c.id) ?? "-") + " found:\(!ClipboardHistory.shared.items(query: "bp edited").isEmpty)"
+            ClipboardHistory.shared.rename(c.id, "BP Named Clip")
+            out["clip_rename"] = ClipboardHistory.shared.items(query: "BP Named Clip").first.map { $0.id == c.id ? $0.title : "-" } ?? "-"
             ClipboardHistory.shared.delete(c.id)
         }
         // Path browsing: "/Appl" lists /Applications; "~/" typed in root switches to Files.
@@ -1434,8 +1440,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         host.onCloseMainWindow = { [weak self] in self?.hide() }
         host.onPopToRoot = { [weak self] in self?.enter(.root) }
         host.onToast = { [weak self] text, style in
-            // Animated ("Dynamic") toasts are progress; show them in the footer, not as a HUD.
-            if style == "Dynamic", let self, self.panel.isVisible { self.footer.left = text } else { HUD.show(text) }
+            // Toasts land in the footer pill while the palette is open (animated ones spin), a HUD after it closes.
+            guard let self else { return }
+            let st = style.lowercased() // Vicinae sends "Dynamic"; Raycast's names are ANIMATED / SUCCESS / FAILURE
+            self.showStatus(text, ["dynamic", "animated"].contains(st) ? .progress : st.contains("fail") ? .failure : .success)
         }
         view.onChange = { [weak self, weak view] reset in if let view, self?.extensionView === view { self?.extensionDidChange(reset: reset) } }
         ExtIcons.onLoaded = { [weak self] in self?.results.needsDisplay = true; self?.grid.needsDisplay = true }
@@ -1544,6 +1552,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         for c in clips {
             let section = c.pinned ? "Pinned" : cal.isDateInToday(c.created) ? "Today" : cal.isDateInYesterday(c.created) ? "Yesterday" : "Earlier"
             var row = Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
+            if let n = pasteStack.firstIndex(of: c.id) { row.badges = ["Stack \(n + 1)"] }
             if section != lastSection { row.section = section; lastSection = section }
             rows.append(row)
         }
@@ -1555,6 +1564,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func clipTitle(_ c: ClipItem) -> String {
+        if !c.title.isEmpty { return c.title }
         switch c.kind {
         case .image: return c.text
         case .file: return c.text.split(separator: "\n").map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
@@ -1660,7 +1670,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         switch mode {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
-            footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)")
+            footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)") + (pasteStack.isEmpty ? "" : " · stack \(pasteStack.count)")
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) twice for Clipboard" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
@@ -1875,6 +1885,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if c.kind == .image, !c.ocr.isEmpty {
                 list.append(PaletteAction(title: "Copy Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
             }
+            let stacked = pasteStack.contains(c.id)
+            list.append(PaletteAction(title: stacked ? "Remove from Paste Stack" : "Add to Paste Stack", shortcut: "⌘⇧↵") { [unowned self] in
+                if stacked { self.pasteStack.removeAll { $0 == c.id } } else { self.pasteStack.append(c.id) }
+                self.showStatus(self.pasteStack.isEmpty ? "Paste stack empty" : "Paste stack: \(self.pasteStack.count) item\(self.pasteStack.count == 1 ? "" : "s") · ⌥↵ pastes them", .success)
+                self.results.setRows(self.clipRows(), keepingSelection: self.results.selected)
+            })
+            if !pasteStack.isEmpty {
+                list.append(PaletteAction(title: "Paste Stack (\(pasteStack.count))", shortcut: "⌥↵") { [unowned self] in self.pasteStackNow() })
+                list.append(PaletteAction(title: "Clear Paste Stack", shortcut: "") { [unowned self] in
+                    self.pasteStack = []
+                    self.results.setRows(self.clipRows(), keepingSelection: self.results.selected)
+                })
+            }
+            list.append(PaletteAction(title: c.title.isEmpty ? "Rename…" : "Rename (\(c.title))…", shortcut: "⌘R") { [unowned self] in
+                self.ask("Name for this item") { name in
+                    ClipboardHistory.shared.rename(c.id, name)
+                    self.enter(.clipboard)
+                }
+            })
             list += [
                 PaletteAction(title: "Save as Snippet", shortcut: "⌘S") { [unowned self] in
                     SnippetStore.shared.add(name: String(self.clipTitle(c).prefix(40)), text: c.text); HUD.show("Saved as snippet")
@@ -2051,15 +2080,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Converts in the background; progress and the result show as a HUD.
     private func convertImages(_ urls: [URL], to target: ImageConvert.Target?, scale: Double) {
-        hide()
-        HUD.show("Converting \(urls.count) image\(urls.count == 1 ? "" : "s")…")
+        // Raycast style: the palette stays, the footer pill says what's happening, then the result.
+        showStatus("Converting \(urls.count) image\(urls.count == 1 ? "" : "s")…", .progress)
         DispatchQueue.global(qos: .userInitiated).async {
             let written = ImageConvert.convert(urls, to: target, scale: scale)
-            DispatchQueue.main.async {
-                HUD.show(written.isEmpty ? "Couldn't convert that image" : "Saved \(written.map(\.lastPathComponent).joined(separator: ", "))")
-                if let first = written.first { NSWorkspace.shared.activateFileViewerSelecting([first]) }
+            DispatchQueue.main.async { [weak self] in
+                if written.isEmpty { self?.showStatus("Couldn't convert that image", .failure) }
+                else { self?.showStatus("Saved \(written.map(\.lastPathComponent).joined(separator: ", "))", .success) }
             }
         }
+    }
+
+    private var statusClear: DispatchWorkItem?
+    /// Progress and results in the footer's left pill while the palette is open; a HUD otherwise.
+    func showStatus(_ text: String, _ kind: FooterView.StatusKind) {
+        statusClear?.cancel()
+        guard panel.isVisible else { if kind != .progress { HUD.show(text) }; return }
+        footer.status = (text, kind)
+        guard kind != .progress else { return }
+        let work = DispatchWorkItem { [weak self] in self?.footer.status = nil }
+        statusClear = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
 
     /// Lists the app and its leftovers (sizes measured in the background), all checked.
@@ -2106,6 +2147,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         logoRedraw = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
     }
+
+    /// Emoji whose name has a word starting with what you typed come first ("point" → the pointing hands,
+    /// not "down-pointing triangle"), then Unicode's order (smileys and people before symbols), as Raycast does.
+    private func rankEmoji(_ found: [Hit]) -> [Hit] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard let first = words.first else { return found }
+        if emojiRank.isEmpty { for (i, h) in emojiAll.enumerated() { emojiRank[h.title] = i } }
+        func tier(_ h: Hit) -> Int {
+            let nameWords = h.subtitle.lowercased().split(separator: " ")
+            if nameWords.contains(where: { $0 == first }) { return 0 }        // the whole word
+            if nameWords.contains(where: { $0.hasPrefix(first) }) { return 1 } // a word starting with it
+            return 2                                                         // inside a word ("down-pointing") or a keyword
+        }
+        return found.enumerated().sorted { a, b in
+            let (ta, tb) = (tier(a.element), tier(b.element))
+            if ta != tb { return ta < tb }
+            let (ra, rb) = (emojiRank[a.element.title] ?? Int.max, emojiRank[b.element.title] ?? Int.max)
+            return ra != rb ? ra < rb : a.offset < b.offset
+        }.map(\.element)
+    }
+    private var emojiRank: [String: Int] = [:]
 
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
@@ -2544,6 +2606,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         pasteOrExplain()
     }
 
+    /// The stack as one paste: each item's text on its own line (images contribute their OCR text).
+    private func pasteStackNow() {
+        let byID = Dictionary(ClipboardHistory.shared.items(limit: 1000).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let parts: [String] = pasteStack.compactMap { id in
+            guard let c = byID[id] else { return nil }
+            switch c.kind {
+            case .image: return c.ocr.isEmpty ? nil : c.ocr
+            default: return c.truncated ? (ClipboardHistory.shared.fullText(c.id) ?? c.text) : c.text
+            }
+        }
+        guard !parts.isEmpty else { showStatus("Nothing to paste in the stack", .failure); return }
+        ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(parts.joined(separator: "\n"), forType: .string)
+        pasteStack = []
+        hide()
+        pasteOrExplain()
+    }
+
     private func pasteClip(_ c: ClipItem, plain: Bool) {
         // Plain text of an image is the text in it (OCR), not its "Image 1831×770" label.
         if plain, c.kind == .image {
@@ -2681,6 +2762,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_Return where mode == .extensionCommand && flags == .shift, kVK_ANSI_KeypadEnter where mode == .extensionCommand && flags == .shift:
             return true // extensions only bind ↵ and ⌘↵ by position
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            // ⌥↵, ⌘⇧↵…: the action that owns that shortcut; plain, ⌘ and ⇧ stay positional.
+            if ![[], .command, .shift].contains(flags), let a = actions().first(where: { $0.matches(event) }) { a.run(); return true }
             runAction(flags == .command ? 1 : flags == .shift ? 2 : 0)
             return true
         case kVK_Tab where mode == .root && flags.isEmpty:

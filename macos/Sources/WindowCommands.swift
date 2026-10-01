@@ -43,6 +43,9 @@ enum WindowCommands {
         case "q4": target = CGRect(x: area.midX, y: area.midY, width: area.width / 2, height: area.height / 2)
         case "centerhalf": target = CGRect(x: area.minX + area.width / 4, y: area.minY, width: area.width / 2, height: area.height)
         case "reasonable": target = CGRect(x: area.midX - area.width * 0.3, y: area.midY - area.height * 0.35, width: area.width * 0.6, height: area.height * 0.7)
+        case let custom where custom.hasPrefix("custom:"):
+            guard let l = Settings.shared.data.customLayouts.first(where: { "custom:" + $0.id.uuidString == custom }) else { return "That layout was removed" }
+            target = CGRect(x: area.minX + area.width * l.x, y: area.minY + area.height * l.y, width: area.width * l.width, height: area.height * l.height)
         case "nextdisplay":
             // Same relative spot on the next screen.
             let screens = NSScreen.screens
