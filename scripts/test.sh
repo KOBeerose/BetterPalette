@@ -31,6 +31,7 @@ check "betterpalette:// URL scheme declared" "/usr/libexec/PlistBuddy -c 'Print 
 check "extension runtime bundled" "test -f '$APP/Contents/Resources/vicinae-runtime/extension-manager.js'"
 
 echo "==> self-test"
+rm -rf "${TMPDIR:-/tmp}/BetterPalette-test" "${TMPDIR:-/tmp}"/BetterPalette-test # every run starts from a clean test profile
 "$BIN" --selftest "$TMP/st.json" >/dev/null 2>&1
 python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
@@ -57,6 +58,7 @@ checks = [
     ("favicon privacy", d["favicon_private"]["rides.lyft.net"] and not d["favicon_private"]["lyft.com"] and not d["favicon_private"]["github.com"]),
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
+    ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
 ok = True
 for name, good in checks:

@@ -13,7 +13,7 @@ OUT="${BUILD_DIR:-$ROOT/build}"   # BUILD_DIR lets parallel builds (agents, CI) 
 MIN_MACOS="14.0"
 APP="$OUT/BetterPalette.app"
 APP_ID="dev.kobetools.betterpalette"
-VERSION="0.1.0"
+VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0.0)"
 DEST="${INSTALL_DIR:-$HOME/Applications}/BetterPalette.app"
 
 BANGS_JSON="${BANGS_JSON:-$(ls "$HOME"/Coding/bang/public/bangs.*.json 2>/dev/null | head -1 || true)}"

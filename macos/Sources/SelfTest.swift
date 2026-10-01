@@ -2,6 +2,7 @@
 // so behaviour can be checked without screen or input permissions.
 
 import AppKit
+import QuartzCore
 
 extension Palette {
     func selfTestReport() -> [String: Any] {
@@ -44,6 +45,23 @@ extension Palette {
         if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = { let r = Importers.maccy.run(); return "\(r.status): \(r.detail)" }() }
         out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
         out["ocr_search_invoice"] = ClipboardHistory.shared.items(query: "invoice 4271").map { "\($0.kind.rawValue): \($0.ocr)" }
+        // Performance: query + row build for typed prefixes (what one keystroke costs, minus drawing).
+        var times: [Double] = []
+        var slow: [String] = []
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        for w in ["s", "sa", "100", "!y"] { typeForTest(w) } // warm the world-clock table; icons prewarm at launch
+        for word in ["safari", "system settings", "bluetooth", "100 usd to eur", "!yt lofi", "terminal", "visual studio code", "lock screen"] {
+            for end in 1...word.count {
+                let t0 = CACurrentMediaTime()
+                typeForTest(String(word.prefix(end)))
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                times.append(ms)
+                if ms > 4 { slow.append(String(format: "%@ %.1f", String(word.prefix(end)), ms)) }
+            }
+        }
+        times.sort()
+        out["perf_slow"] = slow
+        out["perf_keystroke_ms"] = ["p50": times[times.count / 2], "p95": times[Int(Double(times.count) * 0.95)], "n": Double(times.count)]
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }

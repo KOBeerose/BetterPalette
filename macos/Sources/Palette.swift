@@ -171,6 +171,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
         }
         if panel.isVisible { refresh() }
+        Icons.prewarm(root.catalog.filter { $0.kind == .app }.map(\.action) + ["/System/Applications/System Settings.app"])
+        ExtensionRegistry.prewarmIcons()
         // Parsed JSON is autoreleased: release pages once the current pool has drained.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
     }
@@ -681,6 +683,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         var accessory2 = accessory
         if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
         return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon)
+    }
+
+    /// Types `text` into the current mode exactly as the field would (performance tests).
+    func typeForTest(_ text: String) {
+        field.stringValue = text
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     }
 
     /// Puts the palette in a given state without showing it (snapshots and tests).

@@ -57,6 +57,18 @@ enum Icons {
         return image
     }
 
+    /// Renders app icons off the main thread after launch, so the first keystroke that shows an app
+    /// never pays for its icon (measured: up to 60 ms for a letter matching many apps).
+    static func prewarm(_ paths: [String]) {
+        let pending = paths.filter { cache[$0] == nil }
+        guard !pending.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            var rendered: [(String, NSImage)] = []
+            for path in pending { autoreleasepool { rendered.append((path, thumbnail(NSWorkspace.shared.icon(forFile: path)))) } }
+            DispatchQueue.main.async { for (p, i) in rendered where cache[p] == nil { cache[p] = i } }
+        }
+    }
+
     static func file(_ path: String) -> NSImage {
         if let hit = cache[path] { return hit }
         let image = thumbnail(NSWorkspace.shared.icon(forFile: path))

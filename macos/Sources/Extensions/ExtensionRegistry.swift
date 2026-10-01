@@ -120,6 +120,22 @@ enum ExtensionRegistry {
     private static var iconCache: [String: NSImage] = [:]
 
     /// The command's icon (or the extension's) from its assets folder.
+    /// Loads every command icon off the main thread (they're large PNGs; thumbnailing ~30 of them on the
+    /// first keystroke that shows them cost up to 50 ms).
+    static func prewarmIcons() {
+        let jobs: [(String, URL?)] = installed.flatMap { ext in
+            ext.commands.map { cmd in (action(ext, cmd), (cmd.icon ?? ext.icon).map { ext.assets.appendingPathComponent($0) }) }
+        }.filter { iconCache[$0.0] == nil }
+        guard !jobs.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            var done: [(String, NSImage)] = []
+            for (action, file) in jobs {
+                autoreleasepool { if let file, let image = NSImage(contentsOf: file) { done.append((action, Icons.thumbnail(image))) } }
+            }
+            DispatchQueue.main.async { for (a, i) in done where iconCache[a] == nil { iconCache[a] = i } }
+        }
+    }
+
     static func icon(for action: String) -> NSImage? {
         if let hit = iconCache[action] { return hit }
         guard let (ext, cmd) = find(action) else { return Icons.symbol("puzzlepiece.extension") }

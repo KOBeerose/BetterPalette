@@ -193,7 +193,7 @@ final class ExtensionHost {
         let preload = Self.overlayScript.map { ["-r", $0.path] } ?? []
         if preload.isEmpty { Self.log("[\(ext.name)] bp-overlay.js missing from the app bundle: AI, menu bar, toast actions and OAuth are off") }
         if Settings.shared.data.sandboxExtensions && ExtensionSandbox.available {
-            let support = ExtensionRegistry.supportRoot.appendingPathComponent("support")
+            let support = runtimeRoot.appendingPathComponent("support")
             let data = ExtensionRegistry.dataDirectory(for: ext.name)
             try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             let profile = ExtensionSandbox.profile(node: node, manager: script, extensionDir: ext.dir,
@@ -251,12 +251,28 @@ final class ExtensionHost {
         loadSession()
     }
 
+    /// Where the runtime puts support/<name> (Cache, supportPath) and finds extensions/<name>. For
+    /// installed extensions that's the real support folder; in test runs an isolated root whose
+    /// `extensions` links to the real installs, so tests never leave state (e.g. a remembered
+    /// dropdown value) in the user's extension caches.
+    private var runtimeRoot: URL {
+        let real = ext.dir.deletingLastPathComponent().deletingLastPathComponent()
+        guard Settings.isTestRun, real.standardizedFileURL.path == ExtensionRegistry.supportRoot.standardizedFileURL.path else { return real }
+        let root = Settings.directory.appendingPathComponent("runtime-root", isDirectory: true)
+        let link = root.appendingPathComponent("extensions")
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent("support"), withIntermediateDirectories: true)
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == nil {
+            try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: ExtensionRegistry.installDirectory)
+        }
+        return root
+    }
+
     private var loadOptions: [String: Any] {
         [
             "mode": command.isView || command.isMenuBar ? "View" : "NoView", "env": "Production",
             // → assets at extensions/<name>/assets, support/<name>. That's supportRoot for installed
             // extensions (ext.dir = supportRoot/extensions/<name>); the self-test's lives in a temp dir.
-            "vicinae_path": ext.dir.deletingLastPathComponent().deletingLastPathComponent().path,
+            "vicinae_path": runtimeRoot.path,
             "entrypoint": ext.bundle(command).path, "is_raycast": true,
             "command_name": command.name, "extension_id": ext.name, "extension_name": ext.name,
             "owner_or_author_name": ext.author, "arguments": launchOptions.arguments, "preferences": ExtensionRegistry.preferences(ext, command).values,
