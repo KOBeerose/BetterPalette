@@ -25,6 +25,7 @@ enum Icons {
             case "cmd:emoji": return symbol("face.smiling")
             case "cmd:snippets": return symbol("text.quote")
             case "cmd:menu": return symbol("filemenu.and.selection")
+            case "cmd:calendar": return symbol("calendar")
             case "cmd:confetti": return symbol("party.popper")
             case "cmd:running": return symbol("square.stack.3d.up")
             case "cmd:logos": return symbol("seal")

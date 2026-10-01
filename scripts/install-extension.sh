@@ -161,7 +161,7 @@ CAPS = [
     ("clipboard", "uses the clipboard", r"""\bClipboard\.(copy|paste|read|readText|clear)\b|Action\.(CopyToClipboard|Paste)\b"""),
     ("selection", "reads selected text / Finder items", r"""\bgetSelectedText\b|\bgetSelectedFinderItems\b"""),
     ("oauth", "OAuth sign-in", r"""\bOAuth\.|\bOAuthService\b|\bwithAccessToken\b"""),
-    ("ai", "Raycast AI", r"""\bAI\.ask\b|\buseAI\b"""),
+    ("ai", "AI (answered by BetterPalette's provider)", r"""\bAI\.ask\b|\buseAI\b"""),
     ("env", "reads environment variables", r"""process\.env\b"""),
     ("menubar", "menu-bar command", r"""\bMenuBarExtra\b"""),
 ]
@@ -192,9 +192,18 @@ if hits["native"]:
 print(f"  dependencies: {', '.join(deps) or 'none'}")
 cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
 print(f"  commands: {', '.join(cmds)}")
-unsupported = [c["name"] for c in pkg.get("commands", []) if c.get("mode") == "menu-bar"]
-if unsupported:
-    print(f"  not supported yet: menu-bar commands {', '.join(unsupported)}")
+menubar = [c["name"] for c in pkg.get("commands", []) if c.get("mode") == "menu-bar"]
+if menubar:
+    print(f"  menu-bar commands: {', '.join(menubar)} (turn one on with ↵ or ⌘K → Activate Menu Bar Command in root search)")
+# Raycast's hosted OAuth proxies (@raycast/utils' OAuthService.github/linear/slack/…) are refused at run
+# time: those extensions need a personal access token in their preferences instead.
+proxied = []
+if hits["oauth"]:
+    for c in built:
+        if re.search(r"""\.oauth\.raycast\.com""", open(os.path.join(dest, f"{c}.js"), encoding="utf-8", errors="replace").read()):
+            proxied.append(c)
+if proxied:
+    print(f"  !! signs in through Raycast's OAuth proxy (*.oauth.raycast.com) in {', '.join(proxied)}: BetterPalette refuses it; set a personal access token in Configure Extension")
 
 try:
     lock = json.load(open(lock_path))

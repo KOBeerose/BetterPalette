@@ -9,6 +9,7 @@ import AppKit
 import CryptoKit
 import Security
 import SQLite3
+import Vision
 
 struct ClipItem {
     enum Kind: String { case text, link, image, file, color }
@@ -24,6 +25,8 @@ struct ClipItem {
     let height: Int
     /// The cache keeps at most `ClipboardHistory.previewLimit` characters; the full text is decrypted on copy.
     var truncated: Bool = false
+    /// Text recognised in an image (Vision, on-device), so screenshots are searchable.
+    var ocr: String = ""
 }
 
 final class ClipboardHistory {
@@ -63,6 +66,7 @@ final class ClipboardHistory {
         exec("ALTER TABLE items ADD COLUMN sealed BLOB") // fails harmlessly once the column exists
         exec("ALTER TABLE items ADD COLUMN sealed_image BLOB")
         exec("ALTER TABLE items ADD COLUMN sealed_preview BLOB") // first previewLimit chars of long texts
+        exec("ALTER TABLE items ADD COLUMN sealed_ocr BLOB") // text recognised in images
         migratePlaintext()
         backfillPreviews()
         // Fold the WAL back into the main file so no pre-encryption pages linger in either.
@@ -138,7 +142,7 @@ final class ClipboardHistory {
 
     private func loadCache() {
         var stmt: OpaquePointer?
-        let sql = "SELECT id, kind, COALESCE(sealed_preview, sealed), sealed_preview IS NOT NULL, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
+        let sql = "SELECT id, kind, COALESCE(sealed_preview, sealed), sealed_preview IS NOT NULL, sealed_ocr, app_name, app_bundle, created, pinned, width, height FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems)"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         var out: [ClipItem] = []
@@ -148,12 +152,13 @@ final class ClipboardHistory {
                 id: sqlite3_column_int64(stmt, 0),
                 kind: ClipItem.Kind(rawValue: String(cString: sqlite3_column_text(stmt, 1))) ?? .text,
                 text: text, image: nil,
-                appName: String(cString: sqlite3_column_text(stmt, 4)),
-                appBundle: String(cString: sqlite3_column_text(stmt, 5)),
-                created: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
-                pinned: sqlite3_column_int(stmt, 7) != 0,
-                width: Int(sqlite3_column_int64(stmt, 8)), height: Int(sqlite3_column_int64(stmt, 9)),
-                truncated: sqlite3_column_int(stmt, 3) != 0))
+                appName: String(cString: sqlite3_column_text(stmt, 5)),
+                appBundle: String(cString: sqlite3_column_text(stmt, 6)),
+                created: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7)),
+                pinned: sqlite3_column_int(stmt, 8) != 0,
+                width: Int(sqlite3_column_int64(stmt, 9)), height: Int(sqlite3_column_int64(stmt, 10)),
+                truncated: sqlite3_column_int(stmt, 3) != 0,
+                ocr: columnBlob(stmt, 4).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? ""))
         }
         cache = out
         Memory.releaseFreedPages() // decrypting big items leaves freed pages behind
@@ -161,8 +166,56 @@ final class ClipboardHistory {
 
     // MARK: Monitoring
 
+    // MARK: OCR
+
+    private let ocrQueue = DispatchQueue(label: "betterpalette.ocr", qos: .utility)
+    private var ocrRunning = false
+
+    /// Recognises text in images that don't have it yet (newest first, a few at a time), off the main thread.
+    func recognizeTextInPendingImages(limit: Int = 25) {
+        guard !ocrRunning else { return }
+        var pending: [(Int64, Data)] = []
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, "SELECT id, sealed_image FROM items WHERE kind = 'image' AND sealed_ocr IS NULL AND sealed_image IS NOT NULL ORDER BY created DESC LIMIT \(limit)", -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW { if let blob = columnBlob(stmt, 1), let png = open(blob) { pending.append((sqlite3_column_int64(stmt, 0), png)) } }
+        }
+        sqlite3_finalize(stmt)
+        guard !pending.isEmpty else { return }
+        ocrRunning = true
+        ocrQueue.async { [weak self] in
+            var results: [(Int64, String)] = []
+            for (id, png) in pending {
+                autoreleasepool {
+                    guard let cg = NSBitmapImageRep(data: png)?.cgImage else { results.append((id, "")); return }
+                    let request = VNRecognizeTextRequest()
+                    request.recognitionLevel = .accurate
+                    request.usesLanguageCorrection = true
+                    try? VNImageRequestHandler(cgImage: cg).perform([request])
+                    let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                    results.append((id, text))
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (id, text) in results {
+                    var up: OpaquePointer?
+                    guard sqlite3_prepare_v2(self.db, "UPDATE items SET sealed_ocr = ? WHERE id = ?", -1, &up, nil) == SQLITE_OK else { continue }
+                    // Empty results are stored too (sealed ""), so an image is only processed once.
+                    self.bindBlob(up, 1, self.seal(Data(text.utf8)))
+                    sqlite3_bind_int64(up, 2, id)
+                    sqlite3_step(up)
+                    sqlite3_finalize(up)
+                }
+                self.ocrRunning = false
+                self.loadCache()
+                self.onChange()
+            }
+        }
+    }
+
     func start() {
         guard timer == nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.recognizeTextInPendingImages() }
         lastChangeCount = NSPasteboard.general.changeCount
         // NSPasteboard has no change notification; polling changeCount is cheap.
         timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.poll() }
@@ -198,6 +251,7 @@ final class ClipboardHistory {
                   let png = rep.representation(using: .png, properties: [:]), png.count <= maxImageBytes else { return }
             insert(kind: .image, text: "Image \(rep.pixelsWide)×\(rep.pixelsHigh)", image: png, appName: appName, appBundle: bundle,
                    width: rep.pixelsWide, height: rep.pixelsHigh)
+            recognizeTextInPendingImages()
         } else if let string = pb.string(forType: .string), !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             insert(kind: Self.classify(string), text: string, image: nil, appName: appName, appBundle: bundle)
         }
@@ -284,7 +338,7 @@ final class ClipboardHistory {
     /// Newest first, pinned on top. `query` matches text case-insensitively.
     func items(query: String = "", kind: ClipItem.Kind? = nil, limit: Int = 300) -> [ClipItem] {
         var out = cache.lazy.filter { kind == nil || $0.kind == kind }
-        if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
+        if !query.isEmpty { out = out.filter { $0.text.localizedCaseInsensitiveContains(query) || $0.ocr.localizedCaseInsensitiveContains(query) || $0.appName.localizedCaseInsensitiveContains(query) } }
         return Array(out.prefix(limit))
     }
 

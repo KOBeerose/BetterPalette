@@ -7,6 +7,8 @@
 //   extensions/<name>/storage.json   LocalStorage (written by ExtensionHost)
 //   extensions/<name>/preferences.json  preference values set in the palette's preferences form
 //                                    (0600, passwords included; never the Keychain)
+//   extensions/<name>/state.json     palette state: stored dropdown values, active menu-bar commands
+//   extensions/<name>/oauth.json     OAuth tokens per provider (0600, never the Keychain; ExtensionOAuth)
 //   extensions/extensions.lock.json  source commit + bundle sha256 per extension
 
 import AppKit
@@ -15,12 +17,20 @@ struct ExtensionCommand {
     let name: String
     let title: String
     let subtitle: String
-    let mode: String // "view" | "no-view" (menu-bar commands are skipped)
+    let mode: String // "view" | "no-view" | "menu-bar"
     let keywords: [String]
     let icon: String?
     let manifest: [String: Any]
 
     var isView: Bool { mode == "view" }
+    var isMenuBar: Bool { mode == "menu-bar" }
+
+    /// The manifest's background `interval` ("10s", "5m", "1h", "1d"); Raycast's minimum is 10 s.
+    var interval: TimeInterval? {
+        guard let raw = manifest["interval"] as? String, let unit = raw.last, let n = Double(raw.dropLast()), n > 0 else { return nil }
+        let k: Double = ["s": 1, "m": 60, "h": 3600, "d": 86400][unit] ?? 0
+        return k > 0 ? max(10, n * k) : nil
+    }
 }
 
 struct InstalledExtension {
@@ -70,7 +80,7 @@ enum ExtensionRegistry {
             let commands = (pkg["commands"] as? [[String: Any]] ?? []).compactMap { c -> ExtensionCommand? in
                 guard let cmd = c["name"] as? String else { return nil }
                 let mode = c["mode"] as? String ?? "view"
-                guard mode == "view" || mode == "no-view", fm.fileExists(atPath: dir.appendingPathComponent(cmd + ".js").path) else { return nil }
+                guard ["view", "no-view", "menu-bar"].contains(mode), fm.fileExists(atPath: dir.appendingPathComponent(cmd + ".js").path) else { return nil }
                 return ExtensionCommand(name: cmd, title: c["title"] as? String ?? cmd, subtitle: c["subtitle"] as? String ?? title, mode: mode,
                                         keywords: c["keywords"] as? [String] ?? [], icon: c["icon"] as? String, manifest: c)
             }
@@ -91,6 +101,20 @@ enum ExtensionRegistry {
         if installed.isEmpty { reload() }
         guard let ext = installed.first(where: { $0.name == parts[0] }), let cmd = ext.commands.first(where: { $0.name == parts[1] }) else { return nil }
         return (ext, cmd)
+    }
+
+    // MARK: State (state.json: small string values the palette keeps per extension)
+
+    static func stateFile(_ name: String) -> URL { dataDirectory(for: name).appendingPathComponent("state.json") }
+
+    static func state(_ name: String) -> [String: String] {
+        (try? Data(contentsOf: stateFile(name))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+    }
+
+    static func setState(_ name: String, _ key: String, _ value: String?) {
+        var state = state(name)
+        state[key] = value
+        try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]).write(to: stateFile(name), options: .atomic)
     }
 
     private static var iconCache: [String: NSImage] = [:]

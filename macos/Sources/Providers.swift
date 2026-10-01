@@ -94,6 +94,7 @@ enum Providers {
         index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
         index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
         index.add(.command, "Search Brand Icons", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
+        index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
         for c in settings.aiCommands {

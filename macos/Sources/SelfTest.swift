@@ -43,6 +43,7 @@ extension Palette {
         out["import_textreplacements"] = { let r = Importers.textReplacements.run(); return "\(r.status): \(r.detail)" }()
         if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = { let r = Importers.maccy.run(); return "\(r.status): \(r.detail)" }() }
         out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
+        out["ocr_search_invoice"] = ClipboardHistory.shared.items(query: "invoice 4271").map { "\($0.kind.rawValue): \($0.ocr)" }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -56,6 +57,16 @@ enum SelfTest {
         if ExtTest.runIfRequested() { return }
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest") else { return }
         files.search("scope md") // results arrive on the main queue while we wait below
+        // OCR: an image with known text goes into the (isolated) clipboard store; searched in the report.
+        let ocrImage = NSImage(size: NSSize(width: 520, height: 120), flipped: false) { r in
+            NSColor.white.setFill(); r.fill()
+            ("Invoice 4271 Rabat" as NSString).draw(at: NSPoint(x: 20, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 44, weight: .semibold), .foregroundColor: NSColor.black])
+            return true
+        }
+        if let tiff = ocrImage.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            ClipboardHistory.shared.importItem(SQLiteRead.MaccyItem(text: nil, png: png, app: "", date: Date(), pinned: false))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ClipboardHistory.shared.recognizeTextInPendingImages() }
+        }
         _ = Favicons.icon(for: "https://github.com") {}
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
@@ -134,6 +145,17 @@ enum Snapshot {
 //   --ext-prefs-form       drive the preferences form instead: edit each field, save, check the file
 //   --ext-args <json>      launch arguments (commands with manifest `arguments`)
 //   --ext-form <json>      after the action, if it shows a Form: fill these fields by id, then submit
+//   --ext-storage <json>   LocalStorage to start with (the isolated storage.json)
+//   --ext-timeout <s>      how long to wait for the full render (default 30; no-view: 20)
+//   --ext-toast-action     at the end, run the first toast action (Toast.primaryAction) if one is showing
+//   --ext-menu-click <t>   menu-bar commands: the item to click (title; default: the first enabled one)
+// Menu-bar commands get their own check (ExtensionMenuBar.swift): the menu their tree turns into,
+// an in-process reload, then a click on an item after the command has stopped (it runs again first).
+// `--ext-test @selftest` runs a built-in test extension through the runtime: OAuth PKCE (state,
+// verifier, our redirect URI, the redirect, token storage, Raycast's proxy refused), toast actions,
+// AI.ask streaming, canAccess(AI), getSelectedText and getSelectedFinderItems.
+// Stubs: BP_TEST_SELECTION, BP_TEST_FINDER_SELECTION (paths, one per line), BP_AI_PROVIDER=apple
+// or BP_AI_MOCK=<OpenAI-compatible URL>; without them selection and AI fail as they would unset.
 // `--snapshot` also shoots the svgl grid when it's installed.
 enum ExtTest {
     static func runIfRequested() -> Bool {
@@ -150,6 +172,7 @@ enum ExtTest {
             FileManager.default.createFile(atPath: output, contents: data)
             NSApp.terminate(nil)
         }
+        if target == "@selftest" { selfTestExtension(finish); return true }
         guard let (ext, command) = ExtensionRegistry.find("ext:" + target) else {
             finish(["error": "not installed: \(target) (in \(ExtensionRegistry.installDirectory.path))"])
             return true
@@ -157,6 +180,11 @@ enum ExtTest {
         if let json = option("--ext-prefs"), let dict = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] {
             ExtensionRegistry.savePreferences(ext, dict)
         }
+        if let json = option("--ext-storage"), let dict = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: dict) { // seeds the isolated LocalStorage
+            try? data.write(to: ExtensionRegistry.dataDirectory(for: ext.name).appendingPathComponent("storage.json"))
+        }
+        if command.isMenuBar { menuBarTest(ext, command, option, finish); return true }
         let runtimeWasInstalled = NodeRuntime.isInstalled
         let host = ExtensionHost(extension: ext, command: command)
         let view = ExtensionView(host: host)
@@ -183,6 +211,12 @@ enum ExtTest {
         host.onPopToRoot = { note("popToRoot") }
         host.onToast = { text, style in note("toast[\(style)] \(text)") }
         host.onLaunchCommand = { action, options in launched.append("\(action) \(options.type)"); note("launchCommand \(action)") }
+        host.onBackgroundLaunch = { action, options in
+            let refusal = ExtensionBackground.refusal(action)
+            launched.append("\(action) \(options.type)" + (refusal.map { " refused: \($0)" } ?? ""))
+            note("launchCommand \(action) in the background")
+            return refusal
+        }
         host.onStatus = { status.append($0); FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
         var report: [String: Any] = ["extension": ext.name, "command": command.name, "mode": command.mode, "node_runtime_preinstalled": runtimeWasInstalled]
         func ms(_ d: Date?) -> Any { d.map { Int($0.timeIntervalSince(host.startedAt) * 1000) } ?? NSNull() }
@@ -205,6 +239,17 @@ enum ExtTest {
         }
 
         func finishUp() {
+            if option("--ext-toast-action") != nil, let toast = host.toastActions.first, report["ran_toast_action"] == nil {
+                report["ran_toast_action"] = toast.title
+                let before = events.count + clipboard.count
+                host.runToastAction(toast)
+                wait(quiet: 0.5, timeout: 8, { events.count + clipboard.count > before }) { _ in
+                    report["after_toast_action"] = describe()
+                    report["clipboard_captured_after_toast_action"] = clipboard.map { ["method": $0["method"] ?? "", "text_start": String(($0["text"] as? String ?? "").prefix(60))] }
+                    finishUp()
+                }
+                return
+            }
             report["events"] = events
             report["launched_commands"] = launched
             report["runtime_status"] = status
@@ -241,6 +286,7 @@ enum ExtTest {
             }
             if let dd = view.current?.dropdown { d["dropdown"] = ["value": view.dropdownLabel as Any? ?? NSNull(), "options": dd.items.count] }
             if view.prefsForm != nil { d["preferences_form"] = true }
+            if !host.toastActions.isEmpty { d["toast_actions"] = host.toastActions.map { "\($0.title)  \($0.shortcut?.label ?? "")" } }
             return d
         }
 
@@ -296,7 +342,7 @@ enum ExtTest {
 
         // MARK: No-view commands
         if !command.isView {
-            wait(quiet: 0.5, timeout: 20, { !host.isRunning || view.prefsForm != nil }) { _ in
+            wait(quiet: 0.5, timeout: Double(option("--ext-timeout") ?? "20") ?? 20, { !host.isRunning || view.prefsForm != nil }) { _ in
                 report["failure"] = view.failure as Any? ?? NSNull()
                 report["needs_preferences"] = view.prefsForm != nil
                 report["clipboard_captured"] = clipboard.map { c -> [String: Any] in
@@ -359,7 +405,8 @@ enum ExtTest {
 
         guard ext.name == "svgl" && command.name == "index" else {
             // MARK: Generic view check
-            wait({ view.prefsForm != nil || (view.hasRendered && !view.isLoading) }) { ok in
+            let timeout = Double(option("--ext-timeout") ?? "30") ?? 30
+            wait(timeout: timeout, { view.prefsForm != nil || (view.hasRendered && !view.isLoading) }) { ok in
                 report["complete"] = ok
                 report["time_to_first_render_ms"] = ms(host.firstRenderAt)
                 report["time_to_complete_render_ms"] = ms(host.lastRenderAt)
@@ -573,9 +620,11 @@ enum SandboxProbe {
         try? FileManager.default.createDirectory(at: dummy, withIntermediateDirectories: true)
         let otherPrefs = dummy.appendingPathComponent("preferences.json").path
         FileManager.default.createFile(atPath: otherPrefs, contents: Data("{}".utf8), attributes: [.posixPermissions: 0o600])
+        let otherTokens = dummy.appendingPathComponent("oauth.json").path // OAuth tokens (ExtensionOAuth)
+        FileManager.default.createFile(atPath: otherTokens, contents: Data("{}".utf8), attributes: [.posixPermissions: 0o600])
         defer { try? FileManager.default.removeItem(at: dummy) }
         let targets = ["\(home)/.zshrc", "\(home)/.ssh", "\(home)/Library/Application Support/BetterPalette/secrets.json",
-                       "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents", otherPrefs,
+                       "\(home)/Library/Application Support/BetterPalette/clipboard.sqlite", "\(home)/Documents", otherPrefs, otherTokens,
                        ext.dir.appendingPathComponent("package.json").path, "/etc/hosts"]
         let script = """
             const fs = require('fs'); const out = {};
@@ -608,5 +657,226 @@ enum SandboxProbe {
         try? FileManager.default.removeItem(at: dummy) // exit() below skips the defer
         FileManager.default.createFile(atPath: out, contents: data)
         exit(0)
+    }
+}
+
+// MARK: - Menu-bar commands and the built-in test extension
+
+extension ExtTest {
+    /// Shared capture of an ExtensionHost's side effects (nothing is performed).
+    final class Capture {
+        var clipboard: [[String: Any]] = []
+        var events: [String] = []
+        func attach(_ host: ExtensionHost) {
+            host.clipboardOverride = { [unowned self] in clipboard.append($0) }
+            host.sideEffectOverride = { [unowned self] method, params in
+                let detail = (params["target"] as? String) ?? (params["text"] as? String) ?? ((params["payload"] as? [String: Any])?["title"] as? String) ?? ""
+                events.append("\(method) \(detail)")
+            }
+            host.onToast = { [unowned self] text, style in events.append("toast[\(style)] \(text)") }
+            host.onLaunchCommand = { [unowned self] action, options in events.append("launchCommand \(action) \(options.type)") }
+            host.onBackgroundLaunch = { [unowned self] action, options in // routed and checked, not run (it would touch the real clipboard)
+                let refusal = ExtensionBackground.refusal(action)
+                events.append("launchCommand \(action) \(options.type)" + (refusal.map { " refused: \($0)" } ?? ""))
+                return refusal
+            }
+            host.onStatus = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        }
+        var clipboardSummary: [[String: Any]] {
+            clipboard.map { ["method": $0["method"] ?? "", "text_chars": ($0["text"] as? String ?? "").count, "text_start": String(($0["text"] as? String ?? "").prefix(80))] }
+        }
+    }
+
+    static func poll(timeout: Double, _ done: @escaping () -> Bool, then: @escaping (Bool) -> Void) {
+        let deadline = Date().addingTimeInterval(timeout)
+        func tick() {
+            if done() { then(true); return }
+            if Date() > deadline { then(false); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: tick)
+        }
+        tick()
+    }
+
+    /// A menu-bar command: run it as a background launch, turn its tree into the NSMenu the status
+    /// item would show, reload it in the same process, then stop it and click an item (which runs
+    /// the command again, finds the item and fires its onAction).
+    static func menuBarTest(_ ext: InstalledExtension, _ command: ExtensionCommand, _ option: @escaping (String) -> String?, _ finish: @escaping ([String: Any]) -> Void) {
+        let capture = Capture()
+        let item = MenuBarCommand(ext: ext, command: command, statusItem: false)
+        var clicked: [String] = []
+        item.prepareHost = { capture.attach($0) }
+        item.onClick = { clicked.append($0.title) }
+        var report: [String: Any] = ["extension": ext.name, "command": command.name, "mode": command.mode,
+                                     "interval_s": command.interval as Any? ?? NSNull(), "keeps_process": item.keepsProcess]
+        let started = Date()
+        func quiet() -> Bool { Date().timeIntervalSince(item.host?.lastRenderAt ?? .distantFuture) > 0.8 }
+        func describe() -> [String: Any] {
+            guard let root = item.root else { return ["rendered": false, "failure": item.failure as Any? ?? NSNull()] }
+            let b = MenuBarRender.button(root, assets: ext.assets)
+            return ["button": ["title": b.title, "icon": b.icon.map { $0.isTemplate ? "template" : "image" } ?? "none", "tooltip": b.tooltip ?? "",
+                               "icon_spec": String(describing: root["icon"] ?? "none").prefix(120).description],
+                    "menu": MenuBarRender.dump(item.menu), "loading": item.isLoading, "failure": item.failure as Any? ?? NSNull()]
+        }
+        func done() {
+            // Root ⌘K: Activate Menu Bar Command remembers it in (the isolated) state.json; Deactivate forgets it.
+            let action = ExtensionRegistry.action(ext, command)
+            let key = "menubar.\(command.name)"
+            let before = ExtensionMenuBar.paletteActions(for: action).map(\.title)
+            ExtensionMenuBar.shared.activate(action)
+            let activeState = ExtensionRegistry.state(ext.name)[key] ?? "unset"
+            let after = ExtensionMenuBar.paletteActions(for: action).map(\.title)
+            let running = ExtensionMenuBar.shared.active[action] != nil
+            ExtensionMenuBar.shared.deactivate(action)
+            report["activation"] = ["root_actions_before": before, "state_after_activate": activeState, "active": running,
+                                    "root_actions_after": after, "state_after_deactivate": ExtensionRegistry.state(ext.name)[key] ?? "unset"]
+            report["events"] = capture.events
+            report["clipboard_captured"] = capture.clipboardSummary
+            report["requests"] = item.host?.requestCounts ?? [:]
+            report["unimplemented_requests"] = item.host?.unimplemented ?? [:]
+            report["runs"] = item.runs
+            item.remove()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { finish(report) }
+        }
+        item.run("Background")
+        poll(timeout: 30, { item.failure != nil || (item.root != nil && !item.isLoading && quiet()) }) { ok in
+            report["complete"] = ok
+            report["time_to_menu_ms"] = Int(Date().timeIntervalSince(started) * 1000)
+            report["first"] = describe()
+            guard ok, item.failure == nil, let host = item.host else { return done() }
+            // A refresh (the interval timer's job) reloads the command inside the running process.
+            let pid = host.pid, renders = host.renderCount
+            let t0 = Date()
+            item.run("Background")
+            poll(timeout: 15, { host.renderCount > renders && !item.isLoading && quiet() }) { reloaded in
+                report["reload"] = ["rerendered": reloaded, "same_process": host.pid != nil && host.pid == pid, "ms": Int(Date().timeIntervalSince(t0) * 1000)]
+                // Clicking after the command stopped: it runs again (user-initiated), then the item's onAction fires.
+                let want = option("--ext-menu-click")
+                func targets(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(targets) ?? []) } }
+                let candidates = targets(item.menu).filter { ($0.representedObject as? MenuBarRender.Target)?.handler != nil && !$0.isAlternate }
+                guard let menuItem = candidates.first(where: { want == nil || ($0.representedObject as? MenuBarRender.Target)?.title == want }),
+                      let target = menuItem.representedObject as? MenuBarRender.Target else { return done() }
+                host.stop()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let runsBefore = item.runs, effects = capture.events.count + capture.clipboard.count
+                    report["clicked"] = target.title
+                    item.click(target)
+                    poll(timeout: 20, { capture.events.count + capture.clipboard.count > effects }) { fired in
+                        report["click"] = ["ran_again": item.runs > runsBefore, "action_effect_seen": fired, "clicks": clicked]
+                        done()
+                    }
+                }
+            }
+        }
+    }
+
+    /// `--ext-test @selftest`: a tiny extension written to a temp folder and run through the real
+    /// runtime, overlay and sandbox, for the parts no installed extension exercises headlessly.
+    static func selfTestExtension(_ finish: @escaping ([String: Any]) -> Void) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("bp-selftest-extension")
+        let dir = root.appendingPathComponent("extensions/bp-selftest") // the runtime's layout: <root>/extensions/<name>, <root>/support/<name>
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let manifest: [String: Any] = ["name": "bp-selftest", "title": "BetterPalette Self-Test", "author": "bp",
+                                       "commands": [["name": "index", "title": "Self-Test", "mode": "no-view"]]]
+        try? JSONSerialization.data(withJSONObject: manifest).write(to: dir.appendingPathComponent("package.json"))
+        let script = #"""
+            const { OAuth, showToast, Toast, Clipboard, AI, environment, getSelectedText, getSelectedFinderItems, launchCommand, LaunchType } = require("@raycast/api");
+            const crypto = require("node:crypto");
+            exports.default = async function () {
+              const out = {};
+              const client = new OAuth.PKCEClient({ redirectMethod: OAuth.RedirectMethod.Web, providerName: "Test Provider", providerId: "test", description: "self-test" });
+              const req = await client.authorizationRequest({ endpoint: "https://auth.example.com/authorize", clientId: "client-123", scope: "read write" });
+              out.redirectURI = req.redirectURI;
+              out.challengeMatchesVerifier = crypto.createHash("sha256").update(req.codeVerifier).digest("base64url") === req.codeChallenge;
+              out.verifierLength = req.codeVerifier.length;
+              out.stateLength = req.state.length;
+              try { out.code = (await client.authorize(req)).authorizationCode; } catch (e) { out.code = "error: " + e.message; }
+              await client.setTokens({ access_token: "at-" + out.code, refresh_token: "rt-1", expires_in: 3600, scope: "read write" });
+              const t = await client.getTokens();
+              out.tokens = t && { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: t.expiresIn, scope: t.scope, expired: t.isExpired(), updatedAtRecent: Math.abs(Date.now() - t.updatedAt.getTime()) < 60000 };
+              try { await client.authorize({ url: "https://github.oauth.raycast.com/authorize?client_id=x&state=s2" }); out.raycastProxy = "allowed"; } catch (e) { out.raycastProxy = e.message; }
+              await client.removeTokens();
+              out.tokensAfterRemove = (await client.getTokens()) === undefined ? "none" : "still there";
+              out.canAccessAI = environment.canAccess(AI);
+              out.commandMode = environment.commandMode;
+              try {
+                const chunks = [];
+                const stream = AI.ask("Reply with exactly these two words: hello world", { model: AI.Model["OpenAI_GPT4o-mini"], creativity: "low" });
+                stream.on("data", (c) => chunks.push(c));
+                const answer = await stream;
+                out.ai = { answer: answer.slice(0, 80), chunks: chunks.length, chunksJoinToAnswer: chunks.join("") === answer };
+              } catch (e) { out.ai = "error: " + e.message; }
+              try { out.selectedText = await getSelectedText(); } catch (e) { out.selectedText = "error: " + e.message; }
+              try { out.finderItems = (await getSelectedFinderItems()).map((i) => i.path); } catch (e) { out.finderItems = "error: " + e.message; }
+              // launchCommand into other extensions: in the background (a no-view command), user-initiated, and refusals.
+              const launch = async (o) => { try { await launchCommand({ ownerOrAuthorName: "x", ...o }); return "ok"; } catch (e) { return "error: " + (e.message || e); } };
+              out.launch = {
+                backgroundNoView: await launch({ extensionName: "lorem-ipsum", name: "words", type: LaunchType.Background }),
+                backgroundView: await launch({ extensionName: "wikipedia", name: "search-page", type: LaunchType.Background }),
+                userInitiated: await launch({ extensionName: "wikipedia", name: "open-page", type: LaunchType.UserInitiated, arguments: { title: "Raycast" } }),
+                missing: await launch({ extensionName: "no-such-extension", name: "index", type: LaunchType.UserInitiated }),
+              };
+              await Clipboard.copy(JSON.stringify(out));
+              // Toast actions: wait (up to 8 s) for the host to run the primary action.
+              await new Promise((resolve) => {
+                setTimeout(resolve, 8000);
+                showToast({ style: Toast.Style.Failure, title: "Self-test toast", primaryAction: { title: "Retry Self-Test", shortcut: { modifiers: ["cmd"], key: "r" },
+                  onAction: async (toast) => { await Clipboard.copy("toast action ran: " + toast.title); resolve(); } } });
+              });
+            };
+            """#
+        try? Data(script.utf8).write(to: dir.appendingPathComponent("index.js"))
+        let command = ExtensionCommand(name: "index", title: "Self-Test", subtitle: "", mode: "no-view", keywords: [], icon: nil, manifest: manifest)
+        let ext = InstalledExtension(name: "bp-selftest", title: "BetterPalette Self-Test", author: "bp", icon: nil, dir: dir, commands: [command], manifest: manifest)
+        let host = ExtensionHost(extension: ext, command: command)
+        let capture = Capture()
+        capture.attach(host)
+        var report: [String: Any] = ["extension": "@selftest"]
+        // Redirect parsing on its own: other betterpalette:// links aren't ours, an unknown state is.
+        report["redirect_parsing"] = ["search_link_handled": ExtensionOAuth.handle(URL(string: "betterpalette://search?q=x")!),
+                                      "oauth_link_handled": ExtensionOAuth.handle(URL(string: "betterpalette://oauth?code=zzz&state=nobody")!),
+                                      "prepare_rewrites_raycast_redirect": (try? ExtensionOAuth.prepare("https://auth.example.com/a?redirect_uri=https%3A%2F%2Fraycast.com%2Fredirect%3FpackageName%3DExtension&state=s").get().url.absoluteString) ?? "failed"]
+        host.start()
+        // 1. The authorization URL the extension opens: our redirect, PKCE S256, a state.
+        poll(timeout: 30, { capture.events.contains { $0.hasPrefix("OAuth/authorize") } }) { opened in
+            guard opened, let line = capture.events.first(where: { $0.hasPrefix("OAuth/authorize") }),
+                  let url = URLComponents(string: String(line.dropFirst("OAuth/authorize ".count))) else {
+                report["error"] = "the extension never asked to authorize"
+                host.stop()
+                return finish(report)
+            }
+            let q = { (n: String) in url.queryItems?.first { $0.name == n }?.value ?? "" }
+            report["authorize_url"] = ["host": url.host ?? "", "redirect_uri": q("redirect_uri"), "code_challenge_method": q("code_challenge_method"),
+                                       "has_challenge": !q("code_challenge").isEmpty, "has_state": !q("state").isEmpty, "client_id": q("client_id"), "scope": q("scope")]
+            report["waiting_keeps_host_alive"] = ExtensionOAuth.isWaiting(host)
+            // 2. The browser comes back to betterpalette://oauth with the code and the same state.
+            var back = URLComponents(string: ExtensionOAuth.redirectURI)!
+            back.queryItems = (back.queryItems ?? []) + [URLQueryItem(name: "code", value: "test-code-42"), URLQueryItem(name: "state", value: q("state"))]
+            report["redirect_handled"] = ExtensionOAuth.handle(back.url!)
+            // 3. The extension's own report (it copies JSON), then the toast action.
+            poll(timeout: 40, { !capture.clipboard.isEmpty }) { _ in
+                let text = capture.clipboard.first?["text"] as? String ?? ""
+                report["extension_saw"] = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) ?? text
+                let file = ExtensionOAuth.file(ext)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
+                report["oauth_file"] = ["isolated": !file.path.hasPrefix(ExtensionRegistry.installDirectory.path),
+                                        "mode": String(format: "%o", (attrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0),
+                                        "contents_after_remove": (try? String(contentsOf: file, encoding: .utf8))?.replacingOccurrences(of: "\n", with: "") ?? "missing"]
+                poll(timeout: 8, { !host.toastActions.isEmpty }) { _ in
+                    report["toast_actions"] = host.toastActions.map { "\($0.title)  \($0.shortcut?.label ?? "")" }
+                    guard let action = host.toastActions.first else { return finishSelfTest() }
+                    host.runToastAction(action)
+                    poll(timeout: 8, { capture.clipboard.count > 1 }) { _ in finishSelfTest() }
+                }
+            }
+        }
+        func finishSelfTest() {
+            report["toast_action_result"] = capture.clipboard.count > 1 ? capture.clipboard[1]["text"] as? String ?? "" : "none"
+            report["events"] = capture.events.map { $0.hasPrefix("OAuth/authorize") ? String($0.prefix(60)) + "…" : $0 }
+            report["requests"] = host.requestCounts
+            report["unimplemented_requests"] = host.unimplemented
+            host.stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { try? FileManager.default.removeItem(at: root); finish(report) }
+        }
     }
 }

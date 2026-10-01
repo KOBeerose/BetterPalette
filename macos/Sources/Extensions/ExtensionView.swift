@@ -341,6 +341,7 @@ final class ExtensionView {
         }
         host.onNeedsPreferences = { [weak self] _ in self?.showPreferences(after: .launch, blocked: true) }
         host.onOpenPreferences = { [weak self] in self?.showPreferences(after: .relaunch) }
+        host.onToastActionsChanged = { [weak self] in self?.onChange(false) }
         ExtMarkdown.onImageLoaded = { [weak self] in
             guard let self else { return }
             self.imagesVersion += 1
@@ -543,6 +544,8 @@ final class ExtensionView {
             let label = i == 0 ? "↵" : i == 1 ? "⌘↵" : a.shortcut?.label ?? ""
             return PaletteAction(title: a.submenu == nil ? a.title : a.title + " ›", shortcut: label) { [weak self] in self?.run(a, itemID: itemID) }
         }
+        // The current toast's actions (Toast.primaryAction / secondaryAction), after the item's own.
+        list += host.toastActions.map { t in PaletteAction(title: t.title, shortcut: t.shortcut?.label ?? "") { [weak self] in self?.host.runToastAction(t) } }
         // Action.OpenExtensionPreferences already lands on our preferences form.
         if !own.contains(where: { $0.title == "Configure Extension" }) { list.append(configureAction) }
         return list
@@ -558,6 +561,9 @@ final class ExtensionView {
     func action(matching event: NSEvent, at index: Int) -> PaletteAction? {
         if Self.configureShortcut.matches(event) { return configureAction }
         if overlayActive { return nil }
+        if let t = host.toastActions.first(where: { $0.shortcut?.matches(event) == true }) {
+            return PaletteAction(title: t.title, shortcut: t.shortcut?.label ?? "") { [weak self] in self?.host.runToastAction(t) }
+        }
         guard let a = extActions(at: index).first(where: { $0.shortcut?.matches(event) == true }) else { return nil }
         let itemID = item(at: index)?.id
         return PaletteAction(title: a.title, shortcut: a.shortcut?.label ?? "") { [weak self] in self?.run(a, itemID: itemID) }
@@ -642,18 +648,9 @@ final class ExtensionView {
         return true
     }
 
-    var stateFile: URL { ExtensionRegistry.dataDirectory(for: host.ext.name).appendingPathComponent("state.json") }
+    func storedState(_ key: String) -> String? { ExtensionRegistry.state(host.ext.name)[key] }
 
-    func storedState(_ key: String) -> String? {
-        let state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
-        return state?[key]
-    }
-
-    func storeState(_ key: String, _ value: String?) {
-        var state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
-        state[key] = value
-        try? JSONSerialization.data(withJSONObject: state).write(to: stateFile, options: .atomic)
-    }
+    func storeState(_ key: String, _ value: String?) { ExtensionRegistry.setState(host.ext.name, key, value) }
 
     private var storedDropdown: String? {
         get { storedState("dropdown.\(host.command.name)") }
@@ -730,7 +727,8 @@ enum ExtIcons {
     private static func sources(_ any: Any?) -> (String, String)? {
         guard let src = any as? [String: Any] else { return (any as? String).map { ($0, $0) } }
         if let raw = src["raw"] as? String { return (raw, raw) }
-        if let t = src["themed"] as? [String: Any] {
+        // {themed: {light, dark}} from Vicinae's serializer; a raw Raycast ImageLike (MenuBarExtra props) has {light, dark}.
+        if let t = src["themed"] as? [String: Any] ?? (src["light"] != nil || src["dark"] != nil ? src : nil) {
             let light = t["light"] as? String ?? t["dark"] as? String
             let dark = t["dark"] as? String ?? light
             if let light, let dark { return (light, dark) }

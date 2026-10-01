@@ -53,7 +53,7 @@ final class AIChat {
     private(set) var messages: [ChatMessage] = []
     private var task: Task<Void, Never>?
     var isStreaming: Bool { task != nil }
-    private let system = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly."
+    var system = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly."
 
     func reset() {
         task?.cancel()

@@ -377,7 +377,7 @@ Extensions whose scan found `child_process` or AppleScript may run programs. Tho
 ### M3a: broader compatibility (2026-09-30)
 Thirteen more extensions from `raycast/extensions@29c078c4`, picked for popularity, no OAuth, and view or no-view commands; all but Timezone Converter also declare Windows. Each was installed with `scripts/install-extension.sh` after reading its capability summary. None needs `child_process`. Emoji Kitchen's `homedir` hit is its "Save to Downloads" action, which the sandbox denies. Color Picker's native Swift module isn't built.
 
-**Compatibility** (`--ext-test` on each main command; unimplemented requests from `extensions.log`):
+**Compatibility** (`--ext-test` on each main command; unimplemented requests from `extensions.log`; superseded by the M3b table below):
 
 | Extension | Command (view) | Status | Notes |
 |---|---|---|---|
@@ -442,6 +442,95 @@ Unimplemented requests seen across all of them: `UI/getSelectedText` (Color Pick
 - In a form edit, ⌫ on an empty field cancels the edit rather than saving an empty value.
 - An extension's Cache and supportPath live in the real `support/<name>` folder even in test runs; only storage, state and preferences are isolated.
 - The action-running step of `--ext-test` can hit a stale handler while an extension is still refreshing in the background (tldr's first run after its page cache expires). `--ext-delay` covers it.
+
+### M3b: selection, AI, menu bar, OAuth (2026-09-30)
+
+**How it hooks in.** Vicinae's runtime stubs `AI`, `MenuBarExtra` and `getSelectedFinderItems`, drops toast actions, and points OAuth at raycast.com. Rather than patch the vendored file, `macos/Sources/Extensions/bp-overlay.js` (ours, bundled next to it) is preloaded with `node -r`. Node runs preloads in worker threads too, so in each extension worker it wraps the `Module.prototype.require` that `patch-require.ts` installs, and `@raycast/api` resolves to the compat module with those exports replaced. They talk to the host over the extension's own RPC transport with `BP/*` methods (`ExtensionHost.swift`).
+
+**Implemented** (`macos/Sources/Extensions/`):
+- **Selected text** (`UI/getSelectedText`): `Selection.text` (AX, then ⌘C with the clipboard put back) on the app that was frontmost when the command opened (`ExtensionHost.sourceApp`). Failures reject with a real `Error`. **Finder selection** (`getSelectedFinderItems` → `BP/getSelectedFinderItems`): asks Finder over Apple Events when Finder was that app, else "Finder isn't the frontmost application", as Raycast does. Tests stub both (`BP_TEST_SELECTION`, `BP_TEST_FINDER_SELECTION`) and never touch the real selection or clipboard.
+- **AI** (`ExtensionAI.swift`): `AI.ask` → `BP/aiAsk`, answered by `AIChat` with the provider in Settings → AI. It streams as `BP/aiChunk` deltas (`.on("data")`), and the reply is the whole answer, so `useAI` works with or without `stream`. `AI.Model` and `creativity` are ignored. `environment.canAccess(AI)` is true, so extensions call it and show our "No AI provider is set up…" error when AI is off. A neutral system prompt replaces the chat persona (`AIChat.system` became settable, a one-word change in `AI.swift`). An answer that is one ```json fence, when the prompt didn't ask for Markdown, is unwrapped: Apple's model fences "output only JSON" answers. It gives up after 120 s.
+- **Menu-bar commands** (`ExtensionMenuBar.swift`):
+  - `MenuBarExtra` and its Item, Section, Submenu and Separator become host elements. The command loads like a view command, and its tree becomes an NSMenu: section headers, separators, submenus, subtitles, icons (template for Raycast icons and text tints), shortcuts, tooltips, ⌥ alternates, and disabled items without `onAction`. One NSStatusItem per command, with its title, icon and tooltip.
+  - Activation: ↵ in root search, or ⌘K → Activate / Deactivate Menu Bar Command. It's stored as `menubar.<command>` in `extensions/<name>/state.json` and restored at launch, from `ExtensionMenuBar.shared.sync`, which is called on each index rebuild.
+  - Refresh: the first run is a background launch, then every manifest `interval`; opening the menu runs it again (user-initiated) if it isn't running. A refresh reloads the command inside the running Node process (`ExtensionHost.reload`: Manager/unload + Manager/load, about 0.9 s), with messages from the old session dropped.
+  - The process stays up when the interval is under 5 minutes, at about 100–115 MB RSS. Otherwise it ends 20 s after the command stops loading. A click on an item whose command has stopped runs the command again, finds the item by position and title, and fires its `onAction`.
+- **OAuth PKCE** (`ExtensionOAuth.swift`):
+  - The runtime's `PKCEClient` makes the verifier, the S256 challenge and the state; the overlay sets its redirect URI to `betterpalette://oauth?package_name=Extension`.
+  - `OAuth/authorize` opens the URL, rewriting a raycast.com redirect_uri to ours, and waits up to 10 minutes. The redirect comes through `DeepLinks.handlers` (the lead's `DeepLinks.swift` owns the `betterpalette://` registration and the URL type), and its state picks the request.
+  - While it waits, `ExtensionHost.stop()` defers itself (the palette hides when the browser takes focus). After `setTokens`, the host stops and the command reopens in the palette.
+  - Tokens: `extensions/<name>/oauth.json`, written 0600 through a temp file and rename, one entry per providerId, `updatedAt` in seconds. Never the Keychain; the homedir sandbox rule denies `oauth.json` like `preferences.json`.
+  - `*.raycast.com` authorization URLs (the `*.oauth.raycast.com` proxies) are refused with "needs a personal access token". If the extension declares a password preference (the PAT path of `OAuthService`), the preferences form opens. The installer warns when a bundle contains those proxies.
+- **Toast actions**: the overlay's `Toast` and `showToast` send `primaryAction` / `secondaryAction` (`BP/toastActions`), including ones set later (`toast.primaryAction = …`). They show in ⌘K with their shortcuts, and the shortcuts work, for the current toast; a new toast or `hideToast` clears them. Running one sends `BP/toastAction`.
+- **launchCommand**: other extensions' commands, `UserInitiated` (opens in the palette) and `Background` (`ExtensionBackground`): no-view commands run headless, active menu-bar commands refresh, and view commands are refused as in Raycast.
+- **Smaller fixes**:
+  - Raycast `Icon` names missing from Vicinae's enum (`Icon.Globe`, …) were `undefined`; the overlay returns their kebab-case names.
+  - Raw `{light, dark}` image sources are handled.
+  - `LocalStorage.getItem` of a missing key is `undefined`, not `null` (a nil reply now has no `result`). Google Search crashed on `null`.
+  - An uncaught error shows its message ("Lorem Ipsum: No AI provider…") instead of "exited prematurely".
+  - Node processes are ended when the app quits, so tests no longer orphan them.
+  - `vicinae_path` comes from the extension's folder, which lets the self-test extension live in a temp dir.
+
+**Hooks outside `Extensions/`:**
+- `Palette.swift`, 3 lines: `ExtensionMenuBar.shared.sync {…}` in `reloadIndexes`; a menu-bar branch at the top of `openExtension`; `+ ExtensionMenuBar.paletteActions(for:)` in root ⌘K.
+- `AI.swift`: `private let system` → `var system`.
+- `scripts/build-macos.sh`: one `cp` of `bp-overlay.js`.
+- `main.swift` is untouched.
+
+**Compatibility** (all installed extensions, `raycast/extensions@29c078c4`; 35 `--ext-test` runs plus `@selftest`; 0 unimplemented requests in any of them). The six new ones were picked from the top 100 by downloads for needing selection or the menu bar, with no OAuth or `child_process`:
+
+| Extension | Command | Status | Notes |
+|---|---|---|---|
+| svgl | index (Grid) | Works | 1,008 logos in 41 sections; filter 3.6 ms; dropdown, Copy SVG Text (9 KB) and push/pop as before. |
+| Hacker News | frontpage | Works | 30 stories; Open in Browser. |
+| Lorem Ipsum | paragraphs, words | Works | Copy and toast. |
+| Lorem Ipsum | ai-generate (AI) | **Works now** | Apple on-device wrote about 2,000 chars in 10–20 s and copied them. With AI off: "Lorem Ipsum: No AI provider is set up…". |
+| Color Picker | convert-color (selection) | **Works now** | With `#ff8800` selected it lists 12 formats (`#F80`, `rgb(255, 136, 0)`, …); copy works. |
+| Color Picker | generate-colors (AI, Grid) | **Works now** | "sunset over the ocean" → 10 colour tiles in 3.5–29 s. Apple's model often stalls on this prompt: 5 of 9 runs hadn't finished after 30–120 s, and one streamed 789 chars in 2 min before our timeout. A failure shows the extension's "Report Error" toast action in ⌘K. |
+| Color Picker | menu-bar | **Works now** | "Pick Color", a Recent Colors section with tinted swatches and their shortcuts, and Configure Command. Clicking Pick Color background-launches pick-color. |
+| Color Picker | pick-color, color-names | Partial | pick-color needs the Swift module ("Failed picking color"); color-names works. |
+| Unicode Symbols | index (Grid) | Works | Paste is captured. |
+| Emoji Kitchen | index (Grid) | Works | 619 emoji; Explore pushes. |
+| tldr | search → Detail | Works | 7,342 pages; View Page. |
+| Cheatsheets | show-cheatsheets | Works | 349 sheets → Detail. |
+| World Clock | query-world-time | Works | 598 zones; Copy Time once timeapi.io answers (`--ext-delay 3`). |
+| World Clock | query-world-time-menu-bar | **Works now** | Interval 10 s, so the process stays up. With a starred zone, the button reads "Tokyo Tue 09-01 11:28" with its day icon, and the zone opens a 5-item submenu. Reload is in-process (0.9 s, same pid); clicking "Timezone" after a stop runs the command again and copies `Asia/Tokyo`. |
+| HTTP Status Codes | index | Works | 63 codes. |
+| Timezone Converter | index | Works | Detail and submenu. |
+| Kaomoji Search | index | Works | 1,823 items. |
+| Wikipedia | search-page, random-page | Works | random-page → launchCommand(open-page). |
+| Currency Exchange | index | Needs a key | Preferences form. |
+| Google Search (new) | index, searchSelectText (selection) | Works | Search suggestions; the selected text opens a Google search. Stored history works after the `undefined` fix. |
+| JSON Format (new) | formatSelection, formatSelectionAndShow (selection), index (Form) | Works | Formats the selected JSON, copies it, or shows it as a Detail. |
+| Change Case (new) | change-case (selection), convert-camel-case | Works | 21 cases of the selected text; paste/copy. |
+| My IP (new) | index, menubar | Works | Menu bar: the public IP as its title, address and adapter sections, a submenu; a click copies the address. |
+| Weather (new) | index, menubar | Works | wttr.in. Menu bar: "14 °C" with a template cloud icon, and 7 sections (conditions, temperature, air, sun, moon, forecast, location). |
+| Word Count (new) | count (selection, Form) | Works | Counts the selected text. |
+
+**Tests:**
+- `--ext-test @selftest` runs a built-in extension through the real runtime, overlay and sandbox, and passes:
+  - the authorization URL carries our redirect, `code_challenge_method=S256`, the challenge and the state; sha256(verifier) equals the challenge (43-char verifier);
+  - the redirect is matched by state, and the code reaches the extension;
+  - `setTokens`/`getTokens` round-trip (`updatedAt`, `isExpired`), `removeTokens` leaves `{}` in a 0600, isolated `oauth.json`;
+  - Raycast's proxy is refused;
+  - the toast action (⌘R) runs its handler;
+  - `AI.ask` streams, and the chunks join to the answer;
+  - `canAccess(AI)`, the selection and Finder stubs, and `launchCommand` into lorem-ipsum (background), wikipedia (user) and a refused background view command.
+- Each menu-bar command's report includes Activate/Deactivate and the `state.json` value.
+- `--sandbox-probe` stays green and now also checks another extension's `oauth.json` (EPERM, with and without homedir).
+
+**Remaining gaps:**
+- The ⌘C fallback of `Selection` posts ⌘C while the palette panel is key. Apps without AX selected text (Electron) may get the palette's own selection; the AX path covers native apps. That's in Selection.swift.
+- AI: no per-request temperature or model, and no `AI.Model` routing. The chunks of a fenced answer still contain the fence (only the final answer is unwrapped). Apple's model is slow cold (about 7 s for 11 chars) and occasionally stalls.
+- Menu bar:
+  - A kept-alive command costs about 100 MB, in its own process.
+  - Raycast's "refresh when the menu opens" is approximated: the cached menu shows at once and updates in place when the new render arrives.
+  - Alternates need the ⌥ key and the same key equivalent.
+  - No `MenuBarExtra.Item` right-click `onAction` type, and no per-command enable/disable in Settings (by design, it's ⌘K only).
+- OAuth: only PKCE with our custom scheme, so providers that require an https redirect (Google needs a reverse-DNS scheme; Slack needs https) need an OAuth app that accepts `betterpalette://`. After sign-in the command reopens in the palette, but launch arguments aren't re-asked. No refresh-token helper beyond what the extension does itself.
+- Toast actions show only in a view command's ⌘K. A no-view command's toast actions aren't reachable once the palette has closed.
+- launchCommand(Background) of a view command is refused, as in Raycast. A menu-bar target that isn't active is a no-op.
+- Not implemented: BrowserExtension, WindowManagement beyond the active window, native `swift:`/`rust:` modules, `runInTerminal`, FileSearch.
 
 ## 7. Risks
 
@@ -580,22 +669,22 @@ Source: [A technical deep dive into the new Raycast](https://www.raycast.com/blo
 | Raycast feature | BetterPalette | Next |
 |---|---|---|
 | App launcher, System Settings, calculator, units and currency | ✅ | — |
-| Clipboard history (search, pin, types, preview, paste) | ✅ encrypted, shows source-app icons | Image OCR search |
+| Clipboard history (search, pin, types, preview, paste) | ✅ encrypted, source-app icons, on-device OCR search of images, Maccy import | — |
 | Snippets with expansion | ✅ | {cursor}, rich text |
 | Quicklinks | ✅ list and editor, favicons | Import browser bookmarks |
 | Window management | ✅ optional (BetterModifiers first) | Layouts, next display |
 | File search | ✅ Spotlight | Preview pane, Quick Look |
 | System commands | ✅ | Quit All Apps, Toggle Do Not Disturb |
 | Emoji | ✅ with recents | Skin tones |
-| AI chat | ✅ Apple on-device, Ollama, OpenAI-compatible, Anthropic | **AI commands on selected text** (fix grammar, translate, summarize) |
-| Extensions | ✅ M3a, sandboxed, built from source (see the compatibility table) | OAuth, menu-bar commands |
+| AI chat + AI commands on selected text | ✅ Apple on-device, Ollama, OpenAI-compatible, Anthropic; editable commands, ⇧↵ replaces the selection | Custom model routing |
+| Extensions | ✅ M3a + M3b: sandboxed, built from source; selection, AI, menu-bar commands, OAuth (own redirect), toast actions | BrowserExtension, native Swift/Rust modules |
 | Aliases and per-command hotkeys | ✅ Settings → Commands | — |
 | Onboarding | ✅ tour, with Raycast quicklink and snippet import | — |
-| **Search Menu Items** of the front app | ❌ | High: native AX, Raycast's most-used built-in after apps |
-| Running apps (switch, quit, hide) | ❌ | High: small |
-| Calendar "My Schedule" / join meeting | ❌ | Medium: EventKit |
-| Favorites pinned on the empty search | ⚠️ recents only | Medium |
-| Deep links (`betterpalette://…`) | ❌ | Medium: lets AHK, Shortcuts and scripts call commands |
+| Search Menu Items of the front app | ✅ `m` | — |
+| Running apps (switch, quit, hide) | ✅ `ra` / `quit` | — |
+| Calendar "My Schedule" / join meeting | ✅ `cal`, Zoom/Meet/Teams/Chime links, next meeting on the empty search | — |
+| Favorites pinned on the empty search | ✅ ⌘⇧F on any command | — |
+| Deep links (`betterpalette://…`) | ✅ open, search, mode, run, settings, oauth | — |
 | Script commands (Raycast format) | ❌ | Medium |
 | Floating notes, themes, cloud sync | ❌ | Low: git backups cover sync |
 

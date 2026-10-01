@@ -19,6 +19,13 @@
 //
 // Isolation in this slice: one Node process per running command with a scrubbed environment
 // (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR only), inside a sandbox-exec profile (ExtensionSandbox.swift).
+//
+// BetterPalette additions (bp-overlay.js, preloaded with `node -r`; the vendored runtime stays
+// unmodified): AI.ask → BP/aiAsk (streamed as BP/aiChunk events, ExtensionAI.swift),
+// getSelectedFinderItems → BP/getSelectedFinderItems, toast actions → BP/toastActions (+ event
+// BP/toastAction), MenuBarExtra as host elements (ExtensionMenuBar.swift) and our own OAuth
+// redirect (ExtensionOAuth.swift). UI/getSelectedText uses Selection.swift on the app that was
+// frontmost when the command opened.
 
 import AppKit
 
@@ -41,6 +48,14 @@ final class ExtNode {
     func string(_ key: String) -> String? { props[key] as? String }
     func bool(_ key: String) -> Bool? { props[key] as? Bool }
     func child(_ type: String) -> ExtNode? { children.first { $0.type == type } }
+}
+
+/// A toast's primaryAction / secondaryAction (sent by bp-overlay.js; Vicinae's runtime drops them).
+struct ExtToastAction {
+    let toastID: String
+    let id: String
+    let title: String
+    let shortcut: ExtShortcut?
 }
 
 /// How a command is launched: Raycast's LaunchProps (arguments, launchContext, launchType).
@@ -76,6 +91,17 @@ final class ExtensionHost {
     var sideEffectOverride: ((_ method: String, _ params: [String: Any]) -> Void)?
     /// What the command is launched with (launchCommand from another command, or a user launch).
     var launchOptions = ExtLaunchOptions()
+    /// launchCommand(type: Background) of another command: runs without the palette (ExtensionBackground).
+    var onBackgroundLaunch: (_ action: String, _ options: ExtLaunchOptions) -> String? = { ExtensionBackground.run($0, $1) }
+    /// Toast actions (primaryAction / secondaryAction) of the toasts the extension is showing.
+    private(set) var toastActions: [ExtToastAction] = []
+    var onToastActionsChanged: () -> Void = {}
+    /// The app that was frontmost when the command opened (the palette never activates):
+    /// getSelectedText and getSelectedFinderItems read from it.
+    let sourceApp: NSRunningApplication? = {
+        let app = NSWorkspace.shared.frontmostApplication
+        return app?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : app
+    }()
 
     // Stats (main queue).
     private(set) var startedAt = Date()
@@ -87,6 +113,8 @@ final class ExtensionHost {
     private(set) var isRunning = false
 
     private var process: Process?
+    /// The Node process's pid while it runs (tests check that a reload kept the same process).
+    var pid: Int32? { process?.isRunning == true ? process?.processIdentifier : nil }
     private var stdin: FileHandle?
     private var sessionID: String?
     private var stopping = false
@@ -99,6 +127,14 @@ final class ExtensionHost {
     private var views: [ExtNode?] = [] // reader queue only
     private var storage: [String: Any]? // reader queue only
     private var storageFile: URL { ExtensionRegistry.dataDirectory(for: ext.name).appendingPathComponent("storage.json") }
+    private var aiRequests: [String: ExtensionAI.Request] = [:] // main queue
+    /// stop() was asked for while an OAuth sign-in is waiting for its browser redirect.
+    private(set) var stopDeferred = false
+    private var crashed = false // main queue
+
+    static var overlayScript: URL? {
+        Bundle.main.url(forResource: "bp-overlay", withExtension: "js", subdirectory: "vicinae-runtime")
+    }
 
     init(extension ext: InstalledExtension, command: ExtensionCommand) {
         self.ext = ext
@@ -110,6 +146,20 @@ final class ExtensionHost {
 
     /// A write to a dead child's stdin must fail with EPIPE, not kill the app.
     private static let ignoreSIGPIPE: Void = { _ = signal(SIGPIPE, SIG_IGN) }()
+
+    /// Every Node process we started, so quitting the app (or a test finishing) never leaves one behind.
+    private static var live: [Process] = []
+    private static var quitObserver: NSObjectProtocol?
+
+    private static func track(_ p: Process) {
+        live.removeAll { !$0.isRunning }
+        live.append(p)
+        if quitObserver == nil {
+            quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+                for p in live where p.isRunning { p.terminate() }
+            }
+        }
+    }
 
     static var managerScript: URL? {
         Bundle.main.url(forResource: "extension-manager", withExtension: "js", subdirectory: "vicinae-runtime")
@@ -139,6 +189,9 @@ final class ExtensionHost {
             return
         }
         let p = Process()
+        // Lives next to extension-manager.js in the bundle, so the sandbox already allows reading it.
+        let preload = Self.overlayScript.map { ["-r", $0.path] } ?? []
+        if preload.isEmpty { Self.log("[\(ext.name)] bp-overlay.js missing from the app bundle: AI, menu bar, toast actions and OAuth are off") }
         if Settings.shared.data.sandboxExtensions && ExtensionSandbox.available {
             let support = ExtensionRegistry.supportRoot.appendingPathComponent("support")
             let data = ExtensionRegistry.dataDirectory(for: ext.name)
@@ -147,15 +200,17 @@ final class ExtensionHost {
                                                    writable: [support, data, ext.dir.appendingPathComponent("assets")],
                                                    capabilities: ExtensionSandbox.capabilities(of: ext.name))
             p.executableURL = ExtensionSandbox.sandboxExec
-            p.arguments = ["-p", profile, node.path, script.path]
+            p.arguments = ["-p", profile, node.path] + preload + [script.path]
         } else {
             p.executableURL = node
-            p.arguments = [script.path]
+            p.arguments = preload + [script.path]
             Self.log("[\(ext.name)] running WITHOUT the OS sandbox")
         }
         p.currentDirectoryURL = ext.dir
         let env = ProcessInfo.processInfo.environment
-        p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
+        var childEnv = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
+        if command.isMenuBar { childEnv["BP_COMMAND_MODE"] = "menu-bar" } // environment.commandMode
+        p.environment = childEnv
         let input = Pipe(), output = Pipe(), errors = Pipe()
         p.standardInput = input
         p.standardOutput = output
@@ -177,7 +232,7 @@ final class ExtensionHost {
             let text = String(decoding: data, as: UTF8.self)
             Self.log(text.split(separator: "\n").map { "[\(label)] \($0)" }.joined(separator: "\n"))
             // No-view commands unload themselves (worker.tsx:31-35); the manager only says so on stderr.
-            if text.contains("Unloaded extension"), self?.command.isView == false, self?.generation == gen { DispatchQueue.main.async { self?.stop() } }
+            if text.contains("Unloaded extension"), self?.command.mode == "no-view", self?.generation == gen { DispatchQueue.main.async { self?.stop() } }
         }
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
@@ -187,31 +242,52 @@ final class ExtensionHost {
             }
         }
         try p.run()
+        Self.track(p)
         process = p
         stdin = input.fileHandleForWriting
         isRunning = true
         Self.log("[\(label)] started node pid \(p.processIdentifier)")
 
-        let opts: [String: Any] = [
-            "mode": command.isView ? "View" : "NoView", "env": "Production",
-            "vicinae_path": ExtensionRegistry.supportRoot.path, // → assets at extensions/<name>/assets, support/<name>
+        loadSession()
+    }
+
+    private var loadOptions: [String: Any] {
+        [
+            "mode": command.isView || command.isMenuBar ? "View" : "NoView", "env": "Production",
+            // → assets at extensions/<name>/assets, support/<name>. That's supportRoot for installed
+            // extensions (ext.dir = supportRoot/extensions/<name>); the self-test's lives in a temp dir.
+            "vicinae_path": ext.dir.deletingLastPathComponent().deletingLastPathComponent().path,
             "entrypoint": ext.bundle(command).path, "is_raycast": true,
             "command_name": command.name, "extension_id": ext.name, "extension_name": ext.name,
-            "owner_or_author_name": ext.author, "arguments": launchOptions.arguments, "preferences": prefs.values,
+            "owner_or_author_name": ext.author, "arguments": launchOptions.arguments, "preferences": ExtensionRegistry.preferences(ext, command).values,
             "launch_context": launchOptions.context, "launch_type": launchOptions.type,
             "capabilities": ["browserExtension": false, "windowManagement": false, "wallpaper": false, "fileSearch": false],
         ]
-        request("Manager/load", ["opts": opts]) { [weak self] result in
+    }
+
+    /// Manager/load + Manager/ready for the command, in the running process.
+    private func loadSession() {
+        let label = "\(ext.name)/\(command.name)"
+        request("Manager/load", ["opts": loadOptions]) { [weak self] result in
             guard let self, let sid = (result as? [String: Any])?["session_id"] as? String else {
                 DispatchQueue.main.async { self?.onFailure("The extension manager refused to load \(label)") }
                 return
             }
             self.lock.withLock { self.sessionID = sid }
             self.request("Manager/ready", ["session_id": sid]) { _ in }
-            if !self.command.isView { // safety net if the command never finishes
+            if self.command.mode == "no-view" { // safety net if the command never finishes
                 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.stop() }
             }
         }
+    }
+
+    /// Runs the command again in the same Node process (menu-bar refreshes): unloads the current
+    /// session and loads a fresh one, which is much cheaper than a new process. Starts one if needed.
+    func reload(type: String) {
+        launchOptions.type = type
+        guard isRunning, !stopping, let sid = lock.withLock({ sessionID }) else { return relaunch() }
+        lock.withLock { sessionID = nil } // late messages from the old session are dropped
+        request("Manager/unload", ["session_id": sid]) { [weak self] _ in self?.loadSession() }
     }
 
     /// Ends the running process (if any) and starts the command again, e.g. with new preferences.
@@ -228,6 +304,7 @@ final class ExtensionHost {
             self.process = nil
             self.stdin = nil
             self.stopping = false
+            self.crashed = false
             self.renderCount = 0
             self.firstRenderAt = nil
             self.lastRenderAt = nil
@@ -238,6 +315,11 @@ final class ExtensionHost {
     /// Unloads the command and ends its Node process.
     func stop() {
         guard !stopping else { return }
+        // Signing in: the browser took focus and the palette hid, but the extension still has to
+        // receive the code and exchange it. ExtensionOAuth stops it (and reopens the command) after.
+        if ExtensionOAuth.isWaiting(self) { stopDeferred = true; return }
+        for request in aiRequests.values { request.cancel() }
+        aiRequests.removeAll()
         stopping = true
         if let sid = lock.withLock({ sessionID }) { request("Manager/unload", ["session_id": sid]) { _ in } }
         let p = process
@@ -256,12 +338,19 @@ final class ExtensionHost {
     /// Tells the extension its top view was popped (Esc / ⌫ in a pushed view, or after UI/popView).
     func viewPopped() { event("UI/viewPoped", [:]) }
 
+    /// Runs a toast's primary or secondary action (the overlay's BP/toastAction event).
+    func runToastAction(_ action: ExtToastAction) { event("BP/toastAction", ["id": action.id]) }
+
     private func event(_ method: String, _ params: [String: Any]) {
         messageExtension(["jsonrpc": "2.0", "method": method, "params": params])
     }
 
+    /// A nil result goes out without a `result` member, so the extension's await gets `undefined`
+    /// (Raycast's LocalStorage.getItem of a missing key, void APIs), not `null`.
     private func reply(_ id: Any, _ result: Any?) {
-        messageExtension(["jsonrpc": "2.0", "id": id, "result": result ?? NSNull()])
+        var message: [String: Any] = ["jsonrpc": "2.0", "id": id]
+        if let result, !(result is NSNull) { message["result"] = result }
+        messageExtension(message)
     }
 
     private func replyError(_ id: Any, _ message: String) {
@@ -317,6 +406,8 @@ final class ExtensionHost {
         guard let method = message["method"] as? String, let params = message["params"] as? [String: Any] else { return }
         switch method {
         case "Manager/extensionMessage":
+            // Only the current session (a menu-bar reload unloads the previous one in the same process).
+            if let sid = params["session_id"] as? String, sid != lock.withLock({ sessionID }) { return }
             guard let payload = params["payload"] as? String,
                   let inner = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else { return }
             handleExtension(inner)
@@ -325,7 +416,11 @@ final class ExtensionHost {
             Self.log("[\(ext.name)/\(command.name)] crash: \(reason)")
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.stopping else { return }
-                self.onFailure("\(self.ext.title) crashed: \(reason.split(separator: "\n").first ?? "")")
+                // An uncaught error comes first with its message; the worker's exit follows. Keep the message.
+                if self.crashed && reason.hasPrefix("Extension exited prematurely") { return }
+                self.crashed = true
+                let line = String(reason.split(separator: "\n").first ?? "")
+                self.onFailure(line.hasPrefix("Error: ") ? "\(self.ext.title): \(line.dropFirst(7))" : "\(self.ext.title) crashed: \(line)")
             }
         default: break
         }
@@ -392,9 +487,25 @@ final class ExtensionHost {
         case "UI/showToast":
             let title = params["title"] as? String ?? "", message = params["message"] as? String ?? ""
             let style = params["style"] as? String ?? "Success"
-            onMain(id) { host in host.onToast(message.isEmpty ? title : "\(title): \(message)", style); return nil }
-        case "UI/updateToast", "UI/hideToast":
+            let toast = params["id"] as? String ?? ""
+            onMain(id) { host in
+                // One toast at a time: a new one takes the place (and the actions) of the last.
+                if let shown = host.toastActions.first?.toastID, shown != toast { host.setToastActions([], for: shown) }
+                host.onToast(message.isEmpty ? title : "\(title): \(message)", style)
+                return nil
+            }
+        case "UI/updateToast":
             reply(id, nil)
+        case "UI/hideToast":
+            let toast = params["id"] as? String ?? ""
+            onMain(id) { host in host.setToastActions([], for: toast); return nil }
+        case "BP/toastActions":
+            let toast = params["toastId"] as? String ?? ""
+            let actions = (params["actions"] as? [[String: Any]] ?? []).compactMap { a -> ExtToastAction? in
+                guard let aid = a["id"] as? String else { return nil }
+                return ExtToastAction(toastID: toast, id: aid, title: a["title"] as? String ?? "Action", shortcut: ExtShortcut(a["shortcut"]))
+            }
+            onMain(id) { host in host.setToastActions(actions, for: toast); return nil }
         case "UI/showHud":
             let text = params["text"] as? String ?? ""
             onMain(id) { host in
@@ -414,8 +525,41 @@ final class ExtensionHost {
             let text = params["text"] as? String ?? ""
             onMain(id) { host in host.onSetSearchText(text); return nil }
         case "UI/getSelectedText":
-            noteUnimplemented(method)
-            replyError(id, "getSelectedText is not supported yet")
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.selectedText { text in
+                    if let text, !text.isEmpty { self.reply(id, text) } else { self.replyError(id, "Unable to get selected text from frontmost application") }
+                }
+            }
+        case "BP/getSelectedFinderItems":
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.selectedFinderItems { result in
+                    switch result {
+                    case .success(let paths): self.reply(id, paths)
+                    case .failure(let error): self.replyError(id, error.localizedDescription)
+                    }
+                }
+            }
+        case "BP/aiAsk":
+            let key = params["id"] as? String ?? UUID().uuidString
+            let prompt = params["prompt"] as? String ?? ""
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.aiRequests[key] = ExtensionAI.ask(prompt, chunk: { [weak self] text in
+                    self?.event("BP/aiChunk", ["id": key, "text": text])
+                }, done: { [weak self] result in
+                    guard let self else { return }
+                    self.aiRequests[key] = nil
+                    switch result {
+                    case .success(let answer): self.reply(id, answer)
+                    case .failure(let error): self.replyError(id, error.localizedDescription)
+                    }
+                })
+            }
+        case "BP/aiCancel":
+            let key = params["id"] as? String ?? ""
+            onMain(id) { host in host.aiRequests.removeValue(forKey: key)?.cancel(); return nil }
         case "UI/sendDesktopNotification":
             let data = params["data"] as? [String: Any] ?? [:]
             onMain(id) { host in
@@ -479,14 +623,39 @@ final class ExtensionHost {
                     return nil
                 }
                 Self.log("[\(host.ext.name)/\(host.command.name)] launchCommand \(action) (\(launch.type))")
-                host.onLaunchCommand(action, launch)
+                if launch.type == "Background" {
+                    host.replyLater = host.onBackgroundLaunch(action, launch)
+                } else {
+                    host.onLaunchCommand(action, launch)
+                }
                 return nil
             }
         case "Command/openExtensionPreferences", "Command/openCommandPreferences":
             onMain(id) { host in host.onOpenPreferences(); return nil }
+        case "OAuth/authorize":
+            let payload = params["payload"] as? [String: Any] ?? [:]
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                ExtensionOAuth.authorize(host: self, payload: payload) { [weak self] result in
+                    switch result {
+                    case .success(let code): self?.reply(id, ["code": code])
+                    case .failure(let error): self?.replyError(id, error.localizedDescription)
+                    }
+                }
+            }
         case "OAuth/getTokens":
-            noteUnimplemented(method)
-            reply(id, [String: Any]()) // "no tokens stored"
+            let provider = params["id"] as? String
+            onMain(id) { host in ["set": ExtensionOAuth.tokens(host.ext, provider: provider) as Any? ?? NSNull()] }
+        case "OAuth/setTokens":
+            let payload = params["payload"] as? [String: Any] ?? [:]
+            onMain(id) { host in
+                if !ExtensionOAuth.setTokens(host.ext, payload) { host.replyLater = "Couldn't save the tokens" }
+                ExtensionOAuth.tokensSaved(by: host)
+                return nil
+            }
+        case "OAuth/removeTokens":
+            let provider = params["id"] as? String
+            onMain(id) { host in ExtensionOAuth.removeTokens(host.ext, provider: provider); return nil }
         case "FileSearch/search", "BrowserExtension/getTabs":
             noteUnimplemented(method)
             reply(id, [Any]())
@@ -517,6 +686,54 @@ final class ExtensionHost {
                 self.reply(id, result)
             }
         }
+    }
+
+    // MARK: Selection (main queue)
+
+    /// getSelectedText(): the selection in the app the command was opened from (AX first, ⌘C fallback).
+    /// Test runs never touch the real selection or clipboard: BP_TEST_SELECTION stubs it.
+    func selectedText(_ done: @escaping (String?) -> Void) {
+        if Settings.isTestRun { done(ProcessInfo.processInfo.environment["BP_TEST_SELECTION"]); return }
+        Selection.text(from: sourceApp ?? NSWorkspace.shared.frontmostApplication, completion: done)
+    }
+
+    /// getSelectedFinderItems(): Finder's selection, when Finder is the app the command was opened
+    /// from (as Raycast requires). Asks Finder over Apple Events, which macOS gates behind its
+    /// Automation prompt the first time. Tests: BP_TEST_FINDER_SELECTION (paths, one per line).
+    func selectedFinderItems(_ done: @escaping (Result<[String], Error>) -> Void) {
+        func fail(_ message: String) -> Error { NSError(domain: "bp", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
+        if Settings.isTestRun {
+            let stub = ProcessInfo.processInfo.environment["BP_TEST_FINDER_SELECTION"]
+            done(stub.map { .success($0.split(separator: "\n").map(String.init)) } ?? .failure(fail("Finder isn't the frontmost application")))
+            return
+        }
+        let app = sourceApp ?? NSWorkspace.shared.frontmostApplication
+        guard app?.bundleIdentifier == "com.apple.finder" else { done(.failure(fail("Finder isn't the frontmost application"))); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let source = """
+                tell application "Finder" to set picked to selection as alias list
+                set out to ""
+                repeat with f in picked
+                  set out to out & POSIX path of f & linefeed
+                end repeat
+                return out
+                """
+            var error: NSDictionary?
+            let result = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue
+            DispatchQueue.main.async {
+                if let result { done(.success(result.split(separator: "\n").map(String.init))) }
+                else { done(.failure(fail("Couldn't read Finder's selection: \(error?[NSAppleScript.errorMessage] as? String ?? "denied")"))) }
+            }
+        }
+    }
+
+    // MARK: Toast actions (main queue)
+
+    fileprivate func setToastActions(_ actions: [ExtToastAction], for toast: String) {
+        let before = toastActions.map(\.id)
+        toastActions.removeAll { $0.toastID == toast }
+        toastActions += actions
+        if toastActions.map(\.id) != before { onToastActionsChanged() }
     }
 
     // MARK: Storage (reader queue)

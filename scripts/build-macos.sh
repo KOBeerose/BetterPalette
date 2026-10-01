@@ -47,6 +47,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>BetterPalette shows today's and tomorrow's events in My Schedule, with one-key Join for meeting links. Nothing leaves this Mac.</string>
+  <key>NSCalendarsUsageDescription</key><string>BetterPalette shows today's and tomorrow's events in My Schedule. Nothing leaves this Mac.</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>BetterPalette deep links</string>
     <key>CFBundleURLSchemes</key><array><string>betterpalette</string></array>
@@ -61,6 +63,7 @@ echo "==> data"
 # Vicinae's extension runtime (GPL-3.0, private use), see vendor/vicinae-runtime/README.md.
 mkdir -p "$APP/Contents/Resources/vicinae-runtime"
 cp "$ROOT/vendor/vicinae-runtime/extension-manager.js" "$APP/Contents/Resources/vicinae-runtime/"
+cp "$ROOT/macos/Sources/Extensions/bp-overlay.js" "$APP/Contents/Resources/vicinae-runtime/" # our additions, preloaded (node -r)
 if [[ -n "$BANGS_JSON" && -f "$BANGS_JSON" ]]; then
   cp "$BANGS_JSON" "$APP/Contents/Resources/bangs.json"
 else

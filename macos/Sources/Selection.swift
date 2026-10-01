@@ -32,6 +32,10 @@ enum Selection {
         } ?? []
         let before = pb.changeCount
         ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
+        // Our panel is non-activating but holds key focus while open, so ⌘C would copy from the
+        // palette. Step it aside so the keystroke reaches the app you were in, then bring it back.
+        let ours = NSApp.windows.filter { $0.isVisible && $0.isKeyWindow }
+        ours.forEach { $0.orderOut(nil) }
         let source = CGEventSource(stateID: .combinedSessionState)
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: down) // kVK_ANSI_C
@@ -49,6 +53,7 @@ enum Selection {
             }
             // Keep the round-trip out of clipboard history.
             pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            ours.forEach { $0.makeKeyAndOrderFront(nil) }
             completion(copied)
         }
     }

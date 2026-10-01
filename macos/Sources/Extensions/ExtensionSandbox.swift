@@ -64,10 +64,10 @@ enum ExtensionSandbox {
         if capabilities.contains("homedir") {
             rules.append("(allow file-read* (subpath \(quote(URL(fileURLWithPath: NSHomeDirectory())))))")
             // Even then, never BetterPalette's own private data (clipboard DB, secrets, history) or any
-            // extension's preferences (API keys, passwords), storage or state: an extension gets its own
+            // extension's preferences (API keys, passwords), OAuth tokens, storage or state: an extension gets its own
             // preferences from the host at launch and its storage through the host.
             let own = ExtensionRegistry.supportRoot
-            rules.append("(deny file-read* (regex #\"^\(NSRegularExpression.escapedPattern(for: realPath(own)))/(clipboard\\.sqlite.*|secrets\\.json|frecency\\.tsv|recents\\.json|settings\\.json|extensions/[^/]+/(preferences|storage|state)\\.json)$\"))")
+            rules.append("(deny file-read* (regex #\"^\(NSRegularExpression.escapedPattern(for: realPath(own)))/(clipboard\\.sqlite.*|secrets\\.json|frecency\\.tsv|recents\\.json|settings\\.json|extensions/[^/]+/(preferences|storage|state|oauth)\\.json)$\"))")
         }
         if capabilities.contains("child_process") || capabilities.contains("applescript") {
             rules.append("(allow process-exec*)")

@@ -4,3 +4,4 @@ spike/build/
 .examples/
 core/target/
 build/
+build-*/

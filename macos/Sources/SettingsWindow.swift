@@ -495,7 +495,7 @@ private struct KeywordsPage: View {
     private let modes: [(id: String, title: String, symbol: String)] = [
         ("clipboard", "Clipboard History", "list.clipboard"), ("emoji", "Emoji", "face.smiling"), ("logos", "SVG Logos", "seal"),
         ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
-        ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"),
+        ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"), ("calendar", "My Schedule", "calendar"),
     ]
 
     var body: some View {

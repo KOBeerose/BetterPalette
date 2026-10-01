@@ -46,9 +46,9 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 **Self-test:** `~/Applications/BetterPalette.app/Contents/MacOS/BetterPalette --selftest out.json` prints the top results for sample queries.
 
-## Raycast extensions (early, M3a)
+## Raycast extensions (early, M3a/M3b)
 
-Extensions are built from source, from a pinned checkout of [raycast/extensions](https://github.com/raycast/extensions). They are never taken from Raycast's store. They run on Vicinae's unmodified runtime (`vendor/vicinae-runtime/`) under a pinned Node.
+Extensions are built from source, from a pinned checkout of [raycast/extensions](https://github.com/raycast/extensions). They are never taken from Raycast's store. They run on Vicinae's unmodified runtime (`vendor/vicinae-runtime/`) under a pinned Node, with our own additions preloaded next to it (`macos/Sources/Extensions/bp-overlay.js`: AI, menu-bar commands, toast actions, Finder selection, our OAuth redirect).
 
 **Installing one:**
 
@@ -67,12 +67,13 @@ The installer does the following:
 
 Its commands then show up in root search, subtitled with the extension's name. Reload, or relaunch, if the palette is already open.
 
-**Installed and checked** (from `raycast/extensions@29c078c4`; the compatibility table is in [SCOPE.md](SCOPE.md), "M3a: broader compatibility"):
-svgl, Hacker News, Lorem Ipsum, Color Picker, Unicode Symbols, Emoji Kitchen, tldr, Cheatsheets, World Clock, HTTP Status Codes, Timezone Converter, Kaomoji Search, Wikipedia and Currency Exchange.
+**Installed and checked** (from `raycast/extensions@29c078c4`; the compatibility table is in [SCOPE.md](SCOPE.md), "M3b"):
+svgl, Hacker News, Lorem Ipsum, Color Picker, Unicode Symbols, Emoji Kitchen, tldr, Cheatsheets, World Clock, HTTP Status Codes, Timezone Converter, Kaomoji Search, Wikipedia, Currency Exchange, Google Search, JSON Format, Change Case, My IP, Weather and Word Count.
 
 ```bash
 for e in hacker-news lorem-ipsum color-picker unicode-symbols emoji-kitchen tldr cheatsheets world-clock \
-         http-status-codes timezone-converter kaomoji-search wikipedia currency-exchange; do
+         http-status-codes timezone-converter kaomoji-search wikipedia currency-exchange \
+         google-search json-format change-case myip weather word-count; do
   bash scripts/install-extension.sh $e
 done
 ```
@@ -93,14 +94,25 @@ done
 - Values are saved to `extensions/<name>/preferences.json`, readable only by you (0600). Passwords and API keys are stored there too, **never in the Keychain**. They're never backed up, and the sandbox stops other extensions from reading them.
 - Commands with required arguments (Wikipedia's Open Page) ask for them the same way.
 
+**Selected text, AI, menu bar, sign-in:**
+- **Selected text** (`getSelectedText`): the selection in the app you opened the palette from, through Accessibility first, then a ⌘C round trip that puts your clipboard back and stays out of clipboard history. **Finder selection** (`getSelectedFinderItems`) asks Finder when it was that app; macOS asks once whether BetterPalette may control Finder.
+- **AI** (`AI.ask`, `useAI`): answered by the provider in Settings → AI (Apple Intelligence on-device, Ollama, OpenAI-compatible or Anthropic), streamed. The extension's model choice is ignored. With AI off, the extension shows "No AI provider is set up…".
+- **Menu-bar commands**: ↵ on one in root search (or ⌘K → **Activate Menu Bar Command**) puts it in the menu bar, and it comes back at every launch; ⌘K → Deactivate, or Deactivate in its own menu, removes it. It refreshes on its manifest `interval` and when you open its menu. Commands that refresh more often than every 5 minutes keep their Node process (about 100 MB) between refreshes.
+- **Toast actions** (a toast's primary and secondary action, e.g. "Report Error", "Retry") appear in ⌘K with their shortcuts while the toast is current.
+- **OAuth**: the redirect is `betterpalette://oauth?package_name=Extension`; register that with the provider. Sign-in opens your browser, the code comes back through that link, and the tokens are saved in `extensions/<name>/oauth.json` (0600, never the Keychain). Extensions that sign in through Raycast's own OAuth proxy (`*.oauth.raycast.com`: GitHub, Linear, Slack…) are refused: give them a personal access token in Configure Extension instead. The installer warns about those.
+
 **Where things are:**
 - Storage: `extensions/<name>/storage.json`.
 - Preferences: `extensions/<name>/preferences.json`.
+- OAuth tokens: `extensions/<name>/oauth.json`; active menu-bar commands and stored dropdowns: `extensions/<name>/state.json`.
 - Logs: `~/Library/Logs/BetterPalette/extensions.log`.
 
 **Headless check:** `BetterPalette --ext-test <extension>/<command> out.json` loads the command and waits for the full render. It reports the view (list, grid, detail or form, with items, detail text and fields), then runs the first item's first action and reports what it did. Clipboard writes, opens, HUDs and alerts are captured, never performed, and your real clipboard, preferences and extension data are never touched.
 - svgl/index gets a deeper check: filtering, the dropdown, an action that copies, and push/pop.
-- Options: `--ext-query <text>`, `--ext-action <n>`, `--ext-delay <s>`, `--ext-args <json>`, `--ext-prefs <json>`, `--ext-form <json>` (fill a Form and submit it), `--ext-prefs-form` (fill and save the preferences form, then check the file).
+- Menu-bar commands report the NSMenu their tree becomes, reload in the same process, then stop and click an item (the command runs again and the item's action fires), and check Activate/Deactivate.
+- `--ext-test @selftest` runs a built-in test extension through the real runtime: OAuth PKCE (state, verifier, our redirect URI, the redirect, token storage, Raycast's proxy refused), toast actions, AI streaming, selection, Finder selection and cross-extension `launchCommand`.
+- Options: `--ext-query <text>`, `--ext-action <n>`, `--ext-delay <s>`, `--ext-timeout <s>`, `--ext-args <json>`, `--ext-prefs <json>`, `--ext-storage <json>` (LocalStorage to start with), `--ext-form <json>` (fill a Form and submit it), `--ext-prefs-form` (fill and save the preferences form, then check the file), `--ext-toast-action`, `--ext-menu-click <title>`.
+- Stubs instead of your real selection and AI: `BP_TEST_SELECTION=<text>`, `BP_TEST_FINDER_SELECTION=<paths, one per line>`, `BP_AI_PROVIDER=apple` (real on-device calls) or `BP_AI_MOCK=<OpenAI-compatible URL>`. Without them, selection and AI fail the way they do when unavailable.
 - `--snapshot <dir> --snapshot-ext "tldr/search:tar>0 …"` also renders extension views to PNGs (`ext/cmd[:query][@row][>action]`).
 
-**Not there yet:** menu-bar commands, OAuth, AI, `getSelectedText`, native `swift:`/`rust:` modules, date pickers beyond typed dates, file pickers, and toast actions. Extensions run in their own Node process with a scrubbed environment, under the OS sandbox described in SCOPE.md.
+**Not there yet:** native `swift:`/`rust:` modules, BrowserExtension, date pickers beyond typed dates, and file pickers. Extensions run in their own Node process with a scrubbed environment, under the OS sandbox described in SCOPE.md.

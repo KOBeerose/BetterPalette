@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -19,6 +19,7 @@ enum Mode: Equatable, CaseIterable {
         case .ai: "ai"
         case .menu: "menu"
         case .running: "running"
+        case .calendar: "calendar"
         case .extensionCommand: "extension"
         }
     }
@@ -38,6 +39,7 @@ enum Mode: Equatable, CaseIterable {
         case .ai: "Ask anything…"
         case .menu: "Search menu items…"
         case .running: "Search running apps…"
+        case .calendar: "Search today's and tomorrow's events…"
         case .extensionCommand: "Search…"
         }
     }
@@ -53,6 +55,7 @@ enum Mode: Equatable, CaseIterable {
         case .ai: "AI"
         case .menu: "Menu Items"
         case .running: "Running Apps"
+        case .calendar: "My Schedule"
         case .extensionCommand: "Extension"
         }
     }
@@ -100,6 +103,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var hits: [Hit] = []
     private let chat = AIChat()
     private var menuCommands: [MenuCommand] = []
+    private var agenda: [AgendaEvent] = []
     private var menuIndex = CoreIndex()
     private var menuApp: NSRunningApplication?
     private var menuLoading = false
@@ -379,7 +383,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private var menuDenied = false
 
+    private func loadAgenda() {
+        let cal = CalendarAgenda.shared
+        if cal.authorized { agenda = cal.upcoming(); return }
+        agenda = []
+        cal.requestAccess { [weak self] granted in
+            guard let self, self.mode == .calendar else { return }
+            self.agenda = granted ? cal.upcoming() : []
+            self.refresh()
+        }
+    }
+
     private func enter(_ newMode: Mode) {
+        if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
@@ -454,6 +470,29 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 let m = menuCommands.indices.contains(i) ? menuCommands[i] : nil
                 let parent = m.map { $0.path.components(separatedBy: " › ").dropLast().joined(separator: " › ") } ?? hit.subtitle
                 return Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
+            }
+        case .calendar:
+            let q = query.lowercased()
+            let events = agenda.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.calendar.lowercased().contains(q) || $0.location.lowercased().contains(q) }
+            hits = events.map { Hit(kind: .command, title: $0.title, subtitle: CalendarAgenda.timeLabel($0), action: "event:\($0.id)") }
+            if !CalendarAgenda.shared.authorized {
+                hits = [Hit(kind: .command, title: "Allow Calendar access to see your schedule", subtitle: "Privacy & Security → Calendars", action: "cmd:calendar-access")]
+                results.rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("calendar.badge.exclamationmark"))]
+            } else if events.isEmpty {
+                results.rows = [Row(title: q.isEmpty ? "Nothing left today or tomorrow" : "No matching events", subtitle: "", icon: Icons.symbol("calendar"))]
+            } else {
+                let cal = Calendar.current
+                var rows: [Row] = []
+                var last: String?
+                for e in events {
+                    let section = cal.isDateInToday(e.start) || e.start < Date() ? "Today" : cal.isDateInTomorrow(e.start) ? "Tomorrow" : e.start.formatted(.dateTime.weekday(.wide))
+                    let dot = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in e.color.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 7, dy: 7)).fill(); return true }
+                    var row = Row(title: e.title, subtitle: CalendarAgenda.timeLabel(e) + (e.location.isEmpty || e.meetingURL != nil ? "" : " · \(e.location)"),
+                                  accessory: e.meetingURL != nil ? "↵ Join" : e.calendar, icon: dot)
+                    if section != last { row.section = section; last = section }
+                    rows.append(row)
+                }
+                results.rows = rows
             }
         case .running:
             let q = query.lowercased()
@@ -587,6 +626,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let time = now.formatted(.dateTime.hour().minute())
         let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: now)
         var out = [Hit(kind: .glance, title: "\(day) · \(time)", subtitle: "Week \(week)", action: "copy:\(day), \(time)")]
+        if CalendarAgenda.shared.authorized, let next = CalendarAgenda.shared.next() {
+            agenda = [next]
+            out.append(Hit(kind: .glance, title: next.title, subtitle: CalendarAgenda.timeLabel(next) + (next.meetingURL != nil ? " · ↵ to join" : ""), action: "event:\(next.id)"))
+        }
         for f in Settings.shared.data.favorites {
             var h = Hit(kind: Kind(rawValue: f.kind) ?? .app, title: f.title, subtitle: f.subtitle, action: f.action)
             h.detail = "Favorites"
@@ -798,7 +841,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .clipboard, let c = selectedClip {
             var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.kind.rawValue.capitalized)]
             switch c.kind {
-            case .image: meta.append(("Dimensions", "\(c.width) × \(c.height)"))
+            case .image:
+                meta.append(("Dimensions", "\(c.width) × \(c.height)"))
+                if !c.ocr.isEmpty { meta.append(("Text in image", String(c.ocr.replacingOccurrences(of: "\n", with: " ").prefix(90)))) }
             case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
             default:
                 let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
@@ -876,6 +921,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.hide()
                 if !MenuItems.press(item) { HUD.show("Couldn't run that menu item") }
             }]
+        }
+        if let hit = selectedHit, hit.action.hasPrefix("event:"), let e = agenda.first(where: { "event:" + $0.id == hit.action }) {
+            var list: [PaletteAction] = []
+            if let url = e.meetingURL {
+                list.append(PaletteAction(title: "Join Meeting", shortcut: "↵") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
+                list.append(PaletteAction(title: "Copy Meeting Link", shortcut: "⌘↵") { [unowned self] in self.copy(url.absoluteString) })
+            }
+            list.append(PaletteAction(title: "Open Calendar", shortcut: e.meetingURL == nil ? "↵" : "") { [unowned self] in self.hide(); CalendarAgenda.openInCalendar(e) })
+            list.append(PaletteAction(title: "Copy Details", shortcut: "") { [unowned self] in
+                self.copy("\(e.title)\n\(CalendarAgenda.timeLabel(e))\(e.location.isEmpty ? "" : "\n" + e.location)\(e.meetingURL.map { "\n" + $0.absoluteString } ?? "")")
+            })
+            return list
         }
         if let hit = selectedHit, hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)), let app = NSRunningApplication(processIdentifier: pid) {
             return [
@@ -1005,6 +1062,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
+            case "cmd:calendar-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
             case "cmd:accessibility": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!); AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             default: break
             }
