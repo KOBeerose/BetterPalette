@@ -547,6 +547,16 @@ final class ExtensionHost {
                     if let text, !text.isEmpty { self.reply(id, text) } else { self.replyError(id, "Unable to get selected text from frontmost application") }
                 }
             }
+        case "BP/pickColor":
+            // Color Picker's native module: macOS's own loupe (no Screen Recording permission).
+            DispatchQueue.main.async { [weak self] in
+                NSColorSampler().show { color in
+                    guard let self else { return }
+                    guard let c = color?.usingColorSpace(.sRGB) else { self.reply(id, NSNull()); return }
+                    self.reply(id, ["red": Double(c.redComponent), "green": Double(c.greenComponent), "blue": Double(c.blueComponent),
+                                    "alpha": Double(c.alphaComponent), "colorSpace": "srgb"])
+                }
+            }
         case "BP/getSelectedFinderItems":
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }

@@ -712,6 +712,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
+        if mode == .root, let space = query.firstIndex(of: " "), let action = extensionAction(forKeyword: query[..<space].lowercased()) {
+            let rest = String(query[query.index(after: space)...])
+            openExtension(action)
+            if mode == .extensionCommand, !rest.isEmpty { field.stringValue = rest; field.currentEditor()?.moveToEndOfDocument(nil); refresh() }
+            return
+        }
         refresh()
     }
 
@@ -721,6 +727,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let word = text[..<space].lowercased()
         guard let target = mode(forKeyword: word) else { return nil }
         return (target, String(text[text.index(after: space)...]))
+    }
+
+    /// "svg" → "ext:svgl/index": keywords can open an installed extension command too.
+    private func extensionAction(forKeyword word: String) -> String? {
+        Settings.shared.data.keywords.first { $0.key.hasPrefix("ext:") && $0.value.contains(word) && ExtensionRegistry.find($0.key) != nil }?.key
     }
 
     private func mode(forKeyword word: String) -> Mode? {
@@ -927,7 +938,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             results.rows = hits.map { hit in
                 let slug = String(hit.action.dropFirst(5))
                 let hex = logoMeta[slug]?.hex ?? "888888"
-                return Row(title: hit.title, subtitle: "", lazyIcon: { Icons.logo(slug: slug, hex: hex) })
+                return Row(title: hit.title, subtitle: "", lazyIcon: { [weak self] in Icons.logoThumbnail(slug: slug, hex: hex) { self?.logoRendered() } })
             }
         }
         results.selected = mode == .extensionCommand ? extensionView?.takePreferredSelection() ?? 0 : 0
@@ -1065,6 +1076,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             h.detail = "Quicklink"
             return [h]
         }
+        if let action = extensionAction(forKeyword: word), let (ext, command) = ExtensionRegistry.find(action) {
+            var entry = Hit(kind: .command, title: command.title, subtitle: "Space or ⇥ to search", action: action)
+            entry.detail = ext.title
+            return [entry]
+        }
         guard let target = mode(forKeyword: word) else { return [] }
         // Single letters are too common to hijack the list; show just the entry row.
         var entry = Hit(kind: .command, title: target.title, subtitle: "Space or ⇥ to search", action: target.command)
@@ -1197,6 +1213,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
     /// Draws the list once offscreen, so lazy icons and text layout count in timings.
+    func scrollResultsForTest(to row: Int) { results.selected = min(row, max(0, results.rows.count - 1)) }
+
     func renderResultsForTest() {
         if let rep = results.bitmapImageRepForCachingDisplay(in: results.bounds) { results.cacheDisplay(in: results.bounds, to: rep) }
     }
@@ -1515,7 +1533,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             switch c.kind {
             case .image:
                 meta.append(("Dimensions", "\(c.width) × \(c.height)"))
-                if !c.ocr.isEmpty { meta.append(("Text in image", String(c.ocr.replacingOccurrences(of: "\n", with: " ").prefix(90)))) }
             case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
             default:
                 let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
@@ -1576,6 +1593,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         var hints: [FooterView.Hint] = []
         if !primary.isEmpty { hints.append(.init(label: primary, keys: ["↵"])) }
         if selectedFileURL != nil { hints.append(.init(label: "Context Menu", keys: ["⌘", "M"])) }
+        // Clipboard: the next most useful action is one glance away, as in Wox's footer.
+        if mode == .clipboard, let c = selectedClip {
+            if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy Text", keys: ["⌘", "⇧", "C"])) }
+            else { hints.append(.init(label: "Copy", keys: ["⌘", "↵"])) }
+        }
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
         footer.hints = hints
         footer.leftPill = mode != .root
@@ -1751,7 +1773,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             var list = [
                 PaletteAction(title: target.map { "Paste to \($0)" } ?? "Paste", shortcut: "↵") { [unowned self] in self.pasteClip(c, plain: false) },
                 PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
-                PaletteAction(title: "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
+                PaletteAction(title: c.kind == .image ? "Paste Text in Image" : "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
             ]
             let text = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if c.kind == .link, let url = URL(string: text) {
@@ -1769,7 +1791,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
             if c.kind == .image, !c.ocr.isEmpty {
-                list.append(PaletteAction(title: "Copy Recognized Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
+                list.append(PaletteAction(title: "Copy Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
             }
             list += [
                 PaletteAction(title: "Save as Snippet", shortcut: "⌘S") { [unowned self] in
@@ -1993,6 +2015,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func aiEmojiForTests(_ q: String) -> [String] { aiEmoji[q.lowercased()] ?? [] }
+
+    private var logoRedraw: DispatchWorkItem?
+    /// Logos finish rendering in bursts: redraw the list once per burst, not per logo.
+    private func logoRendered() {
+        guard logoRedraw == nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.logoRedraw = nil; if self?.mode == .logos { self?.results.needsDisplay = true } }
+        logoRedraw = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
+    }
 
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
@@ -2432,6 +2463,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func pasteClip(_ c: ClipItem, plain: Bool) {
+        // Plain text of an image is the text in it (OCR), not its "Image 1831×770" label.
+        if plain, c.kind == .image {
+            guard !c.ocr.isEmpty else { HUD.show("No text found in this image"); return }
+            ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(c.ocr, forType: .string)
+            hide()
+            pasteOrExplain()
+            return
+        }
         ClipboardHistory.shared.copy(c, plainText: plain)
         hide()
         pasteOrExplain()
@@ -2557,6 +2598,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_Tab where mode == .root && flags.isEmpty:
             let word = query.trimmingCharacters(in: .whitespaces).lowercased()
             if let target = mode(forKeyword: word) { enter(target); return true }
+            if let action = extensionAction(forKeyword: word) { openExtension(action); return true }
             if let hit = selectedHit {
                 if let target = Mode.forCommand(hit.action) { enter(target); return true }
                 if hit.action.hasPrefix("bang:") || hit.action == "hint:quicklink" { open(hit); return true }

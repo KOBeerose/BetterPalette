@@ -85,6 +85,16 @@ extension Palette {
             renderResultsForTest()
             modeTimes[name] = (CACurrentMediaTime() - t0) * 1000
         }
+        // Scrolling the 3.4k logos: each frame draws rows whose icons may not be rendered yet.
+        prepareSnapshot(mode: .logos, query: "", actions: false)
+        var worst = 0.0
+        for i in stride(from: 0, to: 400, by: 7) {
+            let t0 = CACurrentMediaTime()
+            scrollResultsForTest(to: i)
+            renderResultsForTest()
+            worst = max(worst, (CACurrentMediaTime() - t0) * 1000)
+        }
+        modeTimes["logos_scroll_worst_frame"] = worst
         out["perf_modes_ms"] = modeTimes
         prepareSnapshot(mode: .root, query: "", actions: false)
         out["perf_keystroke_ms"] = ["p50": times[times.count / 2], "p95": times[Int(Double(times.count) * 0.95)], "n": Double(times.count)]

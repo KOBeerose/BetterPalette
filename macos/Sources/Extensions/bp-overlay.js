@@ -55,6 +55,20 @@ function install() {
 }
 
 const transport = () => globalThis.vicinae.client.transport;
+
+// Raycast's native Swift/Rust modules, rewritten at install time from `import("swift:…")`
+// (scripts/install-extension.sh). BetterPalette implements the ones it can natively.
+globalThis.__bpNative = async (spec) => {
+	if (/color-picker$/.test(spec)) {
+		return {
+			// {red, green, blue, alpha, colorSpace} in 0…1, or null if you pressed Esc.
+			pickColor: () => bp("BP/pickColor", {}),
+			pick_color: () => bp("BP/pickColor", {}),
+			extractColor: () => Promise.reject(new Error("Extracting colours from images isn't available in BetterPalette yet")),
+		};
+	}
+	throw new Error(`This command needs Raycast's native module ${spec}, which BetterPalette doesn't build`);
+};
 const bp = (method, params) => transport().request(method, params || {});
 const toError = (e) => (e instanceof Error ? e : new Error((e && e.message) || String(e)));
 const randomId = (prefix) => prefix + require("node:crypto").randomBytes(8).toString("hex");

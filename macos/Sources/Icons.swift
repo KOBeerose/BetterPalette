@@ -87,6 +87,45 @@ enum Icons {
     }
 
     /// simple-icons SVGs are single black paths: render them in the brand colour.
+    private static var logoPending = Set<String>()
+    private static let logoQueue = DispatchQueue(label: "dev.kobetools.betterpalette.logos", qos: .userInitiated)
+
+    /// A list-sized logo as a ready bitmap, or nil while it renders in the background (`ready` redraws).
+    /// SVG images re-render on every draw, so scrolling thousands of them must never touch the SVG.
+    static func logoThumbnail(slug: String, hex: String, ready: @escaping () -> Void) -> NSImage? {
+        let key = "logothumb:\(slug)"
+        if let hit = cache[key] { return hit }
+        guard logoPending.insert(key).inserted else { return nil }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        logoQueue.async {
+            let image = autoreleasepool { () -> NSImage? in
+                guard let svg = Providers.logoSVG(slug), let base = NSImage(data: Data(svg.utf8)) else { return nil }
+                let color = NSColor(hex: hex) ?? .white
+                let visible = color.brightnessComponentSafe < 0.2 ? NSColor.white : color
+                let px = Int(size * scale)
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+                rep.size = NSSize(width: size, height: size)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = ctx
+                let rect = NSRect(x: 0, y: 0, width: size, height: size)
+                base.draw(in: rect)
+                visible.set()
+                rect.fill(using: .sourceAtop)
+                NSGraphicsContext.restoreGraphicsState()
+                let out = NSImage(size: rect.size)
+                out.addRepresentation(rep)
+                return out
+            }
+            DispatchQueue.main.async {
+                logoPending.remove(key)
+                if let image { cache[key] = image; ready() }
+            }
+        }
+        return nil
+    }
+
     static func logo(slug: String, hex: String, points: CGFloat = size) -> NSImage? {
         let key = "logo:\(slug):\(points)"
         if let hit = cache[key] { return hit }
@@ -100,8 +139,10 @@ enum Icons {
             rect.fill(using: .sourceAtop)
             return true
         }
-        cache[key] = image
-        return image
+        // Rasterise once: an SVG-backed image re-renders on every draw.
+        let bitmap = thumbnail(image, points: points)
+        cache[key] = bitmap
+        return bitmap
     }
 
     static func thumbnail(_ image: NSImage, points: CGFloat = size) -> NSImage {

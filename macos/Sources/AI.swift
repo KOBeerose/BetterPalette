@@ -167,7 +167,9 @@ final class AIChat {
     private func sendApple(_ prompt: String, system: String, update: @escaping () -> Void) {
         #if canImport(FoundationModels)
         if #available(macOS 26, *) {
-            let session = (appleSession as? LanguageModelSession) ?? LanguageModelSession(instructions: system)
+            // A session answering already (a previous, cancelled question) traps if asked again: start a fresh one.
+            var session = (appleSession as? LanguageModelSession) ?? LanguageModelSession(instructions: system)
+            if session.isResponding { session = LanguageModelSession(instructions: system) }
             appleSession = session
             task = Task { @MainActor [weak self] in
                 var last = Date.distantPast

@@ -100,6 +100,7 @@ checks = [
     ("dropped files become results with a context menu", d["interactions"]["dropped"].startswith("2 files Show in Finder")),
     ("app stats sample running apps (self: %s)" % d["app_stats_self"], d["app_stats_count"] > 3 and d["app_stats_self"].startswith("CPU")),
     ("opening logos/emoji/clipboard and typing there < 60 ms (%s)" % {k: round(v) for k, v in d["perf_modes_ms"].items()}, max(d["perf_modes_ms"].values()) < 60),
+    ("logos scroll: worst frame %.1f ms < 16 ms" % d["perf_modes_ms"]["logos_scroll_worst_frame"], d["perf_modes_ms"]["logos_scroll_worst_frame"] < 16),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
 ok = True

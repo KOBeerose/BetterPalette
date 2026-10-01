@@ -120,6 +120,8 @@ struct SettingsData: Codable, Equatable {
     var doubleTap = ""
     /// Auto Quit: bundle id → minutes of not being used.
     var autoQuit: [String: Double] = [:]
+    /// Commands switched off in Settings → Raycast Extensions (hidden from search).
+    var disabledCommands: [String] = []
     /// Display presets: name → (display uuid → mode id).
     var displayPresets: [String: [String: Int32]] = [:]
     /// Menu items pinned per app (bundle id → menu paths): first in menu search, and on the empty search while that app is in front.
@@ -176,7 +178,7 @@ struct SettingsData: Codable, Equatable {
         Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
     ]
     /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
-    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "svg"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"]]
+    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
 
@@ -203,6 +205,7 @@ struct SettingsData: Codable, Equatable {
         hiddenApps = try c.decodeIfPresent([String].self, forKey: .hiddenApps) ?? d.hiddenApps
         doubleTap = try c.decodeIfPresent(String.self, forKey: .doubleTap) ?? d.doubleTap
         autoQuit = try c.decodeIfPresent([String: Double].self, forKey: .autoQuit) ?? d.autoQuit
+        disabledCommands = try c.decodeIfPresent([String].self, forKey: .disabledCommands) ?? d.disabledCommands
         displayPresets = try c.decodeIfPresent([String: [String: Int32]].self, forKey: .displayPresets) ?? d.displayPresets
         menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
@@ -236,6 +239,8 @@ struct SettingsData: Codable, Equatable {
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
         keywords = (try c.decodeIfPresent([String: [String]].self, forKey: .keywords)).map { d.keywords.merging($0) { _, user in user } } ?? d.keywords
+        // 2026-10-01: "svg" moved from the built-in Brand Icons to the svgl extension (faster, more logos).
+        if keywords["logos"] == ["logo", "svg"] { keywords["logos"] = d.keywords["logos"] }
     }
 }
 

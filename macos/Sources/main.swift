@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
         if new.paletteScale != old.paletteScale { palette.applyScale() }
         if new.doubleTap != old.doubleTap { DoubleTap.shared.configure(DoubleTap.Key(rawValue: new.doubleTap) ?? .none) }
-        if new.hiddenApps != old.hiddenApps { palette.reloadIndexes() }
+        if new.hiddenApps != old.hiddenApps || new.disabledCommands != old.disabledCommands { palette.reloadIndexes() }
         if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
         if new.aliases != old.aliases { palette.applyAliases() }
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }

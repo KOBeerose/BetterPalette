@@ -131,6 +131,9 @@ while read -r cmd mode; do
      --external:@raycast/api --external:react --external:react/jsx-runtime --external:react-reconciler \
      --external:'swift:*' --external:'rust:*' \
      --log-level=warning --outfile="$WORK/out/$cmd.js")
+  # Raycast's native modules (`import("swift:…")`) can't load in Node: route them to BetterPalette's
+  # overlay, which answers the ones it implements natively (color-picker) and explains the rest.
+  perl -pi -e 's/\bimport\("((?:swift|rust):[^"]*)"\)/globalThis.__bpNative("$1")/g' "$WORK/out/$cmd.js"
   echo "  $cmd ($mode) → $cmd.js $(du -h "$WORK/out/$cmd.js" | cut -f1)"
   BUILT+=("$cmd")
 done <<< "$COMMANDS"
@@ -188,7 +191,7 @@ if not found:
 if hits["child_process"] or hits["applescript"]:
     print("  !! can run programs/scripts: treat as fully trusted (the sandbox then allows running programs)")
 if hits["native"]:
-    print("  !! imports Swift/Rust code: that isn't built, so the commands that need it will fail")
+    print("  !! imports Swift/Rust code: not built; BetterPalette answers the ones it implements natively (color-picker), the rest fail with a clear message")
 print(f"  dependencies: {', '.join(deps) or 'none'}")
 cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
 print(f"  commands: {', '.join(cmds)}")

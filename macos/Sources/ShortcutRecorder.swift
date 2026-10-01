@@ -43,6 +43,8 @@ enum KeyNames {
 }
 
 struct ShortcutRecorder: View {
+    static let functionKeys: Set<Int> = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+                                         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
     @Binding var shortcut: Shortcut?
     var allowsNone = false
     /// Table style: plain text ("Record Hotkey" in grey) instead of a bordered button.
@@ -82,7 +84,8 @@ struct ShortcutRecorder: View {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == UInt16(kVK_Escape) { stop(); return nil }
             let mods = KeyNames.carbonModifiers(event.modifierFlags.intersection([.command, .option, .control, .shift]))
-            let isFunctionKey = (kVK_F1...kVK_F20).contains(Int(event.keyCode))
+            // F-key codes aren't contiguous (F1 is 122, F20 is 90): a range literal here trapped.
+            let isFunctionKey = ShortcutRecorder.functionKeys.contains(Int(event.keyCode))
             // A global hotkey needs a modifier, except the F-keys.
             guard mods != 0 || isFunctionKey else { NSSound.beep(); return nil }
             shortcut = Shortcut(keyCode: UInt32(event.keyCode), modifiers: mods)

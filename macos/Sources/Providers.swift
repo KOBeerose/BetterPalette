@@ -149,7 +149,7 @@ enum Providers {
         }
         // Installed Raycast extensions (scripts/install-extension.sh): one root entry per command.
         for ext in ExtensionRegistry.reload() {
-            for c in ext.commands {
+            for c in ext.commands where !settings.disabledCommands.contains(ExtensionRegistry.action(ext, c)) {
                 index.add(.command, c.title, ext.title, ExtensionRegistry.action(ext, c), keywords: ([ext.name, ext.title] + c.keywords).joined(separator: " "))
             }
         }

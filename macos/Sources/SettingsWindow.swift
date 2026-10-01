@@ -611,55 +611,152 @@ extension Kind {
 
 private struct ExtensionItem: Identifiable { let ext: InstalledExtension; var id: String { ext.name } }
 
-private struct ExtensionsPage: View {
-    @State private var selection: String?
-    @State private var values: [String: [String: String]] = [:]
-    @ObservedObject var settings = Settings.shared
+private struct ExtSettingsNode: Identifiable {
+    let id: String // "ext:name" for an extension, "ext:name/command" for a command
+    let title: String
+    let type: String
+    let icon: NSImage?
+    let action: String? // commands only
+    var children: [ExtSettingsNode]?
+}
 
-    var body: some View {
-        MasterDetail(items: ExtensionRegistry.installed.map(ExtensionItem.init), selection: $selection, row: { item in
-            HStack {
-                if let icon = ExtensionRegistry.icon(for: "ext:\(item.ext.name)/\(item.ext.commands.first?.name ?? "")") { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
-                VStack(alignment: .leading) {
-                    Text(item.ext.title)
-                    Text("\(item.ext.commands.count) command\(item.ext.commands.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
-                }
+/// Raycast's Extensions settings: an outline of extensions and their commands (type, alias, hotkey,
+/// enabled), the selected extension's details and preferences beside it. Everything read from disk
+/// (manifests, stored preferences, capability scan) is loaded once per selection, never per redraw.
+private struct ExtensionsPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var nodes: [ExtSettingsNode] = []
+    @State private var selection: ExtSettingsNode.ID?
+    @State private var expanded: Set<String> = []
+    @State private var filter = ""
+    @State private var loaded: (ext: InstalledExtension, prefs: [ExtPreference], stored: [String: Any], caps: [String])?
+    @State private var values: [String: [String: String]] = [:]
+
+    private func build() {
+        nodes = ExtensionRegistry.installed.map { ext in
+            let children = ext.commands.map { c in
+                ExtSettingsNode(id: ExtensionRegistry.action(ext, c), title: c.title, type: c.isMenuBar ? "Menu Bar" : c.isView ? "Command" : "No-View",
+                        icon: ExtensionRegistry.icon(for: ExtensionRegistry.action(ext, c)), action: ExtensionRegistry.action(ext, c), children: nil)
             }
-        }, editor: { name in
-            if let ext = ExtensionRegistry.installed.first(where: { $0.name == name }) { editor(ext) }
-        }, empty: "Install extensions with scripts/install-extension.sh <name>: they're built from the pinned Raycast source and run sandboxed.")
+            return ExtSettingsNode(id: "ext:" + ext.name, title: ext.title, type: "Extension", icon: children.first?.icon, action: nil, children: children)
+        }
+        if selection == nil { selection = nodes.first?.id }
     }
 
-    @ViewBuilder private func editor(_ ext: InstalledExtension) -> some View {
-        let prefs = ExtensionRegistry.declaredPreferences(ext, nil) + ext.commands.flatMap { ExtensionRegistry.declaredPreferences(ext, $0) }
-        let stored = ExtensionRegistry.storedPreferences(ext)
-        Form {
-            Section("Commands") {
-                ForEach(ext.commands, id: \.name) { c in
-                    LabeledContent(c.title, value: c.isView ? "View" : "Runs in background")
-                }
-            }
-            Section("Capabilities (install-time scan)") {
-                let caps = ExtensionSandbox.capabilities(of: ext.name).sorted()
-                Text(caps.isEmpty ? "None detected" : caps.joined(separator: " · "))
-                Hint(settings.data.sandboxExtensions
-                     ? "Runs in a macOS sandbox: network and its own files, plus what the scan found (running programs, reading your home folder). Never BetterPalette's clipboard or secrets."
-                     : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
-            }
-            if !prefs.isEmpty {
-                Section("Preferences") {
-                    ForEach(Array(prefs.enumerated()), id: \.offset) { _, p in
-                        prefField(ext, p, stored: stored)
-                    }
-                    Button("Save Preferences") { save(ext, prefs) }
-                    Hint("Saved to the extension's preferences.json (owner-only). Password fields too; they're never sent anywhere but the extension.")
-                }
-            }
-            Section {
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ext.dir]) }
-            }
+    private var visible: [ExtSettingsNode] {
+        let q = filter.lowercased()
+        guard !q.isEmpty else { return nodes }
+        return nodes.compactMap { n in
+            let kids = (n.children ?? []).filter { $0.title.lowercased().contains(q) }
+            if n.title.lowercased().contains(q) { return n }
+            guard !kids.isEmpty else { return nil }
+            var copy = n
+            copy.children = kids
+            return copy
         }
-        .formStyle(.grouped)
+    }
+
+    private func load(_ id: String?) {
+        guard let id, let name = id.dropFirst(4).split(separator: "/").first.map(String.init),
+              let ext = ExtensionRegistry.installed.first(where: { $0.name == name }) else { loaded = nil; return }
+        if loaded?.ext.name == name { return }
+        let prefs = ExtensionRegistry.declaredPreferences(ext, nil) + ext.commands.flatMap { ExtensionRegistry.declaredPreferences(ext, $0) }
+        loaded = (ext, prefs, ExtensionRegistry.storedPreferences(ext), ExtensionSandbox.capabilities(of: ext.name).sorted())
+    }
+
+    var body: some View {
+        HSplitView {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search extensions and commands…", text: $filter).textFieldStyle(.plain)
+                }
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
+                Table(of: ExtSettingsNode.self, selection: $selection) {
+                    TableColumn("Name") { n in
+                        HStack(spacing: 7) {
+                            if let icon = n.icon { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
+                            Text(n.title).fontWeight(n.action == nil ? .medium : .regular).lineLimit(1)
+                        }
+                    }
+                    .width(min: 140, ideal: 170)
+                    TableColumn("Type") { n in Text(n.type).foregroundStyle(.secondary).lineLimit(1) }.width(min: 64, ideal: 76)
+                    TableColumn("Alias") { n in
+                        if let action = n.action {
+                            TextField("", text: Binding(get: { settings.data.aliases[action] ?? "" },
+                                                        set: { let a = $0.trimmingCharacters(in: .whitespaces).lowercased(); settings.data.aliases[action] = a.isEmpty ? nil : a }),
+                                      prompt: Text("Add Alias").foregroundStyle(.tertiary))
+                            .textFieldStyle(.plain)
+                        }
+                    }
+                    .width(min: 60, ideal: 70)
+                    TableColumn("Hotkey") { n in
+                        if let action = n.action {
+                            ShortcutRecorder(shortcut: Binding(get: { settings.data.commandHotkeys[action] }, set: { settings.data.commandHotkeys[action] = $0 }), allowsNone: true, plain: true)
+                        }
+                    }
+                    .width(min: 90, ideal: 100)
+                    TableColumn("Enabled") { n in
+                        let ids = n.action.map { [$0] } ?? (n.children ?? []).compactMap(\.action)
+                        Toggle("", isOn: Binding(get: { ids.contains { !settings.data.disabledCommands.contains($0) } },
+                                                 set: { on in
+                                                     if on { settings.data.disabledCommands.removeAll { ids.contains($0) } }
+                                                     else { settings.data.disabledCommands = Array(Set(settings.data.disabledCommands + ids)) }
+                                                 }))
+                            .labelsHidden().toggleStyle(.checkbox)
+                    }
+                    .width(52)
+                } rows: {
+                    ForEach(visible) { n in
+                        DisclosureTableRow(n, isExpanded: Binding(get: { !filter.isEmpty || expanded.contains(n.id) },
+                                                                  set: { if $0 { expanded.insert(n.id) } else { expanded.remove(n.id) } })) {
+                            ForEach(n.children ?? []) { TableRow($0) }
+                        }
+                    }
+                }
+            }
+            .padding(.leading, 16).padding(.bottom, 12)
+            .frame(minWidth: 560, idealWidth: 620)
+            detailPane
+                .frame(minWidth: 240, idealWidth: 270, maxWidth: 380)
+        }
+        .onAppear { build(); load(selection) }
+        .onChange(of: selection) { _, id in load(id) }
+    }
+
+    @ViewBuilder private var detailPane: some View {
+        if let l = loaded {
+            Form {
+                Section {
+                    HStack(spacing: 10) {
+                        if let icon = nodes.first(where: { $0.id == "ext:" + l.ext.name })?.icon { Image(nsImage: icon).resizable().frame(width: 32, height: 32) }
+                        VStack(alignment: .leading) {
+                            Text(l.ext.title).font(.headline)
+                            Text("by \(l.ext.author)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let d = l.ext.manifest["description"] as? String { Text(d).font(.callout).foregroundStyle(.secondary) }
+                }
+                if !l.prefs.isEmpty {
+                    Section("Preferences") {
+                        ForEach(Array(l.prefs.enumerated()), id: \.offset) { _, p in prefField(l.ext, p, stored: l.stored) }
+                        Button("Save Preferences") { save(l.ext, l.prefs); loaded = nil; load(selection) }
+                        Hint("Saved to the extension's preferences.json (owner-only); never sent anywhere but the extension.")
+                    }
+                }
+                Section("Capabilities (install-time scan)") {
+                    Text(l.caps.isEmpty ? "None detected" : l.caps.joined(separator: " · ")).font(.callout)
+                    Hint(settings.data.sandboxExtensions ? "Runs in a macOS sandbox: network and its own files, plus what the scan found. Never BetterPalette's clipboard or secrets."
+                                                         : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
+                }
+                Section { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.ext.dir]) } }
+            }
+            .formStyle(.grouped)
+        } else {
+            Text(nodes.isEmpty ? "Install extensions with scripts/install-extension.sh <name>: they're built from the pinned Raycast source and run sandboxed." : "Select an extension")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     @ViewBuilder private func prefField(_ ext: InstalledExtension, _ p: ExtPreference, stored: [String: Any]) -> some View {
@@ -869,7 +966,9 @@ private struct QuicklinkEditor: View {
 private struct KeywordsPage: View {
     @ObservedObject var settings = Settings.shared
     private let modes: [(id: String, title: String, symbol: String)] = [
-        ("clipboard", "Clipboard History", "list.clipboard"), ("emoji", "Emoji", "face.smiling"), ("logos", "SVG Logos", "seal"),
+        ("clipboard", "Clipboard History", "list.clipboard"), ("emoji", "Emoji", "face.smiling"), ("logos", "Brand Icons (built in)", "seal"),
+        ("ext:svgl/index", "SVG Logos (svgl extension)", "square.on.square"), ("fonts", "Fonts", "textformat"), ("screenshots", "Screenshots", "camera.viewfinder"),
+        ("contacts", "Contacts", "person.crop.circle"),
         ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
         ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"), ("calendar", "My Schedule", "calendar"),
     ]
@@ -885,7 +984,7 @@ private struct KeywordsPage: View {
                     }
                 }
             } footer: {
-                Hint("Type a keyword and a space (or ⇥) to jump into that mode: \"cb cats\" searches the clipboard. A keyword on its own previews the mode's first options.")
+                Hint("Type a keyword and a space (or ⇥) to jump into that mode: \"cb cats\" searches the clipboard, \"svg github\" searches svgl. A keyword on its own previews the mode's first options.")
             }
         }
         .formStyle(.grouped)
@@ -1250,7 +1349,7 @@ final class SettingsWindowController {
             if !w.setFrameUsingName("BetterPaletteSettings") {
                 // Relative to the screen, like the onboarding window.
                 let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-                w.setContentSize(NSSize(width: min(1020, screen.width * 0.7), height: min(760, screen.height * 0.8)))
+                w.setContentSize(NSSize(width: min(1180, screen.width * 0.75), height: min(780, screen.height * 0.8)))
                 w.center()
             }
             window = w
@@ -1271,7 +1370,7 @@ enum SettingsSnapshot {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             for (n, page) in SettingsPage.allCases.enumerated() {
                 let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
                 window.titlebarAppearsTransparent = true
                 window.contentView = NSHostingView(rootView: view)
                 window.appearance = NSAppearance(named: .darkAqua)
@@ -1280,7 +1379,7 @@ enum SettingsSnapshot {
                     content.cacheDisplay(in: content.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue).png"))
                 }
-                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 770, height: 680).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
+                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 950, height: 720).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
                 if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
