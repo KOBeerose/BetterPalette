@@ -131,6 +131,9 @@ struct SettingsData: Codable, Equatable {
     var skillFolders: [String] = Skills.defaultFolders
     var disabledSkills: [String] = []
     var agents: [AIAgent] = []
+    /// "About you" for the AI, and whether it may remember facts you tell it.
+    var aiProfile = ""
+    var aiMemory = false
     /// While one of these apps is in front, hotkeys and snippet expansion step aside so the keys reach it (VMs, remote desktops).
     var inhibitApps: [String] = SettingsData.defaultInhibitApps
     static let defaultInhibitApps = [
@@ -203,6 +206,8 @@ struct SettingsData: Codable, Equatable {
         skillFolders = try c.decodeIfPresent([String].self, forKey: .skillFolders) ?? d.skillFolders
         disabledSkills = try c.decodeIfPresent([String].self, forKey: .disabledSkills) ?? d.disabledSkills
         agents = try c.decodeIfPresent([AIAgent].self, forKey: .agents) ?? d.agents
+        aiProfile = try c.decodeIfPresent(String.self, forKey: .aiProfile) ?? d.aiProfile
+        aiMemory = try c.decodeIfPresent(Bool.self, forKey: .aiMemory) ?? d.aiMemory
         inhibitApps = try c.decodeIfPresent([String].self, forKey: .inhibitApps) ?? d.inhibitApps
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands

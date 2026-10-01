@@ -67,6 +67,7 @@ checks = [
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
     ("translation: parse + on-device or AI fallback (%s)" % d["translation"], d["translation_parse"] == "good morning|fr" and d["translation"] not in ("pending", "") and not d["translation"].startswith("⚠️")),
+    ("AI memory: 'remember that…' saves a fact; profile + fact reach the next chat", d["memory"] == "  🧠 Remembered: BP likes tea  Noted | profile=True fact=True | BP likes tea"),
     ("screen awareness: attached screenshot reaches the provider as an image", d["vision"] == "Saw a PNG screenshot"),
     ("skills: SKILL.md found, loaded on demand, agent instructions reach the model", d["skills_found"] == ["bp-test-skill"] and "📘 Using skill bp-test-skill" in d["skill_loop"] and "Skill says BP-SKILL-OK follow these steps agent=yes" in d["skill_loop"]),
     ("tool-call parsing: Anthropic, Ollama, OpenAI", d["tool_parse"] == {"anthropic": "Let me add.|m__add(2)", "ollama": "|m__add(4)", "openai": "|m__add(7)"}),

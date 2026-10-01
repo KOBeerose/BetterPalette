@@ -116,13 +116,14 @@ final class AIChat {
         let history = Array(messages.dropLast())
         var system = self.system
         if let agent, !agent.instructions.isEmpty { system += "\n\nYou are \(agent.name). " + agent.instructions }
+        system += AIMemory.systemAddition()
         if s.aiProvider == .apple {
             sendApple(prompt, system: system, update: update)
             return
         }
         let useMCP = (agent?.useMCP ?? true) && s.mcpServers.contains { $0.enabled }
         let skills = (agent?.useSkills ?? true) ? Skills.enabled : []
-        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && (useMCP || !skills.isEmpty)
+        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && (useMCP || !skills.isEmpty || s.aiMemory)
         // Runs on the main actor: network waits suspend it, and all chat state stays on one thread.
         task = Task { @MainActor [weak self] in
             var last = Date.distantPast
@@ -131,6 +132,7 @@ final class AIChat {
                 if useTools {
                     var tools = useMCP ? await MCPHub.shared.tools() : []
                     if !skills.isEmpty { tools.append(Skills.tool(for: skills)) }
+                    if s.aiMemory { tools.append(AIMemory.tool) }
                     if !tools.isEmpty {
                         try await self?.runToolLoop(s, tools: tools, system: system, history: history, update: update)
                         self?.task = nil
@@ -258,6 +260,13 @@ final class AIChat {
                     text = Skills.load(name)
                     isError = text.hasPrefix("No skill named")
                     appendToAnswer("\n\n📘 Using skill \(name)\n\n")
+                    update()
+                } else if let tool = byName[call.name], tool.serverID == AIMemory.toolServerID {
+                    let fact = call.arguments["fact"] as? String ?? ""
+                    AIMemory.shared.add(fact)
+                    text = "Saved."
+                    isError = false
+                    appendToAnswer("\n\n🧠 Remembered: \(fact)\n\n")
                     update()
                 } else if let tool = byName[call.name] {
                     let args = (try? JSONSerialization.data(withJSONObject: call.arguments, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"

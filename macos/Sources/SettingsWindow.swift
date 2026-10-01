@@ -939,6 +939,7 @@ private struct AIPage: View {
             } footer: {
                 Hint("Each agent is a command: type its name, or give it an alias or hotkey in Commands & Hotkeys. It keeps its own instructions and can use a different model.")
             }
+            PersonalizationSection()
             SkillsSection()
             Section {
                 ForEach($settings.data.mcpServers) { $server in MCPServerRow(server: $server) { settings.data.mcpServers.removeAll { $0.id == server.id } } }
@@ -988,6 +989,34 @@ private struct AgentRow: View {
                     Text(agent.instructions).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+        }
+    }
+}
+
+private struct PersonalizationSection: View {
+    @ObservedObject var settings = Settings.shared
+    @ObservedObject var memory = AIMemory.shared
+
+    var body: some View {
+        Section {
+            TextField("About you", text: $settings.data.aiProfile, prompt: Text("I'm a data engineer at Lyft in Toronto; answer briefly, metric units…"), axis: .vertical)
+                .lineLimit(2...6)
+            Toggle("Let AI remember things you tell it", isOn: $settings.data.aiMemory)
+            if settings.data.aiMemory {
+                ForEach(memory.facts.reversed()) { f in
+                    HStack {
+                        Text(f.text).font(.callout)
+                        Spacer()
+                        Button { memory.remove(f.id) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                if memory.facts.isEmpty { Text("Nothing remembered yet. Say “remember that …” in Ask AI.").font(.callout).foregroundStyle(.secondary) }
+                else { Button("Forget Everything", role: .destructive) { memory.clear() } }
+            }
+        } header: {
+            Text("Personalization")
+        } footer: {
+            Hint("Both go to your AI provider with each chat. Memory needs Anthropic, an OpenAI-compatible provider or Ollama; it's stored only on this Mac and not in settings backups.")
         }
     }
 }

@@ -140,6 +140,9 @@ enum SelfTest {
     static let mcpChat = AIChat()
     static let skillChat = AIChat()
     static let visionChat = AIChat()
+    static let memoryChat = AIChat()
+    static let memoryChat2 = AIChat()
+    static var memoryFollowUpStarted = false
     static var mcpApprovals = 0
 
     static func runIfRequested(_ delegate: AppDelegate) {
@@ -190,6 +193,14 @@ enum SelfTest {
             if let png = ImageText.png(CGImage.testPattern) { visionChat.attachments = [png] }
             visionChat.send("what is on my screen?") {}
             _ = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {}
+            // Personalization: the profile and a remembered fact reach the next chat's system prompt.
+            Settings.shared.data.aiProfile = "PROFILE-MARK"
+            Settings.shared.data.aiMemory = true
+            memoryChat.send("remember that I like tea") {
+                guard !memoryChat.isStreaming, !memoryFollowUpStarted else { return }
+                memoryFollowUpStarted = true
+                memoryChat2.send("What do I like?") {}
+            }
         }
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
@@ -200,6 +211,7 @@ enum SelfTest {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
             report["vision"] = visionChat.lastAnswer
+            report["memory"] = memoryChat.lastAnswer.replacingOccurrences(of: "\n", with: " ") + " | " + memoryChat2.lastAnswer + " | " + AIMemory.shared.facts.map(\.text).joined(separator: ",")
             report["translation"] = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {} ?? "pending"
             report["translation_parse"] = Translator.parse("translate good morning to french").map { "\($0.text)|\($0.target)" } ?? "-"
             report["skill_loop"] = skillChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")
