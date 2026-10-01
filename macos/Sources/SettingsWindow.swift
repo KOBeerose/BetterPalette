@@ -666,7 +666,7 @@ private struct ExtensionsPage: View {
     }
 
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -717,62 +717,100 @@ private struct ExtensionsPage: View {
                     }
                 }
             }
-            .padding(.leading, 16).padding(.bottom, 12)
-            .frame(minWidth: 560, idealWidth: 620)
+            .padding(.leading, 16).padding(.bottom, 12).padding(.trailing, 8)
+            .frame(maxWidth: .infinity)
+            Divider()
             detailPane
-                .frame(minWidth: 240, idealWidth: 270, maxWidth: 380)
+                .frame(width: 290)
         }
         .onAppear { build(); load(selection) }
         .onChange(of: selection) { _, id in load(id) }
     }
 
+    /// A plain scrolling stack, not a grouped Form: thirty preference controls in a Form inside a split
+    /// view cost seconds per layout pass (measured with --perf-settings).
     @ViewBuilder private var detailPane: some View {
         if let l = loaded {
-            Form {
-                Section {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
                         if let icon = nodes.first(where: { $0.id == "ext:" + l.ext.name })?.icon { Image(nsImage: icon).resizable().frame(width: 32, height: 32) }
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(l.ext.title).font(.headline)
                             Text("by \(l.ext.author)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if let d = l.ext.manifest["description"] as? String { Text(d).font(.callout).foregroundStyle(.secondary) }
-                }
-                if !l.prefs.isEmpty {
-                    Section("Preferences") {
-                        ForEach(Array(l.prefs.enumerated()), id: \.offset) { _, p in prefField(l.ext, p, stored: l.stored) }
-                        Button("Save Preferences") { save(l.ext, l.prefs); loaded = nil; load(selection) }
+                    if let d = l.ext.manifest["description"] as? String { Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if !l.prefs.isEmpty {
+                        card("Preferences") {
+                            ForEach(Array(l.prefs.enumerated()), id: \.offset) { i, p in
+                                if i > 0 { Divider() }
+                                prefField(l.ext, p, stored: l.stored).padding(.vertical, 3)
+                            }
+                            Divider()
+                            HStack { Spacer(); Button("Save Preferences") { save(l.ext, l.prefs); loaded = nil; load(selection) } }
+                        }
                         Hint("Saved to the extension's preferences.json (owner-only); never sent anywhere but the extension.")
                     }
+                    card("Capabilities (install-time scan)") {
+                        Text(l.caps.isEmpty ? "None detected" : l.caps.joined(separator: " · ")).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Hint(settings.data.sandboxExtensions ? "Runs in a macOS sandbox: network and its own files, plus what the scan found. Never BetterPalette's clipboard or secrets."
+                                                             : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
+                    }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.ext.dir]) }
                 }
-                Section("Capabilities (install-time scan)") {
-                    Text(l.caps.isEmpty ? "None detected" : l.caps.joined(separator: " · ")).font(.callout)
-                    Hint(settings.data.sandboxExtensions ? "Runs in a macOS sandbox: network and its own files, plus what the scan found. Never BetterPalette's clipboard or secrets."
-                                                         : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
-                }
-                Section { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.ext.dir]) } }
+                .padding(16)
             }
-            .formStyle(.grouped)
         } else {
             Text(nodes.isEmpty ? "Install extensions with scripts/install-extension.sh <name>: they're built from the pinned Raycast source and run sandboxed." : "Select an extension")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).padding().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
+    private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: 6) { content() }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08)))
+        }
+    }
+
     @ViewBuilder private func prefField(_ ext: InstalledExtension, _ p: ExtPreference, stored: [String: Any]) -> some View {
         let current = values[ext.name]?[p.name] ?? (stored[p.name].map { "\($0)" } ?? p.defaultValue.map { "\($0)" } ?? "")
         let binding = Binding<String>(get: { current }, set: { values[ext.name, default: [:]][p.name] = $0 })
-        let title = p.title.isEmpty ? p.name : p.title
+        let title = (p.title.isEmpty ? p.name : p.title) + (p.required ? " *" : "")
         switch p.type {
         case "checkbox":
-            Toggle(p.label ?? title, isOn: Binding(get: { ["true", "1"].contains(current) }, set: { binding.wrappedValue = $0 ? "true" : "false" }))
+            // Drawn, not an NSButton: thirty native checkboxes here cost ~100 ms each per layout pass.
+            let on = ["true", "1"].contains(current)
+            Button { binding.wrappedValue = on ? "false" : "true" } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? Color.accentColor : Color.secondary)
+                    Text(p.label ?? title).font(.callout).foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         case "dropdown":
-            Picker(title, selection: binding) { ForEach(p.options, id: \.value) { Text($0.title).tag($0.value) } }
+            HStack {
+                Text(title).font(.callout)
+                Spacer()
+                Picker("", selection: binding) { ForEach(p.options, id: \.value) { Text($0.title).tag($0.value) } }
+                    .labelsHidden().fixedSize()
+            }
         case "password":
-            SecureField(title + (p.required ? " (required)" : ""), text: binding, prompt: Text(p.placeholder ?? ""))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.callout)
+                SecureField("", text: binding, prompt: Text(p.placeholder ?? "")).textFieldStyle(.roundedBorder)
+            }
         default:
-            TextField(title + (p.required ? " (required)" : ""), text: binding, prompt: Text(p.placeholder ?? ""))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.callout)
+                TextField("", text: binding, prompt: Text(p.placeholder ?? "")).textFieldStyle(.roundedBorder).lineLimit(1)
+            }
         }
     }
 
@@ -1358,6 +1396,45 @@ final class SettingsWindowController {
         nav.go(page)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// `--perf-settings <out.json>`: how long each Settings page takes to lay out and draw, and to redraw
+/// after a settings change (what a toggle or a keystroke in a field costs).
+enum SettingsPerf {
+    static func runIfRequested(summary: @escaping () -> [String: Int], catalog: @escaping () -> [Hit]) {
+        guard let i = CommandLine.arguments.firstIndex(of: "--perf-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
+        let out = CommandLine.arguments[i + 1]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            var report: [String: [String: Double]] = [:]
+            for page in SettingsPage.allCases {
+                let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (true, true) })
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                let host = NSHostingView(rootView: view)
+                window.contentView = host
+                func frame() -> Double {
+                    let t0 = CACurrentMediaTime()
+                    host.layoutSubtreeIfNeeded()
+                    if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) { host.cacheDisplay(in: host.bounds, to: rep) }
+                    return (CACurrentMediaTime() - t0) * 1000
+                }
+                let first = frame()
+                // A settings change (as a toggle would): every observing view re-evaluates.
+                var change = 0.0
+                for n in 0..<5 {
+                    Settings.shared.data.aliases["perf:test"] = n % 2 == 0 ? "zz\(n)" : nil
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    let t0 = CACurrentMediaTime()
+                    _ = frame()
+                    change = max(change, (CACurrentMediaTime() - t0) * 1000)
+                }
+                Settings.shared.data.aliases["perf:test"] = nil
+                report[page.rawValue] = ["first": first, "after_change": change]
+                window.close()
+            }
+            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { FileManager.default.createFile(atPath: out, contents: data) }
+            NSApp.terminate(nil)
+        }
     }
 }
 

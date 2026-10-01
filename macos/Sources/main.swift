@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SelfTest.runIfRequested(self)
         SandboxProbe.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
+        SettingsPerf.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         OnboardingSnapshot.runIfRequested()
         // The import step shows Raycast's official icon; fetch it once, early.
         if !Settings.shared.data.onboardingDone { _ = RaycastImport.cachedIcon() }

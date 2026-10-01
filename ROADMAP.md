@@ -132,6 +132,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | # | Item | Status |
 |---|---|---|
 | 2c.10 | **Emoji grid, Raycast style:** 8 tiles per row, Recently Used, then Unicode groups in Unicode order (`windows/data/emoji.tsv`, shared with Windows), the selected tile outlined, the name in the footer, 2D arrows. Glyphs are rasterised once off the main thread into a bounded cache (cleared on hide), with up to 16 drawn on the spot per frame. Scroll worst frame 11 → 2 ms, typing 26 → 7 ms; both limits are in `test.sh` (the old guard only timed opening a mode, never scrolling it) | ✅ |
+| 2c.12 | **Extensions settings, really fixed.** `--perf-settings` measured 7.3 s to open and 500 ms per change. Cause: about 30 preference controls (native checkboxes at roughly 100 ms each) in a grouped Form inside an HSplitView, which re-measured on every pass. Now a fixed-width pane, a lazy stack and drawn checkboxes: 0.29 s and 49 ms. `test.sh` now fails if any Settings page opens in more than 1 s or redraws in more than 250 ms | ✅ |
 | 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ☐ |
 
 ## Phase 4: documentation (for another agent)

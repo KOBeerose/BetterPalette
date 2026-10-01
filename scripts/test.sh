@@ -129,6 +129,17 @@ import json;d=json.load(open('$TMP/probe.json'))
 bad=[k for k,v in d.items() if isinstance(v,str) and v=='READ' and any(s in k for s in ['.ssh','.zshrc','secrets.json','clipboard.sqlite','Documents'])]
 assert not bad and d.get('exec')=='EPERM' and d.get('writeHome')=='EPERM', bad\""
 
+echo "==> settings window speed"
+"$BIN" --perf-settings "$TMP/sp.json" >/dev/null 2>&1
+python3 - "$TMP/sp.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+d = json.load(open(sys.argv[1]))
+bad = {k: v for k, v in d.items() if v["first"] > 1000 or v["after_change"] > 250}
+worst = max(d, key=lambda k: d[k]["first"])
+print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every Settings page opens < 1 s and redraws < 250 ms (slowest: %s %.0f ms)" % (worst, d[worst]["first"]) + ("" if not bad else " · slow: %s" % bad))
+sys.exit(1 if bad else 0)
+PY
+
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
