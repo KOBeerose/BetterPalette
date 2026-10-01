@@ -109,7 +109,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2b.7 | Clipboard: clickable type filter bar (⇥ / ⌘T), framed preview, "Information" table, favicons on links | ✅ |
 | 2b.8 | Clipboard actions: "Paste to <app>", Open Link (⌘O), Open or Show in Finder for files, Copy Recognized Text, Delete (⌘D), Filter by Type (⌘T) | ✅ |
 | 2b.9 | Every action's shortcut works straight from the list, not only inside ⌘K | ✅ |
-| 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ☐ |
+| 2b.10 | Clipboard: rename and edit entries, plus a "merge" or "paste stack" | ✅ Edit… (⌘E) for text, link and colour items in a small editor window, saved encrypted. Rename and paste stack aren't done |
 | 2b.12 | Perf: "svg + ⇥" was slow because opening logos read and parsed all 3.3k SVGs up front; rows now load icons lazily, only the visible ones (13 ms to open). App actions cached bundle ids (keystroke p95 7.7 → 1.4 ms). Mode-open timings are now in `test.sh` | ✅ |
 | 2b.11 | Fuzzy noise: "saf" matches "Ask AI About Front Window" (scattered letters). Penalise gaps more in `core/src/matcher.rs` | ✅ the first query letter must start a word unless the query is contiguous (`core/src/matcher.rs`) |
 

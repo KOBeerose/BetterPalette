@@ -354,6 +354,23 @@ final class ClipboardHistory {
         return sqlite3_step(stmt) == SQLITE_ROW ? columnBlob(stmt, 0) : nil
     }
 
+    /// Reloads the in-memory list now (imports batch their reload; tests need it at once).
+    func reloadNow() { loadCache() }
+
+    /// Replaces a text item's content (Edit… in Clipboard History); an identical older item is replaced.
+    func updateText(_ id: Int64, kind: ClipItem.Kind, _ text: String) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "UPDATE OR REPLACE items SET sealed = ?, sealed_preview = ?, hash = ? WHERE id = ?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        bindBlob(stmt, 1, seal(Data(text.utf8)))
+        bindBlob(stmt, 2, text.count > Self.previewLimit ? seal(Data(text.prefix(Self.previewLimit).utf8)) : nil)
+        bind(stmt, 3, hash(kind: kind, text: text, image: nil))
+        sqlite3_bind_int64(stmt, 4, id)
+        sqlite3_step(stmt)
+        loadCache()
+        onChange()
+    }
+
     func setPinned(_ id: Int64, _ pinned: Bool) { exec("UPDATE items SET pinned = \(pinned ? 1 : 0) WHERE id = \(id)"); loadCache(); onChange() }
     func delete(_ id: Int64) { exec("DELETE FROM items WHERE id = \(id)"); loadCache(); onChange() }
     func clearUnpinned() { exec("DELETE FROM items WHERE pinned = 0"); loadCache(); onChange() }
@@ -483,4 +500,71 @@ enum Keychain {
         guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
         return item as? Data
     }
+}
+
+/// "Edit…" for a clipboard item: a small window with the full text; Save writes it back (encrypted).
+final class ClipEditor: NSObject, NSWindowDelegate {
+    static let shared = ClipEditor()
+    private var window: NSWindow?
+    private var item: ClipItem?
+    private let textView = NSTextView()
+
+    func edit(_ c: ClipItem, onSave: @escaping () -> Void) {
+        item = c
+        self.onSave = onSave
+        let w = window ?? makeWindow()
+        textView.string = ClipboardHistory.shared.fullText(c.id) ?? c.text
+        w.title = "Edit Clipboard Item"
+        NSApp.activate(ignoringOtherApps: true)
+        w.center()
+        w.makeKeyAndOrderFront(nil)
+        w.makeFirstResponder(textView)
+    }
+
+    private var onSave: () -> Void = {}
+
+    private func makeWindow() -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        let scroll = NSScrollView(frame: NSRect(x: 16, y: 56, width: 528, height: 288))
+        scroll.autoresizingMask = [.width, .height]
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        textView.frame = scroll.bounds
+        textView.autoresizingMask = [.width]
+        textView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        textView.isRichText = false
+        textView.allowsUndo = true
+        scroll.documentView = textView
+        let save = NSButton(title: "Save", target: self, action: #selector(saveTapped))
+        save.keyEquivalent = "\r"
+        save.keyEquivalentModifierMask = .command
+        save.bezelStyle = .rounded
+        save.frame = NSRect(x: 452, y: 14, width: 92, height: 30)
+        save.autoresizingMask = [.minXMargin]
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelTapped))
+        cancel.keyEquivalent = "\u{1b}"
+        cancel.bezelStyle = .rounded
+        cancel.frame = NSRect(x: 352, y: 14, width: 92, height: 30)
+        cancel.autoresizingMask = [.minXMargin]
+        let hint = NSTextField(labelWithString: "⌘↵ saves · Esc cancels")
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: 11)
+        hint.frame = NSRect(x: 16, y: 20, width: 300, height: 16)
+        for v in [scroll, save, cancel, hint] { w.contentView?.addSubview(v) }
+        window = w
+        return w
+    }
+
+    @objc private func saveTapped() {
+        if let c = item {
+            ClipboardHistory.shared.updateText(c.id, kind: c.kind, textView.string)
+            HUD.show("Saved")
+            onSave()
+        }
+        window?.orderOut(nil)
+    }
+
+    @objc private func cancelTapped() { window?.orderOut(nil) }
 }

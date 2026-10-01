@@ -1208,6 +1208,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             + " system:\(Uninstaller.canUninstall("/System/Applications/Calculator.app"))"
         try? FileManager.default.removeItem(at: fakeCache)
         try? FileManager.default.removeItem(at: fakeApp)
+        // Clipboard edit: the new text is stored (sealed) and found by search.
+        ClipboardHistory.shared.importItem(SQLiteRead.MaccyItem(text: "bp edit me", png: nil, app: "", date: Date(), pinned: false))
+        ClipboardHistory.shared.reloadNow()
+        if let c = ClipboardHistory.shared.items(query: "bp edit me").first {
+            ClipboardHistory.shared.updateText(c.id, kind: c.kind, "bp edited text")
+            out["clip_edit"] = (ClipboardHistory.shared.fullText(c.id) ?? "-") + " found:\(!ClipboardHistory.shared.items(query: "bp edited").isEmpty)"
+            ClipboardHistory.shared.delete(c.id)
+        }
         // Display modes are listed (never switched in a test); screenshot folder is scanned.
         let modes = DisplayModes.options()
         out["display_modes"] = "\(modes.count) current:\(modes.filter(\.isCurrent).count)"
@@ -1654,6 +1662,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 let urls = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
                 list.append(PaletteAction(title: "Open", shortcut: "⌘O") { [unowned self] in self.hide(); urls.forEach { NSWorkspace.shared.open($0) } })
                 list.append(PaletteAction(title: "Show in Finder", shortcut: "⌘⇧O") { [unowned self] in self.hide(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
+            }
+            if c.kind == .text || c.kind == .link || c.kind == .color {
+                list.append(PaletteAction(title: "Edit…", shortcut: "⌘E") { [unowned self] in
+                    self.hide()
+                    ClipEditor.shared.edit(c) {}
+                })
             }
             if c.kind == .image, !c.ocr.isEmpty {
                 list.append(PaletteAction(title: "Copy Recognized Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
