@@ -143,6 +143,32 @@ private struct GeneralPage: View {
                 LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
                 Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
             }
+            Section("Pause hotkeys and snippets while these apps are in front") {
+                let installed = settings.data.inhibitApps.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+                ForEach(installed, id: \.self) { id in
+                    HStack {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                            Text(FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
+                        }
+                        Spacer()
+                        Button { settings.data.inhibitApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                HStack {
+                    Button("Add App…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.application]
+                        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, !settings.data.inhibitApps.contains(id) {
+                            settings.data.inhibitApps.append(id)
+                        }
+                    }
+                    Spacer()
+                    Text("Also covers \(settings.data.inhibitApps.count - installed.count) VM and remote-desktop apps if you install them").font(.caption).foregroundStyle(.secondary)
+                }
+                Hint("Keys then reach the VM or remote Mac/PC: ⌥Space, ⌘Space and your command hotkeys work there instead.")
+            }
             Section("Startup") {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
@@ -587,8 +613,69 @@ private struct AIPage: View {
             } footer: {
                 Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it.")
             }
+            Section {
+                ForEach($settings.data.mcpServers) { $server in MCPServerRow(server: $server) { settings.data.mcpServers.removeAll { $0.id == server.id } } }
+                HStack {
+                    Button("Add Server") { settings.data.mcpServers.append(MCPServerConfig(name: "server", command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"], enabled: false)) }
+                    Button("Import from Claude Desktop") {
+                        let found = MCPHub.importFromClaudeDesktop().filter { f in !settings.data.mcpServers.contains { $0.name == f.0.name } }
+                        for (config, env) in found { config.env = env; settings.data.mcpServers.append(config) }
+                        HUD.show(found.isEmpty ? "Nothing new in Claude Desktop's config" : "Imported \(found.count) server\(found.count == 1 ? "" : "s")")
+                    }
+                    Spacer()
+                }
+                Toggle("Ask before each tool call", isOn: $settings.data.mcpConfirm)
+                if !settings.data.mcpAlwaysAllow.isEmpty {
+                    LabeledContent("Always allowed: \(settings.data.mcpAlwaysAllow.count) tool\(settings.data.mcpAlwaysAllow.count == 1 ? "" : "s")") {
+                        Button("Reset") { settings.data.mcpAlwaysAllow = [] }
+                    }
+                }
+            } header: {
+                Text("MCP servers (tools for Ask AI)")
+            } footer: {
+                Hint("Local (stdio) servers, started the first time Ask AI needs them. Works with Anthropic, OpenAI-compatible providers and Ollama; Apple's on-device model can't take tools found at runtime. Servers run as you, like in Claude Desktop. Environment values are kept in secrets.json, not in settings.")
+            }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct MCPServerRow: View {
+    @Binding var server: MCPServerConfig
+    let remove: () -> Void
+    @State private var env = ""
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            TextField("Name", text: $server.name)
+            TextField("Command", text: $server.command, prompt: Text("npx, uvx, node, /path/to/server"))
+            TextField("Arguments", text: Binding(get: { server.args.joined(separator: " ") },
+                                                 set: { server.args = $0.split(separator: " ").map(String.init) }), prompt: Text("-y @scope/server --flag"))
+            SecureField("Environment", text: $env, prompt: Text("KEY=value KEY2=value"))
+                .onSubmit { save() }
+            HStack {
+                Button("Save Environment") { save() }
+                Spacer()
+                Button("Remove Server", role: .destructive, action: remove)
+            }
+        } label: {
+            HStack {
+                Toggle("", isOn: $server.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                Text(server.name).font(.headline)
+                Text(([server.command] + server.args).joined(separator: " ")).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let error = MCPHub.shared.lastErrors[server.name] { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error) }
+            }
+        }
+        .onAppear { env = server.env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") }
+    }
+
+    private func save() {
+        server.env = env.split(separator: " ").reduce(into: [String: String]()) { out, pair in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            if parts.count == 2, !parts[0].isEmpty { out[parts[0]] = parts[1] }
+        }
+        HUD.show("Environment saved to secrets.json")
     }
 }
 

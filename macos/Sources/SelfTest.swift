@@ -34,6 +34,15 @@ extension Palette {
             "anthropic_ping": AIChat.parse(line: #"data: {"type":"ping"}"#, provider: .anthropic) ?? "-",
         ]
         out["ai_mock_answer"] = SelfTest.aiChat.lastAnswer
+        func turn(_ json: String, _ p: AIProvider) -> String {
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], let t = AIChat.parseToolTurn(obj, provider: p) else { return "-" }
+            return t.text + "|" + t.calls.map { "\($0.name)(\($0.arguments["a"] ?? "?"))" }.joined(separator: ",")
+        }
+        out["tool_parse"] = [
+            "anthropic": turn(#"{"content":[{"type":"text","text":"Let me add."},{"type":"tool_use","id":"tu_1","name":"m__add","input":{"a":2}}],"stop_reason":"tool_use"}"#, .anthropic),
+            "ollama": turn(#"{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"m__add","arguments":{"a":4}}}]}}"#, .ollama),
+            "openai": turn(#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"m__add","arguments":"{\"a\":7}"}}]}}]}"#, .openai),
+        ]
         let finder = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
         let t0 = Date()
         let menus = MenuItems.load(for: finder)
@@ -76,6 +85,8 @@ enum SelfTest {
     static let files = FileSearch()
     static let aiChat = AIChat()
     static var scriptOutput = "-"
+    static let mcpChat = AIChat()
+    static var mcpApprovals = 0
 
     static func runIfRequested(_ delegate: AppDelegate) {
         if ExtTest.runIfRequested() { return }
@@ -101,13 +112,30 @@ enum SelfTest {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
         AppStats.shared.start() // CPU needs two samples
+        // MCP end to end (scripts/test.sh): a mock OpenAI-style endpoint asks for a tool from a mock stdio server.
+        let env = ProcessInfo.processInfo.environment
+        if let base = env["BP_MCP_TEST_AI"], let server = env["BP_MCP_TEST_SERVER"] {
+            Settings.shared.data.mcpServers = [MCPServerConfig(name: "mock", command: "python3", args: [server])]
+            Settings.shared.data.mcpConfirm = true
+            Settings.shared.data.aiProvider = .openai
+            Settings.shared.data.aiBaseURL = base
+            Settings.shared.data.aiModel = "mock"
+            mcpChat.send("What is 2 + 3?") {
+                guard mcpChat.pendingApproval != nil else { return }
+                mcpApprovals += 1
+                DispatchQueue.main.async { mcpChat.answerApproval(true) }
+            }
+        }
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
         }
         let output = CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : "/dev/stdout"
         // Give the rates download a moment (cached rates load instantly).
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            let data = try! JSONSerialization.data(withJSONObject: delegate.palette.selfTestReport(), options: [.prettyPrinted, .sortedKeys])
+            var report = delegate.palette.selfTestReport()
+            report["inhibit"] = delegate.inhibitSelfTest()
+            report["mcp_tool_loop"] = "\(mcpApprovals) approval(s): " + mcpChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")
+            let data = try! JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
             FileManager.default.createFile(atPath: output, contents: data)
             NSApp.terminate(nil)
         }

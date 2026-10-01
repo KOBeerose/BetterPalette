@@ -54,6 +54,10 @@ Type `keyboard shortcuts` for this list inside the palette.
 
 **Empty search:** shows the date and time, your recent items and the built-in commands.
 
+**MCP tools in Ask AI:** add stdio MCP servers in Settings → AI, or import them from Claude Desktop. Ask AI can then call their tools with Anthropic, OpenAI-compatible providers or Ollama; Apple's on-device model can't. Each call asks first: ↵ allow · ⌘↵ always allow that tool · Esc deny. Environment values (tokens) are kept in `secrets.json`.
+
+**VMs and remote desktops:** while Parallels, VMware, UTM, Microsoft Remote Desktop, Citrix, Screen Sharing and similar apps are in front, BetterPalette's hotkeys and snippet expansion pause so the keys reach them. Edit the list in Settings → General.
+
 **Running apps** show CPU and memory pills (app plus its helper processes), sampled about once a second only while the palette is open. Turn off in Settings → General.
 
 **Files** (`f` + space) shows a Quick Look preview with kind, size, modified date and location.

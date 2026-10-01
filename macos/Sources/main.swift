@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var observers: Set<AnyCancellable> = []
     private var applied = Settings.shared.data
 
+    func applicationWillTerminate(_ notification: Notification) { MCPHub.shared.stopAll() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
         palette.onOpenSettingsPage = { [unowned self] in settingsWindow.show(page: $0) }
@@ -22,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         palette.reloadIndexes()
         registerHotkeys()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] note in
+            self.updateInhibit(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+        }
+        updateInhibit(NSWorkspace.shared.frontmostApplication)
         updateStatusItem()
         if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
         if Settings.shared.data.snippetExpansion { startExpander() }
@@ -46,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let old = applied
         applied = new
         if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
+        if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
         if new.aliases != old.aliases { palette.applyAliases() }
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
@@ -63,8 +70,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// A VM or remote desktop in front: release every hotkey so ⌥Space & co. reach it, and pause snippets.
+    private var inhibitedBy: String?
+
+    private func updateInhibit(_ app: NSRunningApplication?, force: Bool = false) {
+        let id = app?.bundleIdentifier
+        let now = id.flatMap { Settings.shared.data.inhibitApps.contains($0) ? $0 : nil }
+        guard force || now != inhibitedBy else { return }
+        inhibitedBy = now
+        SnippetExpander.inhibited = now != nil
+        registerHotkeys()
+    }
+
+    /// Self-test: pretend Finder is a VM and check hotkeys are released, then restored.
+    func inhibitSelfTest() -> String {
+        guard let finder = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else { return "-" }
+        let before = Hotkeys.shared.registeredCount
+        Settings.shared.data.inhibitApps.append("com.apple.finder")
+        updateInhibit(finder, force: true)
+        let during = Hotkeys.shared.registeredCount
+        let snippets = SnippetExpander.inhibited
+        Settings.shared.data.inhibitApps.removeAll { $0 == "com.apple.finder" }
+        updateInhibit(finder, force: true)
+        return "\(before) → \(during) (snippets paused: \(snippets)) → \(Hotkeys.shared.registeredCount)"
+    }
+
     private func registerHotkeys() {
         let s = Settings.shared.data
+        if inhibitedBy != nil { Hotkeys.shared.unregisterAll(); updateStatusItem(); return }
         if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.primaryHotkey() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }

@@ -34,6 +34,10 @@ final class Hotkeys {
         shortcuts[id] = nil
     }
 
+    var registeredCount: Int { refs.count }
+
+    func unregisterAll() { for id in Array(refs.keys) { unregister(id: id) } }
+
     /// Releases every hotkey (so a recorder can capture them) until `resumeAll`.
     func suspendAll() {
         for (id, shortcut) in shortcuts { if let action = actions[id] { suspended[id] = (shortcut, action) } }

@@ -32,7 +32,13 @@ check "extension runtime bundled" "test -f '$APP/Contents/Resources/vicinae-runt
 
 echo "==> self-test"
 rm -rf "${TMPDIR:-/tmp}/BetterPalette-test" "${TMPDIR:-/tmp}"/BetterPalette-test # every run starts from a clean test profile
-"$BIN" --selftest "$TMP/st.json" >/dev/null 2>&1
+# MCP end to end: a mock OpenAI-style endpoint (127.0.0.1) asks for a tool from a mock stdio MCP server.
+python3 "$ROOT/scripts/fixtures/ai_tools_mock.py" >"$TMP/aimock.port" &
+AIMOCK=$!
+sleep 1
+BP_MCP_TEST_AI="http://127.0.0.1:$(cat "$TMP/aimock.port")/v1" BP_MCP_TEST_SERVER="$ROOT/scripts/fixtures/mcp_mock.py" \
+  "$BIN" --selftest "$TMP/st.json" >/dev/null 2>&1
+kill $AIMOCK 2>/dev/null
 python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -59,6 +65,9 @@ checks = [
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
+    ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
+    ("tool-call parsing: Anthropic, Ollama, OpenAI", d["tool_parse"] == {"anthropic": "Let me add.|m__add(2)", "ollama": "|m__add(4)", "openai": "|m__add(7)"}),
+    ("hotkeys and snippets step aside for VM/remote apps (%s)" % d["inhibit"], d["inhibit"].endswith("(snippets paused: true) → 2") and " → 0 " in d["inhibit"]),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),
     ("Reset Ranking forgets learned picks", d["interactions"]["reset_ranking"] == "true → false"),

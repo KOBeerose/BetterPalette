@@ -89,8 +89,11 @@ final class SnippetExpander {
         buffer = ""
     }
 
+    /// True while an app from Settings' inhibit list (a VM, a remote desktop) is in front.
+    static var inhibited = false
+
     private func handle(_ event: CGEvent) {
-        guard !expanding, !IsSecureEventInputEnabled() else { buffer = ""; return }
+        guard !expanding, !Self.inhibited, !IsSecureEventInputEnabled() else { buffer = ""; return }
         let flags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
         if !flags.isEmpty || [kVK_Return, kVK_Tab, kVK_Escape, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow].contains(keyCode) {

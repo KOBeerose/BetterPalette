@@ -1184,7 +1184,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / sn / f + space: jump in" : "BetterPalette"
-        case .ai: footer.left = chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
+        case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         default: footer.left = mode.title
         }
@@ -1626,7 +1626,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             out.append(md)
             out.append(NSAttributedString(string: "\n\n"))
         }
-        detail.showAttributed(out, scrollToEnd: chat.isStreaming)
+        if let ask = chat.pendingApproval {
+            out.append(NSAttributedString(string: "Allow \(ask.title)?\n", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.systemOrange]))
+            out.append(NSAttributedString(string: ask.detail + "\n", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor]))
+            out.append(NSAttributedString(string: "↵ Allow · ⌘↵ Always allow this tool · Esc Deny", attributes: [.font: body, .foregroundColor: NSColor.labelColor]))
+        }
+        detail.showAttributed(out, scrollToEnd: chat.isStreaming || chat.pendingApproval != nil)
         updateFooter()
     }
 
@@ -1736,6 +1741,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 actionPanel.filter += typed
             }
             return true
+        }
+
+        // An MCP tool call waiting for your OK.
+        if mode == .ai, chat.pendingApproval != nil {
+            if key == kVK_Return || key == kVK_ANSI_KeypadEnter { chat.answerApproval(true, always: flags == .command); renderChat(); return true }
+            if key == kVK_Escape { chat.answerApproval(false); renderChat(); return true }
         }
 
         // Extension grids: arrows move in two dimensions.

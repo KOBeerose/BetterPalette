@@ -55,7 +55,14 @@ final class AIChat {
     var isStreaming: Bool { task != nil }
     var system = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly."
 
+    /// A tool call waiting for your OK (shown in the chat; ↵ allow · ⌘↵ always · Esc deny).
+    struct PendingApproval { let title: String; let detail: String; fileprivate let resolve: (Bool, Bool) -> Void }
+    private(set) var pendingApproval: PendingApproval?
+
+    func answerApproval(_ allowed: Bool, always: Bool = false) { pendingApproval?.resolve(allowed, always) }
+
     func reset() {
+        answerApproval(false)
         task?.cancel()
         task = nil
         messages = []
@@ -70,6 +77,7 @@ final class AIChat {
         var s = Settings.shared.data
         if let override { s.aiProvider = override.provider; s.aiBaseURL = override.base; s.aiModel = override.model }
         guard s.aiProvider != .none else { return }
+        answerApproval(false)
         task?.cancel()
         messages.append(ChatMessage(role: "user", content: prompt))
         messages.append(ChatMessage(role: "assistant", content: ""))
@@ -79,10 +87,21 @@ final class AIChat {
             sendApple(prompt, system: system, update: update)
             return
         }
+        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && s.mcpServers.contains { $0.enabled }
         // Runs on the main actor: network waits suspend it, and all chat state stays on one thread.
         task = Task { @MainActor [weak self] in
             var last = Date.distantPast
             do {
+                // MCP tools: a non-streamed tool loop; without tools, the usual stream.
+                if useTools {
+                    let tools = await MCPHub.shared.tools()
+                    if !tools.isEmpty {
+                        try await self?.runToolLoop(s, tools: tools, system: system, history: history, update: update)
+                        self?.task = nil
+                        update()
+                        return
+                    }
+                }
                 let request = try Self.request(provider: s.aiProvider, base: s.aiBaseURL.isEmpty ? s.aiProvider.defaultBaseURL : s.aiBaseURL,
                                                model: s.aiModel.isEmpty ? s.aiProvider.defaultModel : s.aiModel,
                                                system: system, history: history)
@@ -145,6 +164,142 @@ final class AIChat {
     }
 
     var lastAnswer: String { messages.last { $0.role == "assistant" }?.content ?? "" }
+
+    // MARK: MCP tool loop
+
+    struct ToolCall { let id: String; let name: String; let arguments: [String: Any] }
+    struct ToolTurn { let text: String; let calls: [ToolCall]; let assistantMessage: [String: Any] }
+
+    @MainActor
+    private func runToolLoop(_ s: SettingsData, tools: [MCPTool], system: String, history: [ChatMessage], update: @escaping () -> Void) async throws {
+        let provider = s.aiProvider
+        let base = s.aiBaseURL.isEmpty ? provider.defaultBaseURL : s.aiBaseURL
+        let model = s.aiModel.isEmpty ? provider.defaultModel : s.aiModel
+        var wire: [[String: Any]] = history.map { ["role": $0.role, "content": $0.content] }
+        let byName = Dictionary(tools.map { ($0.qualified, $0) }, uniquingKeysWith: { a, _ in a })
+        let toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found."
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            let request = try Self.toolRequest(provider: provider, base: base, model: model, system: toolSystem, wire: wire, tools: tools)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                throw MCPError.failed("HTTP \(http.statusCode): \(String(decoding: data.prefix(300), as: UTF8.self))")
+            }
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], let turn = Self.parseToolTurn(json, provider: provider) else {
+                throw MCPError.failed("Unexpected response from \(provider.label)")
+            }
+            if !turn.text.isEmpty { appendToAnswer(turn.text); update() }
+            if turn.calls.isEmpty { return }
+            wire.append(turn.assistantMessage)
+            var anthropicResults: [[String: Any]] = []
+            for call in turn.calls {
+                var text = "Unknown tool \(call.name)", isError = true
+                if let tool = byName[call.name] {
+                    let args = (try? JSONSerialization.data(withJSONObject: call.arguments, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+                    appendToAnswer("\n\n🔧 \(tool.server) · \(tool.name)")
+                    update()
+                    let live = Settings.shared.data
+                    let allowed = !live.mcpConfirm || live.mcpAlwaysAllow.contains(tool.qualified)
+                        ? true : await approve(title: "\(tool.server) · \(tool.name)", detail: String(args.prefix(400)), key: tool.qualified, update: update)
+                    if !allowed {
+                        text = "The user declined this tool call."
+                        appendToAnswer(" — declined")
+                    } else {
+                        do {
+                            (text, isError) = try await MCPHub.shared.call(tool, arguments: call.arguments)
+                            appendToAnswer(isError ? " — returned an error" : " ✓")
+                        } catch {
+                            text = error.localizedDescription
+                            appendToAnswer(" — failed: \(text)")
+                        }
+                    }
+                    appendToAnswer("\n\n")
+                    update()
+                }
+                switch provider {
+                case .anthropic: anthropicResults.append(["type": "tool_result", "tool_use_id": call.id, "content": text, "is_error": isError])
+                case .openai: wire.append(["role": "tool", "tool_call_id": call.id, "content": text])
+                default: wire.append(["role": "tool", "content": text, "tool_name": call.name])
+                }
+            }
+            if provider == .anthropic { wire.append(["role": "user", "content": anthropicResults]) }
+        }
+        appendToAnswer("\n\n⚠️ Stopped after 8 rounds of tool calls.")
+    }
+
+    @MainActor
+    private func approve(title: String, detail: String, key: String, update: @escaping () -> Void) async -> Bool {
+        await withCheckedContinuation { c in
+            pendingApproval = PendingApproval(title: title, detail: detail) { [weak self] allowed, always in
+                guard self?.pendingApproval != nil else { return }
+                self?.pendingApproval = nil
+                if allowed && always && !Settings.shared.data.mcpAlwaysAllow.contains(key) { Settings.shared.data.mcpAlwaysAllow.append(key) }
+                c.resume(returning: allowed)
+            }
+            update()
+        }
+    }
+
+    static func toolRequest(provider: AIProvider, base: String, model: String, system: String, wire: [[String: Any]], tools: [MCPTool]) throws -> URLRequest {
+        let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
+        var headers = ["Content-Type": "application/json"]
+        let functions = tools.map { ["type": "function", "function": ["name": $0.qualified, "description": String($0.description.prefix(1024)), "parameters": $0.schema]] as [String: Any] }
+        var body: [String: Any]
+        let url: URL?
+        switch provider {
+        case .anthropic:
+            url = URL(string: trimmed + "/v1/messages")
+            body = ["model": model, "max_tokens": 4096, "system": system, "messages": wire,
+                    "tools": tools.map { ["name": $0.qualified, "description": String($0.description.prefix(1024)), "input_schema": $0.schema] as [String: Any] }]
+            headers["x-api-key"] = SecretStore.get("ai-api-key") ?? ""
+            headers["anthropic-version"] = "2023-06-01"
+        case .openai:
+            url = URL(string: trimmed + "/chat/completions")
+            body = ["model": model, "messages": [["role": "system", "content": system]] + wire, "tools": functions]
+            headers["Authorization"] = "Bearer \(SecretStore.get("ai-api-key") ?? "")"
+        case .ollama:
+            url = URL(string: trimmed + "/api/chat")
+            body = ["model": model, "stream": false, "messages": [["role": "system", "content": system]] + wire, "tools": functions]
+        case .none, .apple:
+            throw MCPError.failed("Tools need Anthropic, an OpenAI-compatible provider or Ollama")
+        }
+        guard let url else { throw MCPError.failed("Bad base URL \(base)") }
+        var r = URLRequest(url: url, timeoutInterval: 180)
+        r.httpMethod = "POST"
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return r
+    }
+
+    /// A non-streamed reply → its text, tool calls, and the assistant message to send back verbatim.
+    static func parseToolTurn(_ json: [String: Any], provider: AIProvider) -> ToolTurn? {
+        func object(_ v: Any?) -> [String: Any] {
+            if let d = v as? [String: Any] { return d }
+            if let s = v as? String, let d = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] { return d }
+            return [:]
+        }
+        switch provider {
+        case .anthropic:
+            guard let content = json["content"] as? [[String: Any]] else { return nil }
+            let text = content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+            let calls = content.filter { $0["type"] as? String == "tool_use" }.compactMap { b -> ToolCall? in
+                guard let id = b["id"] as? String, let name = b["name"] as? String else { return nil }
+                return ToolCall(id: id, name: name, arguments: object(b["input"]))
+            }
+            return ToolTurn(text: text, calls: calls, assistantMessage: ["role": "assistant", "content": content])
+        case .openai, .ollama:
+            let message = provider == .openai ? ((json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]) : json["message"] as? [String: Any]
+            guard let message else { return nil }
+            let calls = (message["tool_calls"] as? [[String: Any]] ?? []).compactMap { c -> ToolCall? in
+                guard let f = c["function"] as? [String: Any], let name = f["name"] as? String else { return nil }
+                return ToolCall(id: c["id"] as? String ?? UUID().uuidString, name: name, arguments: object(f["arguments"]))
+            }
+            var echo: [String: Any] = ["role": "assistant", "content": message["content"] as? String ?? ""]
+            if let raw = message["tool_calls"] { echo["tool_calls"] = raw }
+            return ToolTurn(text: message["content"] as? String ?? "", calls: calls, assistantMessage: echo)
+        case .none, .apple: return nil
+        }
+    }
 
     // MARK: Wire formats
 

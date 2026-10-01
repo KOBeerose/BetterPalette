@@ -558,6 +558,16 @@ Done after a side-by-side audit of the Wox fork's launcher (`wox.core/ui/launche
 
 - "Reset Ranking" from ⌘K, and an option to open on the active window's screen.
 
+Scope items closed in this pass:
+- **The M1 hotkey inhibit list:** while a VM or remote-desktop app is in front, every hotkey is unregistered and snippet expansion pauses. The default list has 15 bundle IDs and can be edited in Settings → General.
+- **The M4 MCP client:**
+  - Stdio JSON-RPC, with "Import from Claude Desktop".
+  - A non-streamed tool loop for Anthropic, OpenAI-compatible providers and Ollama, up to 8 rounds.
+  - An inline approval for each call (↵ / ⌘↵ always / Esc).
+  - Env values are kept in `secrets.json`.
+  - Not covered: Apple Foundation Models (its `Tool` API needs types fixed at compile time), remote (HTTP) MCP servers, and server-to-client requests such as sampling, which are answered "not supported".
+  - Tested end to end with mock servers in `scripts/fixtures/`.
+
 Not planned: Wox's "Doctor", because Settings → Privacy already shows each permission's state; and its themes, store and cloud sync.
 
 Decisions from this pass:
@@ -640,9 +650,11 @@ The checklist is in `windows/README.md`.
 
 ## 9. Suggested next steps
 
-1. Try the spike: `bash ~/Coding/BetterPalette/spike/build.sh && open ~/Coding/BetterPalette/spike/build/LauncherSpike.app`, then press ⌃⌥Space. Each press logs the real hotkey-to-frame time.
-2. Done: the Vicinae bake-off (§10.2). Next is M1: turn the spike into the real crate layout, with the renderer shaped for Vicinae's `$t` tree.
-3. On the Windows PC, run the Windows half of the M0 spike before committing to WinUI 3.
+1. **On the Windows PC:** run `windows/build.ps1`, then the 19-step checklist in `windows/README.md`. Nothing on Windows has run yet, so that's the main open item.
+2. **On the Mac:**
+   - Try the interactive pieces the offscreen tests can't press: hold ⌘, ⌘M / right-click, drag a row out, drop a file on the list.
+   - Turn on "Search Selection" with a hotkey.
+3. **When ready:** switch the palette to ⌘Space (turn off Spotlight's shortcut first), then run `bash scripts/backup-settings.sh`.
 
 ---
 

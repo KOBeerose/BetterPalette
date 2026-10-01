@@ -68,6 +68,19 @@ struct SettingsData: Codable, Equatable {
     var hideOnBlur = true
     /// Open on the screen of the frontmost window instead of the screen under the mouse.
     var showOnActiveScreen = false
+    /// MCP servers whose tools Ask AI can call (Anthropic, OpenAI-compatible, Ollama). Env values are in secrets.json.
+    var mcpServers: [MCPServerConfig] = []
+    /// Ask before each tool call, except tools you chose "always allow" for.
+    var mcpConfirm = true
+    var mcpAlwaysAllow: [String] = []
+    /// While one of these apps is in front, hotkeys and snippet expansion step aside so the keys reach it (VMs, remote desktops).
+    var inhibitApps: [String] = SettingsData.defaultInhibitApps
+    static let defaultInhibitApps = [
+        "com.parallels.desktop.console", "com.vmware.fusion", "com.utmapp.UTM", "org.virtualbox.app.VirtualBoxVM",
+        "com.microsoft.rdc.macos", "com.citrix.receiver.icaviewer.mac", "com.vmware.horizon", "com.omnissa.horizon.client.mac",
+        "com.amazon.workspaces", "com.apple.ScreenSharing", "com.edovia.screens.mac", "com.p5sys.jump.mac.viewer",
+        "com.teamviewer.TeamViewer", "com.realvnc.vncviewer", "com.philandro.anydesk",
+    ]
     var windowCommands = false
     var systemCommands = true
     var clipboardHistory = true
@@ -119,6 +132,10 @@ struct SettingsData: Codable, Equatable {
         queryPins = try c.decodeIfPresent([String: String].self, forKey: .queryPins) ?? d.queryPins
         hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
+        mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
+        mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm
+        mcpAlwaysAllow = try c.decodeIfPresent([String].self, forKey: .mcpAlwaysAllow) ?? d.mcpAlwaysAllow
+        inhibitApps = try c.decodeIfPresent([String].self, forKey: .inhibitApps) ?? d.inhibitApps
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
