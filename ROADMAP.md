@@ -91,7 +91,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ➡️ BetterModifiers already does it (Caps Lock → Hyper, HID remap). BetterPalette hotkeys accept ⌃⌥⇧⌘ chords. Decision: keep it there, like window tiling |
 | 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ✅ double-tap ⌘/⌥/⇧/⌃ to open (Settings → General). Single-key hotkeys aren't done |
 | 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ✅ ⌘K → Uninstall: the app plus its ~/Library leftovers, with sizes and a checklist, moved to the Trash |
-| 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ✅ Change Display Resolution: one entry per resolution and display, current marked, ↵ switches. Named presets aren't done |
+| 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ✅ Change Display Resolution: one entry per resolution and display, current marked, ↵ switches. Named presets (⌘S saves the current resolutions of all displays; ↵ loads) |
 | 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ✅ 2026-10-01 |
 | 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ✅ ⌘K on image files: PNG, JPEG, HEIC, TIFF, 50%; never overwrites |
 | 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ✅ menu bar: next meeting (Join), Recent Copies, Caffeinate (☕ in the bar) |

@@ -49,6 +49,39 @@ enum DisplayModes {
         return out
     }
 
+    /// Stable id for a display across reboots (CGDirectDisplayID can change).
+    static func uuid(_ id: CGDirectDisplayID) -> String {
+        guard let u = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return "\(id)" }
+        return CFUUIDCreateString(nil, u) as String
+    }
+
+    /// The current mode of every display, as a preset (display uuid → ioDisplayModeID).
+    static func currentPreset() -> [String: Int32] {
+        var out: [String: Int32] = [:]
+        for o in options() where o.isCurrent { out[uuid(o.display)] = o.mode.ioDisplayModeID }
+        return out
+    }
+
+    /// Applies a saved preset to the displays that are connected; returns how many changed.
+    static func apply(preset: [String: Int32]) -> Int {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &ids, &count)
+        var config: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&config) == .success else { return 0 }
+        var changed = 0
+        for id in ids {
+            guard let want = preset[uuid(id)],
+                  let mode = (CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode])?.first(where: { $0.ioDisplayModeID == want })
+            else { continue }
+            CGConfigureDisplayWithDisplayMode(config, id, mode, nil)
+            changed += 1
+        }
+        guard changed > 0, CGCompleteDisplayConfiguration(config, .permanently) == .success else { CGCancelDisplayConfiguration(config); return 0 }
+        return changed
+    }
+
     static func apply(_ o: Option) -> Bool {
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return false }

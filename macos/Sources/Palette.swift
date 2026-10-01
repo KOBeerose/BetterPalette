@@ -808,9 +808,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if displayOptions.isEmpty { displayOptions = DisplayModes.options() }
             let q = query.lowercased()
             let list = displayOptions.enumerated().filter { q.isEmpty || ($0.element.label + " " + $0.element.detail).lowercased().contains(q) }
-            hits = list.map { Hit(kind: .command, title: $0.element.label, subtitle: $0.element.detail, action: "display:\($0.offset)") }
+            let presets = Settings.shared.data.displayPresets.keys.sorted().filter { q.isEmpty || $0.lowercased().contains(q) }
+            hits = presets.map { Hit(kind: .command, title: $0, subtitle: "Preset", action: "displaypreset:" + $0) }
+                + list.map { Hit(kind: .command, title: $0.element.label, subtitle: $0.element.detail, action: "display:\($0.offset)") }
             var lastDisplay: String?
-            results.rows = list.map { i, o in
+            var presetRows = presets.map { Row(title: $0, subtitle: "", accessory: "Preset", icon: Icons.symbol("rectangle.on.rectangle")) }
+            if !presetRows.isEmpty { presetRows[0].section = "Presets" }
+            results.rows = presetRows + list.map { i, o in
                 var r = Row(title: o.label, subtitle: o.detail.components(separatedBy: " · ").dropFirst().joined(separator: " · "), accessory: o.isCurrent ? "Current" : "",
                             icon: Icons.symbol(o.isCurrent ? "checkmark.circle.fill" : "display"))
                 if o.displayName != lastDisplay { r.section = o.displayName; lastDisplay = o.displayName }
@@ -1278,7 +1282,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         prepareSnapshot(mode: .root, query: "", actions: false)
         // Display modes are listed (never switched in a test); screenshot folder is scanned.
         let modes = DisplayModes.options()
-        out["display_modes"] = "\(modes.count) current:\(modes.filter(\.isCurrent).count)"
+        out["display_modes"] = "\(modes.count) current:\(modes.filter(\.isCurrent).count) preset:\(DisplayModes.currentPreset().count)"
         prepareSnapshot(mode: .screenshots, query: "", actions: false)
         out["screenshots_mode"] = "\(results.rows.count > 0)"
         // Quicklinks to folders open the folder (and are indexed even without a keyword).
@@ -1666,8 +1670,23 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             list.append(PaletteAction(title: "Open in Contacts", shortcut: "⌘O") { [unowned self] in self.hide(); if let u = URL(string: "addressbook://\(p.id)") { NSWorkspace.shared.open(u) } })
             return list
         }
-        if mode == .displays, let hit = selectedHit, hit.action.hasPrefix("display:") {
-            return [PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.open(hit) }]
+        if mode == .displays, let hit = selectedHit {
+            var list: [PaletteAction] = []
+            if hit.action.hasPrefix("display:") {
+                list.append(PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.open(hit) })
+            } else if hit.action.hasPrefix("displaypreset:") {
+                list.append(PaletteAction(title: "Load Preset “\(hit.title)”", shortcut: "↵") { [unowned self] in self.open(hit) })
+                list.append(PaletteAction(title: "Delete Preset", shortcut: "⌘D") { [unowned self] in Settings.shared.data.displayPresets[hit.title] = nil; self.refresh() })
+            }
+            list.append(PaletteAction(title: "Save Current Resolutions as Preset…", shortcut: "⌘S") { [unowned self] in
+                let current = DisplayModes.currentPreset()
+                self.ask("Preset name") { name in
+                    guard !name.isEmpty else { return }
+                    Settings.shared.data.displayPresets[name] = current
+                    HUD.show("Saved display preset “\(name)”")
+                }
+            })
+            return list
         }
         if mode == .uninstall, let hit = selectedHit {
             return [PaletteAction(title: hit.action == "uninstall:go" ? hit.title : "Include / Exclude", shortcut: "↵") { [unowned self] in self.open(hit) }]
@@ -2104,6 +2123,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
 
+        if hit.action.hasPrefix("displaypreset:"), let preset = Settings.shared.data.displayPresets[String(hit.action.dropFirst(14))] {
+            hide()
+            let n = DisplayModes.apply(preset: preset)
+            HUD.show(n > 0 ? "Display Preset Loaded" : "Those displays aren't connected")
+            return
+        }
         if hit.action.hasPrefix("display:"), let i = Int(hit.action.dropFirst(8)), displayOptions.indices.contains(i) {
             let o = displayOptions[i]
             hide()

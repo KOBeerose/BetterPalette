@@ -86,7 +86,7 @@ checks = [
     ("image conversion: jpg, 50%%, no overwrite (%s)" % d["interactions"]["convert"], d["interactions"]["convert"] == "pic.jpg,pic (50%).png,pic 2.jpg 32px"),
     ("uninstall finds the app and its ~/Library leftovers; refuses system apps", d["interactions"]["uninstall_items"] == "BPUninstallTest.app,dev.kobetools.bptest.uninstall system:false"),
     ("fuzzy: 'saf' no longer matches 'Ask AI About Front Window'", "Ask AI About Front" not in d["root"]["saf"]),
-    ("display modes listed, one current per display (%s)" % d["interactions"]["display_modes"], int(d["interactions"]["display_modes"].split(" ")[0]) > 0 and not d["interactions"]["display_modes"].endswith("current:0")),
+    ("display modes listed, one current per display (%s)" % d["interactions"]["display_modes"], int(d["interactions"]["display_modes"].split(" ")[0]) > 0 and "current:0" not in d["interactions"]["display_modes"] and "preset:0" not in d["interactions"]["display_modes"]),
     ("clipboard edit saves encrypted text and search finds it", d["interactions"].get("clip_edit") == "bp edited text found:true"),
     ("path browsing: /Appl → Applications/, ~/ from root opens Files", d["interactions"]["browse"] == "Applications/" and d["interactions"]["browse_from_root"] == "files true"),
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
