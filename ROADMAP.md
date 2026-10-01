@@ -1,0 +1,134 @@
+# BetterPalette roadmap
+
+This is the working plan. Pick up from here on any machine.
+
+- The *why* and the architecture are in `SCOPE.md`; decisions are logged in §8 and in the dated sections.
+- Research behind this file: `research/raycast2-video.md`, a frame-by-frame study of Raycast 2.0's "102 things" video. It includes the full feature catalogue, UI measurements and frame filenames.
+- The video frames themselves are in `.examples/raycast/frames/`, which is gitignored.
+
+**How to work**
+- `bash scripts/test.sh` must pass before every commit. It covers:
+  - core tests and the build, with no warnings allowed;
+  - self-test assertions, keystroke p95, MCP end to end, the sandbox, snapshots and memory.
+- Use `BUILD_DIR=$PWD/build-lead bash scripts/build-macos.sh` for scratch builds, and `INSTALL=1 bash scripts/build-macos.sh` to install into `~/Applications`.
+- Check UI changes with `--snapshot <dir>` (palette) and `--snapshot-settings <dir>`. Both render offscreen and need no permissions.
+- Commits are one short lowercase line, signed as `Taha ELGHABI <tahaelghabi@gmail.com>`.
+- Tick items here and add a dated line to the log at the bottom.
+
+**Priorities, as set on 2026-10-01**
+1. Finish open work and fix bugs.
+2. Do the UI and feel pass from the video.
+3. Build the missing features the user asked for, in rank order.
+4. Build the rest.
+
+Not wanted are features that replace other apps: dictation, typing practice, focus sessions, screen recording, screenshot annotation, the camera, notes.
+
+---
+
+## Status (2026-10-01)
+
+| Area | State |
+|---|---|
+| **macOS app** | Daily-driver ready. v0.9.x, installed from source, `scripts/test.sh` green. |
+| **Windows shell (WPF)** | Compiles, but has never run. Next step: run `windows/build.ps1` and the checklist in `windows/README.md` on the PC. |
+| **Raycast extensions** | 12+ built from source and sandboxed. Gaps: BrowserExtension, WindowManagement beyond the active window, `runInTerminal`, the FileSearch API (SCOPE §11). |
+| **Settings window** | Redesigned Raycast-style on 2026-10-01: custom sidebar with search, icon tiles, page headers, back/forward, and a grouped commands table. |
+
+---
+
+## Phase 1: UI and feel pass (from `research/raycast2-video.md` §b)
+
+Raycast 2.0 on the Mac, measured from 1080p frames, against BetterPalette:
+
+| # | Item | Raycast 2.0 | Ours before | Plan | Status |
+|---|---|---|---|---|---|
+| 1.1 | Window size | Fixed about 750×475 and never resizes | 760×480 fixed | Keep | ✅ |
+| 1.2 | Typing | The list swaps instantly; no fade or slide | Instant | Keep; never animate the list | ✅ |
+| 1.3 | Corners and border | About 20 pt radius, hairline border | 14 pt | 18 pt |✅ |
+| 1.4 | Search bar | About 59 pt tall, 18 pt text, **no divider** under it; "Quick AI ⇥" hint on the right | 58 pt, 20 pt text, divider | No divider; 19 pt text; a right-side "Ask AI ⇥" hint (⇥ sends the query to AI when no mode keyword matches) |✅ |
+| 1.5 | Sections | "Results", then "Files", then "Use “q” with…" for the fallbacks | Sections only on the empty search | Add "Results" and "Use “q” with…" to root results |✅ |
+| 1.6 | Rows | About 38 pt, 22 pt icons, subtitle the **same size** as the title in grey, a grey type word on the right | 40 pt, 24 pt icons, 12 pt subtitle | Subtitle 14 pt grey; icon 22 |✅ |
+| 1.7 | Footer | **No bar**: floating pills. Bottom right: primary action ↵, Actions ⌘ K. Bottom left: a round `≡`, or the command name. The list runs under the pills and its last row fades. | Full-width bar with a separator | Transparent footer, hint pill on the right, mode or status pill on the left, bottom fade on the list |✅ |
+| 1.8 | Action panel | Crossfade of about 40–80 ms. Title = the selected item. Each row has an icon and **one keycap per key**. "Search for actions…" at the **bottom** with a separator. About 46% of the width. The list behind isn't dimmed. | Header "Actions", filter text at the top, shortcut as text | Match: title, per-key caps, bottom search line, short fade-in |✅ |
+| 1.9 | Answer cards | Calculator, conversions, dates and time zones show as a two-half card (input → answer) with small pill labels | Plain row | Custom-drawn card row for calc and convert, later dates and time zones |✅ |
+| 1.10 | Status and toasts | In the palette: the bottom-left pill shows progress and results ("Converted 1 image"). After the window closes: a dark pill at the bottom centre of the screen | HUD | Bottom-left status pill in the palette; HUD at the bottom centre | ☐ |
+| 1.11 | Material | Heavy blur under an 85–90% dark tint; monochrome except icons | Tint 78% over `.popover` | Tint about 85% |✅ |
+| 1.12 | Pushing into a view | A hard cut (one frame) | Hard cut | Keep | ✅ |
+
+Settings window, from §c of the research:
+
+| # | Item | Status |
+|---|---|---|
+| 1.20 | Sidebar with "Search settings…", groups, colourful icon tiles | ✅ 2026-10-01 |
+| 1.21 | Page header: big icon, bold title, grey description; back/forward capsule | ✅ 2026-10-01 |
+| 1.22 | Commands as a Name / Type / Alias / Hotkey outline table with grouped, collapsible rows, "Add Alias" and "Record Hotkey" | ✅ 2026-10-01 |
+| 1.23 | Per-row "…" menus and "+" on cards (Raycast's skill folders and lists) | ☐ when the lists grow (skills, tags) |
+
+---
+
+## Phase 2: missing features the user asked for (ranked)
+
+Effort: S is 2 days or less, M about a week. Each one ships with a self-test check in `scripts/test.sh`.
+
+| Rank | Feature | Effort | Notes | Status |
+|---|---|---|---|---|
+| 2.1 | **Copy Text from Image (OCR)**: a screen area, the clipboard image, the selected image file | S | Vision, already used for clipboard OCR; `screencapture -i` for the area | ☐ in progress |
+| 2.2 | **QR code decoding**: screen area, clipboard, file; links open | S | `VNDetectBarcodesRequest` | ☐ in progress |
+| 2.3 | **Quicklinks to files, folders and app deep links**, with "Open With" | S | `Quicklink.url` accepts `file://` and app schemes; add an app picker | ☐ |
+| 2.4 | **Tags for snippets and quicklinks**, plus a tag filter | S | Schema field and ⇥ filter | ☐ |
+| 2.5 | **Colour picker and conversion**: pick from screen; typed `#hex`, `rgb()`, `hsl()` show a card with "Copy as…" | S | `NSColorSampler` | ☐ |
+| 2.6 | **Quit All Apps** and **Quit All Except Frontmost** | S | | ☐ |
+| 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ☐ |
+| 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ☐ |
+| 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ☐ |
+| 2.10 | **Pinned favourites inside a mode or extension search** | S | | ☐ |
+| 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ☐ |
+| 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ☐ |
+| 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ☐ |
+| 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ☐ |
+| 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ☐ |
+| 2.16 | **Notion pages**: search and open | S–M | Raycast's Notion extension with a token first; native fallback | ☐ |
+| 2.17 | **Hyper key**: Caps Lock becomes ⌃⌥⇧⌘, and a quick press still toggles Caps Lock | M | Event tap plus Input Monitoring; conflicts with BetterModifiers need checking | ☐ |
+| 2.18 | **Double-tap modifiers and single-key hotkeys** (⇧⇧, ⌥⌥) | M | `flagsChanged` event tap | ☐ |
+| 2.19 | **Uninstall apps**: the app plus related `~/Library` files, a checklist with sizes, moved to Trash | M | Never a permanent delete | ☐ |
+| 2.20 | **Display resolution presets** | M | `CGConfigureDisplayWithDisplayMode` | ☐ |
+| 2.21 | **Font search** in a grid of each font's own glyphs | S | `NSFontManager` | ☐ |
+| 2.22 | **Image conversion** of the Finder selection (PNG, JPEG, HEIC, resize) | S | ImageIO; progress in the status pill | ☐ |
+| 2.23 | **Menu-bar quick access** for built-ins (Caffeinate, next meeting, clipboard) | S | | ☐ |
+
+## Phase 3: the rest of the catalogue
+
+- File search by content and path browsing (`/Users/…/` lists children, ⇥ completes).
+- Clipboard: rename and edit entries.
+- Auto Quit for idle apps.
+- AI profile and memory (a local file).
+- More window layouts: thirds, quarters, custom.
+- Emoji search with AI.
+- GIF search (needs an API key, e.g. Giphy or Tenor).
+- Caffeinate.
+- Contacts.
+
+---
+
+## Log
+
+- **2026-10-01 (UI pass, 1.3–1.11):**
+  - 18 pt corners, an 86% tint, no divider under the search field.
+  - An "Ask AI ⇥" hint; ⇥ now sends the query to AI.
+  - "Results" and "Use “q” with…" sections; 38 pt rows with the subtitle at title size.
+  - Calculator and conversion answer cards.
+  - Floating footer pills.
+  - ⌘K: the item title on top, per-key caps, "Search for actions…" at the bottom, and a 70 ms fade-in.
+- **2026-10-01:**
+  - Settings window redesigned. The sidebar had been rendering blank inside `NavigationSplitView`, so the window now uses a custom sidebar with search, icon tiles and page headers.
+  - Commands is now a grouped outline table.
+  - Video study written (`research/raycast2-video.md`), and this roadmap started.
+- **2026-09-30 (late):**
+  - MCP tools for Ask AI.
+  - Hotkey inhibit list for VMs and remote desktops.
+  - Wox parity pass:
+    - ⌘ number hints, the ⌘M context menu, CPU and memory pills;
+    - filterable ⌘K, query history, Quick Look preview;
+    - query pins, aliases set from ⌘K, drag and drop, Search Selection, the shortcuts sheet.
+  - Script commands.
+  - Windows shell compiled.

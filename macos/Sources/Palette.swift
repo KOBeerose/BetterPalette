@@ -103,6 +103,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let detail = DetailView()
     private let actionPanel = ActionPanelView()
     private let footer = FooterView()
+    private let askHint: FooterView = { let v = FooterView(); v.plain = true; v.hints = [.init(label: "Ask AI", keys: ["⇥"])]; v.isHidden = true; return v }()
     private let content = NSView()
 
     private(set) var mode: Mode = .root
@@ -255,8 +256,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         blur.material = .popover
         blur.blendingMode = .behindWindow
         blur.state = .active
-        blur.maskImage = PanelChrome.mask(radius: 14) // a layer corner radius leaks the blur at the corners
-        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .tint, radius: 14))
+        blur.maskImage = PanelChrome.mask(radius: 18) // a layer corner radius leaks the blur at the corners
+        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .tint, radius: 18))
         panel.contentView = blur
 
         modeChip.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -266,7 +267,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 20)
+        field.font = .systemFont(ofSize: 19)
         field.textColor = .labelColor
         field.delegate = self
         field.cell?.usesSingleLineMode = true
@@ -274,6 +275,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.cell?.wraps = false
         let separator = NSBox(frame: NSRect(x: 0, y: height - fieldHeight, width: width, height: 1))
         separator.boxType = .separator
+        separator.isHidden = true // Raycast 2: no rule under the search field
 
         content.frame = NSRect(x: 0, y: footerHeight, width: width, height: height - fieldHeight - footerHeight)
         results.clipsToBounds = true
@@ -283,13 +285,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         actionPanel.isHidden = true
         actionPanel.onActivate = { [unowned self] i in self.runActionFromPanel(i) }
 
-        for v in [modeChip, field, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
+        for v in [modeChip, field, askHint, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
         content.addSubview(results)
         content.addSubview(grid)
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
         grid.onActivate = { [unowned self] in self.runAction(0) }
         content.addSubview(detail)
-        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 14))
+        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 18))
         results.onContextMenu = { [unowned self] _ in self.showContextMenu() }
         results.dragURL = { [unowned self] i in
             guard self.mode != .clipboard, self.hits.indices.contains(i) else { return nil }
@@ -449,7 +451,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
-        field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth, height: 28)
+        let hintWidth: CGFloat = askHint.isHidden ? 0 : 96
+        field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth - hintWidth, height: 28)
+        askHint.frame = NSRect(x: width - 18 - hintWidth, y: height - fieldHeight + 15, width: hintWidth, height: 30)
     }
 
     // MARK: Show / hide
@@ -582,6 +586,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func enter(_ newMode: Mode) {
         historyCursor = nil
+        defer { updateAskHint() }
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
@@ -600,6 +605,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         historyCursor = nil
+        defer { updateAskHint() }
         if mode == .root, let (target, rest) = keywordJump(query) {
             enter(target)
             field.stringValue = rest
@@ -779,13 +785,62 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return Hit(kind: .web, title: hit.title, subtitle: s.searchEngine.label, action: s.searchEngine.url(for: query))
         }
         var rows: [Row] = []
+        var fallbackShown = false
         for (i, hit) in hits.enumerated() {
             var r = row(for: hit)
+            // The top calculator or conversion answer is a card (input → answer), Raycast style.
+            if i == 0, preview.isEmpty, let card = answerCard(for: hit) { r.card = card }
             if i == 0, !preview.isEmpty { r.section = preview[0].detail }
             if i == preview.count, !preview.isEmpty { r.section = "Results" }
+            if i == 0, preview.isEmpty, r.card == nil, !isFallback(hit) { r.section = "Results" }
+            if i == 1, preview.isEmpty, rows.first?.card != nil, !isFallback(hit) { r.section = "Results" }
+            if isFallback(hit), !fallbackShown {
+                fallbackShown = true
+                r.section = "Use “\(query.trimmingCharacters(in: .whitespaces))” with…"
+            }
             rows.append(r)
         }
         results.rows = rows
+        updateAskHint()
+    }
+
+    /// Search the web, search files, ask AI: shown last under "Use “q” with…".
+    private func isFallback(_ hit: Hit) -> Bool {
+        hit.kind == .web || hit.action.hasPrefix("cmd:files:") || hit.action.hasPrefix("cmd:ai:")
+    }
+
+    private static let unitNames: [String: String] = [
+        "km": "Kilometres", "m": "Metres", "cm": "Centimetres", "mm": "Millimetres", "mi": "Miles", "ft": "Feet", "in": "Inches", "yd": "Yards",
+        "kg": "Kilograms", "g": "Grams", "lb": "Pounds", "oz": "Ounces", "°C": "Celsius", "°F": "Fahrenheit", "K": "Kelvin",
+        "l": "Litres", "L": "Litres", "ml": "Millilitres", "gal": "Gallons", "B": "Bytes", "KB": "Kilobytes", "MB": "Megabytes", "GB": "Gigabytes",
+        "TB": "Terabytes", "KiB": "Kibibytes", "MiB": "Mebibytes", "GiB": "Gibibytes", "TiB": "Tebibytes", "km/h": "Kilometres per hour", "mph": "Miles per hour",
+        "s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days",
+    ]
+
+    /// "100 USD = 141.83 CAD" → card halves with the currency or unit names as labels.
+    private func answerCard(for hit: Hit) -> AnswerCard? {
+        func label(_ amount: String) -> String {
+            guard let unit = amount.split(separator: " ").last.map(String.init), amount.contains(" ") else { return "" }
+            if unit.count == 3, unit == unit.uppercased(), let name = Locale.current.localizedString(forCurrencyCode: unit) { return name }
+            return Self.unitNames[unit] ?? unit
+        }
+        switch hit.kind {
+        case .calc:
+            let expr = hit.subtitle.hasPrefix("= ") ? String(hit.subtitle.dropFirst(2)) : query
+            return AnswerCard(left: expr, leftLabel: "Expression", right: hit.title, rightLabel: "Result")
+        case .convert:
+            let from = hit.subtitle.components(separatedBy: " = ").first ?? query
+            let note = hit.subtitle.components(separatedBy: " · ").dropFirst().first ?? ""
+            let right = label(hit.title)
+            return AnswerCard(left: from, leftLabel: label(from), right: hit.title, rightLabel: note.isEmpty ? right : "\(right) · \(note)")
+        default: return nil
+        }
+    }
+
+    /// "Ask AI ⇥" at the right of the search field while typing in root (Raycast's "Quick AI ⇥").
+    private func updateAskHint() {
+        let show = mode == .root && !query.trimmingCharacters(in: .whitespaces).isEmpty && Settings.shared.data.aiProvider != .none
+        if askHint.isHidden == show { askHint.isHidden = !show; layoutContent() }
     }
 
     /// Typing a keyword alone ("cb", "clip", "logo") previews that feature: an entry row saying how
@@ -1183,7 +1238,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "Clipboard · \(filter)  (⇥ to filter)"
-        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / logo / sn / f + space: jump in" : "BetterPalette"
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / f + space: jump in" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         default: footer.left = mode.title
@@ -1193,6 +1248,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if selectedFileURL != nil { hints.append(.init(label: "Context Menu", keys: ["⌘", "M"])) }
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
         footer.hints = hints
+        footer.leftPill = mode != .root
     }
 
     // MARK: Actions
@@ -1697,9 +1753,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let list = actions()
         guard !list.isEmpty else { return }
         actionPanel.all = list
+        actionPanel.title = mode == .clipboard ? "Clipboard" : selectedHit?.title ?? mode.title
         let h = min(actionPanel.preferredHeight, height - fieldHeight - footerHeight - 12) // long lists scroll
-        actionPanel.frame = NSRect(x: width - 320, y: footerHeight + 6, width: 310, height: h)
+        let w: CGFloat = 350 // about 46% of the window, as in Raycast 2
+        actionPanel.frame = NSRect(x: width - w - 10, y: footerHeight + 4, width: w, height: h)
+        // Raycast crossfades the panel in over a couple of frames; the list behind stays as it is.
+        actionPanel.alphaValue = 0
         actionPanel.isHidden = false
+        NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.07; actionPanel.animator().alphaValue = 1 }
     }
 
     private func closeActions() { actionPanel.isHidden = true }
@@ -1789,6 +1850,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if let target = Mode.forCommand(hit.action) { enter(target); return true }
                 if hit.action.hasPrefix("bang:") || hit.action == "hint:quicklink" { open(hit); return true }
             }
+            // Otherwise ⇥ asks AI about what you typed.
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if !q.isEmpty, Settings.shared.data.aiProvider != .none { enter(.ai); sendAI(q) }
             return true
         case kVK_Tab where mode == .clipboard:
             let order: [ClipItem.Kind?] = [nil, .text, .link, .image, .file, .color]
