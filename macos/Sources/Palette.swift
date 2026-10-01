@@ -472,7 +472,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if let initial { field.stringValue = initial; controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) }
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
+        let screen = (Settings.shared.data.showOnActiveScreen ? Self.activeWindowScreen() : nil)
+            ?? NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
         let frame = screen.visibleFrame
         // Spotlight's spot: horizontally centred, top edge about a fifth of the way down.
         // After a drag, the user's spot (stored relative to the screen, so it works on any display).
@@ -494,6 +495,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()
         if Settings.shared.data.appStats { AppStats.shared.start() }
+    }
+
+    /// The screen holding the frontmost app's front window (window bounds need no permission).
+    static func activeWindowScreen() -> NSScreen? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let info = list.first(where: { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+              let dict = info[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: dict),
+              let primary = NSScreen.screens.first else { return nil }
+        let center = NSPoint(x: r.midX, y: primary.frame.maxY - r.midY) // CG is top-left based
+        return NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) }
     }
 
     func hide() {
@@ -915,6 +927,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             Settings.shared.data.aliases = Settings.shared.data.aliases.filter { $0.value != "sfz" }
             applyAliases()
         }
+        if let safari = root.catalog.first(where: { $0.kind == .app && $0.title == "Safari" }) {
+            for _ in 0..<3 { root.recordChoice(query: "zzrank", action: safari.action) }
+            let before = root.frecency.contains("zzrank")
+            resetRanking(safari)
+            out["reset_ranking"] = "\(before) → \(root.frecency.contains("zzrank") || root.frecency.contains(safari.action))"
+        }
+        out["active_screen"] = Self.activeWindowScreen() == nil ? "none" : "found"
         prepareSnapshot(mode: .shortcuts, query: "context", actions: false)
         out["shortcuts"] = hits.first?.title ?? "-"
         showDroppedFiles([URL(fileURLWithPath: "/Applications/Safari.app"), URL(fileURLWithPath: NSHomeDirectory())])
@@ -1214,6 +1233,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 }
             })
             list.append(PaletteAction(title: "Set Hotkey…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettingsPage(.commands) })
+            list.append(PaletteAction(title: "Reset Ranking", shortcut: "") { [unowned self] in self.resetRanking(hit) })
         }
         if mode == .root, query.isEmpty, let hit = selectedHit, recents.contains(where: { $0.action == hit.action }) {
             list.append(PaletteAction(title: "Remove from Recents", shortcut: "") { [unowned self] in
@@ -1335,6 +1355,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         guard list.indices.contains(index) else { return }
         if mode == .root { rememberQuery(query) }
         list[index].run()
+    }
+
+    /// Forgets how often and for which searches a result was picked (and drops it from recents).
+    private func resetRanking(_ hit: Hit) {
+        let action = Substring(hit.action)
+        let kept = root.frecency.split(separator: "\n").filter { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false)
+            return f.first != action && !(f.first == "q" && f.count == 4 && f[2] == action)
+        }
+        try? kept.joined(separator: "\n").write(to: frecencyFile, atomically: true, encoding: .utf8)
+        recents.removeAll { $0.action == hit.action }
+        try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
+        reloadIndexes() // the core only merges imported history, so rebuild from the filtered file
+        HUD.show("Ranking reset for \(hit.title)")
     }
 
     /// Asks for one line of text in the search field itself (no modal window).

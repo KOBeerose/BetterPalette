@@ -41,7 +41,7 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 Type `keyboard shortcuts` for this list inside the palette.
 
-**From ⌘K on a result:** "Pin to “query”" makes that exact search open it first. "Set Alias…" asks for an alias inline. "Set Hotkey…" opens Settings → Commands.
+**From ⌘K on a result:** "Pin to “query”" makes that exact search open it first. "Set Alias…" asks for an alias inline. "Set Hotkey…" opens Settings → Commands. "Reset Ranking" forgets what it learned about that result.
 
 **Search Selection** (bind it a hotkey in Settings → Commands) searches the selected text, so you can select `100 usd` anywhere and see the conversion. Files selected in Finder become results with their actions.
 | ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z | Edit the search text |

@@ -66,6 +66,8 @@ struct SettingsData: Codable, Equatable {
     var appStats = true
     /// Close the palette when you click outside it (Spotlight/Raycast behaviour). Off: it stays until Esc.
     var hideOnBlur = true
+    /// Open on the screen of the frontmost window instead of the screen under the mouse.
+    var showOnActiveScreen = false
     var windowCommands = false
     var systemCommands = true
     var clipboardHistory = true
@@ -116,6 +118,7 @@ struct SettingsData: Codable, Equatable {
         appStats = try c.decodeIfPresent(Bool.self, forKey: .appStats) ?? d.appStats
         queryPins = try c.decodeIfPresent([String: String].self, forKey: .queryPins) ?? d.queryPins
         hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
+        showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory

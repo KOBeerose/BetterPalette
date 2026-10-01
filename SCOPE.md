@@ -556,10 +556,9 @@ Done after a side-by-side audit of the Wox fork's launcher (`wox.core/ui/launche
 - A "Search Selection" command (selected text becomes the query; Finder selections become results), which can be bound to a hotkey.
 - A "Keyboard Shortcuts" sheet.
 
-Remaining Wox gaps, all small:
-- "Reset ranking".
-- Showing on the screen of the active window.
-- A "Doctor" health check (Settings → Privacy already shows each permission's state).
+- "Reset Ranking" from ⌘K, and an option to open on the active window's screen.
+
+Not planned: Wox's "Doctor", because Settings → Privacy already shows each permission's state; and its themes, store and cloud sync.
 
 Decisions from this pass:
 - **Apple silicon only for now.** A universal build would also need a second pinned, sha256-verified Node archive (darwin-x64) for extensions, and both target Macs are arm64.

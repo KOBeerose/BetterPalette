@@ -147,6 +147,7 @@ private struct GeneralPage: View {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
                 Toggle("Close the palette when clicking outside it", isOn: $settings.data.hideOnBlur)
+                Toggle("Open on the screen of the active window (instead of the mouse's)", isOn: $settings.data.showOnActiveScreen)
                 LabeledContent("Palette position") {
                     HStack {
                         Text(settings.data.palettePosition == nil ? "Centred (drag it to move)" : "Where you left it").foregroundStyle(.secondary)
