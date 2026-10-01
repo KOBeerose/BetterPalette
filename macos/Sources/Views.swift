@@ -33,7 +33,7 @@ struct Row {
 
 final class ResultsView: NSView {
     var rows: [Row] = [] { didSet { top = 0; needsDisplay = true } }
-    var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected) } } }
+    var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected); announceSelection() } } }
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
     private var top = 0
@@ -52,6 +52,30 @@ final class ResultsView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: Accessibility: rows are drawn, not views, so expose them as lightweight elements.
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Results" }
+    override func accessibilityChildren() -> [Any]? {
+        rows.indices.map { i in
+            let e = NSAccessibilityElement()
+            e.setAccessibilityRole(.staticText)
+            e.setAccessibilityParent(self)
+            let row = rows[i]
+            e.setAccessibilityLabel([row.glyph, row.title, row.subtitle, row.accessory].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            e.setAccessibilitySelected(i == selected)
+            return e
+        }
+    }
+
+    /// VoiceOver reads the newly selected result as you move through the list.
+    fileprivate func announceSelection() {
+        guard rows.indices.contains(selected), NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let row = rows[selected]
+        NSAccessibility.post(element: self, notification: .announcementRequested,
+                             userInfo: [.announcement: [row.title, row.subtitle].filter { !$0.isEmpty }.joined(separator: ", "), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
 
     private func height(of index: Int) -> CGFloat { rowHeight + (rows[index].section != nil ? sectionHeight : 0) }
 

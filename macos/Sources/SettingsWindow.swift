@@ -552,6 +552,29 @@ private struct AIPage: View {
             Section("Using it") {
                 Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat.")
             }
+            Section {
+                ForEach($settings.data.aiCommands) { $c in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(systemName: c.symbol).frame(width: 18)
+                            TextField("Name", text: $c.name).textFieldStyle(.plain).font(.headline)
+                            Spacer()
+                            Button(role: .destructive) { settings.data.aiCommands.removeAll { $0.id == c.id } } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                        }
+                        TextField("Instruction", text: $c.prompt, axis: .vertical).lineLimit(2...4).font(.callout).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+                HStack {
+                    Button("Add Command") { settings.data.aiCommands.append(AICommand(name: "New AI Command", prompt: "Rewrite the text below…")) }
+                    Button("Restore Defaults") { settings.data.aiCommands = AICommand.defaults }
+                }
+            } header: {
+                Text("AI Commands on selected text")
+            } footer: {
+                Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it.")
+            }
         }
         .formStyle(.grouped)
     }

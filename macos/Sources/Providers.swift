@@ -96,6 +96,9 @@ enum Providers {
         index.add(.command, "Search Brand Icons", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
+        for c in settings.aiCommands {
+            index.add(.command, c.name, "AI · selected text", "aicmd:\(c.id.uuidString)", keywords: "ai selection " + c.name)
+        }
         index.add(.command, "Confetti", "BetterPalette", "cmd:confetti", keywords: "celebrate party 🎉")
         index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")

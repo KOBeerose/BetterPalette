@@ -19,6 +19,7 @@ enum Icons {
             if hit.action.hasPrefix("ext:") { return ExtensionRegistry.icon(for: hit.action) }
             if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
             if hit.action.hasPrefix("cmd:ai") { return symbol("sparkles") }
+            if hit.action.hasPrefix("aicmd:") { return symbol(Settings.shared.data.aiCommands.first { "aicmd:" + $0.id.uuidString == hit.action }?.symbol ?? "sparkles") }
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
             case "cmd:emoji": return symbol("face.smiling")

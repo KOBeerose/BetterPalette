@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# BetterPalette release checks: core unit tests, a fresh build, headless self-test assertions,
+# a Raycast extension end to end, the extension sandbox, binary compatibility, memory.
+# Never touches the installed app or real user data (headless runs use an isolated folder).
+#   bash scripts/test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export BUILD_DIR="$ROOT/build-test"
+APP="$BUILD_DIR/BetterPalette.app"
+BIN="$APP/Contents/MacOS/BetterPalette"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+FAILS=0
+pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; FAILS=$((FAILS + 1)); }
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+
+echo "==> core unit tests"
+CORE_OUT="$(cd "$ROOT/core" && cargo test --release 2>&1)"
+if echo "$CORE_OUT" | grep -qE "test result: ok\. [1-9][0-9]* passed" && ! echo "$CORE_OUT" | grep -q "FAILED"; then
+  pass "cargo test ($(echo "$CORE_OUT" | grep -oE '[0-9]+ passed' | head -1))"
+else fail "cargo test"; echo "$CORE_OUT" | tail -15; fi
+
+echo "==> build"
+if bash "$ROOT/scripts/build-macos.sh" >"$TMP/build.log" 2>&1; then pass "build"; else fail "build (see $TMP/build.log)"; cat "$TMP/build.log" | tail -20; exit 1; fi
+check "no compiler warnings" "! grep -q 'warning:' '$TMP/build.log'"
+check "runs on macOS 14+ (minos 14.0)" "otool -l '$BIN' | grep -A4 LC_BUILD_VERSION | grep -q 'minos 14.0'"
+check "code signature valid" "codesign --verify --strict '$APP' 2>/dev/null"
+check "betterpalette:// URL scheme declared" "/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' '$APP/Contents/Info.plist' | grep -q betterpalette"
+check "extension runtime bundled" "test -f '$APP/Contents/Resources/vicinae-runtime/extension-manager.js'"
+
+echo "==> self-test"
+"$BIN" --selftest "$TMP/st.json" >/dev/null 2>&1
+python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+d = json.load(open(sys.argv[1]))
+r, idx = d["root"], d["indexed"]
+checks = [
+    ("apps indexed", idx.get("apps", 0) > 30),
+    ("System Settings panes", idx.get("settings", 0) > 30),
+    ("13k bangs", idx.get("bangs", 0) > 13000),
+    ("emoji + logos", idx.get("emoji", 0) > 1500 and idx.get("logos", 0) > 3000),
+    ("saf → Safari", r["saf"].startswith("Safari")),
+    ("vsc → Visual Studio Code (if installed)", "Visual Studio Code" in r["vsc"] or "Code" not in r["vsc"]),
+    ("100 usd → CAD", "CAD" in r["100 usd"]),
+    ("5 km to mi", r["5 km to mi"].startswith("3.107 mi")),
+    ("72 f to c", r["72 f to c"].startswith("22.2 °C")),
+    ("calculator", r["2*(3+4)^2"].startswith("98")),
+    ("percent", r["15% of 80"].startswith("12")),
+    ("!yt bang", "YouTube" in r["!yt lofi"] and "YouTube" in r["lofi yt!"]),
+    ("direct URL", r["google.com"].startswith("Open google.com")),
+    ("system command", "Lock Screen" in r["lock"]),
+    ("emoji search", "heart" in d["emoji"]["heart"].lower()),
+    ("logo search", "GitHub" in d["logos"]["github"]),
+    ("world clock", "Tokyo" in d["world_clock"]["time in tokyo"]),
+    ("favicon privacy", d["favicon_private"]["rides.lyft.net"] and not d["favicon_private"]["lyft.com"] and not d["favicon_private"]["github.com"]),
+    ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
+    ("file search", len(d.get("files_scope_md", [])) >= 1),
+]
+ok = True
+for name, good in checks:
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
+    ok &= bool(good)
+sys.exit(0 if ok else 1)
+PY
+
+echo "==> Raycast extension (svgl, built from source)"
+if [[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]]; then
+  "$BIN" --ext-test svgl/index "$TMP/ext.json" >/dev/null 2>&1
+  check "svgl renders 1000+ logos as a grid, action runs" "python3 -c \"import json;d=json.load(open('$TMP/ext.json'));assert d['complete'] and d['item_count']>1000 and d['view_type']=='grid' and d['ran_action']\""
+else
+  echo "  - skipped (svgl not installed: bash scripts/install-extension.sh svgl)"
+fi
+
+echo "==> extension sandbox"
+"$BIN" --sandbox-probe "$TMP/probe.json" >/dev/null 2>&1
+check "sandbox denies ~/.ssh, secrets, clipboard, exec, home writes" "python3 -c \"
+import json;d=json.load(open('$TMP/probe.json'))
+bad=[k for k,v in d.items() if isinstance(v,str) and v=='READ' and any(s in k for s in ['.ssh','.zshrc','secrets.json','clipboard.sqlite','Documents'])]
+assert not bad and d.get('exec')=='EPERM' and d.get('writeHome')=='EPERM', bad\""
+
+echo "==> snapshots render"
+"$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
+check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
+"$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
+check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
+
+echo "==> memory (fresh profile, idle)"
+mkdir -p "$TMP/home"
+BP_HOME="$TMP/home" "$BIN" >/dev/null 2>&1 &
+PID=$!
+sleep 6
+MB=$(footprint -p $PID 2>/dev/null | grep -m1 -o 'Footprint: [0-9]*' | grep -o '[0-9]*')
+kill $PID 2>/dev/null
+check "idle footprint ${MB:-?} MB < 80 MB" "[ '${MB:-999}' -lt 80 ]"
+
+echo
+if [[ $FAILS -eq 0 ]]; then echo "All checks passed."; else echo "$FAILS check(s) failed."; fi
+exit $FAILS

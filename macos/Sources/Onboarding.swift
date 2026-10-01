@@ -11,7 +11,8 @@ final class Onboarding {
     var onFinish: () -> Void = {}
 
     func showIfNeeded() {
-        guard !Settings.shared.data.onboardingDone, !Settings.isTestRun else { return }
+        // Not for headless runs or BP_HOME instances (scripts/test.sh measures one): nothing should pop up.
+        guard !Settings.shared.data.onboardingDone, !Settings.isTestRun, ProcessInfo.processInfo.environment["BP_HOME"] == nil else { return }
         show()
     }
 
@@ -130,6 +131,7 @@ struct OnboardingView: View {
                     Button(s.label) { settings.data.hotkey = s }.buttonStyle(.bordered)
                 }
             }
+            Toggle("Launch BetterPalette at login", isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 })).toggleStyle(.switch)
             Text(verbatim: "⌘Space is the Raycast-style choice: turn off Spotlight's shortcut first in System Settings → Keyboard → Keyboard Shortcuts → Spotlight. Press the hotkey twice to jump straight to Clipboard History.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }

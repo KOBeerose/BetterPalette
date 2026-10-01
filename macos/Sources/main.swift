@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
+        DeepLinks.install(palette: palette, settings: settingsWindow)
+        DistributedNotificationCenter.default().addObserver(forName: showNotification, object: nil, queue: .main) { [unowned self] _ in palette.show(mode: .root) }
         palette.onQuit = { NSApp.terminate(nil) }
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
         settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
@@ -48,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
         if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
         if new.snippetExpansion != old.snippetExpansion { new.snippetExpansion ? startExpander() : SnippetExpander.shared.stop() }
+        if new.aiCommands != old.aiCommands || new.favorites != old.favorites { palette.reloadIndexes() }
         if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands || new.systemCommands != old.systemCommands { palette.reloadIndexes() }
     }
 
@@ -61,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func registerHotkeys() {
         let s = Settings.shared.data
-        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.primaryHotkey() }) {
+        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in palette.primaryHotkey() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }
         Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }
@@ -136,6 +139,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openWelcome() { Onboarding.shared.show() }
     @objc private func reload() { palette.reloadIndexes() }
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+// One instance only: a second launch (Finder, `open`, login item) hands off to the running one.
+let showNotification = Notification.Name("dev.kobetools.betterpalette.show")
+if !Settings.isTestRun, ProcessInfo.processInfo.environment["BP_HOME"] == nil,
+   NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").contains(where: { $0.processIdentifier != getpid() }) {
+    DistributedNotificationCenter.default().postNotificationName(showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    exit(0)
 }
 
 let app = NSApplication.shared

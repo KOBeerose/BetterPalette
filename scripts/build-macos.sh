@@ -47,6 +47,10 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>BetterPalette deep links</string>
+    <key>CFBundleURLSchemes</key><array><string>betterpalette</string></array>
+  </dict></array>
 </dict></plist>
 EOF
 

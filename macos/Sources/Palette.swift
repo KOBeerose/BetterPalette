@@ -58,7 +58,26 @@ enum Mode: Equatable, CaseIterable {
     }
 }
 
-struct RecentItem: Codable { let kind: Int; let title: String; let subtitle: String; let action: String }
+struct RecentItem: Codable, Equatable, Hashable { let kind: Int; let title: String; let subtitle: String; let action: String }
+
+/// An AI command on the selected text ("Fix Spelling and Grammar"): name, SF Symbol, instruction.
+struct AICommand: Codable, Equatable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var symbol: String = "sparkles"
+    var prompt: String
+
+    static let defaults: [AICommand] = [
+        AICommand(name: "Fix Spelling and Grammar", symbol: "checkmark.bubble", prompt: "Fix the spelling and grammar of the text below. Keep its meaning, tone and formatting. Reply with the corrected text only."),
+        AICommand(name: "Improve Writing", symbol: "wand.and.stars", prompt: "Rewrite the text below to be clearer and more concise, keeping its meaning and tone. Reply with the rewritten text only."),
+        AICommand(name: "Make Shorter", symbol: "arrow.down.right.and.arrow.up.left", prompt: "Shorten the text below to about half its length, keeping the key points. Reply with the shorter text only."),
+        AICommand(name: "Make More Professional", symbol: "briefcase", prompt: "Rewrite the text below in a professional, friendly tone. Reply with the rewritten text only."),
+        AICommand(name: "Summarize", symbol: "text.append", prompt: "Summarize the text below in 3 short bullet points."),
+        AICommand(name: "Explain", symbol: "questionmark.bubble", prompt: "Explain the text below simply, in a few sentences."),
+        AICommand(name: "Translate to English", symbol: "character.bubble", prompt: "Translate the text below to English. Reply with the translation only."),
+        AICommand(name: "Translate to French", symbol: "character.bubble", prompt: "Translate the text below to French. Reply with the translation only."),
+    ]
+}
 
 final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let panel: LauncherPanel
@@ -123,6 +142,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if s.systemSettings { loaded["settings"] = Providers.settingsPanes(into: index) }
         if s.bangs { loaded["bangs"] = Providers.bangs(into: index) }
         Providers.commands(into: index, settings: s)
+        ExtensionMenuBar.shared.sync { [weak self] action, launch, configure in self?.show(mode: .root); self?.openExtension(action, configure: configure, launch: launch) }
         index.finishLoading()
         index.setDefaultCurrency(s.defaultCurrency)
         if let rates { index.setRates(base: "EUR", date: rates.date, rates: rates.rates) }
@@ -277,10 +297,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if panel.isVisible && mode == requested { hide() } else { show(mode: requested) }
     }
 
-    func show(mode requested: Mode = .root) {
+    func show(mode requested: Mode = .root, query initial: String? = nil) {
         if !panel.isVisible || mode != requested {
             enter(requested)
         }
+        if let initial { field.stringValue = initial; controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) }
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
         let frame = screen.visibleFrame
@@ -359,6 +380,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var menuDenied = false
 
     private func enter(_ newMode: Mode) {
+        if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
         mode = newMode
@@ -565,13 +587,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let time = now.formatted(.dateTime.hour().minute())
         let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: now)
         var out = [Hit(kind: .glance, title: "\(day) · \(time)", subtitle: "Week \(week)", action: "copy:\(day), \(time)")]
-        for r in recents.prefix(6) {
+        for f in Settings.shared.data.favorites {
+            var h = Hit(kind: Kind(rawValue: f.kind) ?? .app, title: f.title, subtitle: f.subtitle, action: f.action)
+            h.detail = "Favorites"
+            out.append(h)
+        }
+        let favoriteActions = Set(Settings.shared.data.favorites.map(\.action))
+        for r in recents.filter({ !favoriteActions.contains($0.action) }).prefix(6) {
             var h = Hit(kind: Kind(rawValue: r.kind) ?? .app, title: r.title, subtitle: r.subtitle, action: r.action)
             h.detail = "Recent"
             out.append(h)
         }
         for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search Brand Icons", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
-        where !recents.prefix(6).contains(where: { $0.action == action }) {
+        where !recents.prefix(6).contains(where: { $0.action == action }) && !favoriteActions.contains(action) {
             var h = Hit(kind: .command, title: title, subtitle: "", action: action)
             h.detail = "Commands"
             out.append(h)
@@ -629,6 +657,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// `configure`: show the command's preferences form instead of running it (⌘K → Configure Extension).
     func openExtension(_ action: String, configure: Bool = false, launch: ExtLaunchOptions = ExtLaunchOptions()) {
         guard let (ext, command) = ExtensionRegistry.find(action) else { HUD.show("That extension isn't installed any more"); return }
+        if command.isMenuBar && !configure && ExtensionRegistry.preferences(ext, command).missing.isEmpty { hide(); ExtensionMenuBar.shared.launchFromRoot(action); return }
         let host = ExtensionHost(extension: ext, command: command)
         host.launchOptions = launch
         host.onLaunchCommand = { [weak self] action, options in self?.openExtension(action, launch: options) }
@@ -824,6 +853,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
+        var list = baseActions()
+        // Any command-like result can be pinned to the empty search.
+        if mode == .root, let hit = selectedHit, [.app, .setting, .command, .system, .window, .quicklink, .snippet].contains(hit.kind),
+           !hit.action.hasPrefix("cmd:files:"), !hit.action.hasPrefix("cmd:ai:") {
+            let isFavorite = Settings.shared.data.favorites.contains { $0.action == hit.action }
+            list.append(PaletteAction(title: isFavorite ? "Remove from Favorites" : "Add to Favorites", shortcut: "⌘⇧F") { [unowned self] in
+                if isFavorite { Settings.shared.data.favorites.removeAll { $0.action == hit.action } }
+                else { Settings.shared.data.favorites.append(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action)) }
+                HUD.show(isFavorite ? "Removed from Favorites" : "Added to Favorites")
+                self.refresh()
+            })
+        }
+        return list
+    }
+
+    private func baseActions() -> [PaletteAction] {
         if mode == .extensionCommand { return extensionView?.actions(at: results.selected) ?? [] }
         if let hit = selectedHit, hit.action.hasPrefix("menu:"), let i = Int(hit.action.dropFirst(5)), menuCommands.indices.contains(i) {
             let item = menuCommands[i]
@@ -845,7 +890,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return [
                 PaletteAction(title: "Send", shortcut: "↵") { [unowned self] in self.sendAI(self.query) },
                 PaletteAction(title: "Copy Answer", shortcut: "⌘↵") { [unowned self] in if !answer.isEmpty { self.copy(answer) } },
-                PaletteAction(title: "Paste Answer", shortcut: "⇧↵") { [unowned self] in if !answer.isEmpty { self.paste(answer) } },
+                PaletteAction(title: aiReplacesSelection ? "Replace Selection" : "Paste Answer", shortcut: "⇧↵") { [unowned self] in if !answer.isEmpty { self.paste(answer) } },
                 PaletteAction(title: "New Chat", shortcut: "⌘N") { [unowned self] in self.chat.reset(); self.renderChat() },
             ]
         }
@@ -906,6 +951,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if hit.action.hasPrefix("ext:") {
                 return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) },
                         PaletteAction(title: "Configure Extension", shortcut: "⌘↵") { [unowned self] in self.openExtension(hit.action, configure: true) }]
+                    + ExtensionMenuBar.paletteActions(for: hit.action)
             }
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
@@ -932,6 +978,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if let target = Mode.forCommand(hit.action) { enter(target); return }
+        if hit.action.hasPrefix("aicmd:"), let command = Settings.shared.data.aiCommands.first(where: { "aicmd:" + $0.id.uuidString == hit.action }) {
+            remember(hit)
+            runAICommand(command)
+            return
+        }
         if hit.action.hasPrefix("cmd:ai:") {
             enter(.ai)
             sendAI(String(hit.action.dropFirst(7)))
@@ -988,6 +1039,28 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             NSWorkspace.shared.open(url)
         }
     }
+
+    /// Runs an AI command on the selection in the app you were in; the answer can replace it (⇧↵).
+    private func runAICommand(_ command: AICommand) {
+        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); HUD.show("Pick an AI provider first (Apple Intelligence works on-device)"); return }
+        let app = NSWorkspace.shared.frontmostApplication
+        Selection.text(from: app) { [weak self] text in
+            guard let self else { return }
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                HUD.show("Select some text in \(app?.localizedName ?? "an app") first")
+                return
+            }
+            self.chat.reset()
+            self.aiReplacesSelection = true
+            self.enter(.ai)
+            self.modeChip.stringValue = command.name
+            self.layoutContent()
+            self.chat.send("\(command.prompt)\n\n---\n\(text)") { [weak self] in self?.renderChat() }
+            self.renderChat()
+        }
+    }
+
+    private var aiReplacesSelection = false
 
     private func sendAI(_ text: String) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1187,7 +1260,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "w": hide(); return true
             case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
             case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
-            case "n" where mode == .ai: chat.reset(); renderChat(); return true
+            case "n" where mode == .ai: chat.reset(); aiReplacesSelection = false; renderChat(); return true
             default:
                 if let n = Int(chars), (1...9).contains(n), results.rows.count >= n {
                     results.selected = n - 1
@@ -1197,6 +1270,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         }
         if flags == [.command, .shift], chars == "z" { panel.undoManager?.redo(); return true }
+        if flags == [.command, .shift], chars == "f" { runNamed("Add to Favorites", "Remove from Favorites"); return true }
         if mode == .clipboard, flags == .control, key == kVK_ANSI_X { runNamed("Delete"); return true }
         if mode == .clipboard, flags == [.control, .shift], key == kVK_ANSI_X { runNamed("Delete All Unpinned"); return true }
         return false

@@ -74,6 +74,10 @@ struct SettingsData: Codable, Equatable {
     var onboardingDone = false
     /// Where the user dragged the palette: its top-centre as fractions of the screen's visible frame.
     var palettePosition: [Double]? = nil
+    /// Pinned to the empty search, in order (actions, as in Settings → Commands).
+    var favorites: [RecentItem] = []
+    /// AI commands on selected text; the prompt gets the selection appended.
+    var aiCommands: [AICommand] = AICommand.defaults
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
@@ -111,6 +115,8 @@ struct SettingsData: Codable, Equatable {
         commandHotkeys = try c.decodeIfPresent([String: Shortcut].self, forKey: .commandHotkeys) ?? d.commandHotkeys
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
         palettePosition = try c.decodeIfPresent([Double].self, forKey: .palettePosition) ?? d.palettePosition
+        favorites = try c.decodeIfPresent([RecentItem].self, forKey: .favorites) ?? d.favorites
+        aiCommands = try c.decodeIfPresent([AICommand].self, forKey: .aiCommands) ?? d.aiCommands
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
