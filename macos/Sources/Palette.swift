@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -25,6 +25,7 @@ enum Mode: Equatable, CaseIterable {
         case .scriptOutput: "script-output"
         case .prompt: "prompt"
         case .shortcuts: "shortcuts"
+        case .calcHistory: "calc-history"
         case .extensionCommand: "extension"
         }
     }
@@ -49,6 +50,7 @@ enum Mode: Equatable, CaseIterable {
         case .scriptOutput: ""
         case .prompt: ""
         case .shortcuts: "Search keyboard shortcuts…"
+        case .calcHistory: "Search past calculations…"
         case .extensionCommand: "Search…"
         }
     }
@@ -68,6 +70,7 @@ enum Mode: Equatable, CaseIterable {
         case .scriptArgument, .scriptOutput: "Script"
         case .prompt: ""
         case .shortcuts: "Keyboard Shortcuts"
+        case .calcHistory: "Calculator History"
         case .extensionCommand: "Extension"
         }
     }
@@ -671,6 +674,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let title = pendingPrompt?.title ?? ""
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
             results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
+        case .calcHistory:
+            let q = query.lowercased()
+            let list = calcHistory.filter { q.isEmpty || $0.expression.lowercased().contains(q) || $0.result.lowercased().contains(q) }
+            hits = list.map { Hit(kind: .glance, title: $0.result, subtitle: $0.expression, action: "copy:" + $0.result) }
+            results.rows = list.isEmpty ? [Row(title: calcHistory.isEmpty ? "No calculations yet: answers you copy or paste land here" : "No matches", subtitle: "", icon: Icons.symbol("function"))]
+                : list.map { Row(title: $0.result, subtitle: $0.expression, accessory: relative($0.date), icon: Icons.symbol("equal.square")) }
         case .shortcuts:
             let q = query.lowercased()
             let list = Self.shortcutSheet.filter { q.isEmpty || $0.1.lowercased().contains(q) || $0.0.lowercased().contains(q) }
@@ -771,7 +780,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         for (i, hit) in found.enumerated() where hit.kind == .system {
             if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
-        if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) { found.insert(clock, at: 0) }
+        if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) ?? DateMath.hit(for: query) { found.insert(clock, at: 0) }
         found.insert(contentsOf: ColorFormats.hits(for: query), at: 0)
         // A result pinned to exactly this search goes first.
         if let action = s.queryPins[query.trimmingCharacters(in: .whitespaces).lowercased()] {
@@ -1008,7 +1017,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         out["active_screen"] = Self.activeWindowScreen() == nil ? "none" : "found"
         // Answer cards and colour formats (built in refreshRoot, not the core).
-        for q in ["3pm paris in tokyo", "paris vs tokyo", "diff new york paris", "#ff8800", "hsl(32, 100%, 50%)", "100 usd"] {
+        for q in ["3pm paris in tokyo", "paris vs tokyo", "diff new york paris", "#ff8800", "hsl(32, 100%, 50%)", "100 usd", "days until 25 dec", "days since 1 jan", "today + 3 weeks", "25% off 399", "in 45 days", "3 weeks ago", "days between 1 mar and 30 jun", "friday + 10 days"] {
             prepareSnapshot(mode: .root, query: q, actions: false)
             let first = hits.first
             out["answer:" + q] = (first.map { "\($0.title) [\($0.subtitle)]" } ?? "-") + (results.rows.first?.card != nil ? " card" : "")
@@ -1450,6 +1459,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let list = actions()
         guard list.indices.contains(index) else { return }
         if mode == .root { rememberQuery(query) }
+        if mode == .root, let hit = selectedHit, hit.kind == .calc || hit.kind == .convert || hit.detail?.hasPrefix("card\u{1f}") == true {
+            rememberCalculation(expression: query.trimmingCharacters(in: .whitespaces), result: hit.title)
+        }
         list[index].run()
     }
 
@@ -1497,6 +1509,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return nil
     }
 
+    /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
+    private func leaveAgent() {
+        guard chat.agent != nil else { return }
+        chat.reset()
+        chat.agent = nil
+    }
+
     /// Asks for one line of text in the search field itself (no modal window).
     private func ask(_ title: String, submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
@@ -1541,6 +1560,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         selectionChanged()
     }
 
+    // MARK: Calculator history (answers you used: copied, pasted)
+
+    struct Calculation: Codable { let expression: String; let result: String; let date: Date }
+    private lazy var calcHistory: [Calculation] = (try? JSONDecoder().decode([Calculation].self, from: Data(contentsOf: calcHistoryFile))) ?? []
+    private let calcHistoryFile = Settings.directory.appendingPathComponent("calc-history.json")
+
+    private func rememberCalculation(expression: String, result: String) {
+        guard !expression.isEmpty, !result.isEmpty else { return }
+        calcHistory.removeAll { $0.expression == expression }
+        calcHistory.insert(Calculation(expression: expression, result: result, date: Date()), at: 0)
+        if calcHistory.count > 100 { calcHistory.removeLast(calcHistory.count - 100) }
+        let snapshot = calcHistory, file = calcHistoryFile
+        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+    }
+
     // MARK: Query history (↑ on an empty search, like a shell)
 
     private lazy var queryHistory: [String] = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: queryHistoryFile))) ?? []
@@ -1583,7 +1617,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
-        if let target = Mode.forCommand(hit.action) { enter(target); return }
+        if let target = Mode.forCommand(hit.action) {
+            if target == .ai { leaveAgent() }
+            enter(target)
+            return
+        }
         if hit.action == "prompt:submit" {
             let text = query.trimmingCharacters(in: .whitespaces)
             let prompt = pendingPrompt
@@ -1628,7 +1666,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             runAICommand(command)
             return
         }
+        if hit.action.hasPrefix("agent:"), let agent = Settings.shared.data.agents.first(where: { $0.action == hit.action }) {
+            remember(hit)
+            chat.reset()
+            chat.agent = agent
+            enter(.ai)
+            modeChip.stringValue = agent.name
+            layoutContent()
+            renderChat()
+            return
+        }
         if hit.action.hasPrefix("cmd:ai:") {
+            leaveAgent()
             enter(.ai)
             sendAI(String(hit.action.dropFirst(7)))
             return
@@ -1765,8 +1814,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         para.paragraphSpacing = 6
         if chat.messages.isEmpty {
             let provider = Settings.shared.data.aiProvider
-            let hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
+            var hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
                 : "Ask anything with \(provider.label). ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N starts over."
+            if let agent = chat.agent { hint = "\(agent.name)\(agent.model.isEmpty ? "" : " · " + agent.model)\n\(agent.instructions.prefix(300))\n\n" + hint }
             out.append(NSAttributedString(string: hint, attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         for m in chat.messages {
@@ -1952,7 +2002,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
             // Otherwise ⇥ asks AI about what you typed.
             let q = query.trimmingCharacters(in: .whitespaces)
-            if !q.isEmpty, Settings.shared.data.aiProvider != .none { enter(.ai); sendAI(q) }
+            if !q.isEmpty, Settings.shared.data.aiProvider != .none { leaveAgent(); enter(.ai); sendAI(q) }
             return true
         case kVK_Tab where mode == .snippets:
             // ⇥ cycles the tag filter (All → each tag), like the clipboard's type filter.

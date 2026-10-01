@@ -54,6 +54,8 @@ final class AIChat {
     private var task: Task<Void, Never>?
     var isStreaming: Bool { task != nil }
     var system = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly."
+    /// The custom agent this chat runs as (its instructions, model, skills and tools), or nil for plain Ask AI.
+    var agent: AIAgent?
 
     /// A tool call waiting for your OK (shown in the chat; ↵ allow · ⌘↵ always · Esc deny).
     struct PendingApproval { let title: String; let detail: String; fileprivate let resolve: (Bool, Bool) -> Void }
@@ -76,25 +78,30 @@ final class AIChat {
     func send(_ prompt: String, override: (provider: AIProvider, base: String, model: String)? = nil, update: @escaping () -> Void) {
         var s = Settings.shared.data
         if let override { s.aiProvider = override.provider; s.aiBaseURL = override.base; s.aiModel = override.model }
+        if let agent, !agent.model.isEmpty { s.aiModel = agent.model }
         guard s.aiProvider != .none else { return }
         answerApproval(false)
         task?.cancel()
         messages.append(ChatMessage(role: "user", content: prompt))
         messages.append(ChatMessage(role: "assistant", content: ""))
         let history = Array(messages.dropLast())
-        let system = self.system
+        var system = self.system
+        if let agent, !agent.instructions.isEmpty { system += "\n\nYou are \(agent.name). " + agent.instructions }
         if s.aiProvider == .apple {
             sendApple(prompt, system: system, update: update)
             return
         }
-        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && s.mcpServers.contains { $0.enabled }
+        let useMCP = (agent?.useMCP ?? true) && s.mcpServers.contains { $0.enabled }
+        let skills = (agent?.useSkills ?? true) ? Skills.enabled : []
+        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && (useMCP || !skills.isEmpty)
         // Runs on the main actor: network waits suspend it, and all chat state stays on one thread.
         task = Task { @MainActor [weak self] in
             var last = Date.distantPast
             do {
                 // MCP tools: a non-streamed tool loop; without tools, the usual stream.
                 if useTools {
-                    let tools = await MCPHub.shared.tools()
+                    var tools = useMCP ? await MCPHub.shared.tools() : []
+                    if !skills.isEmpty { tools.append(Skills.tool(for: skills)) }
                     if !tools.isEmpty {
                         try await self?.runToolLoop(s, tools: tools, system: system, history: history, update: update)
                         self?.task = nil
@@ -194,7 +201,14 @@ final class AIChat {
             var anthropicResults: [[String: Any]] = []
             for call in turn.calls {
                 var text = "Unknown tool \(call.name)", isError = true
-                if let tool = byName[call.name] {
+                if let tool = byName[call.name], tool.serverID == Skills.toolServerID {
+                    // Reading a skill file needs no approval.
+                    let name = call.arguments["name"] as? String ?? ""
+                    text = Skills.load(name)
+                    isError = text.hasPrefix("No skill named")
+                    appendToAnswer("\n\n📘 Using skill \(name)\n\n")
+                    update()
+                } else if let tool = byName[call.name] {
                     let args = (try? JSONSerialization.data(withJSONObject: call.arguments, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
                     appendToAnswer("\n\n🔧 \(tool.server) · \(tool.name)")
                     update()

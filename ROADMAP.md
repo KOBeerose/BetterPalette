@@ -79,11 +79,11 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2.5 | **Colour picker and conversion**: pick from screen; typed `#hex`, `rgb()`, `hsl()` show a card with "Copy as…" | S | `NSColorSampler` | ✅ 2026-10-01 |
 | 2.6 | **Quit All Apps** and **Quit All Except Frontmost** | S | | ✅ 2026-10-01 |
 | 2.7 | **Time-zone difference**: `diff new york paris`, `3pm paris in tokyo` | S | Extends `WorldClock.swift` | ✅ 2026-10-01 |
-| 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ☐ |
+| 2.8 | **Calculator history and date math**: `days until 25 dec`, `monday + 3 weeks`, `25% off 399` | M | Date math in the core or Swift; history list | ✅ 2026-10-01 |
 | 2.9 | **Commands for the frontmost app**: pin menu items per app; a "Pinned" section when that app is in front | S | Builds on menu-item search | ☐ |
 | 2.10 | **Pinned favourites inside a mode or extension search** | S | | ☐ |
-| 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ☐ |
-| 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ☐ |
+| 2.11 | **AI skills**: scan `SKILL.md` folders (`~/.claude/skills`, `~/.config/agents/skills`, `~/.agents/skills`, custom); list them in Settings → AI; load on demand as a tool | M | Same shape as Raycast's Skills page | ✅ 2026-10-01 |
+| 2.12 | **Custom AI agents**: name, icon, instructions, model, allowed MCP tools and skills; each a command with an alias and hotkey | M | Extends AI commands | ✅ 2026-10-01 |
 | 2.13 | **Screen awareness**: send the frontmost window, a screen area or the whole screen to AI as an image | M | `screencapture`; image input for Anthropic, OpenAI-compatible and Ollama vision | ☐ |
 | 2.14 | **Translation**: an inline `… in french` card and a translator view | M | Apple's Translation framework (on-device) or the AI provider | ☐ |
 | 2.15 | **Screenshot search by content**: OCR the screenshot folder, grid view with dates | M | Reuses 2.1 | ☐ |
@@ -112,6 +112,12 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-01 (2.8, 2.11, 2.12):**
+  - Date math and discount cards (`days until 25 dec`, `friday + 10 days`, `25% off 399`), using NSDataDetector.
+  - Calculator History: answers you used, last 100.
+  - AI skills: SKILL.md folders, a built-in `load_skill` tool, and a Raycast-style Skills settings section.
+  - Custom AI agents: instructions, model, skills and MCP switches; each is a command with an alias or hotkey.
+  - All of it tested end to end with the mock endpoint.
 - **2026-10-01 (features 2.1–2.7):**
   - OCR and QR codes from a screen area, the clipboard or an image (one Vision pass).
   - Quicklinks to files, folders and deep links, with Open With and tags. Also fixed: picking an indexed quicklink did nothing.

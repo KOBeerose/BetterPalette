@@ -13,7 +13,17 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         tool_msgs = [m for m in body["messages"] if m.get("role") == "tool"]
         names = [t["function"]["name"] for t in body.get("tools", [])]
-        if not tool_msgs:
+        user = " ".join(str(m.get("content")) for m in body["messages"] if m.get("role") == "user")
+        system = " ".join(str(m.get("content")) for m in body["messages"] if m.get("role") == "system")
+        if "skill" in user:
+            # Skills flow: load the test skill, then quote it (and say whether the agent's instructions arrived).
+            if not tool_msgs:
+                msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "call_s", "type": "function", "function": {
+                    "name": "skills__load_skill" if "skills__load_skill" in names else "missing", "arguments": json.dumps({"name": "bp-test-skill"})}}]}
+            else:
+                marker = next((l for l in tool_msgs[-1]["content"].splitlines() if "BP-SKILL" in l), "none")
+                msg = {"role": "assistant", "content": "Skill says " + marker + " agent=" + ("yes" if "AGENT-MARK" in system else "no")}
+        elif not tool_msgs:
             msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "call_1", "type": "function", "function": {
                 "name": "mock__add" if "mock__add" in names else "missing", "arguments": json.dumps({"a": 2, "b": 3})}}]}
         else:

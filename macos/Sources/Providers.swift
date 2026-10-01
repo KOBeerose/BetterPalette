@@ -97,6 +97,9 @@ enum Providers {
         index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
+        for a in settings.agents {
+            index.add(.command, a.name, "AI Agent", a.action, keywords: "ai agent assistant chat " + a.name)
+        }
         for c in settings.aiCommands {
             index.add(.command, c.name, "AI · selected text", "aicmd:\(c.id.uuidString)", keywords: "ai selection " + c.name)
         }
@@ -114,6 +117,7 @@ enum Providers {
         index.add(.command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", keywords: "ocr read recognize text image extract")
         index.add(.command, "Scan QR Code in Clipboard Image", "BetterPalette", "cmd:qr-clipboard", keywords: "qr barcode decode scan")
         index.add(.command, "Pick Color", "BetterPalette", "cmd:pick-color", keywords: "colour color picker eyedropper sample hex rgb")
+        index.add(.command, "Calculator History", "BetterPalette", "cmd:calc-history", keywords: "calc math results past conversions history")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")

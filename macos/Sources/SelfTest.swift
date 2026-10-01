@@ -100,6 +100,7 @@ enum SelfTest {
     static let aiChat = AIChat()
     static var scriptOutput = "-"
     static let mcpChat = AIChat()
+    static let skillChat = AIChat()
     static var mcpApprovals = 0
 
     static func runIfRequested(_ delegate: AppDelegate) {
@@ -134,11 +135,18 @@ enum SelfTest {
             Settings.shared.data.aiProvider = .openai
             Settings.shared.data.aiBaseURL = base
             Settings.shared.data.aiModel = "mock"
+            // Skills: a test SKILL.md in an isolated folder; an agent whose instructions must reach the model.
+            let skillDir = Settings.directory.appendingPathComponent("skills-test/bp-test-skill")
+            try? FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+            try? "---\nname: bp-test-skill\ndescription: Test skill for the self-test\n---\n# Test\nBP-SKILL-OK follow these steps\n".write(to: skillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+            Settings.shared.data.skillFolders = [skillDir.deletingLastPathComponent().path]
             mcpChat.send("What is 2 + 3?") {
                 guard mcpChat.pendingApproval != nil else { return }
                 mcpApprovals += 1
                 DispatchQueue.main.async { mcpChat.answerApproval(true) }
             }
+            skillChat.agent = AIAgent(name: "Tester", instructions: "AGENT-MARK", useMCP: false)
+            skillChat.send("use the skill please") {}
         }
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
@@ -148,6 +156,8 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
+            report["skill_loop"] = skillChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")
+            report["skills_found"] = Skills.scan().map(\.name)
             report["mcp_tool_loop"] = "\(mcpApprovals) approval(s): " + mcpChat.lastAnswer.replacingOccurrences(of: "\n", with: " ")
             let data = try! JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
             FileManager.default.createFile(atPath: output, contents: data)

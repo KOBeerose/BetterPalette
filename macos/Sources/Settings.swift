@@ -114,6 +114,10 @@ struct SettingsData: Codable, Equatable {
     /// Ask before each tool call, except tools you chose "always allow" for.
     var mcpConfirm = true
     var mcpAlwaysAllow: [String] = []
+    /// Folders scanned for SKILL.md files, and skills you switched off.
+    var skillFolders: [String] = Skills.defaultFolders
+    var disabledSkills: [String] = []
+    var agents: [AIAgent] = []
     /// While one of these apps is in front, hotkeys and snippet expansion step aside so the keys reach it (VMs, remote desktops).
     var inhibitApps: [String] = SettingsData.defaultInhibitApps
     static let defaultInhibitApps = [
@@ -176,6 +180,9 @@ struct SettingsData: Codable, Equatable {
         mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
         mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm
         mcpAlwaysAllow = try c.decodeIfPresent([String].self, forKey: .mcpAlwaysAllow) ?? d.mcpAlwaysAllow
+        skillFolders = try c.decodeIfPresent([String].self, forKey: .skillFolders) ?? d.skillFolders
+        disabledSkills = try c.decodeIfPresent([String].self, forKey: .disabledSkills) ?? d.disabledSkills
+        agents = try c.decodeIfPresent([AIAgent].self, forKey: .agents) ?? d.agents
         inhibitApps = try c.decodeIfPresent([String].self, forKey: .inhibitApps) ?? d.inhibitApps
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands

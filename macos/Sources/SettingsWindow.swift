@@ -895,6 +895,17 @@ private struct AIPage: View {
                 Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it.")
             }
             Section {
+                ForEach($settings.data.agents) { $agent in AgentRow(agent: $agent) { settings.data.agents.removeAll { $0.id == agent.id } } }
+                Button("Add Agent") {
+                    settings.data.agents.append(AIAgent(name: "New Agent", instructions: "You help me with …. Keep answers short and practical."))
+                }
+            } header: {
+                Text("Agents")
+            } footer: {
+                Hint("Each agent is a command: type its name, or give it an alias or hotkey in Commands & Hotkeys. It keeps its own instructions and can use a different model.")
+            }
+            SkillsSection()
+            Section {
                 ForEach($settings.data.mcpServers) { $server in MCPServerRow(server: $server) { settings.data.mcpServers.removeAll { $0.id == server.id } } }
                 HStack {
                     Button("Add Server") { settings.data.mcpServers.append(MCPServerConfig(name: "server", command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"], enabled: false)) }
@@ -919,6 +930,100 @@ private struct AIPage: View {
         }
         .formStyle(.grouped)
     }
+}
+
+private struct AgentRow: View {
+    @Binding var agent: AIAgent
+    let remove: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            TextField("Name", text: $agent.name)
+            TextField("Model", text: $agent.model, prompt: Text("Default (\(Settings.shared.data.aiModel.isEmpty ? Settings.shared.data.aiProvider.defaultModel : Settings.shared.data.aiModel))"))
+            TextField("Instructions", text: $agent.instructions, axis: .vertical).lineLimit(3...8)
+            Toggle("Can load skills", isOn: $agent.useSkills)
+            Toggle("Can use MCP tools", isOn: $agent.useMCP)
+            HStack { Spacer(); Button("Remove Agent", role: .destructive, action: remove) }
+        } label: {
+            HStack(spacing: 8) {
+                IconTile(symbol: agent.symbol, colors: SettingsPage.ai.colors, size: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(agent.name).font(.headline)
+                    Text(agent.instructions).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+/// Raycast's Skills page: folders scanned for SKILL.md, then every skill found, each can be switched off.
+private struct SkillsSection: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var skills: [Skill] = []
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        Section {
+            ForEach(settings.data.skillFolders, id: \.self) { folder in
+                HStack {
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(folder).font(.callout.monospaced())
+                    if !FileManager.default.fileExists(atPath: (folder as NSString).expandingTildeInPath) { Text("not found").font(.caption).foregroundStyle(.tertiary) }
+                    Spacer()
+                    Menu {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)]) }
+                        Button("Remove Folder", role: .destructive) { settings.data.skillFolders.removeAll { $0 == folder }; reload() }
+                    } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
+            }
+            if skills.isEmpty {
+                Text("No skills found yet. Put a folder with a SKILL.md (front matter: name, description) in one of these folders.").font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(skills) { skill in
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(skill.name).font(.headline)
+                        Text(skill.description).font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(expanded.contains(skill.id) ? nil : 2)
+                        if skill.description.count > 120 {
+                            Button(expanded.contains(skill.id) ? "Show less" : "Show more") {
+                                if expanded.contains(skill.id) { expanded.remove(skill.id) } else { expanded.insert(skill.id) }
+                            }.buttonStyle(.link).font(.caption)
+                        }
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { !settings.data.disabledSkills.contains(skill.name) },
+                                             set: { on in if on { settings.data.disabledSkills.removeAll { $0 == skill.name } } else { settings.data.disabledSkills.append(skill.name) } }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    Menu {
+                        Button("Open SKILL.md") { NSWorkspace.shared.open(URL(fileURLWithPath: skill.path)) }
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: skill.path)]) }
+                    } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
+            }
+        } header: {
+            HStack {
+                Text("Skills")
+                Spacer()
+                Button {
+                    let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
+                    if panel.runModal() == .OK, let url = panel.url {
+                        let path = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                        if !settings.data.skillFolders.contains(path) { settings.data.skillFolders.append(path) }
+                        reload()
+                    }
+                } label: { Image(systemName: "plus") }.buttonStyle(.borderless).help("Add a skill folder")
+            }
+        } footer: {
+            Hint("Ask AI sees each skill's name and description and loads the full SKILL.md only when a task needs it (Anthropic, OpenAI-compatible, Ollama).")
+        }
+        .onAppear(perform: reload)
+    }
+
+    private func reload() { skills = Skills.scan(settings.data.skillFolders) }
 }
 
 private struct MCPServerRow: View {
