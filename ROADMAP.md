@@ -129,7 +129,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 - ✅ AI profile and memory (a local file, owner-only, opt-in).
 - ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display. Custom layouts aren't done.
 - ✅ Emoji search with AI ("Ask AI for emoji" when names don't match; picks shown first).
-- GIF search (needs an API key, e.g. Giphy or Tenor).
+- GIF search: Raycast's `gif-search` builds and installs, but sends every query to a third-party API (`api.thefinergifs.club`) as well as Giphy, and runs `/usr/bin/swift` (no sandbox). Not installed. Your call: `bash scripts/install-extension.sh gif-search`.
 - ✅ Caffeinate.
 - ✅ Contacts: search; copy, email, call, FaceTime, open in Contacts.
 
