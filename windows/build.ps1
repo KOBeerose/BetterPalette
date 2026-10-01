@@ -1,0 +1,112 @@
+<#
+.SYNOPSIS
+  Builds BetterPalette for Windows into windows\dist (and optionally installs it).
+
+.DESCRIPTION
+  1. The Rust core as bp_core.dll (cargo rustc --crate-type cdylib, Rust MSVC toolchain).
+  2. The WPF shell (dotnet publish, .NET 8, win-x64, framework-dependent).
+  3. Bundled data: WindowsSettings.json + strings, emoji.tsv (already in windows\data) and the
+     ReBang bang database (copied from -Bangs at build time).
+
+  Run from PowerShell:
+      .\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
+  or from the MSYS2 / Git Bash shell used by wintools:
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Bangs "$(cygpath -w ~/Coding/bang/public)" -Install
+
+.PARAMETER Bangs
+  A bangs JSON file, or a folder holding ReBang's public\bangs.*.json (the newest is used).
+.PARAMETER Install
+  Copy dist\ to %LOCALAPPDATA%\Programs\BetterPalette (stopping a running copy first) and start it.
+.PARAMETER SkipCore
+  Reuse an existing core\target\release\bp_core.dll.
+.PARAMETER NoReadyToRun
+  Skip ReadyToRun precompilation (faster build, slower first launch).
+#>
+[CmdletBinding()]
+param(
+    [string]$Bangs = (Join-Path $HOME 'Coding\bang\public'),
+    [switch]$Install,
+    [switch]$SkipCore,
+    [switch]$NoReadyToRun
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'   # no SDK telemetry
+$env:DOTNET_NOLOGO = '1'
+
+$Windows = $PSScriptRoot
+$Root = Split-Path -Parent $Windows
+$Project = Join-Path $Windows 'BetterPalette.Windows\BetterPalette.Windows.csproj'
+$Dist = Join-Path $Windows 'dist'
+
+function Need($cmd, $hint) {
+    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd not found. $hint" }
+}
+
+# ---- 1. Rust core -> bp_core.dll ----------------------------------------------------------------
+$Dll = Join-Path $Root 'core\target\release\bp_core.dll'
+if (-not $SkipCore) {
+    Need cargo 'Install Rust (MSVC toolchain): https://rustup.rs'
+    $hostTriple = (& rustc -vV | Select-String '^host: (.+)$').Matches[0].Groups[1].Value
+    if ($hostTriple -ne 'x86_64-pc-windows-msvc') {
+        Write-Warning "Rust host is $hostTriple; BetterPalette is built and tested with x86_64-pc-windows-msvc (rustup default stable-x86_64-pc-windows-msvc)."
+    }
+    Write-Host "Building the core (bp_core.dll)..."
+    Push-Location (Join-Path $Root 'core')
+    try {
+        # The crate type is chosen here, not in Cargo.toml: a cdylib there would also put a
+        # libbp_core.dylib next to the .a on macOS, and the Mac build (-lbp_core) would link it.
+        & cargo rustc --release --locked --lib --crate-type cdylib
+        if ($LASTEXITCODE -ne 0) { throw "cargo failed ($LASTEXITCODE)" }
+    } finally { Pop-Location }
+}
+if (-not (Test-Path $Dll)) { throw "Missing $Dll" }
+
+# ---- 2. WPF shell ---------------------------------------------------------------------------------
+Need dotnet 'Install the .NET 8 SDK: winget install Microsoft.DotNet.SDK.8'
+$sdks = & dotnet --list-sdks
+if (-not ($sdks | Where-Object { $_ -match '^8\.' })) { throw ".NET 8 SDK not found (have: $($sdks -join ', ')). winget install Microsoft.DotNet.SDK.8" }
+
+if (Test-Path $Dist) { Remove-Item $Dist -Recurse -Force }
+Write-Host "Publishing the shell..."
+$r2r = if ($NoReadyToRun) { 'false' } else { 'true' }
+& dotnet publish $Project -c Release -r win-x64 --self-contained false -o $Dist "-p:PublishReadyToRun=$r2r" -p:DebugType=embedded
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+# ---- 3. Native core and data ----------------------------------------------------------------------
+Copy-Item $Dll (Join-Path $Dist 'bp_core.dll') -Force
+$data = Join-Path $Dist 'data'
+New-Item -ItemType Directory -Force $data | Out-Null
+
+$bangFile = $null
+if (Test-Path $Bangs -PathType Leaf) { $bangFile = Get-Item $Bangs }
+elseif (Test-Path $Bangs -PathType Container) {
+    $bangFile = Get-ChildItem $Bangs -Filter 'bangs*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+}
+if ($bangFile) {
+    Copy-Item $bangFile.FullName (Join-Path $data 'bangs.json') -Force
+    Write-Host "Bangs: $($bangFile.FullName)"
+} else {
+    Write-Warning "No bangs JSON at '$Bangs': !bangs will be empty. Pass -Bangs <ReBang>\public."
+}
+
+$exe = Join-Path $Dist 'BetterPalette.exe'
+Write-Host ""
+Write-Host "Built $exe"
+Get-ChildItem $Dist -File | Where-Object { $_.Extension -in '.exe', '.dll' } |
+    ForEach-Object { '{0,-28} {1,8:N0} KB  {2}' -f $_.Name, ($_.Length / 1KB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0, 16) }
+
+# ---- 4. Optional install --------------------------------------------------------------------------
+if ($Install) {
+    $dest = Join-Path $env:LOCALAPPDATA 'Programs\BetterPalette'
+    Get-Process BetterPalette -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 300
+    if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+    Copy-Item $Dist $dest -Recurse
+    Write-Host "Installed to $dest (unsigned: SmartScreen may ask on first run)."
+    Start-Process (Join-Path $dest 'BetterPalette.exe')
+} else {
+    Write-Host "Run it:      $exe"
+    Write-Host "Self-test:   $exe --selftest selftest.json"
+}

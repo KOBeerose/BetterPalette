@@ -116,3 +116,15 @@ done
 - `--snapshot <dir> --snapshot-ext "tldr/search:tar>0 …"` also renders extension views to PNGs (`ext/cmd[:query][@row][>action]`).
 
 **Not there yet:** native `swift:`/`rust:` modules, BrowserExtension, date pickers beyond typed dates, and file pickers. Extensions run in their own Node process with a scrubbed environment, under the OS sandbox described in SCOPE.md.
+
+## Windows (M2, early)
+
+The Windows shell is in `windows/`: WPF on .NET 8 over the same Rust core, with no NuGet packages. It covers apps (Start Menu, App Paths and Store apps), Windows Settings pages, bangs, the calculator, units and currency, quicklinks, emoji, system commands and encrypted clipboard history. The keys are the Mac's with Ctrl for ⌘: Ctrl+Space, then Ctrl+Space again for the clipboard, Ctrl+K and Ctrl+1–9.
+
+**It has only been compiled, on this Mac; it has never run on Windows.** Build it on the PC with:
+
+```powershell
+.\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install   # or from MSYS2: powershell.exe -File windows/build.ps1 …
+```
+
+Prerequisites, what's implemented and the test checklist are in [windows/README.md](windows/README.md).

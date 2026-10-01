@@ -1,0 +1,211 @@
+// A minimal settings window (General, Clipboard, Quicklinks, Keywords, About). Standard WPF
+// controls; every change is written to settings.json straight away, as on the Mac.
+
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using BetterPalette.Core;
+using BetterPalette.Native;
+
+namespace BetterPalette;
+
+public partial class SettingsWindow : Window
+{
+    public sealed class KeywordRow
+    {
+        public string Mode { get; init; } = "";
+        public string Words { get; set; } = "";
+    }
+
+    public sealed class AliasRow
+    {
+        public string Title { get; init; } = "";
+        public string Kind { get; init; } = "";
+        public string Action { get; init; } = "";
+        public string Alias { get; set; } = "";
+    }
+
+    private readonly Func<IReadOnlyDictionary<string, int>> summary;
+    private readonly Func<IReadOnlyList<Hit>> catalog;
+    private readonly ObservableCollection<Quicklink> quicklinks = new();
+    private readonly List<KeywordRow> keywordRows = new();
+    private List<AliasRow> aliasRows = new();
+    private bool loading;
+
+    /// <summary>Releases the global hotkeys while a shortcut box records, so the current one can be pressed.</summary>
+    public Action<bool>? SuspendHotkeys { get; set; }
+
+    internal SettingsWindow(Func<IReadOnlyDictionary<string, int>> summary, Func<IReadOnlyList<Hit>> catalog)
+    {
+        this.summary = summary;
+        this.catalog = catalog;
+        InitializeComponent();
+        Load();
+        Wire();
+        Closing += (_, _) => Commit();
+    }
+
+    private void Load()
+    {
+        loading = true;
+        var s = Settings.Data;
+        HotkeyBox.Text = s.Hotkey;
+        ClipHotkeyBox.Text = s.ClipboardHotkey ?? "";
+        CurrencyBox.Text = s.DefaultCurrency;
+        EngineBox.SelectedItem = EngineBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.SearchEngine) ?? EngineBox.Items[0];
+        BangsBox.IsChecked = s.Bangs;
+        SettingsPagesBox.IsChecked = s.SystemSettings;
+        SystemCommandsBox.IsChecked = s.SystemCommands;
+        TranslucencyBox.IsChecked = s.Translucency;
+        TranslucencyBox.IsEnabled = Dwm.SupportsBackdrop;
+        TrayBox.IsChecked = s.ShowTrayIcon;
+        LoginBox.IsChecked = App.LaunchAtLogin;
+        ClipboardBox.IsChecked = s.ClipboardHistory;
+        RetentionBox.Text = s.ClipboardRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        IgnoredBox.Text = string.Join(Environment.NewLine, s.ClipboardIgnoredApps);
+
+        quicklinks.Clear();
+        foreach (var q in s.Quicklinks) quicklinks.Add(new Quicklink { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url });
+        QuicklinkGrid.ItemsSource = quicklinks;
+
+        keywordRows.Clear();
+        foreach (var (mode, words) in s.Keywords.Where(k => k.Key is "clipboard" or "emoji")) keywordRows.Add(new KeywordRow { Mode = mode, Words = string.Join(", ", words) });
+        KeywordGrid.ItemsSource = keywordRows;
+
+        aliasRows = catalog()
+            .GroupBy(h => h.Action).Select(g => g.First())
+            .OrderBy(h => h.Kind).ThenBy(h => h.Title, StringComparer.CurrentCultureIgnoreCase)
+            .Select(h => new AliasRow { Title = h.Title, Kind = h.Kind.ToString(), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, "") })
+            .ToList();
+        AliasGrid.ItemsSource = aliasRows;
+
+        var counts = summary();
+        VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version} · .NET {Environment.Version} · Windows build {Environment.OSVersion.Version.Build}";
+        CountsText.Text = $"{counts.GetValueOrDefault("apps")} apps · {counts.GetValueOrDefault("settings")} settings pages · {counts.GetValueOrDefault("bangs")} bangs · " +
+                          $"{counts.GetValueOrDefault("emoji")} emoji · {ClipboardHistory.Shared.Count} clipboard items · indexed in {counts.GetValueOrDefault("ms")} ms";
+        FoldersText.Text = $"Settings  {Settings.Directory}\nData      {Settings.LocalDirectory}\nApp       {AppContext.BaseDirectory}";
+        ClipboardInfo.Text = $"Stored encrypted in {Path.Combine(Settings.LocalDirectory, "clipboard.db")}.";
+        loading = false;
+    }
+
+    private void Wire()
+    {
+        Recorder(HotkeyBox, text => Change(s => s.Hotkey = text));
+        Recorder(ClipHotkeyBox, text => Change(s => s.ClipboardHotkey = text));
+        HotkeyReset.Click += (_, _) => { HotkeyBox.Text = "Ctrl+Space"; Change(s => s.Hotkey = "Ctrl+Space"); };
+        ClipHotkeyClear.Click += (_, _) => { ClipHotkeyBox.Text = ""; Change(s => s.ClipboardHotkey = null); };
+        CurrencyBox.LostFocus += (_, _) => { if (CurrencyBox.Text.Trim().Length == 3) Change(s => s.DefaultCurrency = CurrencyBox.Text.Trim().ToUpperInvariant()); };
+        EngineBox.SelectionChanged += (_, _) => Change(s => s.SearchEngine = (string)((ComboBoxItem)EngineBox.SelectedItem).Tag);
+        BangsBox.Click += (_, _) => Change(s => s.Bangs = BangsBox.IsChecked == true);
+        SettingsPagesBox.Click += (_, _) => Change(s => s.SystemSettings = SettingsPagesBox.IsChecked == true);
+        SystemCommandsBox.Click += (_, _) => Change(s => s.SystemCommands = SystemCommandsBox.IsChecked == true);
+        TranslucencyBox.Click += (_, _) => Change(s => s.Translucency = TranslucencyBox.IsChecked == true);
+        TrayBox.Click += (_, _) => Change(s => s.ShowTrayIcon = TrayBox.IsChecked == true);
+        LoginBox.Click += (_, _) => App.LaunchAtLogin = LoginBox.IsChecked == true;
+        ResetPosition.Click += (_, _) => Change(s => s.PalettePosition = null);
+        ClipboardBox.Click += (_, _) => Change(s => s.ClipboardHistory = ClipboardBox.IsChecked == true);
+        RetentionBox.LostFocus += (_, _) =>
+        {
+            if (int.TryParse(RetentionBox.Text, out var days) && days is > 0 and <= 3650) Change(s => s.ClipboardRetentionDays = days);
+        };
+        IgnoredBox.LostFocus += (_, _) => Change(s => s.ClipboardIgnoredApps = IgnoredBox.Text
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        ClearClipboard.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, "Delete every unpinned clipboard item?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK)
+            {
+                ClipboardHistory.Shared.ClearUnpinned();
+            }
+        };
+        AddQuicklink.Click += (_, _) =>
+        {
+            var q = new Quicklink { Name = "New Quicklink", Keyword = "", Url = "https://example.com/search?q={argument}" };
+            quicklinks.Add(q);
+            QuicklinkGrid.SelectedItem = q;
+            QuicklinkGrid.ScrollIntoView(q);
+        };
+        RemoveQuicklink.Click += (_, _) => { if (QuicklinkGrid.SelectedItem is Quicklink q) { quicklinks.Remove(q); Commit(); } };
+        QuicklinkGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
+        KeywordGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
+        AliasGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
+        AliasFilter.TextChanged += (_, _) =>
+        {
+            var f = AliasFilter.Text.Trim();
+            AliasGrid.ItemsSource = f.Length == 0 ? aliasRows : aliasRows.Where(r => r.Title.Contains(f, StringComparison.CurrentCultureIgnoreCase) || r.Alias.Contains(f, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        };
+        OpenSettingsFolder.Click += (_, _) => OpenFolder(Settings.Directory);
+        OpenDataFolder.Click += (_, _) => OpenFolder(Settings.LocalDirectory);
+    }
+
+    /// <summary>A read-only box that turns the next key combination into "Ctrl+Alt+V".</summary>
+    private void Recorder(TextBox box, Action<string> set)
+    {
+        string before = "";
+        box.GotKeyboardFocus += (_, _) => { before = box.Text; box.Text = "Press a shortcut…"; SuspendHotkeys?.Invoke(true); };
+        box.LostKeyboardFocus += (_, _) => { if (box.Text == "Press a shortcut…") box.Text = before; SuspendHotkeys?.Invoke(false); };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            if (key == Key.Escape) { box.Text = before; Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); return; }
+            uint mods = 0;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) mods |= Win32.MOD_CONTROL;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) mods |= Win32.MOD_ALT;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) mods |= Win32.MOD_SHIFT;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)) mods |= Win32.MOD_WIN;
+            if (mods == 0) return; // a global hotkey needs a modifier
+            var text = Hotkey.Format(mods, key);
+            if (Hotkey.Parse(text) == null) return;
+            box.Text = text;
+            before = text;
+            set(text);
+            Keyboard.ClearFocus();
+        };
+    }
+
+    private void Change(Action<SettingsData> edit)
+    {
+        if (loading) return;
+        var next = Settings.Data.Clone();
+        edit(next);
+        Settings.Update(next);
+    }
+
+    /// <summary>Writes the grids (quicklinks, keywords, aliases) back.</summary>
+    private void Commit()
+    {
+        if (loading) return;
+        QuicklinkGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        KeywordGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        AliasGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        Change(s =>
+        {
+            s.Quicklinks = quicklinks.Where(q => q.Name.Trim().Length > 0 && q.Url.Trim().Length > 0)
+                .Select(q => new Quicklink { Id = q.Id, Name = q.Name.Trim(), Keyword = q.Keyword.Trim(), Url = q.Url.Trim() }).ToList();
+            foreach (var row in keywordRows)
+            {
+                s.Keywords[row.Mode] = row.Words.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(w => w.ToLowerInvariant()).Where(w => !w.Contains(' ')).Distinct().ToList();
+            }
+            var aliases = new Dictionary<string, string>(s.Aliases.Where(a => !aliasRows.Any(r => r.Action == a.Key))); // keep aliases for things not indexed now
+            foreach (var r in aliasRows.Where(r => r.Alias.Trim().Length > 0)) aliases[r.Action] = r.Alias.Trim();
+            s.Aliases = aliases;
+        });
+    }
+
+    private static void OpenFolder(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        SuspendHotkeys?.Invoke(false);
+        base.OnClosing(e);
+    }
+}

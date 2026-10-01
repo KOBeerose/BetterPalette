@@ -1,0 +1,157 @@
+// User settings: %APPDATA%\BetterPalette\settings.json, the same keys as macos/Sources/Settings.swift
+// where they mean something on Windows. Missing keys keep their defaults, unknown keys are kept
+// (so one file can carry Mac-only keys without losing them).
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace BetterPalette;
+
+public sealed class Quicklink
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    /// <summary>"{argument}" is replaced by the typed text.</summary>
+    public string Url { get; set; } = "";
+    public string Keyword { get; set; } = "";
+}
+
+public sealed class SettingsData
+{
+    /// <summary>"Ctrl+Space" style; see Native/Hotkey.Parse.</summary>
+    public string Hotkey { get; set; } = "Ctrl+Space";
+    public string? ClipboardHotkey { get; set; } = "Ctrl+Alt+V";
+    public bool ShowTrayIcon { get; set; } = true;
+    public string DefaultCurrency { get; set; } = "CAD";
+    /// <summary>duckduckgo | google | rebang</summary>
+    public string SearchEngine { get; set; } = "duckduckgo";
+    public bool Bangs { get; set; } = true;
+    public bool SystemSettings { get; set; } = true;
+    public bool SystemCommands { get; set; } = true;
+    public bool ClipboardHistory { get; set; } = true;
+    /// <summary>Mica/acrylic behind the palette on Windows 11 22H2+ (off: solid dark).</summary>
+    public bool Translucency { get; set; } = true;
+    /// <summary>action → alias: typing the alias ranks that command first.</summary>
+    public Dictionary<string, string> Aliases { get; set; } = new();
+    public int ClipboardRetentionDays { get; set; } = 30;
+    /// <summary>Process names (without .exe) whose copies are never recorded.</summary>
+    public List<string> ClipboardIgnoredApps { get; set; } = new() { "1Password", "KeePass", "KeePassXC", "Bitwarden", "Dashlane", "LastPass", "Enpass", "CredentialUIBroker" };
+    public List<Quicklink> Quicklinks { get; set; } = new()
+    {
+        new Quicklink { Name = "Search DuckDuckGo", Url = "https://duckduckgo.com/?q={argument}", Keyword = "ddg" },
+        new Quicklink { Name = "Search Google", Url = "https://google.com/search?q={argument}", Keyword = "google" },
+    };
+    /// <summary>Typing one of these and a space (or Tab) jumps into that mode: "cb cats" searches the clipboard.</summary>
+    public Dictionary<string, List<string>> Keywords { get; set; } = DefaultKeywords();
+    /// <summary>Where the user dragged the palette: its top-centre as fractions of the monitor's work area.</summary>
+    public List<double>? PalettePosition { get; set; }
+
+    /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    public static Dictionary<string, List<string>> DefaultKeywords() => new()
+    {
+        ["clipboard"] = new() { "cb", "clip" },
+        ["emoji"] = new() { "e", "emoji" },
+    };
+
+    public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;
+
+    public string SearchUrl(string query)
+    {
+        var q = Uri.EscapeDataString(query);
+        return SearchEngine switch
+        {
+            "google" => $"https://www.google.com/search?q={q}",
+            "rebang" => $"https://bang.kobeerose.workers.dev/?q={q}",
+            _ => $"https://duckduckgo.com/?q={q}",
+        };
+    }
+
+    public string SearchEngineLabel => SearchEngine switch
+    {
+        "google" => "Google",
+        "rebang" => "ReBang",
+        _ => "DuckDuckGo",
+    };
+}
+
+public static class Settings
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = null,
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    /// <summary>Headless runs (--selftest) and BP_HOME get their own folders, never the user's data.</summary>
+    public static bool IsTestRun { get; set; }
+
+    private static string Base(Environment.SpecialFolder folder)
+    {
+        var home = Environment.GetEnvironmentVariable("BP_HOME");
+        if (!string.IsNullOrEmpty(home)) return home;
+        if (IsTestRun) return Path.Combine(Path.GetTempPath(), "BetterPalette-test");
+        return Path.Combine(Environment.GetFolderPath(folder), "BetterPalette");
+    }
+
+    /// <summary>%APPDATA%\BetterPalette: settings.json (roams, gets backed up).</summary>
+    public static string Directory => Base(Environment.SpecialFolder.ApplicationData);
+
+    /// <summary>%LOCALAPPDATA%\BetterPalette: clipboard, frecency, recents, currency cache (this machine only).</summary>
+    public static string LocalDirectory => Base(Environment.SpecialFolder.LocalApplicationData);
+
+    private static string File => Path.Combine(Directory, "settings.json");
+
+    public static SettingsData Data { get; private set; } = new();
+
+    public static event Action<SettingsData, SettingsData>? Changed;
+
+    public static void Load()
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        System.IO.Directory.CreateDirectory(LocalDirectory);
+        try
+        {
+            var text = System.IO.File.ReadAllText(File);
+            var data = JsonSerializer.Deserialize<SettingsData>(text, Json) ?? new SettingsData();
+            // Keyword lists merge with the defaults, so new modes get their keywords.
+            var merged = SettingsData.DefaultKeywords();
+            foreach (var (mode, words) in data.Keywords) merged[mode] = words;
+            data.Keywords = merged;
+            Data = data;
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            if (System.IO.File.Exists(File))
+            {
+                // Keep a broken file for the user instead of overwriting their edits.
+                try { System.IO.File.Copy(File, File + ".broken", overwrite: true); } catch (IOException) { }
+            }
+            Data = new SettingsData();
+            Save();
+        }
+    }
+
+    public static void Update(SettingsData next)
+    {
+        var old = Data;
+        Data = next;
+        Save();
+        Changed?.Invoke(old, next);
+    }
+
+    public static void Save()
+    {
+        var tmp = File + ".tmp";
+        System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(Data, Json));
+        System.IO.File.Move(tmp, File, overwrite: true);
+    }
+
+    /// <summary>For the selftest: the settings as JSON.</summary>
+    public static JsonNode? Snapshot() => JsonSerializer.SerializeToNode(Data, Json);
+}

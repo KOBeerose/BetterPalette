@@ -532,6 +532,42 @@ Unimplemented requests seen across all of them: `UI/getSelectedText` (Color Pick
 - launchCommand(Background) of a view command is refused, as in Raycast. A menu-bar target that isn't active is a no-op.
 - Not implemented: BrowserExtension, WindowManagement beyond the active window, native `swift:`/`rust:` modules, `runInTerminal`, FileSearch.
 
+### M2 progress (2026-09-30): the Windows shell, compiled but not yet run
+
+**Written in `windows/`, built only on the Mac.** It is WPF on .NET 8 rather than WinUI 3, following §10.4. It uses no NuGet packages: Win32 and shell COM are reached through raw P/Invoke, and the core is `bp_core.dll` behind the same C ABI.
+- **Compile checks that pass on this Mac:**
+  - `~/.dotnet/dotnet build windows/BetterPalette.Windows -c Release`: 0 warnings, with warnings treated as errors.
+  - `cargo check --release --target x86_64-pc-windows-msvc`.
+  - `cargo test --release`: 42 tests.
+- **Shell:**
+  - A pre-created window, cloaked until the hotkey, using PowerToys' hide trick.
+  - Acrylic through `DWMWA_SYSTEMBACKDROP_TYPE` on 22H2+, with rounded corners and a dark, monochrome look like the Mac's.
+  - Ctrl+Space, configurable, and pressing it twice opens the clipboard.
+  - A virtualized results list with footer hints, ↑↓ ↵ Esc, Ctrl+↵ / Shift+↵, Ctrl+1–9, Ctrl+K, and keyword jumps (`cb`, `e`).
+  - A tray icon, a settings window (General, Clipboard, Quicklinks, Keywords and aliases, About), launch at login, a single instance, and `--selftest`.
+- **Root search:**
+  - Apps: Start Menu `.lnk`, App Paths, and Store apps from `shell:AppsFolder`.
+  - About 290 Settings and Control Panel pages from PowerToys' `WindowsSettings.json`.
+  - Bangs, the calculator, units and currency (ECB, daily); quicklinks, URLs and the web fallback.
+  - System commands (lock, sleep, empty recycle bin, sign out, restart, shut down) and the empty-query glance.
+  - Frecency and learned abbreviations, saved to disk.
+- **Modes:**
+  - Emoji: 1,923 from Unicode's `emoji-test.txt`.
+  - Clipboard history: text, links, colours, images and files. Excluded and password-manager copies are skipped. It is stored as an AES-GCM log whose key is wrapped with DPAPI. Paste goes into the previous window with `SendInput`.
+- **Build:** `windows/build.ps1` builds the DLL with `cargo rustc --crate-type cdylib`, then publishes. `core/Cargo.toml` is unchanged, because a cdylib there would make the Mac build link `libbp_core.dylib`.
+
+**Not verified, since nothing has run on Windows yet:**
+- Every Win32/COM call at runtime: hotkeys, the clipboard listener, paste, DPAPI, the tray, the cloak trick and focus.
+- The look: acrylic, fonts, icon glyphs and DPI.
+- The budgets: hidden memory, hotkey to frame, and keystroke latency.
+- `build.ps1` itself.
+
+The checklist is in `windows/README.md`.
+
+**Not ported yet:**
+- Logos, file search, snippets, AI, window commands, extensions, menu items, running apps, per-command hotkeys, favicons and onboarding.
+- Colour emoji in the list: WPF draws them monochrome.
+
 ## 7. Risks
 
 | Risk | Mitigation |
