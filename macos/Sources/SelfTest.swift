@@ -196,6 +196,7 @@ enum SelfTest {
             if let png = ImageText.png(CGImage.testPattern) { visionChat.attachments = [png] }
             visionChat.send("what is on my screen?") {}
             _ = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {}
+            delegate.palette.fetchAIEmoji("celebrating a launch")
             // Personalization: the profile and a remembered fact reach the next chat's system prompt.
             Settings.shared.data.aiProfile = "PROFILE-MARK"
             Settings.shared.data.aiMemory = true
@@ -214,6 +215,7 @@ enum SelfTest {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
             report["vision"] = visionChat.lastAnswer
+            report["emoji_ai"] = delegate.palette.aiEmojiForTests("celebrating a launch").joined()
             report["memory"] = memoryChat.lastAnswer.replacingOccurrences(of: "\n", with: " ") + " | " + memoryChat2.lastAnswer + " | " + AIMemory.shared.facts.map(\.text).joined(separator: ",")
             report["translation"] = Translator.translation(Translator.Request(text: "good morning", target: "fr")) {} ?? "pending"
             report["translation_parse"] = Translator.parse("translate good morning to french").map { "\($0.text)|\($0.target)" } ?? "-"

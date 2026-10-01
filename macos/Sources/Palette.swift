@@ -154,6 +154,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
     private var fontFamilies: [String] = []
+    private var aiEmoji: [String: [String]] = [:]
     private var uninstallItems: [Uninstaller.Item] = []
     private var displayOptions: [DisplayModes.Option] = []
     private var uninstallName = ""
@@ -735,7 +736,23 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard: refreshClipboard()
         case .emoji:
             hits = query.isEmpty ? emojiAll : emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji }
-            results.rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+            var rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+            // AI picks for descriptions the names don't cover ("celebrating a launch").
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if q.count >= 3, Settings.shared.data.aiProvider != .none {
+                if let picks = aiEmoji[q.lowercased()], !picks.isEmpty {
+                    let aiHits = picks.map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "AI pick", action: "emoji:" + $0) }
+                    var aiRows = aiHits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", accessory: "AI", glyph: $0.title) }
+                    aiRows[0].section = "AI picks"
+                    if !rows.isEmpty { rows[0].section = "Matches" }
+                    hits = aiHits + hits
+                    rows = aiRows + rows
+                } else if hits.count < 6 {
+                    hits.append(Hit(kind: .command, title: "Ask AI for emoji: “\(q)”", subtitle: "", action: "emoji-ai:" + q))
+                    rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: Settings.shared.data.aiProvider.label, icon: Icons.symbol("sparkles")))
+                }
+            }
+            results.rows = rows
         case .files:
             fileDebounce?.cancel()
             if FileSearch.isPath(query) {
@@ -1940,6 +1957,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
+    func fetchAIEmoji(_ q: String) {
+        Task { @MainActor [weak self] in
+            let answer = (try? await AIChat.quick("List up to 8 emoji that best express: \(q). Reply with only the emoji characters separated by spaces.")) ?? ""
+            let parts: [String] = answer.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\n" }).map { String($0) }
+            let picks = parts.filter(Self.isEmoji)
+            guard let self else { return }
+            self.aiEmoji[q.lowercased()] = Array(picks.prefix(8))
+            if picks.isEmpty, !Settings.isTestRun { HUD.show("No emoji suggestions") }
+            if self.mode == .emoji { self.refresh() }
+        }
+    }
+
+    private static func isEmoji(_ s: String) -> Bool {
+        s.unicodeScalars.contains { u in u.properties.isEmojiPresentation || (u.properties.isEmoji && u.value > 0x238C) }
+    }
+
+    func aiEmojiForTests(_ q: String) -> [String] { aiEmoji[q.lowercased()] ?? [] }
+
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
     /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
@@ -2064,6 +2099,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if hit.action.hasPrefix("shortcut:") { return }
+        if hit.action.hasPrefix("emoji-ai:") {
+            fetchAIEmoji(String(hit.action.dropFirst(9)))
+            return
+        }
+
         if hit.action.hasPrefix("display:"), let i = Int(hit.action.dropFirst(8)), displayOptions.indices.contains(i) {
             let o = displayOptions[i]
             hide()
@@ -2344,6 +2384,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func remember(_ hit: Hit) {
         guard [.app, .setting, .command, .window, .quicklink, .system].contains(hit.kind) else { return }
+        // Internal rows (prompts, toggles, one-off answers) aren't things to come back to.
+        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:"].contains(where: { hit.action.hasPrefix($0) }) else { return }
         recents.removeAll { $0.action == hit.action }
         recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
         recents = Array(recents.prefix(12))

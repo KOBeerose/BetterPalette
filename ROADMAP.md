@@ -128,7 +128,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 - ✅ Auto Quit for idle apps (Settings → General, or ⌘K on an app).
 - ✅ AI profile and memory (a local file, owner-only, opt-in).
 - ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display. Custom layouts aren't done.
-- Emoji search with AI.
+- ✅ Emoji search with AI ("Ask AI for emoji" when names don't match; picks shown first).
 - GIF search (needs an API key, e.g. Giphy or Tenor).
 - ✅ Caffeinate.
 - ✅ Contacts: search; copy, email, call, FaceTime, open in Contacts.
