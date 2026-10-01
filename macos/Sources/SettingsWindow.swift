@@ -348,6 +348,7 @@ private struct GeneralPage: View {
                     Text("Large").tag(1.3)
                 }
                 .pickerStyle(.segmented)
+                Toggle("Show the date and time on the empty search", isOn: $settings.data.showClock)
                 Toggle("Close when clicking outside it", isOn: $settings.data.hideOnBlur)
                 Toggle("Esc closes it at once (keeps what you typed)", isOn: $settings.data.escapeCloses)
                 Toggle("Reopen with what you last typed", isOn: $settings.data.keepQuery)

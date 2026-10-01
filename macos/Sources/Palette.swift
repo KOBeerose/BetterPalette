@@ -41,7 +41,7 @@ enum Mode: Equatable, CaseIterable {
 
     var placeholder: String {
         switch self {
-        case .root: "Search apps, settings, !bangs, math, 100 usd, 5 km to mi…"
+        case .root: "Search, calculate, ask anything…"
         case .clipboard: "Search clipboard history…"
         case .emoji: "Search emoji…"
         case .logos: "Search SVG logos…"
@@ -121,6 +121,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let detail = DetailView()
     private let actionPanel = ActionPanelView()
     private let footer = FooterView()
+    /// Date and time in the search bar's top-right corner on the empty search (Settings → General → Palette).
+    private let clock = NSTextField(labelWithString: "")
+    private var clockTimer: Timer?
     private let askHint: FooterView = { let v = FooterView(); v.plain = true; v.hints = [.init(label: "Ask AI", keys: ["⇥"])]; v.isHidden = true; return v }()
     private let content = NSView()
 
@@ -315,7 +318,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         actionPanel.isHidden = true
         actionPanel.onActivate = { [unowned self] i in self.runActionFromPanel(i) }
 
-        for v in [modeChip, field, askHint, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
+        for v in [modeChip, field, askHint, clock, separator, content, footer, actionPanel] as [NSView] { blur.addSubview(v) }
+        clock.isHidden = true
+        clock.alignment = .right
         content.addSubview(results)
         content.addSubview(grid)
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
@@ -520,13 +525,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
-        let hintWidth: CGFloat = askHint.isHidden ? 0 : round(96 * scale)
+        let clockWidth: CGFloat = clock.isHidden ? 0 : ceil(clock.attributedStringValue.size().width) + 8
+        let hintWidth: CGFloat = askHint.isHidden ? clockWidth : round(96 * scale)
         let fieldFont = field.font ?? .systemFont(ofSize: 19)
         let fh = ceil(fieldFont.ascender - fieldFont.descender + fieldFont.leading) + 6
         let fieldY = height - fieldHeight + floor((fieldHeight - fh) / 2) + 2
         field.frame = NSRect(x: 18 + chipWidth, y: fieldY, width: width - 36 - chipWidth - hintWidth, height: fh)
         modeChip.frame = NSRect(x: 18, y: fieldY + floor((fh - round(18 * scale)) / 2), width: chipWidth, height: round(18 * scale))
         askHint.frame = NSRect(x: width - 18 - hintWidth, y: fieldY + floor((fh - round(30 * scale)) / 2), width: hintWidth, height: round(30 * scale))
+        let ch = ceil(clock.attributedStringValue.size().height)
+        clock.frame = NSRect(x: width - 18 - clockWidth, y: fieldY + floor((fh - ch) / 2), width: clockWidth, height: ch)
     }
 
     // MARK: Show / hide
@@ -578,6 +586,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()
         if Settings.shared.data.appStats { AppStats.shared.start() }
+        updateClock()
+        updateAskHint()
+        clockTimer?.invalidate()
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.updateClock() }
     }
 
     /// The screen holding the frontmost app's front window (window bounds need no permission).
@@ -600,6 +612,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.showNumbers = false
         panel.orderOut(nil)
         AppStats.shared.stop()
+        clockTimer?.invalidate()
+        clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
         // Let a running extension finish what it started (e.g. fetch, then copy), then end its process.
         if mode == .extensionCommand {
@@ -953,7 +967,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             var rows: [Row] = []
             var lastSection: String?
             for hit in hits {
-                let section = hit.kind == .glance ? "Today" : (hit.detail ?? "")
+                let section = hit.detail ?? (hit.kind == .glance ? "Up Next" : "")
                 var row = row(for: hit)
                 if section != lastSection { row.section = section; lastSection = section }
                 rows.append(row)
@@ -1062,8 +1076,31 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// "Ask AI ⇥" at the right of the search field while typing in root (Raycast's "Quick AI ⇥").
     private func updateAskHint() {
-        let show = mode == .root && !query.trimmingCharacters(in: .whitespaces).isEmpty && Settings.shared.data.aiProvider != .none
-        if askHint.isHidden == show { askHint.isHidden = !show; layoutContent() }
+        let empty = query.trimmingCharacters(in: .whitespaces).isEmpty
+        let show = mode == .root && !empty && Settings.shared.data.aiProvider != .none
+        let showClock = mode == .root && empty && Settings.shared.data.showClock
+        var changed = false
+        if askHint.isHidden == show { askHint.isHidden = !show; changed = true }
+        if clock.isHidden == showClock { clock.isHidden = !showClock; if showClock { updateClock() }; changed = true }
+        if changed { layoutContent() }
+    }
+
+    /// "🕐 Thu, Oct 1 · 02:58", refreshed while the palette is open.
+    private func updateClock() {
+        let now = Date()
+        let text = now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " · " + now.formatted(.dateTime.hour().minute())
+        let font = NSFont.systemFont(ofSize: round(14 * scale), weight: .medium)
+        let s = NSMutableAttributedString()
+        if let symbol = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: round(12 * scale), weight: .medium)) {
+            let a = NSTextAttachment()
+            a.image = symbol
+            a.bounds = NSRect(x: 0, y: -2, width: symbol.size.width, height: symbol.size.height)
+            s.append(NSAttributedString(attachment: a))
+            s.append(NSAttributedString(string: "  "))
+        }
+        s.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]))
+        s.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: NSRange(location: 0, length: s.length))
+        if clock.attributedStringValue != s { clock.attributedStringValue = s; if !clock.isHidden { layoutContent() } }
     }
 
     /// Typing a keyword alone ("cb", "clip", "logo") previews that feature: an entry row saying how
@@ -1117,14 +1154,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func glanceHits() -> [Hit] {
-        let now = Date()
-        let day = now.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        let time = now.formatted(.dateTime.hour().minute())
-        let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: now)
-        var out = [Hit(kind: .glance, title: "\(day) · \(time)", subtitle: "Week \(week)", action: "copy:\(day), \(time)")]
+        // Most recent first (the date and time live in the search bar's corner now).
+        var out: [Hit] = []
+        let favoriteActions = Set(Settings.shared.data.favorites.map(\.action))
+        for r in recents.filter({ !favoriteActions.contains($0.action) }).prefix(6) {
+            var h = Hit(kind: Kind(rawValue: r.kind) ?? .app, title: r.title, subtitle: r.subtitle, action: r.action)
+            h.detail = "Recent"
+            out.append(h)
+        }
+        for f in Settings.shared.data.favorites {
+            var h = Hit(kind: Kind(rawValue: f.kind) ?? .app, title: f.title, subtitle: f.subtitle, action: f.action)
+            h.detail = "Favorites"
+            out.append(h)
+        }
         if CalendarAgenda.shared.authorized, let next = CalendarAgenda.shared.next() {
             agenda = [next]
-            out.append(Hit(kind: .glance, title: next.title, subtitle: CalendarAgenda.timeLabel(next) + (next.meetingURL != nil ? " · ↵ to join" : ""), action: "event:\(next.id)"))
+            var h = Hit(kind: .glance, title: next.title, subtitle: CalendarAgenda.timeLabel(next) + (next.meetingURL != nil ? " · ↵ to join" : ""), action: "event:\(next.id)")
+            h.detail = "Up Next"
+            out.append(h)
         }
         // Menu items you pinned for the app in front ("commands for this app").
         if let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier, let pins = Settings.shared.data.menuPins[bundle] {
@@ -1133,17 +1180,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 h.detail = app.localizedName ?? "This App"
                 out.append(h)
             }
-        }
-        for f in Settings.shared.data.favorites {
-            var h = Hit(kind: Kind(rawValue: f.kind) ?? .app, title: f.title, subtitle: f.subtitle, action: f.action)
-            h.detail = "Favorites"
-            out.append(h)
-        }
-        let favoriteActions = Set(Settings.shared.data.favorites.map(\.action))
-        for r in recents.filter({ !favoriteActions.contains($0.action) }).prefix(6) {
-            var h = Hit(kind: Kind(rawValue: r.kind) ?? .app, title: r.title, subtitle: r.subtitle, action: r.action)
-            h.detail = "Recent"
-            out.append(h)
         }
         for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search Brand Icons", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
         where !recents.prefix(6).contains(where: { $0.action == action }) && !favoriteActions.contains(action) {
@@ -1581,7 +1617,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)")
-        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) again: Clipboard  ·  cb / e / f + space: jump in" : ""
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) twice for Clipboard" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         case .screenshots:

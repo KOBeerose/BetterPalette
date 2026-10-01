@@ -109,6 +109,8 @@ struct SettingsData: Codable, Equatable {
     var hideOnBlur = true
     /// Palette size: 1.0 Compact (Raycast's metrics), 1.15 Comfortable, 1.3 Large.
     var paletteScale = 1.15
+    /// Date and time in the search bar's corner on the empty search.
+    var showClock = true
     /// Reopening shows what you last typed (selected, so typing replaces it); reset after this many seconds (0 = never).
     var keepQuery = true
     var keepQueryFor: Double = 0
@@ -199,6 +201,7 @@ struct SettingsData: Codable, Equatable {
         queryPins = try c.decodeIfPresent([String: String].self, forKey: .queryPins) ?? d.queryPins
         hideOnBlur = try c.decodeIfPresent(Bool.self, forKey: .hideOnBlur) ?? d.hideOnBlur
         paletteScale = try c.decodeIfPresent(Double.self, forKey: .paletteScale) ?? d.paletteScale
+        showClock = try c.decodeIfPresent(Bool.self, forKey: .showClock) ?? d.showClock
         keepQuery = try c.decodeIfPresent(Bool.self, forKey: .keepQuery) ?? d.keepQuery
         keepQueryFor = try c.decodeIfPresent(Double.self, forKey: .keepQueryFor) ?? d.keepQueryFor
         escapeCloses = try c.decodeIfPresent(Bool.self, forKey: .escapeCloses) ?? d.escapeCloses
