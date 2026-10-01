@@ -274,6 +274,12 @@ enum Snapshot {
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
+            p.snapshot(.fonts, query: "hel", dark: true, to: "\(dir)/36-fonts.png")
+            p.snapshot(.displays, query: "", dark: true, to: "\(dir)/37-displays.png")
+            p.snapshot(.files, query: "~/Coding/", dark: true, to: "\(dir)/38-browse.png")
+            p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
+            p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
+            p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")

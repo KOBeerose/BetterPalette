@@ -1538,7 +1538,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let pending = Screenshots.shared.pending
             footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
         case .snippets: footer.left = "Snippets · " + (snippetTag.map { "#" + $0 } ?? "All") + (SnippetStore.shared.snippets.contains { !$0.tags.isEmpty } ? "  (⇥ to filter)" : "")
-        default: footer.left = mode.title
+        default: footer.left = "" // the mode's name is already in the search field
         }
         var hints: [FooterView.Hint] = []
         if !primary.isEmpty { hints.append(.init(label: primary, keys: ["↵"])) }
@@ -1620,6 +1620,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func baseActions() -> [PaletteAction] {
+        if mode == .displays, let hit = selectedHit, hit.action.hasPrefix("display:") {
+            return [PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.open(hit) }]
+        }
         if mode == .uninstall, let hit = selectedHit {
             return [PaletteAction(title: hit.action == "uninstall:go" ? hit.title : "Include / Exclude", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
