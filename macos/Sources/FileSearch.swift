@@ -1,4 +1,5 @@
-// File search through Spotlight (NSMetadataQuery): name matches under the home folder.
+// File search through Spotlight (NSMetadataQuery): name or content matches under the home folder.
+// Also path browsing: "~/Projects/be" lists that folder's entries starting with "be".
 // Results arrive asynchronously; the palette re-renders when they do.
 
 import Foundation
@@ -9,6 +10,26 @@ final class FileSearch {
     private var observer: NSObjectProtocol?
     private(set) var results: [URL] = []
     var onResults: () -> Void = {}
+    /// Search inside files (Spotlight's text index) instead of their names.
+    var byContent = false
+
+    static func isPath(_ text: String) -> Bool { text.hasPrefix("/") || text.hasPrefix("~/") || text == "~" }
+
+    /// The folder's entries matching the last path component's prefix, folders first (synchronous: one directory read).
+    static func browse(_ text: String) -> [URL] {
+        let expanded = (text as NSString).expandingTildeInPath
+        let endsWithSlash = text.hasSuffix("/") || text == "~"
+        let dir = endsWithSlash ? expanded : (expanded as NSString).deletingLastPathComponent
+        let partial = endsWithSlash ? "" : (expanded as NSString).lastPathComponent.lowercased()
+        let url = URL(fileURLWithPath: dir.isEmpty ? "/" : dir, isDirectory: true)
+        let entries = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        return entries.filter { partial.isEmpty || $0.lastPathComponent.lowercased().hasPrefix(partial) }
+            .sorted { a, b in
+                let (da, db) = (a.hasDirectoryPath, b.hasDirectoryPath)
+                return da != db ? da : a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+            }
+            .prefix(200).map { $0 }
+    }
 
     func search(_ text: String) {
         stop()
@@ -21,7 +42,7 @@ final class FileSearch {
         let clauses = trimmed.split(separator: " ")
             .map { $0.replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "*", with: "") }
             .filter { !$0.isEmpty }
-            .map { "kMDItemFSName == \"*\($0)*\"cd" }
+            .map { byContent ? "kMDItemTextContent == \"\($0)*\"cdw" : "kMDItemFSName == \"*\($0)*\"cd" }
         guard !clauses.isEmpty, let predicate = NSPredicate(fromMetadataQueryString: clauses.joined(separator: " && ")) else { onResults(); return }
         q.predicate = predicate
         q.searchScopes = [NSMetadataQueryUserHomeScope]

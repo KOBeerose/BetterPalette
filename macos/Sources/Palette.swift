@@ -320,7 +320,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         content.addSubview(clipFilterBar)
         clipFilterBar.items = Self.clipFilters.map(\.0)
         clipFilterBar.isHidden = true
-        clipFilterBar.onSelect = { [unowned self] i in self.clipFilter = Self.clipFilters[i].1; self.refresh() }
+        clipFilterBar.onSelect = { [unowned self] i in
+            if self.mode == .files { self.fileSearch.byContent = i == 1 } else { self.clipFilter = Self.clipFilters[i].1 }
+            self.refresh()
+        }
         blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 18))
         results.onContextMenu = { [unowned self] _ in self.openActions() } // right-click = ⌘K, as in Raycast and Wox
         results.dragURL = { [unowned self] i in
@@ -495,8 +498,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
-        clipFilterBar.isHidden = mode != .clipboard
-        if mode == .clipboard {
+        clipFilterBar.isHidden = mode != .clipboard && !(mode == .files && !FileSearch.isPath(query))
+        clipFilterBar.items = mode == .files ? ["Name", "Contents"] : Self.clipFilters.map(\.0)
+        clipFilterBar.selected = mode == .files ? (fileSearch.byContent ? 1 : 0) : (Self.clipFilters.firstIndex { $0.1 == clipFilter } ?? 0)
+        if !clipFilterBar.isHidden {
             let barH = round(26 * scale)
             clipFilterBar.scale = scale
             clipFilterBar.frame = NSRect(x: 12, y: h - barH - 2, width: listWidth - 20, height: barH)
@@ -685,6 +690,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func controlTextDidChange(_ obj: Notification) {
         historyCursor = nil
         defer { updateAskHint() }
+        // "~/" or "/" in root search browses that path in Files.
+        if mode == .root, FileSearch.isPath(query), query.count >= 2 {
+            let text = query
+            enter(.files)
+            field.stringValue = text
+            field.currentEditor()?.moveToEndOfDocument(nil)
+            refresh()
+            return
+        }
+        if mode == .files { layoutContent() } // the Name/Contents bar hides while browsing a path
         if mode == .root, let (target, rest) = keywordJump(query) {
             enter(target)
             field.stringValue = rest
@@ -719,6 +734,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             results.rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
         case .files:
             fileDebounce?.cancel()
+            if FileSearch.isPath(query) {
+                // Path browsing: list the folder now; ⇥ steps into the selected folder.
+                let home = NSHomeDirectory()
+                hits = FileSearch.browse(query).map { url in
+                    Hit(kind: .file, title: url.lastPathComponent + (url.hasDirectoryPath ? "/" : ""), subtitle: url.deletingLastPathComponent().path.replacingOccurrences(of: home, with: "~"), action: url.path)
+                }
+                results.rows = hits.isEmpty ? [Row(title: "Nothing here", subtitle: "", icon: Icons.symbol("folder"))]
+                    : hits.map { h in Row(title: h.title, subtitle: "", lazyIcon: { Icons.file(h.action) }) }
+                break
+            }
             let q = query
             let work = DispatchWorkItem { [weak self] in self?.fileSearch.search(q) }
             fileDebounce = work
@@ -1216,6 +1241,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             out["clip_edit"] = (ClipboardHistory.shared.fullText(c.id) ?? "-") + " found:\(!ClipboardHistory.shared.items(query: "bp edited").isEmpty)"
             ClipboardHistory.shared.delete(c.id)
         }
+        // Path browsing: "/Appl" lists /Applications; "~/" typed in root switches to Files.
+        prepareSnapshot(mode: .files, query: "/Appl", actions: false)
+        out["browse"] = hits.first?.title ?? "-"
+        prepareSnapshot(mode: .root, query: "~/", actions: false)
+        out["browse_from_root"] = "\(mode.id) \(hits.count > 0)"
+        prepareSnapshot(mode: .root, query: "", actions: false)
         // Display modes are listed (never switched in a test); screenshot folder is scanned.
         let modes = DisplayModes.options()
         out["display_modes"] = "\(modes.count) current:\(modes.filter(\.isCurrent).count)"
@@ -2434,6 +2465,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let i = order.firstIndex(where: { $0 == snippetTag }) ?? 0
             snippetTag = order[(i + (flags == .shift ? order.count - 1 : 1)) % order.count]
             refresh()
+            return true
+        case kVK_Tab where mode == .files:
+            if FileSearch.isPath(query) {
+                // Into the selected folder (or complete the file name).
+                if let hit = selectedHit, hit.kind == .file {
+                    field.stringValue = hit.action.replacingOccurrences(of: NSHomeDirectory(), with: "~") + (URL(fileURLWithPath: hit.action).hasDirectoryPath ? "/" : "")
+                    field.currentEditor()?.moveToEndOfDocument(nil)
+                    refresh()
+                }
+            } else {
+                fileSearch.byContent.toggle()
+                layoutContent()
+                refresh()
+            }
             return true
         case kVK_Tab where mode == .clipboard:
             cycleClipFilter(flags == .shift ? -1 : 1)
