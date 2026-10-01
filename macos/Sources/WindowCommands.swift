@@ -32,6 +32,26 @@ enum WindowCommands {
         case "almost": target = area.insetBy(dx: area.width * 0.05, dy: area.height * 0.05)
         case "center":
             target = CGRect(x: area.midX - frame.width / 2, y: area.midY - frame.height / 2, width: frame.width, height: frame.height)
+        case "third1", "third2", "third3":
+            let i = CGFloat(Int(String(id.last!))! - 1)
+            target = CGRect(x: area.minX + area.width / 3 * i, y: area.minY, width: area.width / 3, height: area.height)
+        case "twothirds1": target = CGRect(x: area.minX, y: area.minY, width: area.width * 2 / 3, height: area.height)
+        case "twothirds2": target = CGRect(x: area.minX + area.width / 3, y: area.minY, width: area.width * 2 / 3, height: area.height)
+        case "q1": target = CGRect(x: area.minX, y: area.minY, width: area.width / 2, height: area.height / 2)
+        case "q2": target = CGRect(x: area.midX, y: area.minY, width: area.width / 2, height: area.height / 2)
+        case "q3": target = CGRect(x: area.minX, y: area.midY, width: area.width / 2, height: area.height / 2)
+        case "q4": target = CGRect(x: area.midX, y: area.midY, width: area.width / 2, height: area.height / 2)
+        case "centerhalf": target = CGRect(x: area.minX + area.width / 4, y: area.minY, width: area.width / 2, height: area.height)
+        case "reasonable": target = CGRect(x: area.midX - area.width * 0.3, y: area.midY - area.height * 0.35, width: area.width * 0.6, height: area.height * 0.7)
+        case "nextdisplay":
+            // Same relative spot on the next screen.
+            let screens = NSScreen.screens
+            guard screens.count > 1, let i = screens.firstIndex(of: screen) else { return "Only one display" }
+            let n = screens[(i + 1) % screens.count].visibleFrame
+            let next = CGRect(x: n.minX, y: primaryHeight - n.maxY, width: n.width, height: n.height)
+            let rx = (frame.minX - area.minX) / area.width, ry = (frame.minY - area.minY) / area.height
+            let w = min(frame.width, next.width), h = min(frame.height, next.height)
+            target = CGRect(x: next.minX + rx * next.width, y: next.minY + ry * next.height, width: w, height: h)
         default: return "Unknown window command"
         }
         set(window, target)

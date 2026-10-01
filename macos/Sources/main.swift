@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         palette.reloadIndexes()
         registerHotkeys()
+        if !Settings.isTestRun { AutoQuit.shared.start() }
         DoubleTap.shared.onFire = { [unowned self] in if self.inhibitedBy == nil { self.palette.primaryHotkey() } }
         if !Settings.isTestRun { DoubleTap.shared.configure(DoubleTap.Key(rawValue: Settings.shared.data.doubleTap) ?? .none) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] note in

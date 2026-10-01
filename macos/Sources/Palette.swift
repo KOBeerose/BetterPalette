@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall, displays, screenshots
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall, displays, screenshots, contacts
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -30,6 +30,7 @@ enum Mode: Equatable, CaseIterable {
         case .uninstall: "uninstall"
         case .displays: "displays"
         case .screenshots: "screenshots"
+        case .contacts: "contacts"
         case .extensionCommand: "extension"
         }
     }
@@ -59,6 +60,7 @@ enum Mode: Equatable, CaseIterable {
         case .uninstall: ""
         case .displays: "Search resolutions…"
         case .screenshots: "Search screenshots by text, name or date…"
+        case .contacts: "Search contacts…"
         case .extensionCommand: "Search…"
         }
     }
@@ -83,6 +85,7 @@ enum Mode: Equatable, CaseIterable {
         case .uninstall: "Uninstall"
         case .displays: "Display Resolution"
         case .screenshots: "Screenshots"
+        case .contacts: "Contacts"
         case .extensionCommand: "Extension"
         }
     }
@@ -665,6 +668,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func enter(_ newMode: Mode) {
         historyCursor = nil
         if newMode == .displays { displayOptions = [] }
+        if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
         if newMode == .screenshots {
             Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refresh() } }
             Screenshots.shared.refresh()
@@ -795,6 +799,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if o.displayName != lastDisplay { r.section = o.displayName; lastDisplay = o.displayName }
                 return r
             }
+        case .contacts:
+            let c = ContactsSearch.shared
+            let people = c.search(query)
+            hits = people.map { Hit(kind: .command, title: $0.name, subtitle: $0.company, action: "person:" + $0.id) }
+            results.rows = c.denied ? [Row(title: "Allow Contacts access to search people", subtitle: "Privacy & Security → Contacts", icon: Icons.symbol("person.crop.circle.badge.exclamationmark"))]
+                : people.isEmpty ? [Row(title: c.people.isEmpty ? "Reading contacts…" : "No one matches", subtitle: "", icon: Icons.symbol("person.crop.circle"))]
+                : people.map { p in Row(title: p.name, subtitle: p.company, accessory: p.emails.first ?? p.phones.first ?? "", lazyIcon: { c.avatar(p) }) }
+            if c.denied { hits = [Hit(kind: .command, title: "Open Privacy Settings", subtitle: "", action: "cmd:contacts-access")] }
         case .screenshots:
             let shots = Screenshots.shared.search(query)
             hits = shots.map { Hit(kind: .file, title: $0.url.lastPathComponent, subtitle: $0.date.formatted(date: .abbreviated, time: .shortened), action: $0.url.path) }
@@ -1620,6 +1632,23 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func baseActions() -> [PaletteAction] {
+        if let hit = selectedHit, hit.action.hasPrefix("person:"), let p = ContactsSearch.shared.people.first(where: { "person:" + $0.id == hit.action }) {
+            var list: [PaletteAction] = []
+            if let email = p.emails.first {
+                list.append(PaletteAction(title: "Copy \(email)", shortcut: "↵") { [unowned self] in self.copy(email) })
+                list.append(PaletteAction(title: "Send Email", shortcut: "⌘↵") { [unowned self] in self.hide(); if let u = URL(string: "mailto:" + email) { NSWorkspace.shared.open(u) } })
+            }
+            for phone in p.phones.prefix(2) {
+                let digits = phone.filter { $0.isNumber || $0 == "+" }
+                list.append(PaletteAction(title: "Copy \(phone)", shortcut: list.isEmpty ? "↵" : "") { [unowned self] in self.copy(phone) })
+                list.append(PaletteAction(title: "Call \(phone)", shortcut: "") { [unowned self] in self.hide(); if let u = URL(string: "tel:" + digits) { NSWorkspace.shared.open(u) } })
+                list.append(PaletteAction(title: "FaceTime", shortcut: "") { [unowned self] in self.hide(); if let u = URL(string: "facetime:" + digits) { NSWorkspace.shared.open(u) } })
+            }
+            for email in p.emails.dropFirst().prefix(2) { list.append(PaletteAction(title: "Copy \(email)", shortcut: "") { [unowned self] in self.copy(email) }) }
+            list.append(PaletteAction(title: "Copy Name", shortcut: "⌘⇧C") { [unowned self] in self.copy(p.name) })
+            list.append(PaletteAction(title: "Open in Contacts", shortcut: "⌘O") { [unowned self] in self.hide(); if let u = URL(string: "addressbook://\(p.id)") { NSWorkspace.shared.open(u) } })
+            return list
+        }
         if mode == .displays, let hit = selectedHit, hit.action.hasPrefix("display:") {
             return [PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
@@ -1740,6 +1769,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     list.append(PaletteAction(title: "Quit \(hit.title)", shortcut: "⌘Q") { [unowned self] in running.forEach { $0.terminate() }; HUD.show("Quitting \(hit.title)"); self.refreshSoon() })
                     list.append(PaletteAction(title: "Hide \(hit.title)", shortcut: "⌘H") { running.forEach { $0.hide() } })
                     list.append(PaletteAction(title: "Force Quit \(hit.title)", shortcut: "⌥⌘Q") { [unowned self] in running.forEach { $0.forceTerminate() }; self.refreshSoon() })
+                }
+                if let id = Self.bundleID(hit.action), !id.isEmpty {
+                    let on = Settings.shared.data.autoQuit[id] != nil
+                    list.append(PaletteAction(title: on ? "Stop Auto Quit" : "Auto Quit After 30 Minutes Unused", shortcut: "") {
+                        Settings.shared.data.autoQuit[id] = on ? nil : 30
+                        HUD.show(on ? "Auto Quit off for \(hit.title)" : "\(hit.title) quits after 30 minutes unused (Settings → General)")
+                    })
                 }
                 if Uninstaller.canUninstall(hit.action) {
                     list.append(PaletteAction(title: "Uninstall \(hit.title)…", shortcut: "") { [unowned self] in self.startUninstall(hit) })
@@ -2133,6 +2169,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
             case "cmd:selection": searchSelection()
+            case "cmd:contacts-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")!)
             case "cmd:caffeinate":
                 hide()
                 HUD.show(Caffeinate.toggle() ? "☕ Caffeinated: the Mac stays awake" : "Caffeinate off")

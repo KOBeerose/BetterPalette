@@ -374,6 +374,28 @@ private struct GeneralPage: View {
                     }
                 }
             }
+            Section("Auto Quit apps you're not using") {
+                ForEach(settings.data.autoQuit.keys.sorted(), id: \.self) { id in
+                    HStack {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                            Text(FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
+                        } else { Text(id) }
+                        Spacer()
+                        Picker("", selection: Binding(get: { settings.data.autoQuit[id] ?? 30 }, set: { settings.data.autoQuit[id] = $0 })) {
+                            ForEach([5.0, 15, 30, 60, 120, 240], id: \.self) { Text($0 < 60 ? "\(Int($0)) min" : "\(Int($0 / 60)) h").tag($0) }
+                        }.labelsHidden().fixedSize()
+                        Button { settings.data.autoQuit[id] = nil } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                Button("Add App…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.application]
+                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                    if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier { settings.data.autoQuit[id] = 30 }
+                }
+                Hint("They quit after that long without being the app in front. Unsaved documents still ask first. Also from ⌘K on an app.")
+            }
             Section("Pause hotkeys and snippets while these apps are in front") {
                 let installed = settings.data.inhibitApps.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
                 ForEach(installed, id: \.self) { id in

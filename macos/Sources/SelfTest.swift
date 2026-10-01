@@ -93,6 +93,9 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        let now = Date()
+        out["auto_quit"] = AutoQuit.due(rules: ["a": 30, "b": 30, "c": 30], lastActive: ["a": now.addingTimeInterval(-3600), "b": now.addingTimeInterval(-60), "c": now.addingTimeInterval(-3600)],
+                                        running: [("a", false), ("b", false), ("c", true), ("d", false)], now: now)
         // Double-tap ⌥: two quick taps fire; a slow pair, a held key, or ⌥ with a letter don't.
         func run(_ events: [(NSEvent.ModifierFlags, Double, Bool)]) -> Bool {
             var d = DoubleTap.Detector(key: .option)

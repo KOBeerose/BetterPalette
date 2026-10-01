@@ -88,6 +88,12 @@ enum Providers {
         ("Top Half", "top", "window tile snap"), ("Bottom Half", "bottom", "window tile snap"),
         ("Maximize", "maximize", "window fill full"), ("Almost Maximize", "almost", "window fill"),
         ("Center", "center", "window middle"),
+        ("First Third", "third1", "window left third"), ("Center Third", "third2", "window middle third"), ("Last Third", "third3", "window right third"),
+        ("First Two Thirds", "twothirds1", "window left"), ("Last Two Thirds", "twothirds2", "window right"),
+        ("Top Left Quarter", "q1", "window corner"), ("Top Right Quarter", "q2", "window corner"),
+        ("Bottom Left Quarter", "q3", "window corner"), ("Bottom Right Quarter", "q4", "window corner"),
+        ("Center Half", "centerhalf", "window middle focus"), ("Reasonable Size", "reasonable", "window medium center 60%"),
+        ("Next Display", "nextdisplay", "window move monitor screen"),
     ]
 
     static func commands(into index: CoreIndex, settings: SettingsData) {
@@ -125,6 +131,7 @@ enum Providers {
         index.add(.command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", keywords: "awake sleep prevent amphetamine coffee display")
         index.add(.command, "Change Display Resolution", "BetterPalette", "cmd:displays", keywords: "screen resolution scaled hidpi monitor refresh rate")
         index.add(.command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", keywords: "screenshot capture find ocr image text")
+        index.add(.command, "Search Contacts", "BetterPalette", "cmd:contacts", keywords: "people person email phone call address book")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")

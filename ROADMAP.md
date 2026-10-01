@@ -125,19 +125,27 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 - ✅ File search by content and path browsing (`/Users/…/` lists children, ⇥ steps in).
 - ✅ Clipboard: edit entries (rename isn't done).
-- Auto Quit for idle apps.
+- ✅ Auto Quit for idle apps (Settings → General, or ⌘K on an app).
 - ✅ AI profile and memory (a local file, owner-only, opt-in).
-- More window layouts: thirds, quarters, custom.
+- ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display. Custom layouts aren't done.
 - Emoji search with AI.
 - GIF search (needs an API key, e.g. Giphy or Tenor).
 - ✅ Caffeinate.
-- Contacts.
+- ✅ Contacts: search; copy, email, call, FaceTime, open in Contacts.
 
 ---
 
 ## Log
 
 - **2026-10-01 (Windows):** the WPF shell brought up to the Mac's UX where it ports: the Phase 1 look (cards, pills, Ctrl+K), palette size, Esc and reopen behaviour, number hints, the clipboard filter bar and Information table, "Paste to <app>", and colour, time-zone, date and quicklink answers. Compiled on the Mac only; see `windows/README.md` checklist items 20–30.
+- **2026-10-01 (Phase 3):**
+  - Path browsing and content search.
+  - Clipboard edit.
+  - AI profile and memory.
+  - Auto Quit.
+  - Window layouts.
+  - Contacts.
+  - README rewritten for everything that shipped.
 - **2026-10-01 (2.15, 2.19, 2.20, 2b.11):**
   - Screenshot search.
   - Display resolution.
