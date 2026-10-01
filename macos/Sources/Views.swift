@@ -9,8 +9,10 @@ final class LauncherPanel: NSPanel {
     /// Sees every key before the field editor; returns true when it handled the key.
     var keyHandler: ((NSEvent) -> Bool)?
     var onInput: ((NSEvent) -> Void)?
+    var onFlagsChanged: ((NSEvent.ModifierFlags) -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged { onFlagsChanged?(event.modifierFlags) }
         if event.type == .keyDown, keyHandler?(event) == true {
             onInput?(event)
             return
@@ -27,6 +29,75 @@ struct Row {
     var icon: NSImage? = nil
     var glyph: String? = nil // drawn instead of an icon (emoji)
     var section: String? = nil // header drawn above this row
+    var badges: [String] = [] // small pills before the accessory ("CPU 0.4%", "Mem 120 MB")
+}
+
+/// Draws a keycap or pill: rounded rect with a hairline, text centred. Returns its width.
+@discardableResult
+func drawCap(_ text: String, at origin: NSPoint, height: CGFloat = 18, font: NSFont = .systemFont(ofSize: 11, weight: .medium),
+             textColor: NSColor = .labelColor.withAlphaComponent(0.85), padding: CGFloat = 5, minWidth: CGFloat = 18) -> CGFloat {
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+    let size = (text as NSString).size(withAttributes: attrs)
+    let w = max(minWidth, ceil(size.width) + padding * 2)
+    let rect = NSRect(x: origin.x, y: origin.y, width: w, height: height)
+    let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5)
+    NSColor.labelColor.withAlphaComponent(0.07).setFill()
+    path.fill()
+    NSColor.labelColor.withAlphaComponent(0.16).setStroke()
+    path.lineWidth = 1
+    path.stroke()
+    (text as NSString).draw(at: NSPoint(x: rect.minX + (w - size.width) / 2, y: rect.minY + (height - size.height) / 2), withAttributes: attrs)
+    return w
+}
+
+/// The palette's backing: a tint over the blur so it stays legible on white or busy backgrounds,
+/// and a crisp two-tone hairline (dark outside, faint light inside) like Raycast and Wox.
+final class PanelChrome: NSView {
+    enum Layer { case tint, border }
+    let layerKind: Layer
+    let radius: CGFloat
+    init(frame: NSRect, kind: Layer, radius: CGFloat) {
+        layerKind = kind
+        self.radius = radius
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        switch layerKind {
+        case .tint:
+            (dark ? NSColor(calibratedWhite: 0.11, alpha: 0.78) : NSColor(calibratedWhite: 0.97, alpha: 0.72)).setFill()
+            bounds.fill()
+        case .border:
+            let outer = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+            outer.lineWidth = 1
+            (dark ? NSColor.black.withAlphaComponent(0.55) : NSColor.black.withAlphaComponent(0.16)).setStroke()
+            outer.stroke()
+            if dark {
+                let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: radius - 1.5, yRadius: radius - 1.5)
+                inner.lineWidth = 1
+                NSColor.white.withAlphaComponent(0.09).setStroke()
+                inner.stroke()
+            }
+        }
+    }
+
+    /// A stretchable rounded mask for NSVisualEffectView (corner radius on its layer leaks the blur).
+    static func mask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
 }
 
 // MARK: - Results list
@@ -36,7 +107,10 @@ final class ResultsView: NSView {
     var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected); announceSelection() } } }
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
-    private var top = 0
+    var onContextMenu: (Int) -> Void = { _ in }
+    /// While ⌘ is held: ⌘1…⌘9 on the visible rows, so a row is one chord away.
+    var showNumbers = false { didSet { if showNumbers != oldValue { needsDisplay = true } } }
+    private(set) var top = 0
 
     /// Replaces the rows (same count and order) without resetting scroll or selection.
     func setRows(_ new: [Row], keepingSelection index: Int) {
@@ -94,6 +168,20 @@ final class ResultsView: NSView {
     private static let subtitleFont = NSFont.systemFont(ofSize: 12)
     private static let sectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     private static let glyphFont = NSFont.systemFont(ofSize: 20)
+    private static let capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    private static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+
+    /// The row's rect in view coordinates, if it's on screen (context menus pop up under it).
+    func rect(of index: Int) -> NSRect? {
+        guard index >= top else { return nil }
+        var y: CGFloat = 0
+        for i in top..<rows.count {
+            let h = height(of: i)
+            if i == index { return y + h > bounds.height ? nil : NSRect(x: 0, y: y + h - rowHeight, width: bounds.width, height: rowHeight) }
+            y += h
+        }
+        return nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         var y: CGFloat = 0
@@ -119,11 +207,30 @@ final class ResultsView: NSView {
             } else {
                 row.icon?.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
-            let accessoryWidth: CGFloat = row.accessory.isEmpty ? 0 : min(200, (row.accessory as NSString).size(withAttributes: [.font: Self.subtitleFont]).width + 8)
-            if !row.accessory.isEmpty {
-                (row.accessory as NSString).draw(with: NSRect(x: bounds.width - accessoryWidth - 12, y: y + 12, width: accessoryWidth, height: 16),
-                                                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                                 attributes: [.font: Self.subtitleFont, .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.75)])
+            var accessoryWidth: CGFloat = 0
+            let number = index - top + 1
+            if showNumbers, number <= 9 {
+                var x = bounds.width - 12
+                for key in [String(number), "⌘"] {
+                    let w = drawCap(key, at: NSPoint(x: x - 20, y: y + 11), font: Self.capFont, minWidth: 20)
+                    x -= w + 3
+                }
+                accessoryWidth = bounds.width - 12 - x
+            } else {
+                if !row.accessory.isEmpty {
+                    accessoryWidth = min(200, (row.accessory as NSString).size(withAttributes: [.font: Self.subtitleFont]).width + 8)
+                    (row.accessory as NSString).draw(with: NSRect(x: bounds.width - accessoryWidth - 12, y: y + 12, width: accessoryWidth, height: 16),
+                                                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                                     attributes: [.font: Self.subtitleFont, .foregroundColor: NSColor.secondaryLabelColor])
+                }
+                var x = bounds.width - 12 - accessoryWidth - (row.accessory.isEmpty ? 0 : 6)
+                for badge in row.badges.reversed() {
+                    let w = ceil((badge as NSString).size(withAttributes: [.font: Self.badgeFont]).width) + 14
+                    x -= w
+                    drawCap(badge, at: NSPoint(x: x, y: y + 11), font: Self.badgeFont, textColor: .secondaryLabelColor, padding: 7)
+                    x -= 6
+                }
+                accessoryWidth = bounds.width - 12 - x
             }
             // Title and subtitle share one line, Raycast style.
             let textX: CGFloat = 48
@@ -155,6 +262,12 @@ final class ResultsView: NSView {
         guard let i = index(at: convert(event.locationInWindow, from: nil)) else { return }
         selected = i
         if event.clickCount >= 2 { onActivate() }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let i = index(at: convert(event.locationInWindow, from: nil)) else { return }
+        selected = i
+        onContextMenu(i)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -304,17 +417,43 @@ final class ActionPanelView: NSView {
 // MARK: - Footer
 
 final class FooterView: NSView {
-    var left = "" { didSet { needsDisplay = true } }
-    var right = "" { didSet { needsDisplay = true } }
+    struct Hint: Equatable { let label: String; let keys: [String] }
+    var left = "" { didSet { if left != oldValue { needsDisplay = true } } }
+    /// Right side, Raycast style: "Open ↵   Context Menu ⌘ M   Actions ⌘ K".
+    var hints: [Hint] = [] { didSet { if hints != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
+
+    private static let labelAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
+    private static let capFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-        (left as NSString).draw(at: NSPoint(x: 14, y: 9), withAttributes: attrs)
-        let w = (right as NSString).size(withAttributes: attrs).width
-        (right as NSString).draw(at: NSPoint(x: bounds.width - w - 14, y: 9), withAttributes: attrs)
+        var x = bounds.width - 12
+        let capY = floor((bounds.height - 18) / 2) + 1
+        for (n, hint) in hints.enumerated().reversed() {
+            for key in hint.keys.reversed() {
+                let w = max(18, ceil((key as NSString).size(withAttributes: [.font: Self.capFont]).width) + 10)
+                x -= w
+                drawCap(key, at: NSPoint(x: x, y: capY), font: Self.capFont)
+                x -= 3
+            }
+            let size = (hint.label as NSString).size(withAttributes: Self.labelAttrs)
+            x -= ceil(size.width) + 4
+            (hint.label as NSString).draw(at: NSPoint(x: x, y: floor((bounds.height - size.height) / 2) + 1), withAttributes: Self.labelAttrs)
+            if n > 0 {
+                x -= 10
+                NSColor.separatorColor.setFill()
+                NSRect(x: x, y: capY + 2, width: 1, height: 14).fill()
+                x -= 10
+            }
+        }
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        var leftAttrs = Self.labelAttrs
+        leftAttrs[.paragraphStyle] = para
+        leftAttrs[.font] = NSFont.systemFont(ofSize: 11)
+        (left as NSString).draw(with: NSRect(x: 14, y: 10, width: max(0, x - 30), height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: leftAttrs)
     }
 }
 

@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
         if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
         if new.snippetExpansion != old.snippetExpansion { new.snippetExpansion ? startExpander() : SnippetExpander.shared.stop() }
-        if new.aiCommands != old.aiCommands || new.favorites != old.favorites { palette.reloadIndexes() }
+        if new.aiCommands != old.aiCommands || new.favorites != old.favorites || new.scriptsDirectory != old.scriptsDirectory { palette.reloadIndexes() }
         if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands || new.systemCommands != old.systemCommands { palette.reloadIndexes() }
     }
 

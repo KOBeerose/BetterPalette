@@ -62,6 +62,8 @@ struct SettingsData: Codable, Equatable {
     var searchEngine = SearchEngine.duckduckgo
     var bangs = true
     var systemSettings = true
+    /// CPU and memory pills on running apps' rows (sampled only while the palette is open).
+    var appStats = true
     var windowCommands = false
     var systemCommands = true
     var clipboardHistory = true
@@ -76,6 +78,8 @@ struct SettingsData: Codable, Equatable {
     var palettePosition: [Double]? = nil
     /// Pinned to the empty search, in order (actions, as in Settings → Commands).
     var favorites: [RecentItem] = []
+    /// Folder with Raycast-format script commands; empty = Application Support/BetterPalette/scripts.
+    var scriptsDirectory = ""
     /// AI commands on selected text; the prompt gets the selection appended.
     var aiCommands: [AICommand] = AICommand.defaults
     var aiProvider = AIProvider.none
@@ -105,6 +109,7 @@ struct SettingsData: Codable, Equatable {
         searchEngine = try c.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? d.searchEngine
         bangs = try c.decodeIfPresent(Bool.self, forKey: .bangs) ?? d.bangs
         systemSettings = try c.decodeIfPresent(Bool.self, forKey: .systemSettings) ?? d.systemSettings
+        appStats = try c.decodeIfPresent(Bool.self, forKey: .appStats) ?? d.appStats
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
@@ -116,6 +121,7 @@ struct SettingsData: Codable, Equatable {
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
         palettePosition = try c.decodeIfPresent([Double].self, forKey: .palettePosition) ?? d.palettePosition
         favorites = try c.decodeIfPresent([RecentItem].self, forKey: .favorites) ?? d.favorites
+        scriptsDirectory = try c.decodeIfPresent(String.self, forKey: .scriptsDirectory) ?? d.scriptsDirectory
         aiCommands = try c.decodeIfPresent([AICommand].self, forKey: .aiCommands) ?? d.aiCommands
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL

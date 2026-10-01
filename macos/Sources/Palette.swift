@@ -4,7 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Mode: Equatable, CaseIterable {
-    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar
+    case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -20,6 +20,8 @@ enum Mode: Equatable, CaseIterable {
         case .menu: "menu"
         case .running: "running"
         case .calendar: "calendar"
+        case .scriptArgument: "script-argument"
+        case .scriptOutput: "script-output"
         case .extensionCommand: "extension"
         }
     }
@@ -40,6 +42,8 @@ enum Mode: Equatable, CaseIterable {
         case .menu: "Search menu items…"
         case .running: "Search running apps…"
         case .calendar: "Search today's and tomorrow's events…"
+        case .scriptArgument: "Argument…"
+        case .scriptOutput: ""
         case .extensionCommand: "Search…"
         }
     }
@@ -56,6 +60,7 @@ enum Mode: Equatable, CaseIterable {
         case .menu: "Menu Items"
         case .running: "Running Apps"
         case .calendar: "My Schedule"
+        case .scriptArgument, .scriptOutput: "Script"
         case .extensionCommand: "Extension"
         }
     }
@@ -104,6 +109,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let chat = AIChat()
     private var menuCommands: [MenuCommand] = []
     private var agenda: [AgendaEvent] = []
+    private var scripts: [ScriptCommand] = []
+    private var pendingScript: ScriptCommand?
+    private var scriptOutputText = ""
     private var menuIndex = CoreIndex()
     private var menuApp: NSRunningApplication?
     private var menuLoading = false
@@ -146,6 +154,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if s.systemSettings { loaded["settings"] = Providers.settingsPanes(into: index) }
         if s.bangs { loaded["bangs"] = Providers.bangs(into: index) }
         Providers.commands(into: index, settings: s)
+        if !Settings.isTestRun { ScriptCommands.installExampleIfEmpty() }
+        scripts = ScriptCommands.scan()
+        for c in scripts { index.add(.command, c.title, c.package == "Script" ? "Script" : "\(c.package) · Script", c.action, keywords: "script") }
+        loaded["scripts"] = scripts.count
         ExtensionMenuBar.shared.sync { [weak self] action, launch, configure in self?.show(mode: .root); self?.openExtension(action, configure: configure, launch: launch) }
         index.finishLoading()
         index.setDefaultCurrency(s.defaultCurrency)
@@ -233,9 +245,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         blur.material = .popover
         blur.blendingMode = .behindWindow
         blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = 14
-        blur.layer?.masksToBounds = true
+        blur.maskImage = PanelChrome.mask(radius: 14) // a layer corner radius leaks the blur at the corners
+        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .tint, radius: 14))
         panel.contentView = blur
 
         modeChip.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -268,7 +279,143 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
         grid.onActivate = { [unowned self] in self.runAction(0) }
         content.addSubview(detail)
+        blur.addSubview(PanelChrome(frame: blur.bounds, kind: .border, radius: 14))
+        results.onContextMenu = { [unowned self] _ in self.showContextMenu() }
+        panel.onFlagsChanged = { [unowned self] in self.modifiersChanged($0) }
+        AppStats.shared.onUpdate = { [weak self] in self?.refreshStatBadges() }
         layoutContent()
+    }
+
+    // MARK: ⌘ number hints, app stats
+
+    private var numbersWork: DispatchWorkItem?
+
+    /// Holding ⌘ alone shows ⌘1…⌘9 on the visible rows after a beat (no flicker on quick ⌘K / ⌘C).
+    private func modifiersChanged(_ flags: NSEvent.ModifierFlags) {
+        numbersWork?.cancel()
+        guard flags.intersection([.command, .shift, .control, .option]) == .command, !actionsOpen, !results.isHidden else {
+            results.showNumbers = false
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in self?.results.showNumbers = true }
+        numbersWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    private func statBadges(for hit: Hit) -> [String] {
+        guard Settings.shared.data.appStats else { return [] }
+        let path: String?
+        if hit.kind == .app { path = hit.action }
+        else if hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)) { path = NSRunningApplication(processIdentifier: pid)?.bundleURL?.path }
+        else { path = nil }
+        return path.flatMap { AppStats.shared.stat(forPath: $0) }.map(AppStats.badges) ?? []
+    }
+
+    /// New samples: update the pills in place (no re-query, selection and scroll kept).
+    private func refreshStatBadges() {
+        guard panel.isVisible, mode == .root || mode == .running, hits.count == results.rows.count else { return }
+        var rows = results.rows
+        var changed = false
+        for i in hits.indices {
+            let badges = statBadges(for: hits[i])
+            if rows[i].badges != badges { rows[i].badges = badges; changed = true }
+        }
+        if changed { results.setRows(rows, keepingSelection: results.selected) }
+    }
+
+    // MARK: Context menu (⌘M, right-click)
+
+    private final class MenuHandler: NSObject {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+        @objc func fire() { run() }
+    }
+
+    private func menuItem(_ title: String, image: NSImage? = nil, shortcut: String = "", _ run: @escaping () -> Void) -> NSMenuItem {
+        let handler = MenuHandler(run)
+        let item = NSMenuItem(title: title, action: #selector(MenuHandler.fire), keyEquivalent: "")
+        item.target = handler
+        item.representedObject = handler // the item keeps its handler alive
+        item.image = image
+        // "⌘⇧↵" → key equivalent, shown on the right and live while the menu is open.
+        var mods: NSEvent.ModifierFlags = []
+        var key = shortcut
+        for (symbol, flag) in [("⌘", NSEvent.ModifierFlags.command), ("⇧", .shift), ("⌥", .option), ("⌃", .control)] where key.contains(symbol) {
+            mods.insert(flag)
+            key = key.replacingOccurrences(of: symbol, with: "")
+        }
+        let keys = ["↵": "\r", "⌫": "\u{8}", "⇥": "\t"]
+        if let k = keys[key] ?? (key.count == 1 ? key.lowercased() : nil) {
+            item.keyEquivalent = k
+            item.keyEquivalentModifierMask = mods
+        }
+        return item
+    }
+
+    /// The file behind the selection: an app, a file result, a running app, a copied file.
+    private var selectedFileURL: URL? {
+        if let c = selectedClip, c.kind == .file, let first = c.text.split(separator: "\n").first { return URL(fileURLWithPath: String(first)) }
+        guard let hit = selectedHit else { return nil }
+        if hit.kind == .app || hit.kind == .file { return URL(fileURLWithPath: hit.action) }
+        if hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)) { return NSRunningApplication(processIdentifier: pid)?.bundleURL }
+        return nil
+    }
+
+    /// Finder-style items for a file (Open With, Show in Finder, Share, Move to Trash…), then the ⌘K actions.
+    func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if let url = selectedFileURL, FileManager.default.fileExists(atPath: url.path) {
+            let isApp = url.pathExtension == "app"
+            if !isApp {
+                let apps = NSWorkspace.shared.urlsForApplications(toOpen: url)
+                if !apps.isEmpty {
+                    let preferred = NSWorkspace.shared.urlForApplication(toOpen: url)
+                    let sub = NSMenu()
+                    for app in apps.prefix(16) {
+                        let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+                        sub.addItem(menuItem(name + (app == preferred ? " (default)" : ""), image: Icons.thumbnail(NSWorkspace.shared.icon(forFile: app.path), points: 16)) { [unowned self] in
+                            self.hide()
+                            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                        })
+                    }
+                    let item = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
+                    item.submenu = sub
+                    menu.addItem(item)
+                }
+            }
+            menu.addItem(menuItem("Show in Finder") { [unowned self] in self.hide(); NSWorkspace.shared.activateFileViewerSelecting([url]) })
+            menu.addItem(menuItem("Copy Path") { [unowned self] in self.copy(url.path, label: "Copied path") })
+            menu.addItem(menuItem("Copy Name") { [unowned self] in self.copy(url.lastPathComponent, label: "Copied name") })
+            let share = NSSharingServicePicker(items: [url]).standardShareMenuItem
+            menu.addItem(share)
+            if FileManager.default.isDeletableFile(atPath: url.path), !url.path.hasPrefix("/System/") {
+                menu.addItem(.separator())
+                menu.addItem(menuItem("Move to Trash") { [unowned self] in
+                    NSWorkspace.shared.recycle([url]) { _, error in
+                        HUD.show(error == nil ? "Moved “\(url.lastPathComponent)” to Trash" : "Couldn't move to Trash")
+                        if error == nil { self.refresh() }
+                    }
+                })
+            }
+        }
+        let list = actions()
+        if !list.isEmpty {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            for a in list { menu.addItem(menuItem(a.title, shortcut: a.shortcut, a.run)) }
+        }
+        return menu
+    }
+
+    private func showContextMenu() {
+        guard !results.isHidden, results.rows.indices.contains(results.selected) else { return }
+        numbersWork?.cancel()
+        results.showNumbers = false
+        closeActions()
+        let menu = contextMenu()
+        guard menu.numberOfItems > 0 else { return }
+        let r = results.rect(of: results.selected) ?? NSRect(x: 0, y: 0, width: results.bounds.width, height: results.rowHeight)
+        menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 48, y: r.maxY - 4), in: results)
     }
 
     private func layoutContent() {
@@ -282,8 +429,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
         grid.frame = results.frame
         grid.isHidden = !extGrid
-        results.isHidden = mode == .ai || extDetail || extGrid
-        if mode == .ai || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
+        results.isHidden = mode == .ai || mode == .scriptOutput || extDetail || extGrid
+        if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
         field.frame = NSRect(x: 18 + chipWidth, y: height - fieldHeight + 16, width: width - 36 - chipWidth, height: 28)
@@ -329,11 +476,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+        panel.invalidateShadow()
+        if Settings.shared.data.appStats { AppStats.shared.start() }
     }
 
     func hide() {
         closeActions()
+        numbersWork?.cancel()
+        results.showNumbers = false
         panel.orderOut(nil)
+        AppStats.shared.stop()
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
         // Let a running extension finish what it started (e.g. fetch, then copy), then end its process.
         if mode == .extensionCommand {
@@ -473,6 +625,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 let parent = m.map { $0.path.components(separatedBy: " › ").dropLast().joined(separator: " › ") } ?? hit.subtitle
                 return Row(title: hit.title, subtitle: parent, accessory: m?.shortcut ?? "", icon: icon)
             }
+        case .scriptArgument:
+            hits = pendingScript.map { s in
+                let needs = s.arguments.first.map { $0.optional ? "" : " (needs \($0.placeholder))" } ?? ""
+                return [Hit(kind: .command, title: "Run \(s.title)", subtitle: query.isEmpty ? "↵ to run" + needs : "with “\(query)”", action: s.action)]
+            } ?? []
+            results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("terminal")) }
+        case .scriptOutput:
+            hits = []
+            results.rows = []
+            detail.showAttributed(NSAttributedString(string: scriptOutputText.isEmpty ? "(no output)" : scriptOutputText,
+                                                     attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor]), scrollToEnd: false)
         case .calendar:
             let q = query.lowercased()
             let events = agenda.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.calendar.lowercased().contains(q) || $0.location.lowercased().contains(q) }
@@ -500,7 +663,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let q = query.lowercased()
             let apps = RunningApps.list().filter { q.isEmpty || ($0.localizedName ?? "").lowercased().contains(q) }
             hits = apps.map { Hit(kind: .command, title: $0.localizedName ?? "?", subtitle: $0.isHidden ? "Hidden" : ($0.isActive ? "Active" : ""), action: "run:\($0.processIdentifier)") }
-            results.rows = zip(apps, hits).map { app, hit in Row(title: hit.title, subtitle: hit.subtitle, accessory: "↵ Switch · ⌘↵ Quit", icon: app.icon.map { Icons.thumbnail($0) }) }
+            results.rows = zip(apps, hits).map { app, hit in Row(title: hit.title, subtitle: hit.subtitle, icon: app.icon.map { Icons.thumbnail($0) }, badges: statBadges(for: hit)) }
         case .snippets:
             let q = query.lowercased()
             hits = SnippetStore.shared.snippets
@@ -675,6 +838,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
         }
         if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
+        if hit.action.hasPrefix("script:") {
+            let glyph = scripts.first { $0.action == hit.action }?.icon
+            return Row(title: hit.title, subtitle: hit.subtitle, accessory: "Script", icon: glyph == nil ? Icons.symbol("terminal") : nil, glyph: glyph)
+        }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
         var icon = Icons.forHit(hit)
         if [.url, .web, .quicklink, .bang].contains(hit.kind), hit.action.hasPrefix("http") {
@@ -682,7 +849,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         var accessory2 = accessory
         if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
-        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon)
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon, badges: hit.kind == .app ? statBadges(for: hit) : [])
     }
 
     /// Types `text` into the current mode exactly as the field would (performance tests).
@@ -692,6 +859,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
+    func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
+
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
         if !(newMode == .extensionCommand && mode == .extensionCommand) { enter(newMode) } // keep a running extension
         closeActions()
@@ -899,7 +1068,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         default: footer.left = mode.title
         }
-        footer.right = primary.isEmpty ? "⌘K Actions" : "↵ \(primary)   ⌘K Actions"
+        var hints: [FooterView.Hint] = []
+        if !primary.isEmpty { hints.append(.init(label: primary, keys: ["↵"])) }
+        if selectedFileURL != nil { hints.append(.init(label: "Context Menu", keys: ["⌘", "M"])) }
+        hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
+        footer.hints = hints
     }
 
     // MARK: Actions
@@ -949,6 +1122,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: app.isHidden ? "Unhide" : "Hide", shortcut: "⇧↵") { [unowned self] in _ = app.isHidden ? app.unhide() : app.hide(); self.refresh() },
                 PaletteAction(title: "Force Quit \(hit.title)", shortcut: "") { [unowned self] in app.forceTerminate(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() } },
             ]
+        }
+        if mode == .scriptOutput {
+            let text = scriptOutputText
+            return [PaletteAction(title: "Copy Output", shortcut: "↵") { [unowned self] in self.copy(text) }]
         }
         if mode == .ai {
             let answer = chat.lastAnswer
@@ -1043,6 +1220,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if let target = Mode.forCommand(hit.action) { enter(target); return }
+        if hit.action.hasPrefix("script:"), let script = (pendingScript?.action == hit.action ? pendingScript : nil) ?? scripts.first(where: { $0.action == hit.action }) {
+            if mode != .scriptArgument, !script.arguments.isEmpty {
+                remember(hit)
+                pendingScript = script
+                enter(.scriptArgument)
+                field.placeholderString = script.arguments.first?.placeholder
+                modeChip.stringValue = script.title
+                layoutContent()
+                return
+            }
+            if mode != .scriptArgument { remember(hit) }
+            let args = mode == .scriptArgument && !query.isEmpty ? [query] : []
+            if mode == .scriptArgument, args.isEmpty, script.arguments.first?.optional == false { NSSound.beep(); return }
+            runScript(script, arguments: args)
+            return
+        }
         if hit.action.hasPrefix("aicmd:"), let command = Settings.shared.data.aiCommands.first(where: { "aicmd:" + $0.id.uuidString == hit.action }) {
             remember(hit)
             runAICommand(command)
@@ -1127,6 +1320,30 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private var aiReplacesSelection = false
+
+    /// silent/compact/inline → a HUD with the last output line; fullOutput → the output in the palette.
+    private func runScript(_ script: ScriptCommand, arguments: [String]) {
+        if script.mode == "fullOutput" {
+            scriptOutputText = "Running \(script.title)…"
+            enter(.scriptOutput)
+            modeChip.stringValue = script.title
+            layoutContent()
+        } else {
+            hide()
+        }
+        ScriptCommands.run(script, arguments: arguments) { [weak self] ok, output in
+            guard let self else { return }
+            let last = String(output.split(separator: "\n").last ?? "").prefix(100)
+            if script.mode == "fullOutput" {
+                self.scriptOutputText = output + (ok ? "" : "\n\n⚠️ exited with an error")
+                if self.mode == .scriptOutput { self.refresh() }
+            } else if !ok {
+                HUD.show("\(script.title) failed\(last.isEmpty ? "" : ": " + last)")
+            } else if !last.isEmpty || script.mode != "silent" {
+                HUD.show(last.isEmpty ? "\(script.title) done" : String(last))
+            }
+        }
+    }
 
     private func sendAI(_ text: String) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1316,7 +1533,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if flags == .command {
             let editor = (panel.firstResponder as? NSText) ?? field.currentEditor() // also a password field laid over it
             switch chars {
-            case "k": openActions(); return true
+            case "k": numbersWork?.cancel(); results.showNumbers = false; openActions(); return true
+            case "m": showContextMenu(); return true
             case "a": editor?.selectAll(nil); return true
             case "c": editor?.copy(nil); return true
             case "x": editor?.cut(nil); return true
@@ -1328,8 +1546,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
             case "n" where mode == .ai: chat.reset(); aiReplacesSelection = false; renderChat(); return true
             default:
-                if let n = Int(chars), (1...9).contains(n), results.rows.count >= n {
-                    results.selected = n - 1
+                // ⌘1…⌘9 count from the first visible row, matching the hints shown while ⌘ is held.
+                if let n = Int(chars), (1...9).contains(n) {
+                    let i = (grid.isHidden ? results.top : 0) + n - 1
+                    guard results.rows.indices.contains(i) else { return true }
+                    results.showNumbers = false
+                    results.selected = i
                     runAction(0)
                     return true
                 }

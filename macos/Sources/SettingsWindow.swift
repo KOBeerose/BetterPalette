@@ -158,6 +158,7 @@ private struct GeneralPage: View {
                 Picker("Web search fallback", selection: $settings.data.searchEngine) { ForEach(SearchEngine.allCases) { Text($0.label).tag($0) } }
                 Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
                 Toggle("System Settings panes", isOn: $settings.data.systemSettings)
+                Toggle("CPU and memory on running apps", isOn: $settings.data.appStats)
                 Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
@@ -199,6 +200,15 @@ private struct CommandsPage: View {
                 TextField("Filter commands", text: $filter).textFieldStyle(.roundedBorder).frame(maxWidth: 280)
                 Toggle("Only with alias or hotkey", isOn: $onlyConfigured)
                 Spacer()
+            }
+            HStack(spacing: 8) {
+                Text("Script commands folder").foregroundStyle(.secondary)
+                Text(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                Button("Change…") {
+                    let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
+                    if panel.runModal() == .OK, let url = panel.url { settings.data.scriptsDirectory = url.path }
+                }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
             }
             Hint("Alias: type it exactly to put the command first (\"sf\" → Safari). Hotkey: runs the command from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
             Table(items) {

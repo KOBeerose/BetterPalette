@@ -62,6 +62,10 @@ extension Palette {
         times.sort()
         out["perf_slow"] = slow
         out["perf_keystroke_ms"] = ["p50": times[times.count / 2], "p95": times[Int(Double(times.count) * 0.95)], "n": Double(times.count)]
+        out["script_command"] = ["indexed": top(rootIndex, "bp selftest script", 1), "output": SelfTest.scriptOutput]
+        let me = AppStats.shared.stat(forPath: Bundle.main.bundleURL.path)
+        out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
+        out["app_stats_count"] = AppStats.shared.byPath.count
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
         return out
     }
@@ -70,6 +74,7 @@ extension Palette {
 enum SelfTest {
     static let files = FileSearch()
     static let aiChat = AIChat()
+    static var scriptOutput = "-"
 
     static func runIfRequested(_ delegate: AppDelegate) {
         if ExtTest.runIfRequested() { return }
@@ -86,6 +91,15 @@ enum SelfTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ClipboardHistory.shared.recognizeTextInPendingImages() }
         }
         _ = Favicons.icon(for: "https://github.com") {}
+        // Script commands: a Raycast-format script in the (isolated) scripts folder is indexed and runs with its argument.
+        let script = ScriptCommands.directory.appendingPathComponent("selftest.sh")
+        try? FileManager.default.createDirectory(at: ScriptCommands.directory, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: script.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Selftest Script\n# @raycast.mode compact\n# @raycast.argument1 { \"type\": \"text\", \"placeholder\": \"name\" }\necho start\necho \"hi $1\"\n".utf8), attributes: [.posixPermissions: 0o755])
+        delegate.palette.reloadIndexes()
+        if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
+            ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
+        }
+        AppStats.shared.start() // CPU needs two samples
         if let mock = ProcessInfo.processInfo.environment["BP_AI_MOCK"] {
             aiChat.send("Say hello", override: (.openai, mock, "mock")) {}
         }
@@ -102,16 +116,17 @@ enum SelfTest {
 // `BetterPalette --snapshot <dir>`: renders the palette offscreen in several states to PNGs.
 // Behind-window blur doesn't render offscreen, so a neutral backdrop is composited underneath.
 extension Palette {
-    func snapshot(_ mode: Mode, query: String, actions: Bool = false, dark: Bool, to path: String) {
+    func snapshot(_ mode: Mode, query: String, actions: Bool = false, dark: Bool, backdrop: NSColor? = nil, numbers: Bool = false, to path: String) {
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         prepareSnapshot(mode: mode, query: query, actions: actions)
+        showNumbersForSnapshot(numbers)
         guard let view = panel.contentView else { return }
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         let size = view.bounds.size
         let out = NSImage(size: size, flipped: false) { r in
-            (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill()
+            (backdrop ?? (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.94, alpha: 1))).setFill()
             NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14).fill()
             rep.draw(in: r)
             return true
@@ -127,6 +142,7 @@ enum Snapshot {
         guard let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.indices.contains(i + 1) else { return }
         let dir = CommandLine.arguments[i + 1]
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        AppStats.shared.start() // CPU needs two samples before the running-apps shot
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             let p = delegate.palette
             let shots: [(String, Mode, String, Bool)] = [
@@ -140,6 +156,11 @@ enum Snapshot {
                 p.snapshot(mode, query: q, actions: actions, dark: true, to: "\(dir)/\(name).png")
             }
             p.snapshot(.root, query: "safari", dark: false, to: "\(dir)/11-light.png")
+            p.snapshot(.root, query: "cl", dark: true, backdrop: .white, to: "\(dir)/30-dark-on-white.png")
+            p.snapshot(.root, query: "cl", dark: true, numbers: true, to: "\(dir)/31-cmd-numbers.png")
+            p.snapshot(.running, query: "", dark: true, to: "\(dir)/32-running-stats.png")
+            p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
+            AppStats.shared.stop()
             ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
         }
     }
