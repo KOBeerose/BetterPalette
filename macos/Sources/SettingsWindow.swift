@@ -1203,6 +1203,22 @@ private struct AboutPage: View {
             Section("Indexed") {
                 ForEach(summary.sorted { $0.key < $1.key }, id: \.key) { LabeledContent($0.key.capitalized, value: "\($0.value)") }
             }
+            Section("Your data") {
+                LabeledContent("Settings, snippets, history") {
+                    HStack {
+                        Text(Settings.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Settings.directory]) }
+                    }
+                }
+                LabeledContent("Logs") {
+                    Button("Show in Finder") {
+                        let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/BetterPalette")
+                        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+                        NSWorkspace.shared.activateFileViewerSelecting([logs])
+                    }
+                }
+                Hint("The clipboard is encrypted with a key in secrets.json (owner-only). No telemetry, no updater: you build it from source.")
+            }
             Section {
                 Button("Show Welcome Tour…") { Onboarding.shared.show() }
             }

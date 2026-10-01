@@ -111,7 +111,7 @@ The installer does the following:
 Its commands then show up in root search, subtitled with the extension's name. Reload, or relaunch, if the palette is already open.
 
 **Installed and checked** (from `raycast/extensions@29c078c4`; the compatibility table is in [SCOPE.md](SCOPE.md), "M3b"):
-svgl, Hacker News, Lorem Ipsum, Color Picker, Unicode Symbols, Emoji Kitchen, tldr, Cheatsheets, World Clock, HTTP Status Codes, Timezone Converter, Kaomoji Search, Wikipedia, Currency Exchange, Google Search, JSON Format, Change Case, My IP, Weather and Word Count.
+svgl, Hacker News, Lorem Ipsum, Color Picker, Unicode Symbols, Emoji Kitchen, tldr, Cheatsheets, World Clock, HTTP Status Codes, Timezone Converter, Kaomoji Search, Wikipedia, Currency Exchange, Google Search, JSON Format, Change Case, My IP, Weather, Word Count and Notion (paste an internal integration secret on first run).
 
 ```bash
 for e in hacker-news lorem-ipsum color-picker unicode-symbols emoji-kitchen tldr cheatsheets world-clock \
