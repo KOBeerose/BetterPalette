@@ -37,6 +37,19 @@ Open **Settings → Quicklinks** and add one:
 
 `{argument}` in the link is replaced by what you type after the keyword. In web links it's URL-encoded for you. Use **Try it** at the bottom of the editor to test it before you save.
 
+### Placeholders in links
+
+Links take the same [placeholders as snippets](snippets.md#placeholders), filled in when the link opens:
+
+| Link | Opens |
+|---|---|
+| `https://github.com/search?q={selection}` | A search for the text selected in the app you were in |
+| `https://translate.google.com/?text={clipboard}` | The clipboard, translated |
+| `https://calendar.google.com/r/day/{date format="yyyy/M/d" offset="+1d"}` | Tomorrow in Google Calendar |
+| `https://example.com/?q={argument default="news"}` | `news` when you type nothing after the keyword |
+
+Every value is URL-encoded the way a query is (spaces and accents, but not `/`, `&` or `=`) unless you add `| raw`. For text that may hold `&` or `=`, add `| percent-encode`, which encodes everything but letters, digits and `-_.!~*'()`. What you type after the keyword fills every `{argument}`; asking for several different arguments isn't supported in links yet.
+
 ![Settings → Quicklinks](../images/settings/quicklinks.jpg)
 
 ## Bangs or quicklinks?

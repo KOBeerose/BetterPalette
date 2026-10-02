@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateInhibit(NSWorkspace.shared.frontmostApplication)
         updateStatusItem()
         if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
+        // A typed keyword whose snippet has {argument}s: the palette asks for them, then pastes.
+        SnippetExpander.shared.onNeedsArguments = { [unowned self] s, suffix in palette.insertSnippet(s, suffix: suffix, restoreClipboard: true) }
         if Settings.shared.data.snippetExpansion { startExpander() }
         // Snippets are searchable from root: rebuild the index when they change (debounced while typing in Settings).
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)

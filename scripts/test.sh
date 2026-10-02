@@ -42,7 +42,7 @@ kill $AIMOCK 2>/dev/null
 python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
-r, idx = d["root"], d["indexed"]
+r, idx, p = d["root"], d["indexed"], d["placeholders"]
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
@@ -96,6 +96,18 @@ checks = [
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),
+    ("placeholders: {date} {time} {datetime} {day}, locale (%s)" % [p["date"], p["time"], p["datetime"], p["day"], p["day_fr"]], p["date"] == "Mar 15, 2026" and p["time"] == "2:05 PM" and p["datetime"] == "Mar 15, 2026 at 2:05 PM" and p["day"] == "Sunday" and p["day_fr"] == "dimanche"),
+    ("placeholders: format= (straight and smart quotes, quoted literals)", p["format"] == "2026-03-15" and p["format_smart_quotes"] == "2026" and p["format_literal"] == "2:05 on Sunday"),
+    ("placeholders: offset= +3d -2w +1M +1y, -1d +2y, +2h -30m (%s)" % p["offsets"], p["offsets"] == "2026-03-18 2026-03-01 2026-04-15 2027-03-15 2028-03-14" and p["offset_time"] == "15:35"),
+    ("placeholders: {clipboard}, offset=1, offset=2, missing offset", p["clipboard"] == "[  Hello World  ]" and p["clipboard_offsets"] == "older|oldest|"),
+    ("placeholders: modifiers trim, uppercase, lowercase, percent-encode, json-stringify", p["modifiers"] == "HELLO WORLD|hello world|Hello%20World" and p["selection"] == 'a&b "c" a%26b%20%22c%22 "a&b \\"c\\""'),
+    ("placeholders: {cursor} (first one wins), {uuid}; unknown names and JSON untouched", p["cursor"] == "Hi there|5" and p["uuid_unknown_json"] == 'UUID-1 {foo} {"a": 1} {date'),
+    ("placeholders: {argument} name/default/options, shared names, positional (%s)" % p["argument_values"], p["argument_list"] == "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Taha:" and p["argument_values"] == "I am sad, sad | I am happy, happy | a + b + z"),
+    ("placeholders: nested {snippet} (with its arguments and cursor), recursion guard", p["nested"] == "Thanks!\nBest,\nTaha | Best,\nBob" and p["nested_cursor"] == "1<>2|2" and p["recursion"] == "AB||" and p["uses"] == "true false"),
+    ("placeholders: previews read nothing; quicklinks encode values unless raw", p["preview"] == "‹clipboard› ‹selection› ‹who› d" and p["quicklink"] == "https://x.test/s?q=c%20d&y=2026&s=a%26b%20%22c%22&r=older" and p["quicklink_target"] == "https://x.test/?q=a%20b"),
+    ("snippet keywords: immediately, inside words or not, after a delimiter kept/removed (%s)" % p["match"], p["match"] == "sig/4/ short/3/ - short/3/ sig/5/  sig/5/ - -"),
+    ("snippet arguments asked in the palette: options as rows, default prefilled, caret at {cursor}", d["interactions"]["snippet_form"] == "prompt happy,sad | Who Bob | sad Bob!|1"),
+    ("snippets: pin puts it first under Pinned; delete asks first", d["interactions"]["snippet_pin_delete"] == "BP Pin Me Pinned | prompt Delete Snippet,Cancel | deleted:true snippets"),
     ("Reset Ranking forgets learned picks", d["interactions"]["reset_ranking"] == "true → false"),
     ("active window's screen found", d["interactions"]["active_screen"] in ("found", "locked")),
     ("keyboard shortcuts sheet", d["interactions"]["shortcuts"].startswith("Context menu")),
