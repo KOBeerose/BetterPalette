@@ -1,7 +1,6 @@
 ---
 title: Window Commands & Mac Tools
-section: Power features
-order: 23
+order: 2
 summary: Small Mac jobs you'd otherwise open an app for, such as tiling a window, uninstalling an app, changing resolution, keeping the Mac awake or quitting everything.
 ---
 
@@ -34,7 +33,7 @@ Type `ra`, `running` or `quit` and a space, or run **Running Applications**. Eac
 
 **Quit All Applications** and **Quit All Except Frontmost** are system commands. Apps still ask about unsaved documents.
 
-![Running apps with CPU and memory pills](images/running-apps.png)
+![Running apps with CPU and memory pills](../images/mac-tools/running-apps.png)
 
 ## Auto Quit
 
@@ -65,7 +64,7 @@ Run **Change Display Resolution**. Every mode of each display is listed, with Hi
 | [[↵]] on a preset | Load it |
 | [[⌘D]] on a preset | Delete it |
 
-![Change Display Resolution](images/displays.png)
+![Change Display Resolution](../images/mac-tools/displays.png)
 
 ## Caffeinate
 
@@ -89,7 +88,7 @@ Run **Search Fonts**. Each family is drawn in its own typeface, with a preview o
 | [[⌘⇧C]] | Copy a CSS `font-family` line |
 | [[⌘K]] | Also Open Font Book |
 
-![Search Fonts](images/fonts.png)
+![Search Fonts](../images/mac-tools/fonts.png)
 
 ## Contacts
 

@@ -1,7 +1,6 @@
 ---
 title: Script Commands
-section: Power features
-order: 22
+order: 2
 summary: Turn any shell, Python or other script into a palette command by adding a few comment lines, in the same format Raycast uses.
 ---
 
@@ -64,4 +63,4 @@ Scripts run in their own folder, with `/opt/homebrew/bin` and `/usr/local/bin` a
 
 > **Note:** The scripts folder isn't part of settings backups, because scripts often contain tokens.
 
-![Settings → Commands & Hotkeys, with the Script Commands menu at the top right](images/settings-commands.jpg)
+![Settings → Commands & Hotkeys, with the Script Commands menu at the top right](../images/settings/commands.jpg)

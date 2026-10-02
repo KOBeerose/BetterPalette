@@ -1,7 +1,6 @@
 ---
 title: Windows
-section: Reference
-order: 34
+order: 4
 summary: The Windows version shares the Rust core and the Mac's keys with Ctrl for ⌘. It's written and compiled, but it has never run on a PC.
 ---
 
@@ -26,13 +25,13 @@ The Mac's keys, with Ctrl in place of ⌘:
 
 | Keys | What it does |
 |---|---|
-| Ctrl+Space | The palette. Press it again on an empty search for the clipboard |
-| Ctrl+Alt+V | Clipboard History |
-| Ctrl+K | All actions |
-| Ctrl+1–9 | Run a visible row |
-| Ctrl+, | Settings |
+| [[Ctrl+Space]] | The palette. Press it again on an empty search for the clipboard |
+| [[Ctrl+Alt+V]] | Clipboard History |
+| [[Ctrl+K]] | All actions |
+| [[Ctrl+1–9]] | Run a visible row |
+| [[Ctrl+,]] | Settings |
 
-One difference: in Clipboard History, delete is Ctrl+D, because Ctrl+X stays Cut.
+One difference: in Clipboard History, delete is [[Ctrl+D]], because [[Ctrl+X]] stays Cut.
 
 ## Building and testing it
 
@@ -42,4 +41,4 @@ On the PC, from the repo:
 .\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
 ```
 
-Prerequisites, what's implemented, where data lives and the step-by-step **PC test checklist** are in [`windows/README.md`](../../windows/README.md#pc-test-checklist) in the repo. Run that checklist before relying on it.
+Prerequisites, what's implemented, where data lives and the step-by-step **PC test checklist** are in [`windows/README.md`](../../../windows/README.md#pc-test-checklist) in the repo. Run that checklist before relying on it.

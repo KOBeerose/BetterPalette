@@ -159,6 +159,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-02 (4.1, manual redesign):** the manual now looks and moves like manual.raycast.com. Sidebar, a centred 760 px article and the "On this page" list sit together; light and dark follow the system, with a System / Light / Dark switch saved in localStorage and set before the first paint. A macOS / Windows switch at the bottom of the sidebar turns ⌘ ⌥ ⇧ ⌃ keycaps into Ctrl, Alt and Shift (`[[⌃⌥Space|Ctrl+Space]]` overrides) and shows `::: mac` / `::: windows` blocks. ⌘K (Ctrl+K, or /) opens a palette-style search over every page and section, with ↑ ↓ and ↵; the index is a script so it works from file://. The table of contents highlights the current section with a sliding bar (IntersectionObserver). Pages change with a cross-document view transition of the article only, a fade-in where that's unsupported, nothing with reduced motion. Previous / Next cards with arrows, framed screenshots on a muted two-hue "desktop" (CSS only), Raycast-style keycaps, callout icons, copy buttons, a mobile drawer. Sources are now one folder per section (`docs/manual/<section>/`), images one folder per page (`docs/manual/images/<page>/`), and the CSS and JS live in `docs/theme/`. Page URLs are unchanged.
 - **2026-10-01 (round 4):**
   - Emoji ranking, the footer status pill, clipboard rename and paste stack, row menus, custom window layouts.
   - `inline` script commands show their output as the subtitle and honour `refreshTime`.

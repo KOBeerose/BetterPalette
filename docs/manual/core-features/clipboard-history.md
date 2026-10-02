@@ -1,7 +1,6 @@
 ---
 title: Clipboard History
-section: Core features
-order: 11
+order: 2
 summary: Everything you copy, searchable and ready to paste again. Encrypted on disk, with text recognition for images, and password managers left out.
 ---
 
@@ -13,7 +12,7 @@ summary: Everything you copy, searchable and ready to paste again. Encrypted on 
 - Type `cb` or `clip` and a space in root search; anything after the space searches the history right away.
 - Run **Clipboard History** from root search, or pick from **Recent Copies** in the menu-bar icon's menu.
 
-![Clipboard History: the list on the left, a preview and its Information table on the right](images/clipboard.png)
+![Clipboard History: the list on the left, a preview and its Information table on the right](../images/clipboard-history/history.png)
 
 ## Finding things
 

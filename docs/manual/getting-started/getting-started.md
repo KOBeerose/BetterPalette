@@ -1,6 +1,5 @@
 ---
 title: Getting Started
-section: Basics
 order: 1
 summary: Build the app from source, walk through the welcome tour, and pick the hotkey you'll press all day.
 ---
@@ -19,9 +18,19 @@ summary: Build the app from source, walk through the welcome tour, and pick the 
 
 From the repo:
 
+::: mac
 ```bash
 INSTALL=1 bash scripts/build-macos.sh
 ```
+:::
+
+::: windows
+```powershell
+.\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
+```
+
+> **Warning:** The Windows build has only been compiled, never run. The rest of this page describes the Mac app. See [Windows](../reference/windows.md) for what the Windows version covers and its test checklist.
+:::
 
 This builds the Rust core and the app, signs it, copies it to `~/Applications/BetterPalette.app` and launches it. The build signs with your "KobeTools Dev" identity when the Keychain has one, and ad hoc otherwise.
 
@@ -41,23 +50,23 @@ There is no updater. To update, pull the repo and run the install command again.
 
 The first launch opens a short tour. You can open it again later from the menu-bar icon (**Welcome Tour…**) or from **Settings → About → Show Welcome Tour…**.
 
-![The first page of the welcome tour](images/onboarding-0.png)
+![The first page of the welcome tour](../images/getting-started/tour-welcome.png)
 
 1. **Welcome.** What BetterPalette is.
 2. **Pick your hotkey.** Choose [[⌘Space]], [[⌃⌥Space]] or [[⌥Space]], or record your own, and choose whether it launches at login.
 3. **Choose your features.** Click the tiles to switch Clipboard History, !bangs, System Commands, Window Commands, Snippet Expansion and System Settings search on or off.
 4. **Permissions.** Only for the features you picked. **Grant** opens the right System Settings pane, with a small tile you drag into the list.
-5. **AI.** Pick a provider, or leave AI off. See [AI](ai.md).
+5. **AI.** Pick a provider, or leave AI off. See [AI](../ai/ai.md).
 6. **Import.** Bring quicklinks, snippets and clipboard history over from Raycast, Wox, Alfred, Maccy or macOS Text Replacements. Importing only reads from those apps.
 7. **You're all set.** Press your hotkey to close the tour and open the palette.
 
-![Choosing features in the tour. The ones that need a permission say so](images/onboarding-2.png)
+![Choosing features in the tour. The ones that need a permission say so](../images/getting-started/tour-features.png)
 
-![The permissions step lists only what your features need](images/onboarding-3.png)
+![The permissions step lists only what your features need](../images/getting-started/tour-permissions.png)
 
 ## Your hotkey
 
-The default is [[⌃⌥Space]]. You can change it any time in **Settings → General → Hotkeys**.
+The default is [[⌃⌥Space|Ctrl+Space]]. You can change it any time in **Settings → General → Hotkeys**.
 
 - **Clipboard History** has its own hotkey, [[⌃⌥V]] by default. Pressing the palette hotkey twice also opens it.
 - **Double-tap to open:** in Settings → General you can also open the palette by double-tapping [[⌘]], [[⌥]], [[⇧]] or [[⌃]]. It's off by default.
@@ -65,7 +74,7 @@ The default is [[⌃⌥Space]]. You can change it any time in **Settings → Gen
 
 Hotkeys use the system's hotkey API, so they need no permission.
 
-![The last step of the tour shows your hotkey on a keyboard](images/onboarding-6.png)
+![The last step of the tour shows your hotkey on a keyboard](../images/getting-started/tour-done.png)
 
 ## The menu-bar icon
 
@@ -83,4 +92,4 @@ You can hide the icon in **Settings → General → Startup**.
 
 - [Launcher Basics](launcher.md): the keys you'll use every day.
 - [Search, Keywords & Favorites](search.md): what you can type.
-- [Settings Tour](settings.md): every page of Settings.
+- [Settings Tour](../reference/settings.md): every page of Settings.

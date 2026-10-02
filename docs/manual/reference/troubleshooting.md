@@ -1,7 +1,6 @@
 ---
 title: Troubleshooting
-section: Reference
-order: 33
+order: 3
 summary: When something doesn't work: permissions, the self-test, logs and the usual suspects.
 ---
 
@@ -20,7 +19,7 @@ summary: When something doesn't work: permissions, the self-test, logs and the u
 
 - Another app may already use the shortcut. Pick another in **Settings → General → Hotkeys**.
 - For [[⌘Space]], turn off Spotlight's shortcut first (**System Settings → Keyboard → Keyboard Shortcuts → Spotlight**).
-- Is a VM or remote-desktop app in front? Hotkeys pause for those on purpose; see [the list](search.md#in-vms-and-remote-desktops).
+- Is a VM or remote-desktop app in front? Hotkeys pause for those on purpose; see [the list](../getting-started/search.md#in-vms-and-remote-desktops).
 - Is BetterPalette running? Launch it again from `~/Applications`, which is safe: a second launch only shows the running copy.
 
 ### Pasting copies instead
@@ -42,7 +41,7 @@ It needs **Accessibility**. The list then shows the menus of the app that was in
 
 ### No bangs, or no brand icons
 
-Both are bundled at build time. The build prints "no bang DB found" or "no simple-icons" when it can't find them; see [Getting Started](getting-started.md#what-you-need).
+Both are bundled at build time. The build prints "no bang DB found" or "no simple-icons" when it can't find them; see [Getting Started](../getting-started/getting-started.md#what-you-need).
 
 ### Currency shows an old date
 

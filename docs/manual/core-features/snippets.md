@@ -1,7 +1,6 @@
 ---
 title: Snippets
-section: Core features
-order: 12
+order: 3
 summary: Text you type often, such as a signature, an address or a shrug, saved once and pasted from the palette or expanded as you type.
 ---
 
@@ -12,7 +11,7 @@ summary: Text you type often, such as a signature, an address or a shrug, saved 
 - Type `sn` or `snip` and a space, or run **Search Snippets**.
 - Snippets also show up in root search by name, keyword, tag or text, so typing `shrug` finds the Shrug snippet.
 
-![Search Snippets with a preview of the expanded text](images/snippets.png)
+![Search Snippets with a preview of the expanded text](../images/snippets/snippets.png)
 
 ## Keys
 
@@ -52,7 +51,7 @@ Turn on **Settings → Snippets → Expand keywords as I type**. Then typing a s
 
 - It needs **Input Monitoring** permission; BetterPalette only watches for your keywords.
 - It never expands in password fields.
-- It pauses while a VM or remote-desktop app is in front. See [Search, Keywords & Favorites](search.md#in-vms-and-remote-desktops).
+- It pauses while a VM or remote-desktop app is in front. See [Search, Keywords & Favorites](../getting-started/search.md#in-vms-and-remote-desktops).
 
 > **Tip:** Start keywords with a character you never type otherwise, such as `;`, so `;date` expands but "date" doesn't.
 
@@ -60,4 +59,4 @@ Turn on **Settings → Snippets → Expand keywords as I type**. Then typing a s
 
 **Settings → Import** can bring snippets over from Raycast (its export file), Alfred and macOS Text Replacements.
 
-![Settings → Snippets](images/settings-snippets.jpg)
+![Settings → Snippets](../images/settings/snippets.jpg)

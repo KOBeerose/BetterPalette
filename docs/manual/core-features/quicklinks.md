@@ -1,7 +1,6 @@
 ---
 title: Quicklinks
-section: Core features
-order: 13
+order: 4
 summary: A keyword for a site search, an app deep link, a file or a folder. Type the keyword and your text, press Return, and you're there.
 ---
 
@@ -20,7 +19,7 @@ Two come with the app:
 
 Typing the keyword on its own shows the quicklink at the top with a hint to type a space, then your search.
 
-![Typing "google": the quicklink first, then other matches](images/quicklink-keyword.png)
+![Typing "google": the quicklink first, then other matches](../images/quicklinks/keyword.png)
 
 Quicklinks also show in root search by name or `#tag`. [[↵]] opens one in its browser or app and [[⌘↵]] copies its URL.
 
@@ -38,15 +37,15 @@ Open **Settings → Quicklinks** and add one:
 
 `{argument}` in the link is replaced by what you type after the keyword. In web links it's URL-encoded for you. Use **Try it** at the bottom of the editor to test it before you save.
 
-![Settings → Quicklinks](images/settings-quicklinks.jpg)
+![Settings → Quicklinks](../images/settings/quicklinks.jpg)
 
 ## Bangs or quicklinks?
 
-[Bangs](search.md#what-root-search-finds) already cover about 13,000 sites (`!gh wox`, `!yt lofi`) and need no setup. Make a quicklink when you want your own keyword, a site that has no bang, an internal tool, a deep link into an app, or a folder.
+[Bangs](../getting-started/search.md#what-root-search-finds) already cover about 13,000 sites (`!gh wox`, `!yt lofi`) and need no setup. Make a quicklink when you want your own keyword, a site that has no bang, an internal tool, a deep link into an app, or a folder.
 
 ## Privacy
 
-Quicklink, bang and URL rows show the site's icon. It's fetched only from the site itself, never from a third-party icon service, and never for domains in your private list (**Settings → Privacy & Permissions → Favicons**). See [Privacy & Security](privacy.md).
+Quicklink, bang and URL rows show the site's icon. It's fetched only from the site itself, never from a third-party icon service, and never for domains in your private list (**Settings → Privacy & Permissions → Favicons**). See [Privacy & Security](../reference/privacy.md).
 
 ## Importing
 

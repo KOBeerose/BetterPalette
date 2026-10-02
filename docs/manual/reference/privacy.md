@@ -1,7 +1,6 @@
 ---
 title: Privacy & Security
-section: Reference
-order: 31
+order: 2
 summary: What BetterPalette stores, what it sends, and which macOS permissions it asks for and why.
 ---
 
@@ -14,7 +13,7 @@ summary: What BetterPalette stores, what it sends, and which macOS permissions i
 - **One automatic network request:** the European Central Bank's daily exchange rates, a plain download with nothing sent. Everything else happens only when you ask for it: opening a link, a web search, an AI question, an extension.
 - **Your data stays in one folder**, `~/Library/Application Support/BetterPalette/`, readable only by you.
 
-![Settings → Privacy & Permissions](images/settings-privacy.jpg)
+![Settings → Privacy & Permissions](../images/settings/privacy.jpg)
 
 ## What goes over the network, and when
 
@@ -42,7 +41,7 @@ Icons are fetched from the site's own address, never from a third-party icon ser
 - Text and images are encrypted at rest with AES-GCM. The database alone reveals only each item's type, source app and time.
 - Items older than your retention setting (30 days by default) are removed, except pinned ones.
 
-See [Clipboard History](clipboard-history.md).
+See [Clipboard History](../core-features/clipboard-history.md).
 
 ## Secrets
 
@@ -52,7 +51,7 @@ The clipboard key, your AI API key and MCP servers' environment values are kept 
 
 ## Extensions
 
-Each Raycast extension command runs in its own process, with a cleaned-up environment, under a macOS sandbox profile built from a scan of its source. No extension can read BetterPalette's secrets, the clipboard database, or another extension's preferences, storage or tokens. See [Raycast Extensions](extensions.md#the-sandbox).
+Each Raycast extension command runs in its own process, with a cleaned-up environment, under a macOS sandbox profile built from a scan of its source. No extension can read BetterPalette's secrets, the clipboard database, or another extension's preferences, storage or tokens. See [Raycast Extensions](../extensions/extensions.md#the-sandbox).
 
 Script commands and MCP servers are your own code and run as you, unsandboxed.
 

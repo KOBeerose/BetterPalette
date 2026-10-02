@@ -1,7 +1,6 @@
 ---
 title: Settings Tour
-section: Reference
-order: 30
+order: 1
 summary: A quick walk through every page of the Settings window, and where to find each switch.
 ---
 
@@ -15,7 +14,7 @@ summary: A quick walk through every page of the Settings window, and where to fi
 
 The sidebar has a **Search settings…** field that filters the pages by what's on them, so `retention` finds Clipboard History and `ollama` finds AI. The capsule at the top left goes back and forward between the pages you've visited.
 
-![Settings → General](images/settings-general.jpg)
+![Settings → General](../images/settings/general.jpg)
 
 ## General
 
@@ -23,8 +22,8 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 |---|---|
 | Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open |
 | Palette | Size, the clock, close on click outside, Esc behaviour, reopening with your last search, and hidden apps |
-| Auto Quit apps you're not using | Apps that quit after a set time unused. See [Mac Tools](mac-tools.md#auto-quit) |
-| Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](search.md#in-vms-and-remote-desktops) |
+| Auto Quit apps you're not using | Apps that quit after a set time unused. See [Mac Tools](../productivity/mac-tools.md#auto-quit) |
+| Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
 | Startup | Launch at login, the menu-bar icon, which screen the palette opens on, and resetting its position |
 | Search | Default currency, web search fallback, and switches for bangs, System Settings panes, CPU and memory pills, system commands and window commands |
 
@@ -32,13 +31,13 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 
 Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the scripts folder.
 
-![Settings → Commands & Hotkeys](images/settings-commands.jpg)
+![Settings → Commands & Hotkeys](../images/settings/commands.jpg)
 
 ## Keywords
 
-The words that jump into a mode when followed by a space: `cb`, `e`, `f`, `ai` and the rest. Comma-separated, one line per mode. See [Search, Keywords & Favorites](search.md#mode-keywords).
+The words that jump into a mode when followed by a space: `cb`, `e`, `f`, `ai` and the rest. Comma-separated, one line per mode. See [Search, Keywords & Favorites](../getting-started/search.md#mode-keywords).
 
-![Settings → Keywords](images/settings-keywords.jpg)
+![Settings → Keywords](../images/settings/keywords.jpg)
 
 ## Import
 
@@ -54,7 +53,7 @@ One card for each source found on this Mac, saying what it would bring before yo
 
 **Import a File…** takes a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
 
-![Settings → Import](images/settings-importing.jpg)
+![Settings → Import](../images/settings/importing.jpg)
 
 ## Privacy & Permissions
 
@@ -64,29 +63,29 @@ The private-domain list for favicons, the extension sandbox switch, the status o
 
 The version, what's indexed (apps, settings panes, bangs and so on), **Show in Finder** for your data and logs folders, and **Show Welcome Tour…**.
 
-![Settings → About](images/settings-about.jpg)
+![Settings → About](../images/settings/about.jpg)
 
 ## AI
 
-The provider, AI commands, agents, personalization and memory, skills, and MCP servers. See [AI](ai.md).
+The provider, AI commands, agents, personalization and memory, skills, and MCP servers. See [AI](../ai/ai.md).
 
 ## Clipboard History
 
-Recording on or off, how long to keep items, the hotkey, apps to never record, and **Delete All Unpinned Items**. See [Clipboard History](clipboard-history.md#settings).
+Recording on or off, how long to keep items, the hotkey, apps to never record, and **Delete All Unpinned Items**. See [Clipboard History](../core-features/clipboard-history.md#settings).
 
-![Settings → Clipboard History](images/settings-clipboard.jpg)
+![Settings → Clipboard History](../images/settings/clipboard.jpg)
 
 ## Snippets
 
-The snippet list and editor (name, keyword, tags, text and a live preview), and **Expand keywords as I type**. See [Snippets](snippets.md).
+The snippet list and editor (name, keyword, tags, text and a live preview), and **Expand keywords as I type**. See [Snippets](../core-features/snippets.md).
 
 ## Quicklinks
 
-The quicklink list and editor (name, keyword, link, open with, tags), with a **Try it** box. See [Quicklinks](quicklinks.md).
+The quicklink list and editor (name, keyword, link, open with, tags), with a **Try it** box. See [Quicklinks](../core-features/quicklinks.md).
 
 ## Raycast Extensions
 
-Installed extensions and their commands, with alias, hotkey and an enabled switch per command, and a details and preferences pane. See [Raycast Extensions](extensions.md#settings-raycast-extensions).
+Installed extensions and their commands, with alias, hotkey and an enabled switch per command, and a details and preferences pane. See [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
 
 ## Where settings live
 

@@ -1,13 +1,16 @@
 ---
 title: Raycast Extensions
-section: Power features
-order: 21
+order: 1
 summary: Many of Raycast's open-source extensions run in BetterPalette. Each one is built from source at a pinned commit and runs in its own sandbox.
 ---
 
 # Raycast Extensions
 
 BetterPalette runs extensions from the open-source [raycast/extensions](https://github.com/raycast/extensions) repository. It never uses Raycast's store or servers. Each extension is built on your Mac from a pinned commit, and runs in its own Node process under a macOS sandbox.
+
+::: windows
+> **Note:** Raycast extensions are Mac-only. The Windows version doesn't run them; see [Windows](../reference/windows.md).
+:::
 
 ## Installing one
 
@@ -45,7 +48,7 @@ The extension's commands then appear in root search, with the extension's name a
 - **Details** show Markdown with metadata: under the list in a side pane, or in a right-hand column in a full Detail view.
 - **Forms** show one field per row. [[↵]] edits the selected field in the search bar (password fields are hidden as you type), toggles a checkbox or opens a dropdown. Typing on a text row starts editing it, [[Space]] toggles a checkbox, [[⇥]] goes to the next field, and [[⌘↵]] submits.
 
-![⌘K on an svgl logo](images/extension-actions.png)
+![⌘K on an svgl logo](../images/extensions/actions.png)
 
 ## Preferences
 
@@ -59,7 +62,7 @@ You can open the same form at any time:
 
 Commands with required arguments (like Wikipedia's Open Page) ask for them in the same way.
 
-![svgl's preferences form](images/extension-preferences.png)
+![svgl's preferences form](../images/extensions/preferences.png)
 
 > **Privacy:** Preferences, passwords and API keys included, are saved in `extensions/<name>/preferences.json`, readable only by you. They're never put in the Keychain, never backed up, and the sandbox stops other extensions from reading them.
 
@@ -86,7 +89,7 @@ The switch is **Settings → Privacy & Permissions → Sandbox Raycast extension
 
 Lists each installed extension and its commands, with Type, Alias, Hotkey and Enabled columns. Unticking **Enabled** hides a command from search. The pane on the right shows the extension's details and its preferences.
 
-![Settings → Raycast Extensions](images/settings-extensions.jpg)
+![Settings → Raycast Extensions](../images/settings/extensions.jpg)
 
 ## What works
 
@@ -115,4 +118,4 @@ done
 | Active menu-bar commands, stored dropdowns | `extensions/<name>/state.json` |
 | Source commits, checksums and capability scans | `extensions/extensions.lock.json` |
 
-Logs go to `~/Library/Logs/BetterPalette/extensions.log`. For headless checks, see [Troubleshooting](troubleshooting.md#checking-an-extension).
+Logs go to `~/Library/Logs/BetterPalette/extensions.log`. For headless checks, see [Troubleshooting](../reference/troubleshooting.md#checking-an-extension).

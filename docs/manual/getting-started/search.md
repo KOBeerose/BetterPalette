@@ -1,6 +1,5 @@
 ---
 title: Search, Keywords & Favorites
-section: Basics
 order: 3
 summary: What root search finds, how keywords jump into modes, and how to make the things you use most come first.
 ---
@@ -16,15 +15,15 @@ summary: What root search finds, how keywords jump into modes, and how to make t
 | A command | `caffeinate`, `lock` | Built-in, system, AI and extension commands |
 | A bang | `!yt lofi` or `lofi yt!` | A site search from about 13,000 offline bangs |
 | A web address | `google.com` | Opens it, ranked first |
-| A quicklink keyword | `ddg cats` | That quicklink with your text filled in. See [Quicklinks](quicklinks.md) |
-| A path | `~/Projects/` | Browses that folder. See [Files](files.md) |
-| Maths and conversions | `15% of 80`, `5 km to mi` | An answer card. See [Calculator & Answers](calculator.md) |
+| A quicklink keyword | `ddg cats` | That quicklink with your text filled in. See [Quicklinks](../core-features/quicklinks.md) |
+| A path | `~/Projects/` | Browses that folder. See [Files](../core-features/files.md) |
+| Maths and conversions | `15% of 80`, `5 km to mi` | An answer card. See [Calculator & Answers](../core-features/calculator.md) |
 | A mode keyword and a space | `cb invoice` | Searches inside that mode |
 | Anything else | `best ramen` | Search Files, Ask AI and a web search at the bottom |
 
 The web search fallback uses DuckDuckGo by default; you can switch it to Google or ReBang in **Settings → General → Search**. The same section turns bangs, System Settings panes, CPU and memory pills, system commands and window commands on or off.
 
-![A bang: "!yt lofi" searches YouTube](images/bang.png)
+![A bang: "!yt lofi" searches YouTube](../images/search/bang.png)
 
 ## Mode keywords
 
@@ -46,7 +45,7 @@ A keyword followed by a space (or [[⇥]]) jumps into a mode, and the rest of wh
 
 Change them in **Settings → Keywords** (comma-separated). A keyword on its own, before the space, previews the mode's first few items in the list.
 
-![Typing "clip" previews Clipboard History above the other results](images/keyword-preview.png)
+![Typing "clip" previews Clipboard History above the other results](../images/search/keyword-preview.png)
 
 ## Making things come first
 

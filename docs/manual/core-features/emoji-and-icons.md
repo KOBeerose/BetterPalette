@@ -1,7 +1,6 @@
 ---
 title: Emoji, Brand Icons & svgl
-section: Core features
-order: 15
+order: 6
 summary: Paste an emoji, or copy a company's logo as SVG or PNG, without leaving the keyboard.
 ---
 
@@ -13,7 +12,7 @@ Type `e` or `emoji` and a space, or run **Search Emoji**.
 
 The grid shows 8 emoji per row: **Recently Used** first, then Unicode's groups (Smileys & Emotion, People & Body, Animals & Nature and so on). The selected emoji's name is in the bottom-left pill.
 
-![The emoji grid](images/emoji-grid.png)
+![The emoji grid](../images/emoji-and-icons/emoji-grid.png)
 
 | Keys | Action |
 |---|---|
@@ -23,13 +22,13 @@ The grid shows 8 emoji per row: **Recently Used** first, then Unicode's groups (
 
 Search matches macOS's own emoji names and Unicode's keywords, so `party` and `celebrate` both work.
 
-**Ask AI for emoji:** when no name matches what you typed (say, `feeling lucky`), the grid offers to ask your AI provider, which suggests a few emoji and shows them first. It needs a provider; see [AI](ai.md).
+**Ask AI for emoji:** when no name matches what you typed (say, `feeling lucky`), the grid offers to ask your AI provider, which suggests a few emoji and shows them first. It needs a provider; see [AI](../ai/ai.md).
 
 ## Brand Icons (built in)
 
 Type `logo`, `brand` or `icons` and a space, or run **Search Brand Icons**. It searches about 3,300 logos from [simple-icons](https://simpleicons.org) (CC0), bundled in the app at build time, so it works offline.
 
-![Brand Icons: Git, with its colour and source](images/brand-icons.png)
+![Brand Icons: Git, with its colour and source](../images/emoji-and-icons/brand-icons.png)
 
 | Keys | Action |
 |---|---|
@@ -44,7 +43,7 @@ The preview shows the logo in its brand colour, with its name, slug, hex colour 
 
 ## svgl
 
-[svgl](https://svgl.app) has full-colour logos, often with wordmarks and light and dark variants. BetterPalette runs Raycast's svgl extension, built from source (see [Raycast Extensions](extensions.md)):
+[svgl](https://svgl.app) has full-colour logos, often with wordmarks and light and dark variants. BetterPalette runs Raycast's svgl extension, built from source (see [Raycast Extensions](../extensions/extensions.md)):
 
 ```bash
 bash scripts/install-extension.sh svgl
@@ -57,8 +56,8 @@ Then type `svg` or `svgl` and a space, or run **Search SVG Logos**.
 - [[↵]] copies the SVG text. [[⌘K]] lists the other copy actions.
 - [[⌘⇧,]] opens its preferences: the default action, wordmark actions and your package manager.
 
-![svgl's grid of logos](images/svgl.png)
+![svgl's grid of logos](../images/emoji-and-icons/svgl.png)
 
 ## Other glyph tools
 
-Other Raycast extensions that work well here: Unicode Symbols, Kaomoji Search and Emoji Kitchen (Emoji Mashups). They're installed the same way as svgl; see [Raycast Extensions](extensions.md#what-works).
+Other Raycast extensions that work well here: Unicode Symbols, Kaomoji Search and Emoji Kitchen (Emoji Mashups). They're installed the same way as svgl; see [Raycast Extensions](../extensions/extensions.md#what-works).

@@ -6,7 +6,7 @@ A private, native, fast keyboard launcher for macOS (Windows later). It's a Rust
 INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install to ~/Applications, launch
 ```
 
-**Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md). Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html`.
+**Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md), one folder per sidebar section, with screenshots in `docs/manual/images/<page>/` and the site's CSS and JS in `docs/theme/`. Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html` (no server needed).
 
 ## Using it
 

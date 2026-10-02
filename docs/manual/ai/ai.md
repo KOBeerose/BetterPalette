@@ -1,7 +1,6 @@
 ---
 title: AI
-section: Power features
-order: 20
+order: 1
 summary: Ask questions, rewrite selected text, run your own agents and give the model tools, using a provider you choose, or none at all.
 ---
 
@@ -24,14 +23,14 @@ Open **Settings → AI** and pick a **Provider**:
 
 > **Note:** Apple's on-device model is good for quick answers and rewriting. Tools ([MCP](#mcp-servers)), [skills](#skills), [memory](#personalization-and-memory) and [images](#screen-awareness) need Anthropic, an OpenAI-compatible provider or Ollama.
 
-![Settings → AI](images/settings-ai.jpg)
+![Settings → AI](../images/settings/ai.jpg)
 
 ## Ask AI
 
 - Type `ai` or `ask` and a space, or run **Ask AI**.
 - From any search, press [[⇥]], or pick **Ask AI "your text"** at the bottom of the list.
 
-![Ask AI, waiting for a question](images/ask-ai.png)
+![Ask AI, waiting for a question](../images/ai/ask-ai.png)
 
 | Keys | Action |
 |---|---|
@@ -110,6 +109,6 @@ Under **Settings → AI → Personalization**:
 
 ## Elsewhere in the app
 
-Your provider also answers [translation cards](calculator.md#translation) when on-device translation isn't available, **Ask AI for emoji** in the [emoji grid](emoji-and-icons.md#emoji), and Raycast extensions that use AI ([Raycast Extensions](extensions.md#ai-selection-and-the-menu-bar)).
+Your provider also answers [translation cards](../core-features/calculator.md#translation) when on-device translation isn't available, **Ask AI for emoji** in the [emoji grid](../core-features/emoji-and-icons.md#emoji), and Raycast extensions that use AI ([Raycast Extensions](../extensions/extensions.md#ai-selection-and-the-menu-bar)).
 
 > **Privacy:** Keep work secrets away from personal API keys. With Apple Intelligence or Ollama, nothing leaves the Mac.

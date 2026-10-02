@@ -1,6 +1,5 @@
 ---
 title: Launcher Basics
-section: Basics
 order: 2
 summary: The palette is one window with a search bar, a results list and two floating pills at the bottom. Here's how to drive it from the keyboard.
 ---
@@ -9,7 +8,7 @@ summary: The palette is one window with a search bar, a results list and two flo
 
 ## Opening and closing
 
-- Press your hotkey, [[⌃⌥Space]] by default, from any app. Press it twice for [Clipboard History](clipboard-history.md).
+- Press your hotkey, [[⌃⌥Space|Ctrl+Space]] by default, from any app. Press it twice for [Clipboard History](../core-features/clipboard-history.md).
 - [[Esc]] clears what you typed and leaves any mode in one press. On an empty search, [[Esc]] closes the palette.
 - By default, clicking outside the palette closes it too.
 
@@ -22,12 +21,12 @@ Before you type anything, the list shows, in order:
 - **Recent:** the last few things you opened.
 - **Favorites:** anything you added with [[⌘⇧F]].
 - **Up Next:** your next meeting, once Calendar access is granted ([[↵]] joins it when it has a meeting link).
-- Menu items you pinned for the app in front. See [Mac Tools](mac-tools.md#menu-items-and-pins).
+- Menu items you pinned for the app in front. See [Mac Tools](../productivity/mac-tools.md#menu-items-and-pins).
 - **Commands:** Clipboard History, Search Emoji, Search Brand Icons and Settings.
 
 The date and time sit in the top-right corner of the search bar.
 
-![The empty search](images/launcher-empty.png)
+![The empty search](../images/launcher/empty-search.png)
 
 ## Searching
 
@@ -40,11 +39,11 @@ Matching is fuzzy, but the first letter you type has to start a word unless the 
 
 The grey word on the right of a row says what it is: Application, Command, Quicklink and so on. Running apps show live CPU and memory pills.
 
-![Typing "saf": Safari first, then commands that match](images/launcher-results.png)
+![Typing "saf": Safari first, then commands that match](../images/launcher/results.png)
 
 ## Answer cards
 
-Some searches are answered right in the list, as a card with the input on the left and the answer on the right: calculations, currency and unit conversions, date maths, time zones and translations. [[↵]] copies the answer. See [Calculator & Answers](calculator.md).
+Some searches are answered right in the list, as a card with the input on the left and the answer on the right: calculations, currency and unit conversions, date maths, time zones and translations. [[↵]] copies the answer. See [Calculator & Answers](../core-features/calculator.md).
 
 ## Actions
 
@@ -66,9 +65,9 @@ Every result has a main action and usually a few more. The footer pill on the ri
 - [[↑]] [[↓]] or [[⌃N]] [[⌃P]] move, [[↵]] runs, [[Esc]] closes it.
 - Each action's shortcut also works straight from the list, without opening the panel.
 
-![⌘K on Safari](images/action-panel.png)
+![⌘K on Safari](../images/launcher/action-panel.png)
 
-![Typing in the panel filters the actions](images/action-panel-filter.png)
+![Typing in the panel filters the actions](../images/launcher/action-panel-filter.png)
 
 Actions that most results share:
 
@@ -77,7 +76,7 @@ Actions that most results share:
 - **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys).
 - **Reset Ranking**: forgets how often you picked it.
 
-On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder ([[⌘I]]), Show Package Contents ([[⌥⌘I]]), and for running apps Quit ([[⌘Q]]), Hide ([[⌘H]]) and Force Quit ([[⌥⌘Q]]). Then Auto Quit, Uninstall… and Hide from Search. See [Mac Tools](mac-tools.md).
+On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder ([[⌘I]]), Show Package Contents ([[⌥⌘I]]), and for running apps Quit ([[⌘Q]]), Hide ([[⌘H]]) and Force Quit ([[⌥⌘Q]]). Then Auto Quit, Uninstall… and Hide from Search. See [Mac Tools](../productivity/mac-tools.md).
 
 ### The context menu
 
@@ -98,7 +97,7 @@ On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder (
 
 The numbers count from the first row you can see, not the first row in the list.
 
-![Holding ⌘ shows a number on each visible row](images/cmd-numbers.png)
+![Holding ⌘ shows a number on each visible row](../images/launcher/number-hints.png)
 
 ## Drag and drop
 

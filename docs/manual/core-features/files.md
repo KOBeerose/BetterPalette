@@ -1,7 +1,6 @@
 ---
 title: Files & Path Browsing
-section: Core features
-order: 14
+order: 5
 summary: Find files by name or by what's inside them, or type a path and walk the folders from the keyboard.
 ---
 
@@ -24,9 +23,9 @@ Type a path starting with `~/` or `/` and the list shows what's in that folder:
 - `~/Projects/be` lists the entries that start with "be".
 - [[⇥]] on a folder steps into it.
 
-![Browsing /System/Applications/ with a preview of the selected item](images/files-browse.png)
+![Browsing /System/Applications/ with a preview of the selected item](../images/files/browse.png)
 
-![A file result with its Quick Look preview and details](images/files-preview.png)
+![A file result with its Quick Look preview and details](../images/files/preview.png)
 
 ## Keys
 
@@ -46,7 +45,7 @@ Drag a row out of the palette to drop the file somewhere else, like dragging it 
 
 On an image file, [[⌘K]] adds:
 
-- **Copy Text (OCR)** and **Scan QR Code**: see [Screenshots, OCR & QR](screen-tools.md).
+- **Copy Text (OCR)** and **Scan QR Code**: see [Screenshots, OCR & QR](../productivity/screen-tools.md).
 - **Convert to PNG**, **JPEG**, **HEIC** or **TIFF**, and **Resize to 50%**. The new file is saved next to the original, which is never overwritten.
 
 ## Dropped and selected files

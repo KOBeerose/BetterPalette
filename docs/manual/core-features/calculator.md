@@ -1,7 +1,6 @@
 ---
 title: Calculator & Answers
-section: Core features
-order: 10
+order: 1
 summary: Type a sum, an amount, a date or a colour into root search and the answer appears at the top, ready to copy.
 ---
 
@@ -11,7 +10,7 @@ There's no calculator mode to open: answers appear in root search as you type. M
 
 On an answer, [[↵]] copies it and [[⌘↵]] pastes it into the app you were in.
 
-![A currency card: 100 USD in Canadian dollars, with the ECB rate date](images/answer-currency.png)
+![A currency card: 100 USD in Canadian dollars, with the ECB rate date](../images/calculator/currency.png)
 
 ## Maths
 
@@ -55,7 +54,7 @@ Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 
 | Data | bits to terabytes, decimal (KB, MB) and binary (KiB, MiB) |
 | Time | ms, s, min, h, days, weeks |
 
-![5 km in miles](images/answer-units.png)
+![5 km in miles](../images/calculator/units.png)
 
 ## Dates
 
@@ -68,7 +67,7 @@ Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 
 
 Dates can be written the way you'd say them: `25 dec`, `next friday`, `march 3 2027`.
 
-![Days until Christmas](images/answer-date.png)
+![Days until Christmas](../images/calculator/date.png)
 
 ## Time zones
 
@@ -78,7 +77,7 @@ Dates can be written the way you'd say them: `25 dec`, `next friday`, `march 3 2
 | `3pm paris in tokyo`, `9:30 in london` | A time converted between zones |
 | `paris vs tokyo`, `diff new york paris` | The difference between two places |
 
-![The time in Tokyo](images/answer-time.png)
+![The time in Tokyo](../images/calculator/time.png)
 
 ## Colours
 
@@ -86,14 +85,14 @@ Type a colour as `#ff8800`, `#f80`, `rgb(255 136 0)` or `hsl(32, 100%, 50%)`. Yo
 
 To get a colour from the screen, run **Pick Color**. It uses macOS's own loupe and needs no Screen Recording permission.
 
-![Every format of #ff8800](images/answer-colour.png)
+![Every format of #ff8800](../images/calculator/colour.png)
 
 ## Translation
 
 Type `hello in french`, `translate merci to english` or `tr bonjour`. A card shows the original and the translation.
 
 - On macOS 26, translation runs on the Mac with Apple's Translation framework. Download languages in **System Settings → General → Language & Region → Translation Languages**.
-- Otherwise it uses your AI provider (see [AI](ai.md)). With neither, the card tells you what's missing.
+- Otherwise it uses your AI provider (see [AI](../ai/ai.md)). With neither, the card tells you what's missing.
 
 ## Calculator History
 

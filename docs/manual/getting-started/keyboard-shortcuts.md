@@ -1,6 +1,5 @@
 ---
 title: Keyboard Shortcuts
-section: Basics
 order: 4
 summary: Every key in one place. The first table is generated from the app's own Keyboard Shortcuts sheet, so it always matches the version you built.
 ---
@@ -9,7 +8,7 @@ summary: Every key in one place. The first table is generated from the app's own
 
 In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to search this list.
 
-![The Keyboard Shortcuts sheet in the palette](images/shortcuts.png)
+![The Keyboard Shortcuts sheet in the palette](../images/keyboard-shortcuts/shortcut-sheet.png)
 
 ## The sheet
 
@@ -19,7 +18,7 @@ In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to sea
 
 | Keys | What it does |
 |---|---|
-| [[⌃⌥Space]] | Open the palette (change it in Settings → General) |
+| [[⌃⌥Space|Ctrl+Space]] | Open the palette (change it in Settings → General) |
 | [[⌃⌥V]] | Open Clipboard History |
 | Double-tap [[⌘]], [[⌥]], [[⇧]] or [[⌃]] | Open the palette, if you turned it on |
 | Your own | Any command, from **Settings → Commands & Hotkeys** |
