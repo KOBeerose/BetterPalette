@@ -123,6 +123,27 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        // System commands and window geometry: pure parts only (nothing plays, mutes or moves).
+        out["system_commands"] = SystemCommands.all.map(\.id)
+        out["system_commands_root"] = ["play pause", "next track", "volume up", "mute", "microphone", "show desktop", "hide others", "unhide", "trash"]
+            .reduce(into: [String: String]()) { $0[$1] = top(rootIndex, $1, 1) }
+        let A = SystemCommands.Audio.self
+        out["volume_math"] = [A.step(0.3125, up: true), A.step(0.3125, up: false), A.step(0.02, up: false), A.step(1, up: true), A.step(0.33, up: true)]
+            .map { String(format: "%.4f", $0) }.joined(separator: " ")
+        out["volume_parse"] = ["volume 40", "vol 40%", "set volume to 100", "volume 140", "volume up", "volumes 5"]
+            .map { SystemCommands.volumeLevel($0).map(String.init) ?? "-" }.joined(separator: ",")
+        out["volume_hit"] = SystemCommands.volumeHit(for: "volume 35").map { "\($0.title) \($0.action)" } ?? "-"
+        let area = CGRect(x: 0, y: 25, width: 1440, height: 800)
+        var frame = CGRect(x: 100, y: 125, width: 800, height: 600)
+        var widths: [String] = []
+        for _ in 0..<4 {
+            frame = WindowCommands.target(for: "left", frame: frame, area: area) ?? .zero
+            widths.append("\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))")
+        }
+        let gapped = WindowCommands.target(for: "right", frame: .zero, area: area, gap: 10) ?? .zero
+        let other = WindowCommands.moved(CGRect(x: 1600, y: 100, width: 600, height: 400), from: CGRect(x: 1440, y: 0, width: 1920, height: 1080), to: area)
+        out["window_geometry"] = "left×4: " + widths.joined(separator: " → ") + " | right gap 10: \(Int(gapped.minX)),\(Int(gapped.minY)) \(Int(gapped.width))x\(Int(gapped.height))"
+            + " | prev display: \(Int(other.minX)),\(Int(other.minY)) \(Int(other.width))x\(Int(other.height))"
         let now = Date()
         out["auto_quit"] = AutoQuit.due(rules: ["a": 30, "b": 30, "c": 30], lastActive: ["a": now.addingTimeInterval(-3600), "b": now.addingTimeInterval(-60), "c": now.addingTimeInterval(-3600)],
                                         running: [("a", false), ("b", false), ("c", true), ("d", false)], now: now)
@@ -310,6 +331,7 @@ enum Snapshot {
             p.snapshot(.root, query: "cl", dark: true, backdrop: .white, to: "\(dir)/30-dark-on-white.png")
             p.snapshot(.root, query: "cl", dark: true, numbers: true, to: "\(dir)/31-cmd-numbers.png")
             p.snapshot(.running, query: "", dark: true, to: "\(dir)/32-running-stats.png")
+            p.snapshot(.windows, query: "o", dark: true, to: "\(dir)/46-switch-windows.png") // SwitchWindows.FakeWorld, not your windows
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")

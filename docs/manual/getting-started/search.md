@@ -18,6 +18,7 @@ summary: What root search finds, how keywords jump into modes, and how to make t
 | A quicklink keyword | `ddg cats` | That quicklink with your text filled in. See [Quicklinks](../core-features/quicklinks.md) |
 | A path | `~/Projects/` | Browses that folder. See [Files](../core-features/files.md) |
 | Maths and conversions | `15% of 80`, `5 km to mi` | An answer card. See [Calculator & Answers](../core-features/calculator.md) |
+| A volume | `volume 40`, `vol 40%` | **Set Volume to 40%**. See [System commands](../productivity/mac-tools.md#system-commands) |
 | A mode keyword and a space | `cb invoice` | Searches inside that mode |
 | Anything else | `best ramen` | Search Files, Ask AI and a web search at the bottom |
 
@@ -41,6 +42,7 @@ A keyword followed by a space (or [[⇥]]) jumps into a mode, and the rest of wh
 | Menu Items | `m`, `menu` |
 | Running Apps | `ra`, `running`, `quit` |
 | My Schedule | `cal`, `schedule` |
+| Switch Windows | `win` |
 | Fonts, Screenshots, Contacts | none by default |
 
 Change them in **Settings → Keywords** (comma-separated). A keyword on its own, before the space, previews the mode's first few items in the list.

@@ -28,6 +28,7 @@ enum Icons {
             case "cmd:calendar": return symbol("calendar")
             case "cmd:confetti": return symbol("party.popper")
             case "cmd:running": return symbol("square.stack.3d.up")
+            case "cmd:windows": return symbol("macwindow.on.rectangle")
             case "cmd:logos": return symbol("seal")
             case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
@@ -36,12 +37,13 @@ enum Icons {
             }
         case .window:
             let map = ["left": "rectangle.lefthalf.filled", "right": "rectangle.righthalf.filled", "top": "rectangle.tophalf.filled",
-                       "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled"]
+                       "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled",
+                       "restore": "arrow.uturn.backward.square", "fullscreen": "arrow.up.left.and.arrow.down.right", "prevdisplay": "rectangle.on.rectangle"]
             return symbol(map[String(hit.action.dropFirst(7))] ?? "macwindow")
         case .glance: return symbol("clock")
         case .file: return file(hit.action)
         case .snippet: return symbol("text.quote")
-        case .system: return symbol(SystemCommands.all.first { "sys:" + $0.id == hit.action }?.symbol ?? "gearshape.2")
+        case .system: return symbol(SystemCommands.symbol(forAction: hit.action))
         case .emoji, .clipboard, .logo: return nil
         }
     }

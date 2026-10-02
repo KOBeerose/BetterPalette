@@ -456,11 +456,36 @@ private struct GeneralPage: View {
                 Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
                 Toggle("System Settings panes", isOn: $settings.data.systemSettings)
                 Toggle("CPU and memory on running apps", isOn: $settings.data.appStats)
-                Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
+                Toggle("System commands (Lock Screen, Volume, Play / Pause, Show Desktop…)", isOn: $settings.data.systemCommands)
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
             }
+            if settings.data.systemCommands {
+                Section("Quit All Applications leaves these running") {
+                    ForEach(settings.data.quitExcludedApps, id: \.self) { id in
+                        HStack {
+                            if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                            Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id)
+                            Spacer()
+                            Button { settings.data.quitExcludedApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                    Button("Add App…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.application]
+                        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, !settings.data.quitExcludedApps.contains(id) {
+                            settings.data.quitExcludedApps.append(id)
+                        }
+                    }
+                    Hint("Also for Quit All Except Frontmost. Finder and BetterPalette always stay.")
+                }
+            }
             if settings.data.windowCommands {
+                Section("Window layouts") {
+                    Stepper("Gap between windows: \(Int(settings.data.windowGap)) pt", value: $settings.data.windowGap, in: 0...40, step: 2)
+                    Hint("Space left between tiled windows and around the screen's edge. Running a half again cycles ½ → ⅓ → ⅔; Restore puts the window back.")
+                }
                 Section {
                     ForEach($settings.data.customLayouts) { $l in
                         HStack(spacing: 8) {
@@ -1052,6 +1077,7 @@ private struct KeywordsPage: View {
         ("contacts", "Contacts", "person.crop.circle"),
         ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
         ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"), ("calendar", "My Schedule", "calendar"),
+        ("windows", "Switch Windows", "macwindow.on.rectangle"),
     ]
 
     var body: some View {

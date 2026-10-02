@@ -90,6 +90,9 @@ enum PerfLive {
                 ("emoji", [.scroll(60, delta: -40), .type("smile"), .arrows(20, down: true), .delete(5)]),
                 ("clipboard_open", [.open { self.palette.show(mode: .clipboard) }, .wait(0.3)]),
                 ("clipboard", [.arrows(25, down: true), .type("a"), .delete(1)]),
+                // Switch Windows on its 40-window fixture (SwitchWindows.FakeWorld): nothing on screen moves.
+                ("windows_open", [.open { self.palette.show(mode: .windows) }, .wait(0.3)]),
+                ("windows", [.arrows(30, down: true), .scroll(30, delta: -40), .type("scan 1"), .arrows(8, down: true), .delete(6), .type("safari"), .delete(6)]),
             ]
             if let ext = ProcessInfo.processInfo.environment["BP_PERF_EXT"] {
                 let action = "ext:" + ext

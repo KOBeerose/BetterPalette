@@ -161,7 +161,11 @@ struct SettingsData: Codable, Equatable {
         "com.teamviewer.TeamViewer", "com.realvnc.vncviewer", "com.philandro.anydesk",
     ]
     var windowCommands = false
+    /// Points between tiled windows and around the screen's edge (window commands).
+    var windowGap: Double = 0
     var systemCommands = true
+    /// Bundle IDs that Quit All Applications and Quit All Except Frontmost leave running.
+    var quitExcludedApps: [String] = []
     var clipboardHistory = true
     var snippetExpansion = false
     var sandboxExtensions = true
@@ -190,7 +194,7 @@ struct SettingsData: Codable, Equatable {
         Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
     ]
     /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
-    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"]]
+    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"], "windows": ["win"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
 
@@ -235,6 +239,8 @@ struct SettingsData: Codable, Equatable {
         inhibitApps = try c.decodeIfPresent([String].self, forKey: .inhibitApps) ?? d.inhibitApps
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
+        windowGap = try c.decodeIfPresent(Double.self, forKey: .windowGap) ?? d.windowGap
+        quitExcludedApps = try c.decodeIfPresent([String].self, forKey: .quitExcludedApps) ?? d.quitExcludedApps
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
         sandboxExtensions = try c.decodeIfPresent(Bool.self, forKey: .sandboxExtensions) ?? d.sandboxExtensions
