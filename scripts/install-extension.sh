@@ -6,7 +6,7 @@
 #   downloaded itself: the extension's folder at the commit Raycast's store lists, blob hashes checked.)
 #
 # Source: <extensions-dir>/<name> (default: .examples/raycast-extensions/extensions, the sparse
-# checkout of raycast/extensions pinned in .examples/INDEX.md). Never from Raycast's store.
+# checkout of raycast/extensions pinned in .examples/INDEX.md). Never Raycast's prebuilt bundles.
 #
 # Steps:
 #   1. Pinned toolchain: Node v22.23.1 from nodejs.org (sha256-verified), and esbuild from

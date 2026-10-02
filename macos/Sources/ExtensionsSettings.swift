@@ -2,15 +2,18 @@
 // extensions and their commands (Name, Type, Alias, Hotkey, Enabled), and the selection's details
 // (icon, author, description, commands, preferences, capabilities) on the right.
 //
-// Built for speed in real use (measured by --perf-settings, guarded in test.sh):
-// - The outline is an AppKit NSOutlineView: selection, arrow keys, expanding and scrolling never go
-//   through SwiftUI, and only the visible rows have views. A SwiftUI Table re-diffed every row on
-//   each of those (140-360 ms).
-// - The row tree is built once per page open (and after an install or uninstall), not in a body.
+// Built for speed in real use (SettingsPerf.swift times each interaction; test.sh fails a median over
+// 50 ms). The SwiftUI Table this replaces took 77-319 ms (median) to select, expand or filter:
+// - The outline is an AppKit NSOutlineView with self-drawn cells: selection, arrow keys, expanding and
+//   scrolling never go through SwiftUI, and a row that scrolls in makes no controls.
+// - The row tree is built once per page open (and after an install or uninstall), not in a body; the
+//   search field is AppKit too, so a keystroke filters without a SwiftUI pass.
 // - Nothing here observes Settings: an alias, hotkey or Enabled change redraws just the visible
-//   rows' cells, not the page. Typing in the search field re-renders only the field.
-// - The detail pane observes only its own model, loaded once per selection (manifest, stored
-//   preferences, the lock file kept in memory); icons are decoded off the main thread.
+//   rows' cells, not the page.
+// - The detail pane and the toolbar are SwiftUI in their own hosting views (Island), so a new
+//   selection lays out 300 points, not the window. The pane observes only its own model, loaded
+//   once per selection (manifest, stored preferences, the lock file kept in memory), and draws its
+//   buttons, menus and preference fields; icons are decoded off the main thread.
 
 import AppKit
 import Carbon.HIToolbox
@@ -299,9 +302,9 @@ enum PopUp {
     }
 }
 
-/// SwiftUI content in its own hosting view: when it changes (a new selection, a keystroke in the
-/// search field) SwiftUI lays out just this, not the whole Settings window (~25 ms a pass with the
-/// sidebar), and its size never travels up. The window's appearance still applies.
+/// SwiftUI content in its own hosting view: when it changes (a new selection, an update check)
+/// SwiftUI lays out just this, not the whole Settings window, and its size never travels up. The
+/// content is made once and updates through the objects it observes; the window's appearance applies.
 private struct Island<Content: View>: NSViewRepresentable {
     @ViewBuilder let content: () -> Content
     func makeNSView(context: Context) -> NSHostingView<Content> {
@@ -540,8 +543,8 @@ private final class NameCell: NSTableCellView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        image?.draw(in: NSRect(x: 0, y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16))
-        drawText(title, in: NSRect(x: 23, y: 0, width: bounds.width - 23, height: bounds.height),
+        image?.draw(in: NSRect(x: 3, y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16))
+        drawText(title, in: NSRect(x: 26, y: 0, width: bounds.width - 26, height: bounds.height),
                  font: .systemFont(ofSize: 13, weight: bold ? .medium : .regular), color: .labelColor)
     }
 }

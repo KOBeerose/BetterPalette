@@ -294,14 +294,74 @@ sys.exit(0 if good else 1)
 PY
 
 echo "==> settings window speed"
-"$BIN" --perf-settings "$TMP/sp.json" >/dev/null 2>&1
-python3 - "$TMP/sp.json" <<'PY' || FAILS=$((FAILS + 1))
+# --perf-settings: each page's first frame and redraw after a settings change; then the Extensions page's
+# real interactions (arrow keys and clicks in the table, expand/collapse, scrolling, typing in the search
+# field, a click on Enabled, an alias typed and committed, a hotkey recorded), each timed from the event
+# to the main run loop going quiet (SwiftUI update, table, layout, drawing, settings sinks, disk writes).
+# Budgets: the median repetition < 50 ms (three 60 Hz frames, where a click or key starts to feel laggy)
+# and none > 100 ms. The old SwiftUI Table took 77-319 ms (median) and up to 363 ms. Best of two runs
+# when the first is over (a busy machine).
+"$BIN" --perf-settings "$TMP/sp1.json" >/dev/null 2>&1
+cat > "$TMP/sp.py" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1]))
-bad = {k: v for k, v in d.items() if v["first"] > 1000 or v["after_change"] > 250}
-worst = max(d, key=lambda k: d[k]["first"])
-print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every Settings page opens < 1 s and redraws < 250 ms (slowest: %s %.0f ms)" % (worst, d[worst]["first"]) + ("" if not bad else " · slow: %s" % bad))
-sys.exit(1 if bad else 0)
+quiet = sys.argv[1] == "-q"
+runs = [json.load(open(p)) for p in sys.argv[2:] if open(p).read().strip()]
+pages = {k: {m: min(r[k][m] for r in runs) for m in ("first", "after_change")} for k in runs[0] if "first" in runs[0][k]}
+inter = {k: {m: min(r.get("extensions_interactions", {}).get(k, {}).get(m, 1e6) for r in runs) for m in ("median", "worst")}
+         for k in runs[0].get("extensions_interactions", {})}
+bad = {k: v for k, v in pages.items() if v["first"] > 1000 or v["after_change"] > 250}
+slow = {k: "%.0f/%.0f" % (v["median"], v["worst"]) for k, v in inter.items() if not k.startswith("skipped") and (v["median"] > 50 or v["worst"] > 100)}
+worst = max(pages, key=lambda k: pages[k]["first"])
+if not quiet:
+    print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every Settings page opens < 1 s and redraws < 250 ms (slowest: %s %.0f ms)" % (worst, pages[worst]["first"]) + ("" if not bad else " · slow: %s" % bad))
+    if any(k.startswith("skipped") for k in inter):
+        print("  - Extensions page interactions not measured (fewer than two extensions installed)")
+    else:
+        summary = ", ".join("%s %.0f/%.0f" % (k, v["median"], v["worst"]) for k, v in sorted(inter.items()))
+        print(("  \033[32m✓\033[0m " if not slow else "  \033[31m✗\033[0m ") + "Extensions page interactions: median < 50 ms, worst < 100 ms (" + summary + ")" + ("" if not slow else " · slow: %s" % slow))
+sys.exit(1 if bad or slow or not inter else 0)
+PY
+if ! python3 "$TMP/sp.py" -q "$TMP/sp1.json"; then "$BIN" --perf-settings "$TMP/sp2.json" >/dev/null 2>&1; fi
+python3 "$TMP/sp.py" - "$TMP"/sp[0-9].json || FAILS=$((FAILS + 1))
+
+echo "==> extension store (mock store on 127.0.0.1, isolated profile; no network)"
+# scripts/fixtures/store_mock.py stands in for Raycast's listing, GitHub's tree API and raw files. The
+# fixture installs through the bundled install-extension.sh with the pinned toolchain already on this
+# Mac (read-only; skipped if it isn't there), into a throwaway BP_HOME; uninstall goes to a test Trash.
+python3 "$ROOT/scripts/fixtures/store_mock.py" >"$TMP/store.port" &
+STOREMOCK=$!
+sleep 1
+STORE_URL="http://127.0.0.1:$(cat "$TMP/store.port")"
+mkdir -p "$TMP/storehome" "$TMP/storehome2"
+BP_HOME="$TMP/storehome" BP_STORE_MOCK="$STORE_URL" BP_TOOLCHAIN="$HOME/Library/Application Support/BetterPalette" "$BIN" --store-test "$TMP/store.json" >/dev/null 2>&1
+echo '{"ExtensionAllowList": ["something-else"]}' > "$TMP/store-managed.json"
+BP_HOME="$TMP/storehome2" BP_MANAGED_JSON="$TMP/store-managed.json" BP_STORE_MOCK="$STORE_URL" "$BIN" --store-test "$TMP/store-blocked.json" >/dev/null 2>&1
+kill $STOREMOCK 2>/dev/null; wait $STOREMOCK 2>/dev/null
+python3 - "$TMP/store.json" "$TMP/store-blocked.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+d, blocked = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+dl = d.get("download", {})
+installed = "install" not in d  # "skipped: no pinned toolchain" otherwise
+checks = [
+    ("store listing loads and searches (%s)" % d.get("error", "ok"), d.get("listed") == ["bp-store-fixture", "bp-store-tampered"] and d.get("search") == ["bp-store-fixture"]),
+    ("source whose files don't match GitHub's hashes is refused", "doesn't match the hash" in d.get("tampered", "")),
+    ("source downloads (no symlinks, no store screenshots) and the scan finds what it does", dl.get("files") == 5 and not dl.get("symlink_written") and not dl.get("metadata_written") and dl.get("caps") == ["network"]),
+]
+if installed:
+    checks += [
+        ("installs through install-extension.sh with progress; temp source removed", d.get("installed_commands") == ["index", "ping"] and "Installing dependencies (npm ci --ignore-scripts)…" in d.get("install_progress", []) and d.get("source_cleaned")),
+        ("lock file records the store commit and the scan (the sandbox reads it)", d.get("lock", {}).get("commit") == "a" * 40 and d.get("lock", {}).get("caps") == ["network"] and d.get("lock", {}).get("store", "").startswith("https://www.raycast.com/")),
+        ("update check: same commit is up to date, a newer listing is an update", d.get("update_same") == "up to date" and d.get("update_new") == "update ccccccc"),
+        ("uninstall: to the (test) Trash, out of the lock file, aliases dropped", d.get("uninstalled") and d.get("in_test_trash") and d.get("alias_removed")),
+    ]
+else:
+    print("  - install, update and uninstall not checked: %s" % d.get("install"))
+checks.append(("a managed allow-list blocks the download before any source is fetched", "allow-list" in blocked.get("error", "") and "allow-list" in blocked.get("tampered", "")))
+ok = True
+for name, good in checks:
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
+    ok &= bool(good)
+sys.exit(0 if ok else 1)
 PY
 
 echo "==> live palette speed (real key and scroll events on screen, main-thread time per frame)"

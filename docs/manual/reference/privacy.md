@@ -23,6 +23,7 @@ summary: What BetterPalette stores, what it sends, and which macOS permissions i
 | Site icons (favicons) | When a URL, bang, quicklink or web-search row is drawn: only from that site itself, and never for private domains |
 | Your AI provider | Only when you use AI, and only to the provider you picked. Apple Intelligence and Ollama stay on the Mac |
 | Extensions | Whatever an extension does, within its sandbox. The installer's capability summary says whether it uses the network |
+| Extension Store | Only while you use it: the listing and search from `backend.raycast.com`, icons from `files.raycast.com`, an extension's source from `api.github.com` and `raw.githubusercontent.com` when you install or update it. Only what you search for is sent; no account, no identifier |
 | The pinned Node runtime | Downloaded once, checksum-verified, the first time an extension runs |
 
 ## Favicons and private domains

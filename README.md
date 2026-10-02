@@ -93,7 +93,7 @@ Tools, skills, memory and images need Anthropic, OpenAI-compatible or Ollama, no
 
 ## Raycast extensions (early, M3a/M3b)
 
-Extensions are built from source, from a pinned checkout of [raycast/extensions](https://github.com/raycast/extensions). They are never taken from Raycast's store. They run on Vicinae's unmodified runtime (`vendor/vicinae-runtime/`) under a pinned Node, with our own additions preloaded next to it (`macos/Sources/Extensions/bp-overlay.js`: AI, menu-bar commands, toast actions, Finder selection, our OAuth redirect).
+Extensions are built from source: from a pinned checkout of [raycast/extensions](https://github.com/raycast/extensions), or from its source at the commit Raycast's store lists when you install from **Settings → Raycast Extensions → Browse Store** (files hash-checked, capabilities shown before you confirm). Raycast's prebuilt bundles are never used. They run on Vicinae's unmodified runtime (`vendor/vicinae-runtime/`) under a pinned Node, with our own additions preloaded next to it (`macos/Sources/Extensions/bp-overlay.js`: AI, menu-bar commands, toast actions, Finder selection, our OAuth redirect).
 
 **Installing one:**
 

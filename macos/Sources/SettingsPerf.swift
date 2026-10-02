@@ -120,7 +120,9 @@ enum SettingsPerf {
             all.sort()
             result[name] = ["median": all[all.count / 2], "worst": max(all.last ?? 0, tail)]
         }
-        guard let outline = subviews(of: host, NSOutlineView.self).first, ExtensionRegistry.installed.count > 1 else { missing("missing_table"); return result }
+        // The real installed extensions, read-only (test runs never write to them). Fewer than two: nothing to measure.
+        guard ExtensionRegistry.installed.count > 1 else { result["skipped_no_extensions"] = ["median": 0, "worst": 0]; return result }
+        guard let outline = subviews(of: host, NSOutlineView.self).first else { missing("missing_table"); return result }
         func column(_ id: String) -> Int { outline.column(withIdentifier: NSUserInterfaceItemIdentifier(id)) }
         /// A command row on screen (the first extension expanded), for the per-command cells.
         func commandRow() -> Int {

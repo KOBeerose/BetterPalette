@@ -6,13 +6,27 @@ summary: Many of Raycast's open-source extensions run in BetterPalette. Each one
 
 # Raycast Extensions
 
-BetterPalette runs extensions from the open-source [raycast/extensions](https://github.com/raycast/extensions) repository. It never uses Raycast's store or servers. Each extension is built on your Mac from a pinned commit, and runs in its own Node process under a macOS sandbox.
+BetterPalette runs extensions from the open-source [raycast/extensions](https://github.com/raycast/extensions) repository. Each extension is built on your Mac from its source at a known commit, and runs in its own Node process under a macOS sandbox. The Store uses Raycast's public listing to find extensions, but their code never comes from Raycast's servers.
 
 ::: windows
 > **Note:** Raycast extensions are Mac-only. The Windows version doesn't run them; see [Windows](../reference/windows.md).
 :::
 
-## Installing one
+## Installing from the Store
+
+**Settings → Raycast Extensions → Browse Store** (or `betterpalette://store?q=svgl`) opens a searchable list of Raycast's store: icon, author, install count, description and commands.
+
+1. **Install** downloads the extension's folder from GitHub at the commit the store lists. Every file is checked against its hash in that commit, so nothing changed in transit; screenshots and symlinks are skipped.
+2. Before anything is built, the Store shows **what it can do**, from a scan of its source: network, files, your home folder, running programs, AppleScript, native code, the clipboard, your selection, and so on, plus its dependencies.
+3. **Install** again (or **Cancel**) after reading it. It's then built exactly like the command line below, with a status line while it runs. If something fails, the installer's last lines are shown.
+
+Its commands are in root search as soon as it's done. **Update** appears when the store has a newer version; updates mark any capability that's new. **Uninstall…** moves the extension's folder, with its storage and preferences, to the Trash and removes its aliases and hotkeys.
+
+> **Privacy:** the Store talks to `backend.raycast.com` (listing and search), `api.github.com` and `raw.githubusercontent.com` (source), and `files.raycast.com` (icons), only while you use it. Only what you search for is sent; no account, no identifier. Raycast's prebuilt bundles are never downloaded.
+
+If your organization limits extensions (see [Managed Settings](../reference/managed-settings.md)), extensions that aren't allowed can't be installed, and the Store says why.
+
+## Installing from the command line
 
 ```bash
 bash scripts/fetch-examples.sh            # once: a sparse raycast/extensions checkout in .examples/
@@ -89,7 +103,13 @@ On a company network, extensions use the Mac's proxy settings and the root certi
 
 ## Settings → Raycast Extensions
 
-Lists each installed extension and its commands, with Type, Alias, Hotkey and Enabled columns. Unticking **Enabled** hides a command from search. The pane on the right shows the extension's details and its preferences.
+Lists each installed extension and its commands, with Type, Alias, Hotkey and Enabled columns. The search field on top filters both.
+
+- **Alias:** click it and type; it's saved when you press [[↵]] or [[⇥]] or click away ([[Esc]] keeps the old one).
+- **Hotkey:** click it, then press the shortcut. [[Esc]] cancels and [[⌫]] removes it.
+- **Enabled:** unticking hides a command from search. The extension's row switches all of its commands.
+
+The pane on the right shows the selected extension's icon, author, description, commands, preferences (click a field to edit it, then **Save**), the capabilities its scan found and the commit it was built from. **Check for Updates**, and the ⋯ menu (Show in Finder, View Source on GitHub, Open in Store, Uninstall…), are there too. Select a command to see its own description and preferences. **⋯ → Check All for Updates** at the top checks every extension at once.
 
 ![Settings → Raycast Extensions](../images/settings/extensions.jpg)
 

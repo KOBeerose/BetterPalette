@@ -1362,13 +1362,16 @@ enum SettingsSnapshot {
         guard let i = CommandLine.arguments.firstIndex(of: "--snapshot-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
         let dir = CommandLine.arguments[i + 1]
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        // A run-loop timer, so the pages' own main-queue work (first selection, icons) lands before each capture.
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated {
             for (n, page) in SettingsPage.allCases.enumerated() {
                 let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
                 window.titlebarAppearsTransparent = true
                 window.contentView = NSHostingView(rootView: view)
                 window.appearance = NSAppearance(named: .darkAqua)
+                window.contentView?.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(page == .extensions ? 0.5 : 0.05))
                 window.contentView?.layoutSubtreeIfNeeded()
                 if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
                     content.cacheDisplay(in: content.bounds, to: rep)
@@ -1380,6 +1383,6 @@ enum SettingsSnapshot {
                 }
             }
             NSApp.terminate(nil)
-        }
+        } }
     }
 }

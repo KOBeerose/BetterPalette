@@ -127,8 +127,10 @@ enum ExtensionRegistry {
     /// Loads every command icon off the main thread (they're large PNGs; thumbnailing ~30 of them on the
     /// first keystroke that shows them cost up to 50 ms).
     static func prewarmIcons() {
+        // Each command's icon, and each extension's own ("ext:<name>", Settings → Extensions).
         let jobs: [(String, URL?)] = installed.flatMap { ext in
-            ext.commands.map { cmd in (action(ext, cmd), (cmd.icon ?? ext.icon).map { ext.assets.appendingPathComponent($0) }) }
+            [("ext:" + ext.name, ext.icon.map { ext.assets.appendingPathComponent($0) })]
+                + ext.commands.map { cmd in (action(ext, cmd), (cmd.icon ?? ext.icon).map { ext.assets.appendingPathComponent($0) }) }
         }.filter { iconCache[$0.0] == nil }
         guard !jobs.isEmpty else { return }
         DispatchQueue.global(qos: .utility).async {

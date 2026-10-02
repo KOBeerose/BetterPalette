@@ -20,6 +20,7 @@
 
 import AppKit
 import CryptoKit
+import SwiftUI
 
 /// One extension in Raycast's store.
 struct StoreExtension: Identifiable, Hashable {
@@ -406,6 +407,17 @@ enum ExtensionStore {
 /// there: BP_TOOLCHAIN), shows as up to date, then as updatable once the mock publishes v2, and
 /// uninstalls into a test Trash. Never touches the network or the real extensions folder.
 enum StoreTest {
+    /// BP_STORE_SNAPSHOT=<file.png>: the Store sheet against the mock, dark, for the manual.
+    @MainActor private static func snapshot(to path: String) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(rootView: StoreView(query: "") {}.background(Color(nsColor: .windowBackgroundColor)))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        guard let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
     static func runIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--store-test"), args.indices.contains(i + 1) else { return }
@@ -428,6 +440,12 @@ enum StoreTest {
                 let front = try ExtensionStore.list("")
                 r["listed"] = front.map(\.name)
                 r["search"] = try ExtensionStore.list("hello").map(\.name)
+                if let shot = ProcessInfo.processInfo.environment["BP_STORE_SNAPSHOT"] {
+                    // A run-loop block, not GCD: the sheet's own main-queue work (results, icons) lands while it waits.
+                    let done = DispatchSemaphore(value: 0)
+                    RunLoop.main.perform { MainActor.assumeIsolated { snapshot(to: shot) }; done.signal() }
+                    done.wait()
+                }
                 if let bad = front.first(where: { $0.name == "bp-store-tampered" }) {
                     do { _ = try ExtensionStore.download(bad) { _ in }; r["tampered"] = "accepted" } catch { r["tampered"] = error.localizedDescription }
                 }
