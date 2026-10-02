@@ -117,6 +117,18 @@ struct ExtItem {
     var detailMetadata: [ExtMetaEntry] = []
     var hasDetail = false
     var grid: ExtGridStyle? = nil
+    /// Lowercased search fields, made once when the view arrives (off the main thread), not per keystroke.
+    var search: SearchKey? = nil
+
+    struct SearchKey {
+        let title: String, titleWords: [String], keywords: [String], subtitle: String
+        init(_ item: ExtItem) {
+            title = item.title.lowercased()
+            titleWords = title.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            keywords = item.keywords.map { $0.lowercased() }
+            subtitle = item.subtitle.lowercased()
+        }
+    }
 }
 
 struct ExtDropdown {
@@ -214,6 +226,7 @@ struct ExtScreen {
         item.detailMetadata = ExtMetaEntry.parse(detail?.child("metadata"))
         item.hasDetail = detail != nil
         item.grid = grid
+        item.search = ExtItem.SearchKey(item)
         return item
     }
 
@@ -508,6 +521,7 @@ final class ExtensionView {
             copy.detailMetadata = p.detailMetadata
             copy.hasDetail = p.hasDetail
             copy.grid = p.grid
+            copy.search = p.search
             return copy
         }
         return moved + items.filter { !isPinned($0) }
@@ -533,10 +547,8 @@ final class ExtensionView {
     }
 
     private static func score(_ item: ExtItem, _ words: [String]) -> Int? {
-        let title = item.title.lowercased()
-        let titleWords = title.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        let keywords = item.keywords.map { $0.lowercased() }
-        let subtitle = item.subtitle.lowercased()
+        let key = item.search ?? ExtItem.SearchKey(item)
+        let (title, titleWords, keywords, subtitle) = (key.title, key.titleWords, key.keywords, key.subtitle)
         var total = 0
         for w in words {
             if title == w { total += 100 }
