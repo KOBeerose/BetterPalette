@@ -137,6 +137,7 @@ enum Providers {
         index.add(.command, "Search Contacts", "BetterPalette", "cmd:contacts", keywords: "people person email phone call address book")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
+        index.add(.command, "Extension Store", "BetterPalette", "cmd:store", keywords: "store install raycast extensions browse plugins")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
         if settings.systemCommands {

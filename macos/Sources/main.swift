@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
+        palette.onOpenStore = { [unowned self] in settingsWindow.showStore() }
         palette.onStatusChange = { [unowned self] in updateStatusItem() }
         palette.onOpenSettingsPage = { [unowned self] in settingsWindow.show(page: $0) }
         DeepLinks.install(palette: palette, settings: settingsWindow)

@@ -178,6 +178,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var rates: (date: String, rates: [String: Double])?
     private var loaded: [String: Int] = [:]
     var onOpenSettings: () -> Void = {}
+    var onOpenStore: () -> Void = {}
     /// Menu-bar state changed (Caffeinate).
     var onStatusChange: () -> Void = {}
     var onOpenSettingsPage: (SettingsPage) -> Void = { _ in }
@@ -2617,6 +2618,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:logos": enter(.logos)
             case "cmd:files": enter(.files)
             case "cmd:settings": hide(); onOpenSettings()
+            case "cmd:store": hide(); onOpenStore()
             case "cmd:snippet-create": createSnippet()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()

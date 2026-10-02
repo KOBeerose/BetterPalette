@@ -32,6 +32,7 @@ enum Icons {
             case "cmd:logos": return symbol("seal")
             case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
+            case "cmd:store": return symbol("bag")
             case "cmd:quit": return symbol("power")
             default: return symbol("arrow.clockwise")
             }
