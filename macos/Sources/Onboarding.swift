@@ -205,11 +205,11 @@ struct OnboardingView: View {
             title("Quick answers with AI", "Optional. Type ai and a space, or press ⇥ after any search.")
             Toggle("Use AI", isOn: Binding(get: { settings.data.aiProvider != .none },
                                            set: { settings.data.aiProvider = $0 ? (AIProvider.appleAvailable ? .apple : .ollama) : .none }))
-                .toggleStyle(.switch).controlSize(.large).padding(.bottom, 18)
+                .toggleStyle(.switch).controlSize(.large).padding(.bottom, 18).disabled(settings.policy.locksAIProvider)
             if settings.data.aiProvider != .none {
                 VStack(alignment: .leading, spacing: 12) {
                     Picker("Provider", selection: $settings.data.aiProvider) {
-                        ForEach(AIProvider.allCases.filter { $0 != .none && ($0 != .apple || AIProvider.appleAvailable) }) { Text($0.label).tag($0) }
+                        ForEach(AIProvider.allCases.filter { $0 != .none && ($0 != .apple || AIProvider.appleAvailable) && settings.policy.allowsProvider($0) }) { Text($0.label).tag($0) }
                     }
                     Text(providerNote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

@@ -159,7 +159,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ☐ |
 | 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ☐ |
 | 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
-| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ☐ |
+| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ✅ 13 keys for `dev.kobetools.betterpalette` (`Managed.swift`), laid over settings without touching settings.json and checked where each feature runs; locked controls say "Managed by your organization"; sample `docs/managed/BetterPalette.mobileconfig`, manual page Reference → Managed Settings. Read at launch only |
 | 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
 | 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ |
 | 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ |
@@ -178,7 +178,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ☐ |
 | 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
 | 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
-| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ☐ |
+| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ✅ static proxies and PAC → `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + `NODE_USE_ENV_PROXY=1` (the pinned Node 22.23.1's fetch and https honour it); admin/user trusted roots → `extra-ca-certs.pem` → `NODE_EXTRA_CA_CERTS`, readable in the sandbox (`CorporateNetwork.swift`). No proxy credentials, SOCKS or WPAD |
 | 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ |
 | 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | ☐ |
 
@@ -207,6 +207,14 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-02 (5.4, 5.23, company rollout):**
+  - Managed settings: a configuration profile for `dev.kobetools.betterpalette` sets `AIEnabled`, `AIAllowedProviders`, `AIProvider`, `AIBaseURL`, `AIModel`, `ClipboardHistoryEnabled`, `ClipboardMaxDays`, `ClipboardIgnoredApps`, `ExtensionsEnabled`, `ExtensionAllowList`, `ExtensionSandboxRequired`, `MCPEnabled` and `AllowedMCPServers`. Only keys macOS reports as forced count.
+  - The values are laid over the user's settings in memory: settings.json keeps the user's own, and a locked value set from code snaps back.
+  - They're enforced where things run: AI requests (chat, quick, extensions' `AI.ask`), clipboard capture and an hourly cleanup, `ExtensionHost.start` (every launch path), search and menu-bar sync, `install-extension.sh` (exit 3), and MCP start.
+  - Settings greys out locked controls with a note, and About lists the policy.
+  - Corporate network: extensions' Node gets the system proxy (static or PAC), `NODE_USE_ENV_PROXY=1` and the admin/user trusted roots as a PEM. The roots are collected off the main thread, cached for five minutes, and the PEM is only rewritten when it changes. Verified against the pinned Node: `fetch` and `https` go through the proxy, and the warning is silenced.
+  - Tests: `--managed-test` with `BP_MANAGED_JSON` (honoured only in test runs or with BP_HOME), a fake system proxy and a throwaway root CA. 24 checks in `test.sh`, including a sandboxed node fetch that must CONNECT through the fake proxy. Plain test runs ignore any real profile.
 
 - **2026-10-02 (4.1, manual redesign):** the manual now looks and moves like manual.raycast.com. Sidebar, a centred 760 px article and the "On this page" list sit together; light and dark follow the system, with a System / Light / Dark switch saved in localStorage and set before the first paint. A macOS / Windows switch at the bottom of the sidebar turns ⌘ ⌥ ⇧ ⌃ keycaps into Ctrl, Alt and Shift (`[[⌃⌥Space|Ctrl+Space]]` overrides) and shows `::: mac` / `::: windows` blocks. ⌘K (Ctrl+K, or /) opens a palette-style search over every page and section, with ↑ ↓ and ↵; the index is a script so it works from file://. The table of contents highlights the current section with a sliding bar (IntersectionObserver). Pages change with a cross-document view transition of the article only, a fade-in where that's unsupported, nothing with reduced motion. Previous / Next cards with arrows, framed screenshots on a muted two-hue "desktop" (CSS only), Raycast-style keycaps, callout icons, copy buttons, a mobile drawer. Sources are now one folder per section (`docs/manual/<section>/`), images one folder per page (`docs/manual/images/<page>/`), and the CSS and JS live in `docs/theme/`. Page URLs are unchanged.
 - **2026-10-01 (round 4):**

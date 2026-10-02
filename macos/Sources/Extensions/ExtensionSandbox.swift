@@ -34,7 +34,8 @@ enum ExtensionSandbox {
         return String(cString: resolved)
     }
 
-    static func profile(node: URL, manager: URL, extensionDir: URL, writable: [URL], capabilities: Set<String>) -> String {
+    /// `readable`: single files outside those folders the process may read (the corporate CA bundle).
+    static func profile(node: URL, manager: URL, extensionDir: URL, writable: [URL], capabilities: Set<String>, readable: [URL] = []) -> String {
         func quote(_ url: URL) -> String {
             "\"" + realPath(url).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
@@ -61,6 +62,7 @@ enum ExtensionSandbox {
             "  (global-name \"com.apple.trustd\") (global-name \"com.apple.trustd.agent\"))",
             "(allow ipc-posix-shm-read-data ipc-posix-shm-write-data)",
         ]
+        if !readable.isEmpty { rules.append("(allow file-read* " + readable.map { "(literal \(quote($0)))" }.joined(separator: " ") + ")") }
         if capabilities.contains("homedir") {
             rules.append("(allow file-read* (subpath \(quote(URL(fileURLWithPath: NSHomeDirectory())))))")
             // Even then, never BetterPalette's own private data (clipboard DB, secrets, history) or any

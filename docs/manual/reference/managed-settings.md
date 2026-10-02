@@ -1,0 +1,70 @@
+---
+title: Managed Settings (IT)
+order: 2.5
+summary: Lock AI, clipboard, extension and MCP settings for a company rollout with a configuration profile, and how extensions get through a corporate proxy.
+---
+
+# Managed Settings (IT)
+
+For IT teams rolling BetterPalette out with an MDM such as Jamf, Kandji or Intune. A configuration profile can turn features off, lock a choice, or narrow what people may pick. The people using the Mac don't need to do anything.
+
+## How it works
+
+- The profile sets keys in the preference domain **`dev.kobetools.betterpalette`**, the app's bundle id. macOS puts them in `/Library/Managed Preferences/`.
+- BetterPalette reads the managed keys **at launch**. After installing or changing a profile, quit and reopen BetterPalette, or log out and back in.
+- Managed values are applied on top of the person's own settings. They're never written to `settings.json`, so removing the profile brings back what the person had chosen.
+- Locked controls in Settings are greyed out with a "Managed by your organization" note. **Settings → About** lists what the profile sets.
+- Each rule is also checked where the feature runs: when an AI request is sent, a copy is recorded, history is cleaned up, an extension starts or is installed, and an MCP server starts. A value changed some other way still can't get round it.
+- Only keys macOS reports as managed count. Running `defaults write dev.kobetools.betterpalette …` yourself changes nothing.
+
+## Keys
+
+| Key | Type | Effect |
+|---|---|---|
+| `AIEnabled` | Boolean | `false` turns AI off everywhere: Ask AI, AI commands, agents, translation fallback, AI emoji, and `AI.ask` in extensions. The provider shows as Off and is locked. |
+| `AIAllowedProviders` | Array of strings | The providers people may choose: `apple`, `ollama`, `openai`, `anthropic`. Others are hidden from the picker and refused at request time. If someone's current provider isn't allowed, the first one in this list is used. |
+| `AIProvider` | String | Forces one provider, using the same names. It's locked, and it's ignored if `AIAllowedProviders` doesn't include it. |
+| `AIBaseURL` | String | Forces the endpoint, for example an internal AI gateway. It's locked and used for every request. |
+| `AIModel` | String | Forces the model, including for agents that name their own. It's locked. |
+| `ClipboardHistoryEnabled` | Boolean | `false` stops recording and locks it off. `true` locks it on. |
+| `ClipboardMaxDays` | Integer ≥ 1 | Unpinned clipboard items are deleted after this many days at most, checked every hour. People can choose fewer days but not more. |
+| `ClipboardIgnoredApps` | Array of bundle ids | Never recorded, on top of the person's own list. People can't remove these. |
+| `ExtensionsEnabled` | Boolean | `false` stops every Raycast extension from running or being installed. |
+| `ExtensionAllowList` | Array of strings | Extension names, the folder name under `extensions/`, such as `svgl` or `github`. Only these run and install. The others drop out of search, refuse to start with an explanation, and say why in Settings → Raycast Extensions. |
+| `ExtensionSandboxRequired` | Boolean | `true` keeps the per-extension macOS sandbox on and locks the switch. |
+| `MCPEnabled` | Boolean | `false` stops every MCP server. Ask AI still works, without tools. |
+| `AllowedMCPServers` | Array of strings | Command lines MCP servers may run: the command and its arguments joined by spaces, such as `npx -y @modelcontextprotocol/server-github`. A trailing `*` matches anything after it, so `npx -y @yourcompany/*` allows one package scope. Servers that aren't listed never start. |
+
+Unknown keys are ignored and logged to Console.
+
+## Deploying
+
+A sample profile with placeholder values is in the repository at **`docs/managed/BetterPalette.mobileconfig`**.
+
+1. Copy it and edit the values. Delete any key you don't want to manage: a missing key leaves that setting to the person.
+2. Replace the two `PayloadUUID` placeholders with fresh UUIDs (`uuidgen`), and set `PayloadOrganization`.
+3. Upload it to your MDM as a custom configuration profile, scoped to the computers or users that should get it.
+
+**Jamf Pro and Kandji** can also take just the preference keys. In Jamf, go to *Configuration Profiles → Application & Custom Settings → Upload*, with preference domain `dev.kobetools.betterpalette`. In Kandji, use a *Custom Profile*. Paste the `<dict>` inside the sample's `mcx_preference_settings`, the part with the keys.
+
+To check on a Mac:
+
+```sh
+# What macOS has for the domain (managed keys included)
+defaults read /Library/Managed\ Preferences/dev.kobetools.betterpalette
+# What BetterPalette applied, at launch
+log show --last 5m --predicate 'process == "BetterPalette"' | grep "managed settings"
+```
+
+The installer, `scripts/install-extension.sh`, reads the same managed keys and refuses blocked extensions before it builds anything.
+
+## Corporate proxy and certificates for extensions
+
+Extensions run on their own copy of Node, which normally ignores macOS's proxy settings and keychain. BetterPalette passes these to it, so extensions work behind a company proxy or a TLS-inspecting gateway:
+
+- **Proxy:** the HTTP and HTTPS proxies from *System Settings → Network → Details → Proxies* become `HTTPS_PROXY` and `HTTP_PROXY`. With a PAC file (*Automatic proxy configuration*), the proxy it chooses for a public HTTPS address is used. Bypass entries become `NO_PROXY`, together with `localhost`, so local servers and Ollama stay direct. `NODE_USE_ENV_PROXY=1` makes Node's `fetch` and `http`/`https` use the proxy.
+- **Certificates:** root certificates trusted in the admin and user trust settings, which is where MDM-installed and IT-added roots live, are written to `~/Library/Application Support/BetterPalette/extra-ca-certs.pem` and passed as `NODE_EXTRA_CA_CERTS`. Apple's built-in roots aren't copied; Node already has the public ones. Certificates trusted only for code signing or mail are left out. The sandbox lets extensions read this file.
+
+These are collected off the main thread when BetterPalette starts and refreshed every five minutes when an extension starts. The file is only rewritten when it changes. `~/Library/Logs/BetterPalette/extensions.log` records what was passed.
+
+**Limits:** proxy usernames and passwords aren't passed; use a proxy that authenticates by device or by Kerberos. SOCKS proxies aren't supported by Node. Address ranges such as `10.0.0.0/8` in the bypass list and "Exclude simple hostnames" have no `NO_PROXY` equivalent. With a PAC file, one proxy is used for every host not on the bypass list, rather than a choice per address. Automatic proxy discovery (WPAD) isn't read. Changes to the managed profile need a relaunch.

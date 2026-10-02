@@ -1443,6 +1443,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// `configure`: show the command's preferences form instead of running it (⌘K → Configure Extension).
     func openExtension(_ action: String, configure: Bool = false, launch: ExtLaunchOptions = ExtLaunchOptions()) {
         guard let (ext, command) = ExtensionRegistry.find(action) else { HUD.show("That extension isn't installed any more"); return }
+        if let why = Settings.shared.policy.extensionBlockReason(ext.name) { HUD.show(why); return } // managed allow-list
         if command.isMenuBar && !configure && ExtensionRegistry.preferences(ext, command).missing.isEmpty { hide(); ExtensionMenuBar.shared.launchFromRoot(action); return }
         let host = ExtensionHost(extension: ext, command: command)
         host.launchOptions = launch
