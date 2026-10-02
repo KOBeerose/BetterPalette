@@ -18,7 +18,7 @@ For comparison, Wox (installed here) is 51 MB. Zipped, the app is 4.8 MB.
 
 ### Speed (this Mac, `scripts/test.sh`)
 
-- **Idle memory:** 42 MB. The budget is ≤ 40 MB, so it's 2 MB over; worth a look.
+- **Idle memory:** 39 MB, within the ≤ 40 MB budget (42 MB before Brand Icons loaded lazily).
 - **Hotkey to first frame:** main-thread work for opening the palette is 2–5 ms, and the frame lands in 7–23 ms.
 - **Interaction:** with real key and trackpad events through the on-screen palette (`--perf-live`), every frame's main-thread work is under 25 ms and p95 under 10 ms. That holds for typing, held arrows and scrolling in Brand Icons, emoji, clipboard and svgl. `test.sh` fails otherwise.
 - **Keystroke work:** p95 1.2 ms in search.

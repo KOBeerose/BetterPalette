@@ -235,13 +235,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
             }
         }
-        if logoMeta.isEmpty {
-            logoMeta = Providers.logos(into: logoIndex)
-            logoIndex.finishLoading()
-            loaded["logos"] = logoMeta.count
-            logoAll = logoMeta.values.sorted { $0.title.lowercased() < $1.title.lowercased() }
-                .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
-        }
         if panel.isVisible { refresh() }
         Icons.prewarm(root.catalog.filter { $0.kind == .app }.map(\.action) + ["/System/Applications/System Settings.app"])
         ExtensionRegistry.prewarmIcons()
@@ -249,7 +242,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
     }
 
-    var indexSummary: [String: Int] { loaded }
+    var indexSummary: [String: Int] { loadLogos(); return loaded } // Settings → About shows every count
     /// Everything that can get an alias or hotkey (Settings → Commands).
     var commandCatalog: [Hit] { root.catalog }
 
@@ -270,7 +263,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     var rootIndex: CoreIndex { root }
     var emojiIndexForTests: CoreIndex { emojiIndex }
-    var logoIndexForTests: CoreIndex { logoIndex }
+    var logoIndexForTests: CoreIndex { loadLogos(); return logoIndex }
+
+    /// Brand Icons load the first time they're used (about 15 ms), not at launch: 3,464 logos in the
+    /// index, their metadata and the sorted list are ~2 MB that most sessions never need.
+    private func loadLogos() {
+        guard logoMeta.isEmpty else { return }
+        logoMeta = Providers.logos(into: logoIndex)
+        logoIndex.finishLoading()
+        loaded["logos"] = logoMeta.count
+        logoAll = logoMeta.values.sorted { $0.title.lowercased() < $1.title.lowercased() }
+            .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
+    }
 
     func setRates(date: String, rates: [String: Double]) {
         self.rates = (date, rates)
@@ -1003,6 +1007,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             extensionView?.setQuery(query)
             results.rows = extensionView?.rows() ?? []
         case .logos:
+            loadLogos()
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
                 let slug = String(hit.action.dropFirst(5))
