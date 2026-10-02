@@ -950,6 +950,7 @@ private struct SnippetsPage: View {
     @ObservedObject var store = SnippetStore.shared
     @ObservedObject var settings = Settings.shared
     @State private var selection: UUID?
+    @State private var showOptions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -966,10 +967,18 @@ private struct SnippetsPage: View {
                         TextField("Tags", text: Binding(get: { store.snippets[i].tags.joined(separator: ", ") },
                                                         set: { store.snippets[i].tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
                                   prompt: Text("email, work"))
-                        Section("Text") {
+                        Section {
                             TextEditor(text: $store.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
+                        } header: {
+                            HStack {
+                                Text("Text")
+                                Spacer()
+                                Menu("Insert Placeholder") {
+                                    ForEach(Self.placeholders, id: \.1) { label, token in Button(label) { store.snippets[i].text += token } }
+                                }.fixedSize()
+                            }
                         }
-                        Section("Preview") { Text(store.snippets[i].expanded()).textSelection(.enabled).foregroundStyle(.secondary) }
+                        Section("Preview") { Text(store.snippets[i].expanded(.preview).text).textSelection(.enabled).foregroundStyle(.secondary) }
                     }
                     .formStyle(.grouped)
                 }
@@ -989,11 +998,65 @@ private struct SnippetsPage: View {
             Divider()
             HStack {
                 Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
+                Button("Expansion Options…") { showOptions = true }
+                    .popover(isPresented: $showOptions, arrowEdge: .top) { SnippetOptionsForm().frame(width: 420, height: 420) }
                 Spacer()
-                Hint("{date} {time} {datetime} {clipboard} {uuid} · needs Input Monitoring · never in password fields")
+                Hint("Needs Input Monitoring · never in password fields")
             }
             .padding(10)
         }
+        .onReceive(store.$editRequest) { id in
+            guard let id else { return }
+            selection = id
+            store.editRequest = nil
+        }
+    }
+
+    static let placeholders: [(String, String)] = [
+        ("Cursor position", "{cursor}"), ("Clipboard", "{clipboard}"), ("Previous clipboard item", "{clipboard offset=1}"),
+        ("Selected text", "{selection}"), ("Date", "{date}"), ("Time", "{time}"), ("Date and time", "{datetime}"), ("Weekday", "{day}"),
+        ("Custom date (in 3 days)", "{date format=\"yyyy-MM-dd\" offset=\"+3d\"}"), ("Argument", "{argument name=\"name\" default=\"\"}"),
+        ("Argument with options", "{argument name=\"tone\" options=\"friendly, formal\"}"), ("Another snippet", "{snippet name=\"\"}"),
+        ("UUID", "{uuid}"), ("Clipboard, trimmed and uppercased", "{clipboard | trim | uppercase}"),
+    ]
+}
+
+/// Settings → Snippets → Expansion Options: when and where typed keywords expand.
+private struct SnippetOptionsForm: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Expand", selection: $settings.data.snippetOptions.mode) {
+                    ForEach(SnippetOptions.Mode.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Expand inside words", isOn: $settings.data.snippetOptions.withinWords)
+                Picker("Delay before pasting", selection: $settings.data.snippetOptions.delay) {
+                    ForEach(SnippetOptions.delays, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                Hint("Off inside words: “;sig” expands after a space or at the start, not in “abc;sig”. A longer delay helps apps that miss the paste.")
+            }
+            Section("Don't expand in") {
+                ForEach(settings.data.snippetOptions.disabledApps, id: \.self) { id in
+                    HStack {
+                        if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id)
+                        Spacer()
+                        Button { settings.data.snippetOptions.disabledApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                Button("Add App…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.application]
+                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                    if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, !settings.data.snippetOptions.disabledApps.contains(id) {
+                        settings.data.snippetOptions.disabledApps.append(id)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

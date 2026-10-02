@@ -37,7 +37,8 @@ struct Quicklink: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
     /// A web URL, an app deep link (notion://…, slack://…) or a file/folder path (~/Projects).
-    /// "{argument}" is replaced by the typed text.
+    /// "{argument}" is replaced by the typed text; any other placeholder works too ({date format=…},
+    /// {clipboard}, {selection}…, see Placeholders.swift). Values are percent-encoded unless `| raw`.
     var url: String
     var keyword: String
     /// App to open it with (path); nil = the default app.
@@ -58,26 +59,32 @@ struct Quicklink: Codable, Hashable, Identifiable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 
-    var takesArgument: Bool { url.contains("{argument}") }
+    var takesArgument: Bool { url.contains("{argument") }
     var isFile: Bool { url.hasPrefix("/") || url.hasPrefix("~") || url.hasPrefix("file://") }
 
-    /// The URL to open, with the argument filled in (percent-encoded for web links).
-    func target(argument: String = "") -> URL? {
+    /// The URL to open, with the argument and placeholders filled in (percent-encoded for web links).
+    /// The default context reads nothing (icons, Copy URL); open() passes the live one.
+    func target(argument: String = "", context: Placeholders.Context = Placeholders.Context()) -> URL? {
+        var ctx = context
+        ctx.fallbackArgument = argument
         if isFile {
             let path = url.hasPrefix("file://") ? (URL(string: url)?.path ?? url) : (url as NSString).expandingTildeInPath
-            return URL(fileURLWithPath: path.replacingOccurrences(of: "{argument}", with: argument))
+            return URL(fileURLWithPath: Placeholders.expand(path, ctx).text)
         }
-        let q = argument.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? argument
-        return URL(string: url.replacingOccurrences(of: "{argument}", with: q))
+        ctx.encode = { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0 }
+        return URL(string: Placeholders.expand(url, ctx).text)
     }
 
     func open(argument: String = "") {
-        guard let target = target(argument: argument) else { return }
-        if let app = openWith, FileManager.default.fileExists(atPath: app) {
-            NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
-        } else {
-            NSWorkspace.shared.open(target)
+        let go = { (selection: String) in
+            guard let target = target(argument: argument, context: .live(selection: selection)) else { return }
+            if let app = openWith, FileManager.default.fileExists(atPath: app) {
+                NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
+            } else {
+                NSWorkspace.shared.open(target)
+            }
         }
+        if Placeholders.uses("selection", in: url) { Selection.text { go($0 ?? "") } } else { go("") }
     }
 }
 
@@ -168,6 +175,7 @@ struct SettingsData: Codable, Equatable {
     var quitExcludedApps: [String] = []
     var clipboardHistory = true
     var snippetExpansion = false
+    var snippetOptions = SnippetOptions()
     var sandboxExtensions = true
     var logLatency = false
     /// Settings → Commands: action → alias (typing it ranks the command first) and action → global hotkey.
@@ -243,6 +251,7 @@ struct SettingsData: Codable, Equatable {
         quitExcludedApps = try c.decodeIfPresent([String].self, forKey: .quitExcludedApps) ?? d.quitExcludedApps
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
+        snippetOptions = try c.decodeIfPresent(SnippetOptions.self, forKey: .snippetOptions) ?? d.snippetOptions
         sandboxExtensions = try c.decodeIfPresent(Bool.self, forKey: .sandboxExtensions) ?? d.sandboxExtensions
         logLatency = try c.decodeIfPresent(Bool.self, forKey: .logLatency) ?? d.logLatency
         aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases

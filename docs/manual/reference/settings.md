@@ -79,7 +79,7 @@ Recording on or off, how long to keep items, the hotkey, apps to never record, a
 
 ## Snippets
 
-The snippet list and editor (name, keyword, tags, text and a live preview), and **Expand keywords as I type**. See [Snippets](../core-features/snippets.md).
+The snippet list and editor (name, keyword, tags, text with an **Insert Placeholder** menu, and a live preview), **Expand keywords as I type**, and **Expansion Options…**: expand immediately or after a space or punctuation, inside words or not, a delay before pasting, and apps to never expand in. See [Snippets](../core-features/snippets.md#expansion-options).
 
 ## Quicklinks
 

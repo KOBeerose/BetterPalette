@@ -144,6 +144,7 @@ extension Palette {
         let other = WindowCommands.moved(CGRect(x: 1600, y: 100, width: 600, height: 400), from: CGRect(x: 1440, y: 0, width: 1920, height: 1080), to: area)
         out["window_geometry"] = "left×4: " + widths.joined(separator: " → ") + " | right gap 10: \(Int(gapped.minX)),\(Int(gapped.minY)) \(Int(gapped.width))x\(Int(gapped.height))"
             + " | prev display: \(Int(other.minX)),\(Int(other.minY)) \(Int(other.width))x\(Int(other.height))"
+        out["placeholders"] = SelfTest.placeholderReport()
         let now = Date()
         out["auto_quit"] = AutoQuit.due(rules: ["a": 30, "b": 30, "c": 30], lastActive: ["a": now.addingTimeInterval(-3600), "b": now.addingTimeInterval(-60), "c": now.addingTimeInterval(-3600)],
                                         running: [("a", false), ("b", false), ("c", true), ("d", false)], now: now)
@@ -184,6 +185,86 @@ extension CGImage {
         ctx.setFillColor(CGColor(red: 1, green: 0.5, blue: 0, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         return ctx.makeImage()!
+    }
+}
+
+// MARK: - Placeholders
+
+extension SelfTest {
+    /// Snippet placeholders, offsets, modifiers, nested snippets and keyword matching, on a fixed clock
+    /// (Sunday 15 March 2026, 14:05 UTC) and a fake clipboard: nothing real is read.
+    static func placeholderReport() -> [String: String] {
+        var ctx = Placeholders.Context()
+        ctx.now = Date(timeIntervalSince1970: 1_773_583_509) // 2026-03-15 14:05:09 UTC
+        ctx.timeZone = TimeZone(identifier: "UTC")!
+        ctx.locale = Locale(identifier: "en_US")
+        ctx.calendar = Calendar(identifier: .gregorian)
+        let history = ["  Hello World  ", "older", "oldest"]
+        ctx.clipboard = { history.indices.contains($0) ? history[$0] : "" }
+        ctx.selection = { "a&b \"c\"" }
+        ctx.uuid = { "UUID-1" }
+        let snippets = [
+            "sig": "Best,\n{argument name=\"who\" default=\"Taha\"}",
+            "loopa": "A{snippet name=\"loopB\"}", "loopb": "B{snippet name=\"loopA\"}",
+            "self": "x{snippet name=\"self\"}", "cur": "<{cursor}>",
+        ]
+        ctx.snippet = { snippets[$0] }
+        func x(_ text: String, _ args: [String: String] = [:], name: String? = nil) -> String {
+            var c = ctx
+            c.arguments = args
+            return Placeholders.expand(text, c, name: name).text
+        }
+        var out: [String: String] = [:]
+        out["date"] = x("{date}")
+        out["time"] = x("{time}")
+        out["datetime"] = x("{datetime}")
+        out["day"] = x("{day}")
+        out["day_fr"] = x("{day locale=\"fr-FR\"}")
+        out["format"] = x("{date format=\"yyyy-MM-dd\"}")
+        out["format_smart_quotes"] = x("{date format=“yyyy”}")
+        out["format_literal"] = x("{date format=\"h:mm 'on' EEEE\"}")
+        out["offsets"] = ["+3d", "-2w", "+1M", "+1y", "-1d +2y"].map { x("{date format=\"yyyy-MM-dd\" offset=\"\($0)\"}") }.joined(separator: " ")
+        out["offset_time"] = x("{time format=\"HH:mm\" offset=\"+2h -30m\"}")
+        out["clipboard"] = x("[{clipboard}]")
+        out["clipboard_offsets"] = x("{clipboard offset=1}|{clipboard offset=2}|{clipboard offset=9}")
+        out["modifiers"] = x("{clipboard | trim | uppercase}|{clipboard|trim|lowercase}|{clipboard | trim | percent-encode}")
+        out["selection"] = x("{selection} {selection | percent-encode} {selection | json-stringify}")
+        out["uuid_unknown_json"] = x("{uuid} {foo} {\"a\": 1} {date") // unknown names and JSON stay as typed
+        let cursor = Placeholders.expand("Hi {cursor}there{cursor}", ctx)
+        out["cursor"] = "\(cursor.text)|\(cursor.afterCursor)"
+        let tone = "I am {argument name=\"tone\" default=\"happy\" options=\"happy, sad\"}, {argument name=\"tone\"}"
+        out["argument_list"] = Placeholders.arguments(in: tone + " {argument} {argument default=\"z\"} {snippet name=\"sig\"}", snippet: ctx.snippet)
+            .map { "\($0.key)=\($0.name):\($0.defaultValue):\($0.options.joined(separator: "/"))" }.joined(separator: " ")
+        out["argument_values"] = x(tone, ["tone": "sad"]) + " | " + x(tone) + " | " + x("{argument} + {argument} + {argument default=\"z\"}", ["#1": "a", "#2": "b"])
+        out["nested"] = x("Thanks!\n{snippet name=\"Sig\"}") + " | " + x("{snippet name=\"sig\"}", ["who": "Bob"])
+        out["recursion"] = x("{snippet name=\"loopA\"}") + "|" + x("{snippet name=\"self\"}", name: "self") + "|" + x("{snippet name=\"missing\"}")
+        let nestedCursor = Placeholders.expand("1{snippet name=\"cur\"}2", ctx)
+        out["nested_cursor"] = "\(nestedCursor.text)|\(nestedCursor.afterCursor)"
+        var preview = ctx
+        preview.preview = true
+        out["preview"] = Placeholders.expand("{clipboard} {selection} {argument name=\"who\"} {argument default=\"d\"}", preview).text
+        out["uses"] = "\(Placeholders.uses("selection", in: "a {snippet name=\"wrap\"}", snippet: { $0 == "wrap" ? "{selection}" : nil })) \(Placeholders.uses("selection", in: "{clipboard}"))"
+        // Quicklinks: values percent-encoded unless `raw`; the typed text fills {argument}.
+        var link = ctx
+        link.encode = { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0 }
+        link.fallbackArgument = "c d"
+        out["quicklink"] = Placeholders.expand("https://x.test/s?q={argument}&y={date format=\"yyyy\"}&s={selection | percent-encode}&r={clipboard offset=1 | raw}", link).text
+        out["quicklink_target"] = Quicklink(name: "t", url: "https://x.test/?q={argument}", keyword: "").target(argument: "a b")?.absoluteString ?? "-"
+        // Keyword matching for each expansion mode.
+        let a = Snippet(name: "sig", keyword: ";sig", text: ""), b = Snippet(name: "short", keyword: "sig", text: "")
+        let table = [(keyword: ";sig", snippet: a), (keyword: "sig", snippet: b)]
+        func m(_ buffer: String, _ mode: SnippetOptions.Mode, words: Bool = true) -> String {
+            var o = SnippetOptions()
+            o.mode = mode
+            o.withinWords = words
+            guard let r = SnippetExpander.match(buffer: buffer, typed: String(buffer.last!), table: table, options: o) else { return "-" }
+            return "\(r.snippet.name)/\(r.delete)/\(r.suffix)"
+        }
+        out["match"] = [
+            m("hi;sig", .immediately), m("abcsig", .immediately), m("abcsig", .immediately, words: false), m("abc sig", .immediately, words: false),
+            m(";sig ", .delimiterKeep), m(";sig.", .delimiterDiscard), m(";sig", .delimiterKeep), m(";sigx ", .delimiterKeep),
+        ].joined(separator: " ")
+        return out
     }
 }
 

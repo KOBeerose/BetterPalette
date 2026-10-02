@@ -47,6 +47,8 @@ Select text in any app, open the palette and type the command's name. The answer
 
 The defaults are Fix Spelling and Grammar, Improve Writing, Make Shorter, Make More Professional, Summarize, Explain, Translate to English and Translate to French. Edit their instructions, remove them or add your own under **Settings → AI → AI Commands on selected text**. Each one is a command, so it can have an alias and a hotkey.
 
+Instructions can use [snippet placeholders](../core-features/snippets.md#placeholders) such as `{clipboard}` or `{date}`. Put `{selection}` where the selected text should go (`Reply to this email: {selection}`); without it, the text is added after the instructions.
+
 ## Agents
 
 An agent is an AI command with its own standing instructions. Add one under **Settings → AI → Agents**:
