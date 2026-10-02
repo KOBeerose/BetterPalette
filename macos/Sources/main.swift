@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         SelfTest.runIfRequested(self)
+        PerfLive.runIfRequested(palette)
         SandboxProbe.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         SettingsPerf.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })

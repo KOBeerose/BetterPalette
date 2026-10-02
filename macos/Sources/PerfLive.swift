@@ -1,0 +1,168 @@
+// `BetterPalette --perf-live out.json`: drives the real, on-screen palette the way a person does —
+// key events through the panel's sendEvent (typing, ⌫, held arrows at key-repeat speed), scroll-wheel
+// events on the list — and records how long the main thread is busy in each run-loop turn. A turn
+// covers the event, the layout and the frame AppKit draws before it waits again, so the longest turn
+// is the worst frame; late work landing between keys (icon decodes, extension renders) counts too.
+// That is what the headless `--selftest` timings could not see.
+//
+// The window is shown almost transparent so a test run doesn't flash on screen. With
+// `BP_PERF_EXT=svgl/index` an installed extension is driven as well (needs Node and the network).
+
+import AppKit
+
+final class StallMeter {
+    private var observers: [CFRunLoopObserver] = []
+    private var turnStart: CFTimeInterval?
+    private var cpuStart: UInt64 = 0
+    private(set) var turns: [Double] = [] // ms, busy turns only
+    private(set) var cpu: [Double] = [] // the main thread's CPU time in those turns (without waits on the window server)
+
+    func start() {
+        turns = []
+        cpu = []
+        let begin = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, Int.min) { [weak self] _, _ in
+            self?.turnStart = CACurrentMediaTime()
+            self?.cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        }
+        // After AppKit's own beforeWaiting work (layout, display, Core Animation commit).
+        let end = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, Int.max) { [weak self] _, _ in
+            guard let self, let s = self.turnStart else { return }
+            let ms = (CACurrentMediaTime() - s) * 1000
+            if ms > 0.25 {
+                self.turns.append(ms)
+                self.cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - self.cpuStart) / 1e6)
+            }
+            self.turnStart = nil
+        }
+        for o in [begin, end].compactMap({ $0 }) {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+            observers.append(o)
+        }
+    }
+
+    func stop() -> [String: Double] {
+        for o in observers { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
+        observers = []
+        let sorted = turns.sorted(), cpuSorted = cpu.sorted()
+        guard !sorted.isEmpty else { return ["worst": 0, "p95": 0, "turns": 0, "over_16ms": 0, "cpu_worst": 0, "cpu_p95": 0] }
+        return ["worst": sorted.last!, "p95": sorted[Int(Double(sorted.count - 1) * 0.95)], "turns": Double(sorted.count),
+                "over_16ms": Double(sorted.filter { $0 > 16 }.count),
+                "cpu_worst": cpuSorted.last!, "cpu_p95": cpuSorted[Int(Double(cpuSorted.count - 1) * 0.95)]]
+    }
+}
+
+enum PerfLive {
+    static func runIfRequested(_ palette: Palette) {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--perf-live") else { return }
+        let out = i + 1 < args.count ? args[i + 1] : "/dev/stdout"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Driver(palette: palette, out: out).run() }
+    }
+
+    /// Plays a script of steps, one per timer tick, so every event lands in its own run-loop turn.
+    final class Driver {
+        let palette: Palette
+        let out: String
+        var report: [String: Any] = [:]
+        let meter = StallMeter()
+
+        init(palette: Palette, out: String) { self.palette = palette; self.out = out }
+
+        enum Step {
+            case type(String)          // one key per character
+            case delete(Int)
+            case arrows(Int, down: Bool)
+            case scroll(Int, delta: CGFloat)
+            case wait(Double)
+            case open(() -> Void)
+        }
+
+        func run() {
+            palette.panel.alphaValue = 0.02
+            // Opening a mode is timed apart from using it (the hotkey-to-frame budget is 30 ms, a frame is 16).
+            var scenarios: [(String, [Step])] = [
+                ("root_open", [.open { self.palette.show() }, .wait(0.3)]),
+                ("root_typing", [.type("safari"), .delete(6), .type("calc 12*7"), .delete(9)]),
+                ("logos_open", [.open { self.palette.show(mode: .logos) }, .wait(0.4)]),
+                ("logos", [.type("google"), .wait(0.2), .delete(6), .wait(0.2), .arrows(40, down: true), .scroll(60, delta: -40), .scroll(30, delta: 40),
+                           .type("micro"), .arrows(15, down: true), .delete(5)]),
+                ("emoji_open", [.open { self.palette.show(mode: .emoji) }, .wait(0.4)]),
+                ("emoji", [.scroll(60, delta: -40), .type("smile"), .arrows(20, down: true), .delete(5)]),
+                ("clipboard_open", [.open { self.palette.show(mode: .clipboard) }, .wait(0.3)]),
+                ("clipboard", [.arrows(25, down: true), .type("a"), .delete(1)]),
+            ]
+            if let ext = ProcessInfo.processInfo.environment["BP_PERF_EXT"] {
+                let action = "ext:" + ext
+                scenarios.append(("ext_open", [.open { self.palette.hide(); self.palette.show(); self.palette.openExtension(action) }, .wait(0.6)]))
+                scenarios.append(("ext_live_render", [.wait(8)]))
+                scenarios.append(("ext_scroll", [.scroll(80, delta: -40), .scroll(40, delta: 40), .arrows(30, down: true)]))
+                scenarios.append(("ext_typing", [.type("git"), .wait(1.5), .delete(3), .wait(1.5)]))
+            }
+            if let only = ProcessInfo.processInfo.environment["BP_PERF_ONLY"] { scenarios = scenarios.filter { only.split(separator: ",").contains(Substring($0.0)) } }
+            next(scenarios)
+        }
+
+        private func next(_ remaining: [(String, [Step])]) {
+            guard let (name, steps) = remaining.first else { finish(); return }
+            meter.start()
+            play(steps) { [self] in
+                var result: [String: Any] = meter.stop()
+                result["state"] = palette.perfState
+                report[name] = result
+                next(Array(remaining.dropFirst()))
+            }
+        }
+
+        private func play(_ steps: [Step], done: @escaping () -> Void) {
+            guard let step = steps.first else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: done); return }
+            let rest = Array(steps.dropFirst())
+            func after(_ delay: Double, _ then: [Step]) { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.play(then, done: done) } }
+            switch step {
+            case .open(let f): f(); after(0.05, rest)
+            case .wait(let s): after(s, rest)
+            case .type(let text):
+                guard let c = text.first else { after(0, rest); return }
+                key(String(c), code: 0)
+                after(0.07, text.count > 1 ? [.type(String(text.dropFirst()))] + rest : rest)
+            case .delete(let n):
+                guard n > 0 else { after(0, rest); return }
+                key("\u{7f}", code: 51)
+                after(0.06, [.delete(n - 1)] + rest)
+            case .arrows(let n, let down):
+                guard n > 0 else { after(0, rest); return }
+                key(down ? "\u{F701}" : "\u{F700}", code: down ? 125 : 126, repeating: true)
+                after(0.033, [.arrows(n - 1, down: down)] + rest) // macOS key repeat at its fastest
+            case .scroll(let n, let delta):
+                guard n > 0 else { after(0, rest); return }
+                scroll(delta)
+                after(0.016, [.scroll(n - 1, delta: delta)] + rest) // a trackpad sends one per frame
+            }
+        }
+
+        private func key(_ chars: String, code: UInt16, repeating: Bool = false) {
+            let panel = palette.panel
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code >= 123 ? [.numericPad, .function] : [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                                           characters: chars, charactersIgnoringModifiers: chars, isARepeat: repeating, keyCode: code) else { return }
+            panel.sendEvent(e)
+        }
+
+        /// A precise (trackpad) scroll over the middle of the list area.
+        private func scroll(_ delta: CGFloat) {
+            guard let content = palette.panel.contentView,
+                  let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(delta), wheel2: 0, wheel3: 0) else { return }
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            guard let e = NSEvent(cgEvent: cg) else { return }
+            let point = NSPoint(x: content.bounds.width * 0.3, y: content.bounds.height * 0.45)
+            content.hitTest(point)?.scrollWheel(with: e)
+        }
+
+        private func finish() {
+            palette.hide()
+            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+                FileManager.default.createFile(atPath: out, contents: data)
+            }
+            exit(0)
+        }
+    }
+}

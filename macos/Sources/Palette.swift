@@ -364,6 +364,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.onDropFiles = { [unowned self] in self.showDroppedFiles($0) }
         panel.onFlagsChanged = { [unowned self] in self.modifiersChanged($0) }
         AppStats.shared.onUpdate = { [weak self] in self?.refreshStatBadges() }
+        CalendarAgenda.shared.onUpdate = { [weak self] in
+            guard let self, self.panel.isVisible, self.mode == .root, self.query.isEmpty else { return }
+            self.refresh() // the "Up Next" meeting appeared, moved or ended
+        }
+        if !Settings.isTestRun { CalendarAgenda.shared.refresh() }
         applyScale()
     }
 
@@ -610,6 +615,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()
         if Settings.shared.data.appStats { AppStats.shared.start() }
+        if !Settings.isTestRun { CalendarAgenda.shared.refresh() } // for the next open, or onUpdate if it changed
         updateClock()
         updateAskHint()
         clockTimer?.invalidate()
@@ -638,6 +644,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.orderOut(nil)
         AppStats.shared.stop()
         GlyphGrid.clearCache() // emoji bitmaps are cheap to redo; memory while hidden isn't
+        ExtIcons.trim(keep: 60) // the last screenful of extension icons, for an instant reopen
+        Icons.dropLogoThumbnails()
         clockTimer?.invalidate()
         clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
@@ -1294,6 +1302,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     /// Types `text` into the current mode exactly as the field would (performance tests).
+    /// Mode, search text and row count, for --perf-live's report.
+    var perfState: String { "\(mode.id) \"\(query)\" rows=\(results.rows.count) first=\(panel.firstResponder.map { String(describing: type(of: $0)) } ?? "-")" }
+
     func typeForTest(_ text: String) {
         field.stringValue = text
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
@@ -1670,7 +1681,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
-            detail.show(text: nil, image: Icons.logo(slug: slug, hex: m?.hex ?? "888888", points: 160),
+            // The large preview renders off the main thread too; the list thumbnail stands in meanwhile.
+            let hex = m?.hex ?? "888888"
+            let large = Icons.logoThumbnail(slug: slug, hex: hex, points: 160) { [weak self] in
+                if self?.mode == .logos, self?.selectedHit?.action == hit.action { self?.selectionChanged() }
+            }
+            detail.show(text: nil, image: large ?? Icons.logoThumbnail(slug: slug, hex: hex) {},
                         meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also known as", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
         }
         updateFooter()
@@ -2171,12 +2187,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if nameWords.contains(where: { $0.hasPrefix(first) }) { return 1 } // a word starting with it
             return 2                                                         // inside a word ("down-pointing") or a keyword
         }
-        return found.enumerated().sorted { a, b in
-            let (ta, tb) = (tier(a.element), tier(b.element))
-            if ta != tb { return ta < tb }
-            let (ra, rb) = (emojiRank[a.element.title] ?? Int.max, emojiRank[b.element.title] ?? Int.max)
-            return ra != rb ? ra < rb : a.offset < b.offset
-        }.map(\.element)
+        // Keys computed once per emoji, not per comparison (splitting names inside the sort cost ~20 ms).
+        let keyed = found.enumerated().map { (tier: tier($0.element), rank: emojiRank[$0.element.title] ?? Int.max, offset: $0.offset, hit: $0.element) }
+        return keyed.sorted { ($0.tier, $0.rank, $0.offset) < ($1.tier, $1.rank, $1.offset) }.map(\.hit)
     }
     private var emojiRank: [String: Int] = [:]
 

@@ -19,25 +19,69 @@ struct AgendaEvent {
 
 final class CalendarAgenda {
     static let shared = CalendarAgenda()
-    private let store = EKEventStore()
+    /// EventKit lives on its own queue: the store takes ~15 ms to create, the permission check is a
+    /// synchronous XPC call (~50 ms) and a fetch is more. They used to run on every palette open.
+    private let queue = DispatchQueue(label: "dev.kobetools.betterpalette.calendar", qos: .userInitiated)
+    private lazy var store = EKEventStore() // queue only
 
-    var authorized: Bool {
+    /// Main thread. Cached; refreshed in the background (launch, each open, calendar changes).
+    private(set) var authorized = false
+    private(set) var cached: [AgendaEvent] = []
+    /// Called on the main queue when the cached events or the permission changed.
+    var onUpdate: () -> Void = {}
+    private var observing = false
+
+    private static func isAuthorized() -> Bool {
         let status = EKEventStore.authorizationStatus(for: .event)
         if #available(macOS 14.0, *) { return status == .fullAccess }
         return status.rawValue == 3 // .authorized before macOS 14
     }
 
+    /// Re-reads the permission and the next two days of events off the main thread.
+    func refresh() {
+        if !observing {
+            observing = true
+            NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let ok = Self.isAuthorized()
+            let events = ok ? self.fetch() : []
+            DispatchQueue.main.async {
+                let changed = ok != self.authorized || events.map(\.id) != self.cached.map(\.id) || events.map(\.start) != self.cached.map(\.start)
+                self.authorized = ok
+                self.cached = events
+                if changed { self.onUpdate() }
+            }
+        }
+    }
+
     func requestAccess(_ done: @escaping (Bool) -> Void) {
-        if #available(macOS 14.0, *) {
-            store.requestFullAccessToEvents { granted, _ in DispatchQueue.main.async { done(granted) } }
-        } else {
-            store.requestAccess(to: .event) { granted, _ in DispatchQueue.main.async { done(granted) } }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let finish: (Bool) -> Void = { granted in
+                let events = granted ? self.fetch() : []
+                DispatchQueue.main.async { self.authorized = granted; self.cached = events; done(granted) }
+            }
+            if #available(macOS 14.0, *) {
+                self.store.requestFullAccessToEvents { granted, _ in self.queue.async { finish(granted) } }
+            } else {
+                self.store.requestAccess(to: .event) { granted, _ in self.queue.async { finish(granted) } }
+            }
         }
     }
 
     /// Events from now (minus 15 min, so a meeting you're late for is still there) to the end of tomorrow.
+    /// Blocks until a fresh fetch is done (the My Schedule mode); the root glance uses `cached`.
     func upcoming() -> [AgendaEvent] {
         guard authorized else { return [] }
+        let events = queue.sync { fetch() }
+        cached = events
+        return events
+    }
+
+    /// Queue only.
+    private func fetch() -> [AgendaEvent] {
         let cal = Calendar.current
         let start = Date().addingTimeInterval(-15 * 60)
         let end = cal.startOfDay(for: cal.date(byAdding: .day, value: 2, to: Date())!)
@@ -54,7 +98,7 @@ final class CalendarAgenda {
 
     /// The next timed event starting within `minutes` (or happening now), for the empty-search glance.
     func next(within minutes: Double = 120) -> AgendaEvent? {
-        upcoming().first { !$0.allDay && $0.end > Date() && $0.start.timeIntervalSinceNow < minutes * 60 }
+        cached.first { !$0.allDay && $0.end > Date() && $0.start.timeIntervalSinceNow < minutes * 60 }
     }
 
     private static let meetingPattern = try! NSRegularExpression(pattern:

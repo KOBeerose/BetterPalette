@@ -5,3 +5,6 @@ spike/build/
 core/target/
 build/
 build-*/
+
+# agent worktrees and local tool config
+.claude/

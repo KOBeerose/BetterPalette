@@ -215,7 +215,8 @@ enum Providers {
     }
 
     static func logoSVG(_ slug: String) -> String? {
-        guard let url = Bundle.main.url(forResource: slug, withExtension: "svg", subdirectory: "logos") else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
+        // A direct path: Bundle's lookup scans a 3,400-file folder.
+        guard let dir = Bundle.main.resourceURL else { return nil }
+        return try? String(contentsOf: dir.appendingPathComponent("logos/\(slug).svg"), encoding: .utf8)
     }
 }

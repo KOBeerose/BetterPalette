@@ -145,7 +145,7 @@ struct OnboardingView: View {
                         HStack(spacing: 4) { ForEach(ShortcutKeys.parts(s).map { $0.word.isEmpty ? ($0.symbol.isEmpty ? "Space" : $0.symbol) : $0.symbol }, id: \.self) { KeyCap(text: $0) } }
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(on ? 0.1 : 0.04)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.7) : Color.white.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.white.opacity(0.6) : Color.white.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -305,7 +305,7 @@ struct KeyboardKey: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
         ZStack {
             shape.fill(LinearGradient(colors: [Color(white: lit ? 0.17 : 0.12), Color(white: lit ? 0.11 : 0.07)], startPoint: .top, endPoint: .bottom))
-            shape.strokeBorder(lit ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.85) : Color.white.opacity(0.1), lineWidth: lit ? 1.2 : 0.75)
+            shape.strokeBorder(lit ? Color.white.opacity(0.85) : Color.white.opacity(0.1), lineWidth: lit ? 1.2 : 0.75)
             if word.isEmpty {
                 Text(symbol).font(.system(size: size * 0.38, weight: .medium)).foregroundStyle(Color.white.opacity(lit ? 0.95 : 0.45))
             } else {
@@ -314,12 +314,12 @@ struct KeyboardKey: View {
                     Spacer()
                     Text(word).font(.system(size: size * 0.2, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .foregroundStyle(lit ? Color(red: 1, green: 0.62, blue: 0.58) : Color.white.opacity(0.4))
+                .foregroundStyle(lit ? Color.white.opacity(0.95) : Color.white.opacity(0.4))
                 .padding(size * 0.13)
             }
         }
         .frame(width: size * width, height: size)
-        .shadow(color: lit ? Color(red: 1, green: 0.35, blue: 0.3).opacity(pulse ? 0.65 : 0.25) : .clear, radius: lit ? (pulse ? 18 : 8) : 0)
+        .shadow(color: lit ? Color.white.opacity(pulse ? 0.45 : 0.15) : .clear, radius: lit ? (pulse ? 18 : 8) : 0) // a white glow, like a backlit key
         .onAppear { if lit { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true } } }
     }
 }

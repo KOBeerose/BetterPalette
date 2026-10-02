@@ -19,7 +19,8 @@ final class InputLatency: NSObject {
         return h
     }()
 
-    var enabled: Bool { Settings.shared.data.logLatency || ProcessInfo.processInfo.environment["BP_LATENCY"] == "1" }
+    private static let fromEnvironment = ProcessInfo.processInfo.environment["BP_LATENCY"] == "1" // builds a dictionary: once, not per key
+    var enabled: Bool { Self.fromEnvironment || Settings.shared.data.logLatency }
 
     func record(_ event: NSEvent, in view: NSView) {
         guard enabled else { return }

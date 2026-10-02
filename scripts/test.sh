@@ -176,6 +176,28 @@ print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every
 sys.exit(1 if bad else 0)
 PY
 
+echo "==> live palette speed (real key and scroll events on screen, main-thread time per frame)"
+# --perf-live drives the on-screen palette (nearly transparent) and times every run-loop turn: the
+# event, the layout, the frame, and any late async work landing in between. Best of two runs.
+PERF_EXT=""
+[[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]] && PERF_EXT="svgl/index"
+BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live1.json" >/dev/null 2>&1
+BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live2.json" >/dev/null 2>&1
+python3 - "$TMP/live1.json" "$TMP/live2.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+runs = [json.load(open(p)) for p in sys.argv[1:] if open(p).read().strip()]
+best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0]}
+bad = []
+for k, v in sorted(best.items()):
+    if k.endswith("_open"): limit = ("cpu_worst", 40)       # hotkey to first frame: 30 ms budget, some slack
+    elif k == "ext_live_render": limit = ("cpu_worst", 16)  # an extension's late render must fit in a frame
+    else: limit = ("cpu_worst", 25)                         # typing, ⌫, held arrows, trackpad scroll
+    if v[limit[0]] > limit[1] or (not k.endswith("_open") and v["cpu_p95"] > 10): bad.append("%s %.1f/%.1f ms" % (k, v["cpu_worst"], v["cpu_p95"]))
+summary = ", ".join("%s %.0f" % (k, v["cpu_worst"]) for k, v in sorted(best.items()))
+print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every frame's main-thread work < 25 ms, p95 < 10 ms; opening a mode < 40 ms (" + summary + ")" + ("" if not bad else " · slow: " + "; ".join(bad)))
+sys.exit(1 if bad else 0)
+PY
+
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"

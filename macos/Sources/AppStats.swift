@@ -1,5 +1,5 @@
 // CPU and memory of running apps, shown as pills on app rows (like Wox's tails). Only sampled while the
-// palette is on screen: about once a second on a utility queue, two syscalls per process. Memory is
+// palette is on screen: about once a second, entirely on a utility queue, two syscalls per process. Memory is
 // the physical footprint (Activity Monitor's "Memory") of the app plus its direct child processes
 // (Chrome/Electron helpers); CPU is the share of one core over the last interval, so it can pass 100%.
 
@@ -38,12 +38,14 @@ final class AppStats {
     func stat(forPath path: String) -> Stat? { byPath[(path as NSString).standardizingPath] }
 
     private func sample() {
-        let apps = NSWorkspace.shared.runningApplications.compactMap { app -> (pid_t, String)? in
-            guard app.activationPolicy != .prohibited, let url = app.bundleURL else { return nil }
-            return (app.processIdentifier, url.standardizedFileURL.path)
-        }
+        // Everything off the main thread, including the app list: with ~100 apps it costs tens of ms,
+        // which showed up as dropped frames while scrolling (perf-live).
         queue.async { [weak self] in
             guard let self else { return }
+            let apps = NSWorkspace.shared.runningApplications.compactMap { app -> (pid_t, String)? in
+                guard app.activationPolicy != .prohibited, let url = app.bundleURL else { return nil }
+                return (app.processIdentifier, url.standardizedFileURL.path)
+            }
             let now = mach_absolute_time()
             var next: [pid_t: (cpu: UInt64, at: UInt64)] = [:]
             var out: [String: Stat] = [:]

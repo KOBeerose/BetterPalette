@@ -387,19 +387,39 @@ final class ExtensionView {
         showingCached = true
     }
 
+    private static let traceRenders = ProcessInfo.processInfo.environment["BP_RENDER_TRACE"] != nil
+    private let createdAt = CACurrentMediaTime()
+
     private func rendered(_ views: [ExtNode?], cached: Bool = false) {
+        if Self.traceRenders, let root = views.last ?? nil {
+            root.prepare()
+            let s = root.screen ?? ExtScreen()
+            FileHandle.standardError.write(String(format: "[render] +%.0fms cached=%d views=%d kind=%@ loading=%d items=%d\n",
+                                                  (CACurrentMediaTime() - createdAt) * 1000, cached ? 1 : 0, views.count, s.kind, s.isLoading ? 1 : 0, s.items.count).data(using: .utf8)!)
+        }
         let wasCached = showingCached
+        // Last session's rows stay up until the live view has something to show: most extensions
+        // first render an empty "loading" view while they fetch, which would blank the list for seconds.
+        if wasCached, !cached, views.count == 1, let root = views[0] {
+            root.prepare()
+            if root.screen?.isLoading == true, root.screen?.items.isEmpty == true { return }
+        }
         showingCached = false
-        let oldCount = wasCached ? 0 : stack.count
+        let oldCount = stack.count
+        let firstLive = !cached && (wasCached || oldCount == 0)
+        let oldKind = stack.first?.kind
         var screens: [ExtScreen] = []
         for (i, node) in views.enumerated() {
             if i < nodes.count, let node, nodes[i] === node, i < stack.count { screens.append(stack[i]); continue } // unchanged view
-            screens.append(node.map(ExtScreen.init) ?? ExtScreen())
+            guard let node else { screens.append(ExtScreen()); continue }
+            node.prepare()
+            screens.append(node.screen ?? ExtScreen(node))
         }
         nodes = views
         stack = screens
         rowIcons.removeAll(keepingCapacity: true)
-        let reset = pendingReset || stack.count != oldCount // first render, push or pop
+        // First render, push or pop. The live render replacing the cached one keeps the selection and scroll.
+        let reset = pendingReset || stack.count != oldCount || (wasCached && stack.first?.kind != oldKind)
         pendingReset = false
         if stack.count != oldCount { endOverlays(keepPrefs: true) }
         // One search text per view: a pushed view starts empty, a popped one is forgotten.
@@ -408,7 +428,7 @@ final class ExtensionView {
         let depth = stack.count - 1
         if let screen = current {
             // Text typed before the first render still reaches onSearchTextChange (as Vicinae does).
-            if !cached, oldCount == 0, !(queries.last ?? "").isEmpty, let h = screen.onSearchTextChange {
+            if firstLive, !(queries.last ?? "").isEmpty, let h = screen.onSearchTextChange {
                 searchEvents += 1
                 host.activate(h, [queries.last ?? "", searchEvents])
             }
@@ -453,6 +473,7 @@ final class ExtensionView {
     func setQuery(_ text: String) {
         if overlayActive { overlayQueryChanged(text); return }
         guard text != query else { return }
+        if Self.traceRenders { FileHandle.standardError.write(String(format: "[query] +%.0fms %@ local=%d\n", (CACurrentMediaTime() - createdAt) * 1000, text, localFiltering ? 1 : 0).data(using: .utf8)!) }
         queries[queries.count - 1] = text
         if !showingCached, let h = current?.onSearchTextChange { // cached rows: the live render sends it
             searchEvents += 1
@@ -939,29 +960,87 @@ enum ExtIcons {
         return Data(out.utf8)
     }
 
+    /// Remote icons are decoded and rasterised off the main thread (an SVG can take tens of ms; svgl's
+    /// grid draws dozens at once), and the bitmap is kept on disk next to the download, so the next
+    /// time only a small PNG is read. A few of those PNGs may load on the spot each main-queue turn
+    /// (about 0.1 ms each), so a reopened grid draws complete instead of filling in.
+    private static let rasterQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 3
+        q.qualityOfService = .userInitiated
+        return q
+    }()
+    private static var remoteUse: [String: Int] = [:]
+    private static var useTick = 0
+    private static var syncUntil: CFTimeInterval = 0
+    private static var syncArmed = false
+
+    private static func syncBudgetLeft() -> Bool {
+        let now = CACurrentMediaTime()
+        if !syncArmed {
+            syncArmed = true
+            syncUntil = now + 0.003
+            DispatchQueue.main.async { syncArmed = false }
+        }
+        return now < syncUntil
+    }
+
+    /// Keeps the most recently drawn icons (all of them while a list is open; fewer while hidden).
+    static func trim(keep: Int) {
+        guard remote.count > keep else { return }
+        let drop = remoteUse.sorted { $0.value < $1.value }.prefix(remote.count - keep).map(\.key)
+        for k in drop { remote[k] = nil; remoteUse[k] = nil }
+    }
+
     private static func loadedRemote(_ urlString: String, size: CGFloat) -> NSImage? {
         let key = "\(urlString):\(Int(size))"
-        if let hit = remote[key] { return hit }
+        useTick += 1
+        if let hit = remote[key] { remoteUse[key] = useTick; return hit }
         guard !failed.contains(urlString), let url = URL(string: urlString), let host = url.host else { return nil }
-        let file = dir.appendingPathComponent(cacheName(urlString))
-        if let data = try? Data(contentsOf: file), let img = NSImage(data: decodable(data)) {
-            let r = rasterize(img, size: size)
-            remote[key] = r
-            return r
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let source = dir.appendingPathComponent(cacheName(urlString))
+        let raster = dir.appendingPathComponent("\(cacheName(urlString))@\(Int(size * scale)).png")
+        func keep(_ img: NSImage) {
+            remote[key] = img
+            remoteUse[key] = useTick
+            if remote.count > 400 { trim(keep: 300) }
         }
-        guard !Favicons.isPrivate(host), !inFlight.contains(urlString) else { return nil }
-        inFlight.insert(urlString)
-        session.dataTask(with: url) { data, response, _ in
-            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+        let space = Icons.displaySpace()
+        if syncBudgetLeft(), let img = png(raster, size: size, space: space) { keep(img); return img }
+        guard !inFlight.contains(key) else { return nil }
+        let mayFetch = !Favicons.isPrivate(host)
+        inFlight.insert(key)
+        func done(_ img: NSImage?, failedSource: Bool) {
             DispatchQueue.main.async {
-                inFlight.remove(urlString)
-                guard ok, let data, let img = NSImage(data: decodable(data)), img.isValid else { failed.insert(urlString); return }
-                try? data.write(to: file, options: .atomic)
-                remote[key] = rasterize(img, size: size)
-                scheduleRedraw()
+                inFlight.remove(key)
+                if let img { keep(img); scheduleRedraw() } else if failedSource { failed.insert(urlString) }
             }
-        }.resume()
+        }
+        func decode(_ data: Data) -> NSImage? {
+            guard let img = NSImage(data: decodable(data)), img.isValid,
+                  let cg = rasterize(img, size: size, scale: scale).cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let ready = Icons.drawReady(cg, space: space) else { return nil }
+            Icons.savePNG(ready, to: raster)
+            return NSImage(cgImage: ready, size: NSSize(width: size, height: size))
+        }
+        rasterQueue.addOperation {
+            if let img = png(raster, size: size, space: space) { done(img, failedSource: false); return }
+            if let data = try? Data(contentsOf: source) { done(autoreleasepool { decode(data) }, failedSource: false); return }
+            guard mayFetch else { done(nil, failedSource: false); return }
+            session.dataTask(with: url) { data, response, _ in
+                guard (response as? HTTPURLResponse)?.statusCode == 200, let data else { done(nil, failedSource: true); return }
+                rasterQueue.addOperation {
+                    let img = autoreleasepool { decode(data) }
+                    if img != nil { try? data.write(to: source, options: .atomic) }
+                    done(img, failedSource: img == nil)
+                }
+            }.resume()
+        }
         return nil
+    }
+
+    private static func png(_ url: URL, size: CGFloat, space: CGColorSpace) -> NSImage? {
+        Icons.loadPNG(url, space: space).map { NSImage(cgImage: $0, size: NSSize(width: size, height: size)) }
     }
 
     /// True once every URL a list of rows would draw has been fetched or has failed (snapshots).
@@ -983,8 +1062,7 @@ enum ExtIcons {
     }
 
     /// Aspect-fit into a square bitmap at screen scale (logos aren't square; Icons.thumbnail stretches).
-    static func rasterize(_ image: NSImage, size: CGFloat) -> NSImage {
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+    static func rasterize(_ image: NSImage, size: CGFloat, scale: CGFloat = NSScreen.main?.backingScaleFactor ?? 2) -> NSImage {
         let pixels = Int(size * scale)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
