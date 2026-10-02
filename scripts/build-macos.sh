@@ -67,6 +67,11 @@ echo "==> data"
 mkdir -p "$APP/Contents/Resources/vicinae-runtime"
 cp "$ROOT/vendor/vicinae-runtime/extension-manager.js" "$APP/Contents/Resources/vicinae-runtime/"
 cp "$ROOT/macos/Sources/Extensions/bp-overlay.js" "$APP/Contents/Resources/vicinae-runtime/" # our additions, preloaded (node -r)
+# The Store's installer (Settings → Extensions → Browse Store): the same script, capability scan and
+# pinned esbuild lockfile as installing from the command line.
+mkdir -p "$APP/Contents/Resources/installer/scripts/esbuild-pin"
+cp "$ROOT/scripts/install-extension.sh" "$ROOT/scripts/extension-scan.py" "$APP/Contents/Resources/installer/scripts/"
+cp "$ROOT/scripts/esbuild-pin/package.json" "$ROOT/scripts/esbuild-pin/package-lock.json" "$APP/Contents/Resources/installer/scripts/esbuild-pin/"
 # Emoji in Unicode's order with groups and keywords (shared with the Windows shell; windows/scripts/gen-data.py).
 cp "$ROOT/windows/data/emoji.tsv" "$APP/Contents/Resources/emoji.tsv"
 if [[ -n "$BANGS_JSON" && -f "$BANGS_JSON" ]]; then

@@ -263,7 +263,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--store-test"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }

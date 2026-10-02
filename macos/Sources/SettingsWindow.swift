@@ -98,6 +98,8 @@ final class SettingsNavigation: ObservableObject {
     @Published private(set) var page: SettingsPage
     @Published private(set) var back: [SettingsPage] = []
     @Published private(set) var forward: [SettingsPage] = []
+    /// Set to open the Store sheet on the Extensions page with this search ("" for the front page).
+    @Published var store: String?
     init(_ page: SettingsPage) { self.page = page }
 
     func go(_ p: SettingsPage) {
@@ -139,7 +141,8 @@ struct IconTile: View {
 }
 
 struct SettingsView: View {
-    @ObservedObject var settings = Settings.shared
+    // Not observing Settings here: each page observes what it shows, so a toggle on one page (or a
+    // keystroke in a field) doesn't re-evaluate the whole window.
     @ObservedObject var nav: SettingsNavigation
     @State private var search = ""
     let summary: () -> [String: Int]
@@ -260,7 +263,7 @@ struct SettingsView: View {
         switch p {
         case .general: GeneralPage()
         case .commands: CommandsPage(catalog: catalog())
-        case .extensions: ExtensionsPage()
+        case .extensions: ExtensionsPage(nav: nav)
         case .clipboard: ClipboardPage()
         case .snippets: SnippetsPage()
         case .quicklinks: QuicklinksPage()
@@ -275,7 +278,7 @@ struct SettingsView: View {
 
 // MARK: - Shared bits
 
-private struct Hint: View {
+struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(verbatim: text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -642,220 +645,7 @@ extension Kind {
 
 // MARK: - Extensions
 
-private struct ExtensionItem: Identifiable { let ext: InstalledExtension; var id: String { ext.name } }
-
-private struct ExtSettingsNode: Identifiable {
-    let id: String // "ext:name" for an extension, "ext:name/command" for a command
-    let title: String
-    let type: String
-    let icon: NSImage?
-    let action: String? // commands only
-    var children: [ExtSettingsNode]?
-}
-
-/// Raycast's Extensions settings: an outline of extensions and their commands (type, alias, hotkey,
-/// enabled), the selected extension's details and preferences beside it. Everything read from disk
-/// (manifests, stored preferences, capability scan) is loaded once per selection, never per redraw.
-private struct ExtensionsPage: View {
-    @ObservedObject var settings = Settings.shared
-    @State private var nodes: [ExtSettingsNode] = []
-    @State private var selection: ExtSettingsNode.ID?
-    @State private var expanded: Set<String> = []
-    @State private var filter = ""
-    @State private var loaded: (ext: InstalledExtension, prefs: [ExtPreference], stored: [String: Any], caps: [String])?
-    @State private var values: [String: [String: String]] = [:]
-
-    private func build() {
-        nodes = ExtensionRegistry.installed.map { ext in
-            let children = ext.commands.map { c in
-                ExtSettingsNode(id: ExtensionRegistry.action(ext, c), title: c.title, type: c.isMenuBar ? "Menu Bar" : c.isView ? "Command" : "No-View",
-                        icon: ExtensionRegistry.icon(for: ExtensionRegistry.action(ext, c)), action: ExtensionRegistry.action(ext, c), children: nil)
-            }
-            return ExtSettingsNode(id: "ext:" + ext.name, title: ext.title, type: "Extension", icon: children.first?.icon, action: nil, children: children)
-        }
-        if selection == nil { selection = nodes.first?.id }
-    }
-
-    private var visible: [ExtSettingsNode] {
-        let q = filter.lowercased()
-        guard !q.isEmpty else { return nodes }
-        return nodes.compactMap { n in
-            let kids = (n.children ?? []).filter { $0.title.lowercased().contains(q) }
-            if n.title.lowercased().contains(q) { return n }
-            guard !kids.isEmpty else { return nil }
-            var copy = n
-            copy.children = kids
-            return copy
-        }
-    }
-
-    private func load(_ id: String?) {
-        guard let id, let name = id.dropFirst(4).split(separator: "/").first.map(String.init),
-              let ext = ExtensionRegistry.installed.first(where: { $0.name == name }) else { loaded = nil; return }
-        if loaded?.ext.name == name { return }
-        let prefs = ExtensionRegistry.declaredPreferences(ext, nil) + ext.commands.flatMap { ExtensionRegistry.declaredPreferences(ext, $0) }
-        loaded = (ext, prefs, ExtensionRegistry.storedPreferences(ext), ExtensionSandbox.capabilities(of: ext.name).sorted())
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search extensions and commands…", text: $filter).textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 9).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
-                Table(of: ExtSettingsNode.self, selection: $selection) {
-                    TableColumn("Name") { n in
-                        HStack(spacing: 7) {
-                            if let icon = n.icon { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
-                            Text(n.title).fontWeight(n.action == nil ? .medium : .regular).lineLimit(1)
-                        }
-                    }
-                    .width(min: 140, ideal: 170)
-                    TableColumn("Type") { n in Text(n.type).foregroundStyle(.secondary).lineLimit(1) }.width(min: 64, ideal: 76)
-                    TableColumn("Alias") { n in
-                        if let action = n.action {
-                            TextField("", text: Binding(get: { settings.data.aliases[action] ?? "" },
-                                                        set: { let a = $0.trimmingCharacters(in: .whitespaces).lowercased(); settings.data.aliases[action] = a.isEmpty ? nil : a }),
-                                      prompt: Text("Add Alias").foregroundStyle(.tertiary))
-                            .textFieldStyle(.plain)
-                        }
-                    }
-                    .width(min: 60, ideal: 70)
-                    TableColumn("Hotkey") { n in
-                        if let action = n.action {
-                            ShortcutRecorder(shortcut: Binding(get: { settings.data.commandHotkeys[action] }, set: { settings.data.commandHotkeys[action] = $0 }), allowsNone: true, plain: true)
-                        }
-                    }
-                    .width(min: 90, ideal: 100)
-                    TableColumn("Enabled") { n in
-                        let ids = n.action.map { [$0] } ?? (n.children ?? []).compactMap(\.action)
-                        Toggle("", isOn: Binding(get: { ids.contains { !settings.data.disabledCommands.contains($0) } },
-                                                 set: { on in
-                                                     if on { settings.data.disabledCommands.removeAll { ids.contains($0) } }
-                                                     else { settings.data.disabledCommands = Array(Set(settings.data.disabledCommands + ids)) }
-                                                 }))
-                            .labelsHidden().toggleStyle(.checkbox)
-                    }
-                    .width(52)
-                } rows: {
-                    ForEach(visible) { n in
-                        DisclosureTableRow(n, isExpanded: Binding(get: { !filter.isEmpty || expanded.contains(n.id) },
-                                                                  set: { if $0 { expanded.insert(n.id) } else { expanded.remove(n.id) } })) {
-                            ForEach(n.children ?? []) { TableRow($0) }
-                        }
-                    }
-                }
-            }
-            .padding(.leading, 16).padding(.bottom, 12).padding(.trailing, 8)
-            .frame(maxWidth: .infinity)
-            Divider()
-            detailPane
-                .frame(width: 290)
-        }
-        .onAppear { build(); load(selection) }
-        .onChange(of: selection) { _, id in load(id) }
-    }
-
-    /// A plain scrolling stack, not a grouped Form: thirty preference controls in a Form inside a split
-    /// view cost seconds per layout pass (measured with --perf-settings).
-    @ViewBuilder private var detailPane: some View {
-        if let l = loaded {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        if let icon = nodes.first(where: { $0.id == "ext:" + l.ext.name })?.icon { Image(nsImage: icon).resizable().frame(width: 32, height: 32) }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(l.ext.title).font(.headline)
-                            Text("by \(l.ext.author)").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let d = l.ext.manifest["description"] as? String { Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                    if !l.prefs.isEmpty {
-                        card("Preferences") {
-                            ForEach(Array(l.prefs.enumerated()), id: \.offset) { i, p in
-                                if i > 0 { Divider() }
-                                prefField(l.ext, p, stored: l.stored).padding(.vertical, 3)
-                            }
-                            Divider()
-                            HStack { Spacer(); Button("Save Preferences") { save(l.ext, l.prefs); loaded = nil; load(selection) } }
-                        }
-                        Hint("Saved to the extension's preferences.json (owner-only); never sent anywhere but the extension.")
-                    }
-                    card("Capabilities (install-time scan)") {
-                        Text(l.caps.isEmpty ? "None detected" : l.caps.joined(separator: " · ")).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        Hint(settings.data.sandboxExtensions ? "Runs in a macOS sandbox: network and its own files, plus what the scan found. Never BetterPalette's clipboard or secrets."
-                                                             : "Sandbox is OFF (Privacy page). Extensions run with your full permissions.")
-                    }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.ext.dir]) }
-                }
-                .padding(16)
-            }
-        } else {
-            Text(nodes.isEmpty ? "Install extensions with scripts/install-extension.sh <name>: they're built from the pinned Raycast source and run sandboxed." : "Select an extension")
-                .foregroundStyle(.secondary).multilineTextAlignment(.center).padding().frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-            LazyVStack(alignment: .leading, spacing: 6) { content() }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08)))
-        }
-    }
-
-    @ViewBuilder private func prefField(_ ext: InstalledExtension, _ p: ExtPreference, stored: [String: Any]) -> some View {
-        let current = values[ext.name]?[p.name] ?? (stored[p.name].map { "\($0)" } ?? p.defaultValue.map { "\($0)" } ?? "")
-        let binding = Binding<String>(get: { current }, set: { values[ext.name, default: [:]][p.name] = $0 })
-        let title = (p.title.isEmpty ? p.name : p.title) + (p.required ? " *" : "")
-        switch p.type {
-        case "checkbox":
-            // Drawn, not an NSButton: thirty native checkboxes here cost ~100 ms each per layout pass.
-            let on = ["true", "1"].contains(current)
-            Button { binding.wrappedValue = on ? "false" : "true" } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? Color.accentColor : Color.secondary)
-                    Text(p.label ?? title).font(.callout).foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        case "dropdown":
-            HStack {
-                Text(title).font(.callout)
-                Spacer()
-                Picker("", selection: binding) { ForEach(p.options, id: \.value) { Text($0.title).tag($0.value) } }
-                    .labelsHidden().fixedSize()
-            }
-        case "password":
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.callout)
-                SecureField("", text: binding, prompt: Text(p.placeholder ?? "")).textFieldStyle(.roundedBorder)
-            }
-        default:
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.callout)
-                TextField("", text: binding, prompt: Text(p.placeholder ?? "")).textFieldStyle(.roundedBorder).lineLimit(1)
-            }
-        }
-    }
-
-    private func save(_ ext: InstalledExtension, _ prefs: [ExtPreference]) {
-        var all = ExtensionRegistry.storedPreferences(ext)
-        for p in prefs {
-            guard let v = values[ext.name]?[p.name] else { continue }
-            all[p.name] = p.type == "checkbox" ? (v == "true") as Any : v as Any
-        }
-        _ = ExtensionRegistry.savePreferences(ext, all)
-        HUD.show("Saved \(ext.title) preferences")
-    }
-}
+// ExtensionsPage (the outline of installed extensions, their details) and the Store: ExtensionsSettings.swift.
 
 // MARK: - Clipboard
 
@@ -1439,44 +1229,11 @@ final class SettingsWindowController {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
-}
 
-/// `--perf-settings <out.json>`: how long each Settings page takes to lay out and draw, and to redraw
-/// after a settings change (what a toggle or a keystroke in a field costs).
-enum SettingsPerf {
-    static func runIfRequested(summary: @escaping () -> [String: Int], catalog: @escaping () -> [Hit]) {
-        guard let i = CommandLine.arguments.firstIndex(of: "--perf-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
-        let out = CommandLine.arguments[i + 1]
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            var report: [String: [String: Double]] = [:]
-            for page in SettingsPage.allCases {
-                let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (true, true) })
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-                let host = NSHostingView(rootView: view)
-                window.contentView = host
-                func frame() -> Double {
-                    let t0 = CACurrentMediaTime()
-                    host.layoutSubtreeIfNeeded()
-                    if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) { host.cacheDisplay(in: host.bounds, to: rep) }
-                    return (CACurrentMediaTime() - t0) * 1000
-                }
-                let first = frame()
-                // A settings change (as a toggle would): every observing view re-evaluates.
-                var change = 0.0
-                for n in 0..<5 {
-                    Settings.shared.data.aliases["perf:test"] = n % 2 == 0 ? "zz\(n)" : nil
-                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-                    let t0 = CACurrentMediaTime()
-                    _ = frame()
-                    change = max(change, (CACurrentMediaTime() - t0) * 1000)
-                }
-                Settings.shared.data.aliases["perf:test"] = nil
-                report[page.rawValue] = ["first": first, "after_change": change]
-                window.close()
-            }
-            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { FileManager.default.createFile(atPath: out, contents: data) }
-            NSApp.terminate(nil)
-        }
+    /// Settings → Extensions with the Store open (betterpalette://store?q=…).
+    func showStore(query: String = "") {
+        show(page: .extensions)
+        nav.store = query
     }
 }
 

@@ -2,6 +2,8 @@
 # Build a Raycast extension from pinned source and install it for BetterPalette.
 #
 #   bash scripts/install-extension.sh <name> [--from <extensions-dir>]
+#   (Settings → Extensions → Store also passes --commit <sha> --tree <sha> --store <url> for source it
+#   downloaded itself: the extension's folder at the commit Raycast's store lists, blob hashes checked.)
 #
 # Source: <extensions-dir>/<name> (default: .examples/raycast-extensions/extensions, the sparse
 # checkout of raycast/extensions pinned in .examples/INDEX.md). Never from Raycast's store.
@@ -23,10 +25,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAME=""
 FROM="$ROOT/.examples/raycast-extensions/extensions"
+COMMIT_ARG=""; TREE=""; STORE_URL=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --from) FROM="$2"; shift 2 ;;
-    -h|--help) sed -n 2,17p "$0"; exit 0 ;;
+    --commit) COMMIT_ARG="$2"; shift 2 ;;
+    --tree) TREE="$2"; shift 2 ;;
+    --store) STORE_URL="$2"; shift 2 ;;
+    -h|--help) sed -n 2,19p "$0"; exit 0 ;;
     *) [[ -z "$NAME" ]] || { echo "unexpected argument: $1" >&2; exit 2; }; NAME="$1"; shift ;;
   esac
 done
@@ -39,11 +45,13 @@ SUPPORT="${BP_HOME:-$HOME/Library/Application Support/BetterPalette}"
 EXT_ROOT="$SUPPORT/extensions"
 NODE_VERSION="v22.23.1"
 NODE_SHA256="ef28d8fab2c0e4314522d4bb1b7173270aa3937e93b92cb7de79c112ac1fa953" # as pinned in vicinae CMakeLists.txt:235
-NODE_DIR="$SUPPORT/runtime/node-$NODE_VERSION"
+# BP_TOOLCHAIN: where the pinned Node and esbuild live (tests point it at the real ones, read-only).
+TOOLS="${BP_TOOLCHAIN:-$SUPPORT}"
+NODE_DIR="$TOOLS/runtime/node-$NODE_VERSION"
 NODE="$NODE_DIR/node"
 NPM_CLI="$NODE_DIR/npm/bin/npm-cli.js"
 ESBUILD_VERSION="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["dependencies"]["esbuild"])' "$ROOT/scripts/esbuild-pin/package.json")"
-ESBUILD_DIR="$SUPPORT/tools/esbuild-$ESBUILD_VERSION"
+ESBUILD_DIR="$TOOLS/tools/esbuild-$ESBUILD_VERSION"
 ESBUILD="$ESBUILD_DIR/node_modules/@esbuild/darwin-arm64/bin/esbuild"
 [[ "$(uname -m)" == arm64 ]] || { echo "only Apple silicon is supported (pinned darwin-arm64 runtime)" >&2; exit 1; }
 
@@ -78,20 +86,26 @@ fi
 echo "  esbuild $("$ESBUILD" --version)"
 
 echo "==> source $SRC"
-COMMIT="none"; DIRTY="false"; REPO_REL=""
+COMMIT="none"; DIRTY="false"; REPO_REL=""; FROM_GIT=0
 if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+  FROM_GIT=1
   G() { git -C "$SRC" -c maintenance.auto=false -c gc.auto=0 "$@"; }
   COMMIT="$(G rev-parse HEAD)"
   REPO_REL="$(G rev-parse --show-prefix)"
   G diff --quiet HEAD -- . 2>/dev/null || DIRTY="true"
+  [[ -n "$TREE" ]] || TREE="$(G rev-parse "HEAD:./" 2>/dev/null || true)"
   echo "  commit $COMMIT$([[ $DIRTY == true ]] && echo ' (local changes!)')"
+elif [[ -n "$COMMIT_ARG" ]]; then
+  [[ "$COMMIT_ARG" =~ ^[0-9a-f]{40}$ ]] || { echo "bad commit: $COMMIT_ARG" >&2; exit 2; }
+  COMMIT="$COMMIT_ARG"; REPO_REL="extensions/$NAME/"
+  echo "  commit $COMMIT (downloaded by the Store)"
 fi
 mkdir -p "$WORK/src"
 rsync -a --exclude node_modules --exclude .git --exclude dist "$SRC/" "$WORK/src/"
 # Sparse checkouts leave most files out of the worktree (package-lock.json, assets/, data files):
 # read every missing file of the extension from the pinned commit instead. Store screenshots
 # (metadata/, media/) are skipped. Worktree files win, so local edits in a fork still apply.
-if [[ "$COMMIT" != none ]]; then
+if [[ "$FROM_GIT" == 1 ]]; then
   MISSING="$WORK/missing.txt"
   G ls-tree -r HEAD -- . | while IFS=$'\t' read -r meta path; do
     read -r _ type blob <<< "$meta"
@@ -145,88 +159,26 @@ done <<< "$COMMANDS"
 echo "==> install"
 DEST="$EXT_ROOT/$NAME"
 mkdir -p "$EXT_ROOT"
-for keep in storage.json state.json preferences.json; do [[ -f "$DEST/$keep" ]] && cp -p "$DEST/$keep" "$WORK/out/$keep"; done
+# The extension's own data stays (OAuth tokens too); only build output is replaced.
+for keep in storage.json state.json preferences.json oauth.json; do [[ -f "$DEST/$keep" ]] && cp -p "$DEST/$keep" "$WORK/out/$keep"; done
 rm -rf "$DEST.new" && mv "$WORK/out" "$DEST.new"
 rm -rf "$DEST" && mv "$DEST.new" "$DEST"
 echo "  $DEST"
 
-# Capability scan + lock file.
-python3 - "$WORK/src" "$DEST" "$EXT_ROOT/extensions.lock.json" "$NAME" "$COMMIT" "$DIRTY" "$REPO_REL" "$NODE_VERSION" "$ESBUILD_VERSION" "${BUILT[@]}" <<'PY'
-import datetime, hashlib, json, os, re, sys
-src, dest, lock_path, name, commit, dirty, repo_rel, node_v, esbuild_v, *built = sys.argv[1:]
-pkg = json.load(open(os.path.join(src, "package.json")))
+# Capability scan (scripts/extension-scan.py, shared with the in-app Store) + lock file.
+python3 - "$WORK/src" "$DEST" "$EXT_ROOT/extensions.lock.json" "$NAME" "$COMMIT" "$DIRTY" "$REPO_REL" "$NODE_VERSION" "$ESBUILD_VERSION" "$TREE" "$STORE_URL" "$ROOT/scripts" "${BUILT[@]}" <<'PY'
+import datetime, hashlib, importlib.util, json, os, re, sys
+src, dest, lock_path, name, commit, dirty, repo_rel, node_v, esbuild_v, tree, store_url, scripts, *built = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("extension_scan", os.path.join(scripts, "extension-scan.py"))
+scanner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scanner)
 
-CAPS = [
-    ("child_process", "runs other programs", r"""(['"](node:)?child_process['"]|\bexeca\b|\bexecSync\b|\bspawnSync?\(|\buseExec\b|\bexecFile\b|\bshelljs\b)"""),
-    ("fs", "reads/writes files", r"""['"](node:)?fs(/promises)?['"]|\bfs-extra\b|\bgraceful-fs\b"""),
-    ("homedir", "looks in your home folder", r"""\bhomedir\(|process\.env\.HOME\b|['"]~/"""),
-    ("network", "talks to the network", r"""\bfetch\(|\buseFetch\b|\buseCachedPromise\b.*fetch|\baxios\b|node-fetch|\bgot\(|['"](node:)?https?['"]|\bundici\b|\bWebSocket\b|graphql-request|\bky\("""),
-    ("applescript", "runs AppleScript / JXA", r"""\brunAppleScript\b|\bosascript\b|run-applescript|\brunJxa\b"""),
-    ("native", "imports Swift/Rust code (swift:/rust:)", r"""(from\s+|import\(\s*)['"](swift|rust):"""),
-    ("clipboard", "uses the clipboard", r"""\bClipboard\.(copy|paste|read|readText|clear)\b|Action\.(CopyToClipboard|Paste)\b"""),
-    ("selection", "reads selected text / Finder items", r"""\bgetSelectedText\b|\bgetSelectedFinderItems\b"""),
-    ("oauth", "OAuth sign-in", r"""\bOAuth\.|\bOAuthService\b|\bwithAccessToken\b"""),
-    ("ai", "AI (answered by BetterPalette's provider)", r"""\bAI\.ask\b|\buseAI\b"""),
-    ("env", "reads environment variables", r"""process\.env\b"""),
-    ("menubar", "menu-bar command", r"""\bMenuBarExtra\b"""),
-    ("browser", "reads browser tabs / page content", r"""\bBrowserExtension\b"""),
-    ("windows", "lists and moves windows", r"""\bWindowManagement\b"""),
-]
-hits = {k: set() for k, _, _ in CAPS}
-for dirpath, dirs, files in os.walk(os.path.join(src, "src")):
-    dirs[:] = [d for d in dirs if d != "node_modules"]
-    for f in files:
-        if not f.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")):
-            continue
-        path = os.path.join(dirpath, f)
-        text = open(path, encoding="utf-8", errors="replace").read()
-        for key, _, rx in CAPS:
-            if re.search(rx, text):
-                hits[key].add(os.path.relpath(path, src))
-deps = sorted((pkg.get("dependencies") or {}).keys())
-
-print("\n==> capabilities (static scan of src/, review before running)")
-found = [(k, d) for k, d, _ in CAPS if hits[k]]
-for key, desc in found:
-    files = sorted(hits[key])
-    print(f"  {key:<14}{desc:<40}{len(files)} file(s): {', '.join(files[:3])}{' …' if len(files) > 3 else ''}")
-if not found:
-    print("  (nothing notable found)")
-if hits["child_process"] or hits["applescript"]:
-    print("  !! can run programs/scripts: treat as fully trusted (the sandbox then allows running programs)")
-if hits["native"]:
-    # Keep in sync with ExtensionNative.implemented (macos/Sources/Extensions/ExtensionNative.swift).
-    implemented = {"color-picker": ["pickColor"], "SafariTabs": ["getLocalTabs"], "fullscreen": ["fullScreen"], "movecursor": ["moveCursor"],
-                   "Location": ["getLocationFromAddress"], "QuitAllButFocused": ["quitButFront"], "contacts": ["fetchAllContacts"]}
-    used = {}
-    for rel in sorted(hits["native"]):
-        text = open(os.path.join(src, rel), encoding="utf-8", errors="replace").read()
-        for m in re.finditer(r"""import\s*(?:\{([^}]*)\}|\*\s+as\s+\w+)?\s*(?:from\s*)?\(?\s*['"](?:swift|rust):([^'"]+)['"]""", text):
-            module = m.group(2).rstrip("/").split("/")[-1]
-            names = [n.strip().split(" as ")[0].strip() for n in (m.group(1) or "").split(",") if n.strip()]
-            used.setdefault(module, set()).update(names)
-        for m in re.finditer(r"""\{([^}]*)\}\s*=\s*await\s+import\(\s*['"](?:swift|rust):([^'"]+)['"]""", text):
-            module = m.group(2).rstrip("/").split("/")[-1]
-            used.setdefault(module, set()).update(n.strip().split(":")[0].strip() for n in m.group(1).split(",") if n.strip())
-    print("  !! imports Swift/Rust code, which isn't built: BetterPalette answers some functions natively, the rest fail with a clear message")
-    for module, names in sorted(used.items()):
-        have = [n for n in sorted(names) if n in implemented.get(module, [])]
-        lack = [n for n in sorted(names) if n not in implemented.get(module, [])]
-        print(f"     {module}: " + (f"native: {', '.join(have)}" if have else "") + ("; " if have and lack else "") + (f"missing: {', '.join(lack)}" if lack else "") + ("(module only)" if not names else ""))
-if hits["browser"]:
-    print("  browser tabs and page content come from the running browser over Apple Events (macOS asks once per browser)")
-if hits["windows"]:
-    print("  windows are listed and moved through Accessibility (BetterPalette needs Accessibility permission)")
-print(f"  dependencies: {', '.join(deps) or 'none'}")
-cmds = [f"{c['name']} ({c.get('mode', 'view')})" for c in pkg.get("commands", [])]
-print(f"  commands: {', '.join(cmds)}")
-menubar = [c["name"] for c in pkg.get("commands", []) if c.get("mode") == "menu-bar"]
-if menubar:
-    print(f"  menu-bar commands: {', '.join(menubar)} (turn one on with ↵ or ⌘K → Activate Menu Bar Command in root search)")
+summary = scanner.print_summary(src)
+caps = [c["key"] for c in summary["capabilities"]]
 # Raycast's hosted OAuth proxies (@raycast/utils' OAuthService.github/linear/slack/…) are refused at run
 # time: those extensions need a personal access token in their preferences instead.
 proxied = []
-if hits["oauth"]:
+if "oauth" in caps:
     for c in built:
         if re.search(r"""\.oauth\.raycast\.com""", open(os.path.join(dest, f"{c}.js"), encoding="utf-8", errors="replace").read()):
             proxied.append(c)
@@ -238,15 +190,21 @@ try:
 except Exception:
     lock = {}
 lock.setdefault("extensions", {})
+source = {"repo_path": repo_rel.rstrip("/") or src, "commit": commit, "local_changes": dirty == "true"}
+if tree:
+    source["tree"] = tree  # git tree id of the extension's folder: same id, same source (update checks)
+if store_url:
+    source["store"] = store_url
+pkg = json.load(open(os.path.join(src, "package.json")))
 lock["extensions"][name] = {
     "title": pkg.get("title", name),
-    "source": {"repo_path": repo_rel.rstrip("/") or src, "commit": commit, "local_changes": dirty == "true"},
+    "source": source,
     "installed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
     "toolchain": {"node": node_v, "esbuild": esbuild_v},
     "bundles": {f"{c}.js": hashlib.sha256(open(os.path.join(dest, f"{c}.js"), "rb").read()).hexdigest() for c in built},
     "package_lock_sha256": hashlib.sha256(open(os.path.join(src, "package-lock.json"), "rb").read()).hexdigest(),
-    "capabilities": [k for k, _, _ in CAPS if hits[k]],
-    "dependencies": deps,
+    "capabilities": caps,
+    "dependencies": summary["dependencies"],
 }
 tmp = lock_path + ".tmp"
 json.dump(lock, open(tmp, "w"), indent=2, sort_keys=True)

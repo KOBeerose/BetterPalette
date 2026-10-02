@@ -5,6 +5,7 @@
 //   betterpalette://mode/clipboard           open a mode (clipboard, emoji, logos, files, snippets, ai, menu, running)
 //   betterpalette://run?action=sys:lock      run any command by its action id (Settings → Commands lists them)
 //   betterpalette://settings[/page]          open Settings (general, commands, extensions, …)
+//   betterpalette://store[?q=svgl]           Settings → Extensions with the Store open
 // Other subsystems (extension OAuth redirects) register a handler in `handlers`.
 
 import AppKit
@@ -47,6 +48,8 @@ enum DeepLinks {
             if let action = query("action") { palette.runFromHotkey(action) }
         case "settings":
             settings.show(page: path.first.flatMap { SettingsPage(rawValue: $0) } ?? .general)
+        case "store":
+            settings.showStore(query: query("q") ?? "")
         default:
             HUD.show("Unknown link: \(url.absoluteString)")
         }

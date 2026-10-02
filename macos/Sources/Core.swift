@@ -21,11 +21,25 @@ final class CoreIndex {
     private let core = lc_new()!
     /// Every command-like item added (not bangs, emoji or logos), for Settings → Commands.
     private(set) var catalog: [Hit] = []
+    private var everything: [Hit] = []
+    private var hidden: Set<String> = []
     private static let catalogKinds: Set<Kind> = [.app, .setting, .command, .system, .window, .quicklink, .snippet]
 
     func add(_ kind: Kind, _ title: String, _ subtitle: String, _ action: String, keywords: String = "") {
         lc_add_item(core, UInt8(truncatingIfNeeded: kind.rawValue), title, subtitle, action, keywords)
-        if Self.catalogKinds.contains(kind) { catalog.append(Hit(kind: kind, title: title, subtitle: subtitle, action: action)) }
+        guard Self.catalogKinds.contains(kind) else { return }
+        let hit = Hit(kind: kind, title: title, subtitle: subtitle, action: action)
+        everything.append(hit)
+        if !hidden.contains(action) { catalog.append(hit) }
+    }
+
+    /// Commands switched off (Settings → Extensions): kept in the index but never returned or listed,
+    /// so switching one on or off is instant instead of a ~100 ms index rebuild.
+    func setHidden(_ actions: Set<String>) {
+        guard actions != hidden else { return }
+        hidden = actions
+        lc_set_hidden(core, actions.sorted().joined(separator: "\n"))
+        catalog = everything.filter { !actions.contains($0.action) }
     }
 
     func setAliases(_ aliases: [String: String]) {

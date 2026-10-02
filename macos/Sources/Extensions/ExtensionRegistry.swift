@@ -58,11 +58,15 @@ enum ExtensionRegistry {
     /// Where an extension's own data (storage.json, state.json) lives. Test runs get Settings.directory's
     /// isolated copy, so they never touch real extension data.
     static func dataDirectory(for name: String) -> URL {
-        let isolated = Settings.directory.standardizedFileURL.path != supportRoot.standardizedFileURL.path
-        let base = isolated ? Settings.directory.appendingPathComponent("extensions") : installDirectory
-        let dir = base.appendingPathComponent(name)
+        let dir = dataDirectoryPath(for: name)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
+    }
+
+    /// As dataDirectory(for:), without creating it.
+    static func dataDirectoryPath(for name: String) -> URL {
+        let isolated = Settings.directory.standardizedFileURL.path != supportRoot.standardizedFileURL.path
+        return (isolated ? Settings.directory.appendingPathComponent("extensions") : installDirectory).appendingPathComponent(name)
     }
 
     private(set) static var installed: [InstalledExtension] = []
@@ -134,6 +138,51 @@ enum ExtensionRegistry {
             }
             DispatchQueue.main.async { for (a, i) in done where iconCache[a] == nil { iconCache[a] = i } }
         }
+    }
+
+    /// The icon file behind an icon key: "ext:<name>" is the extension's own icon, "ext:<name>/<command>" a command's.
+    private static func iconFile(_ key: String) -> URL? {
+        let parts = key.dropFirst(4).split(separator: "/", maxSplits: 1).map(String.init)
+        guard let ext = installed.first(where: { $0.name == parts.first }) else { return nil }
+        let cmd = parts.count > 1 ? ext.commands.first { $0.name == parts[1] } : nil
+        return (cmd?.icon ?? ext.icon).map { ext.assets.appendingPathComponent($0) }
+    }
+
+    /// Only what's already decoded: never touches the disk (for table cells).
+    static func cachedIcon(_ key: String) -> NSImage? { iconCache[key] }
+
+    private static var iconWaiters: [String: [(NSImage?) -> Void]] = [:]
+
+    /// Decodes and thumbnails the icon off the main thread, then calls back on the main thread.
+    /// Larger sizes (the detail pane's 40 pt) are cached under their own key.
+    static func loadIcon(_ key: String, points: CGFloat = Icons.size, _ done: @escaping (NSImage?) -> Void) {
+        let cacheKey = points == Icons.size ? key : key + "@\(Int(points))"
+        if let hit = iconCache[cacheKey] { done(hit); return }
+        if iconWaiters[cacheKey] != nil { iconWaiters[cacheKey]?.append(done); return }
+        iconWaiters[cacheKey] = [done]
+        let file = iconFile(key)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let image = autoreleasepool { file.flatMap { NSImage(contentsOf: $0) }.map { Icons.thumbnail($0, points: points) } }
+            DispatchQueue.main.async {
+                let result = image ?? Icons.symbol("puzzlepiece.extension")
+                iconCache[cacheKey] = result
+                for waiter in iconWaiters.removeValue(forKey: cacheKey) ?? [] { waiter(result) }
+            }
+        }
+    }
+
+    static func cachedIcon(_ key: String, points: CGFloat) -> NSImage? { iconCache[points == Icons.size ? key : key + "@\(Int(points))"] }
+
+    /// Forgets an extension's decoded icons (after an update or uninstall).
+    static func forgetIcons(_ name: String) {
+        for key in iconCache.keys where key == "ext:" + name || key.hasPrefix("ext:\(name)/") || key.hasPrefix("ext:\(name)@") { iconCache[key] = nil }
+    }
+
+    /// extensions.lock.json: source commit, bundle hashes and capability scan per extension.
+    static func lock() -> [String: [String: Any]] {
+        let file = installDirectory.appendingPathComponent("extensions.lock.json")
+        guard let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return json["extensions"] as? [String: [String: Any]] ?? [:]
     }
 
     static func icon(for action: String) -> NSImage? {

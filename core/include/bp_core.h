@@ -18,6 +18,7 @@ void lc_record_launch(Core *core, const char *action);
 // Typing exactly `alias` ranks `action` first (Settings → Commands).
 void lc_set_alias(Core *core, const char *alias, const char *action);
 void lc_clear_aliases(Core *core);
+void lc_set_hidden(Core *core, const char *actions); // newline-separated
 void lc_record_choice(Core *core, const char *query, const char *action);
 char *lc_export_frecency(const Core *core);
 void lc_import_frecency(Core *core, const char *text);

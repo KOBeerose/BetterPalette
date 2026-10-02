@@ -1,0 +1,34 @@
+{
+  "name": "bp-store-fixture",
+  "title": "BP Store Fixture",
+  "description": "A tiny extension served by scripts/fixtures/store_mock.py for the Store test.",
+  "icon": "icon.png",
+  "author": "bp-test",
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "index",
+      "title": "BP Store Hello",
+      "description": "Shows a greeting.",
+      "mode": "view"
+    },
+    {
+      "name": "ping",
+      "title": "BP Store Ping",
+      "description": "Fetches example.com (the test never runs it).",
+      "mode": "no-view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "greeting",
+      "title": "Greeting",
+      "description": "What to say.",
+      "type": "textfield",
+      "default": "Hello",
+      "required": false
+    }
+  ],
+  "dependencies": {},
+  "devDependencies": {}
+}

@@ -149,8 +149,10 @@ enum Providers {
             index.add(.quicklink, q.name, subtitle, "quicklink:\(q.id.uuidString)", keywords: ([q.keyword] + q.tags.map { "#" + $0 } + q.tags).joined(separator: " "))
         }
         // Installed Raycast extensions (scripts/install-extension.sh): one root entry per command.
+        // Switched-off commands are indexed but hidden, so the Enabled checkbox needn't rebuild.
+        index.setHidden(Set(settings.disabledCommands))
         for ext in ExtensionRegistry.reload() {
-            for c in ext.commands where !settings.disabledCommands.contains(ExtensionRegistry.action(ext, c)) {
+            for c in ext.commands {
                 index.add(.command, c.title, ext.title, ExtensionRegistry.action(ext, c), keywords: ([ext.name, ext.title] + c.keywords).joined(separator: " "))
             }
         }

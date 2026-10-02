@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
         settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
+        // Installed, updated or uninstalled from Settings → Extensions: index the new set of commands.
+        ExtensionStore.onInstalledChange = { [unowned self] in palette.reloadIndexes() }
         palette.reloadIndexes()
         registerHotkeys()
         if !Settings.isTestRun { AutoQuit.shared.start() }
@@ -42,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SandboxProbe.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         SettingsPerf.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
+        StoreTest.runIfRequested()
         OnboardingSnapshot.runIfRequested()
         // The import step shows Raycast's official icon; fetch it once, early.
         if !Settings.shared.data.onboardingDone { _ = RaycastImport.cachedIcon() }
@@ -59,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
         if new.paletteScale != old.paletteScale { palette.applyScale() }
         if new.doubleTap != old.doubleTap { DoubleTap.shared.configure(DoubleTap.Key(rawValue: new.doubleTap) ?? .none) }
-        if new.hiddenApps != old.hiddenApps || new.disabledCommands != old.disabledCommands { palette.reloadIndexes() }
+        if new.hiddenApps != old.hiddenApps { palette.reloadIndexes() }
+        if new.disabledCommands != old.disabledCommands { palette.rootIndex.setHidden(Set(new.disabledCommands)) }
         if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
         if new.aliases != old.aliases { palette.applyAliases() }
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }

@@ -2,7 +2,7 @@
 //! detection behind a C ABI.
 //! Platform providers (apps, settings panes) live in the native shell and push items in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, CStr, CString};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -45,6 +45,9 @@ pub struct Core {
     learned: HashMap<String, HashMap<String, u32>>,
     /// User-set aliases (Settings → Commands): exact alias → action, always ranked first.
     aliases: HashMap<String, String>,
+    /// Actions kept in the index but never returned (commands switched off in Settings → Extensions),
+    /// so switching one on or off doesn't rebuild the index.
+    hidden: HashSet<String>,
     converter: convert::Converter,
 }
 
@@ -135,6 +138,10 @@ impl Core {
 
     pub fn clear_aliases(&mut self) {
         self.aliases.clear();
+    }
+
+    pub fn set_hidden(&mut self, actions: &[&str]) {
+        self.hidden = actions.iter().filter(|a| !a.is_empty()).map(|a| a.to_string()).collect();
     }
 
     /// Remembers that `query` led to `action`: after two picks the same query ranks it first.
@@ -242,6 +249,9 @@ impl Core {
             let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
             let aliased = self.alias_bonus(query, &item.action) > 0;
             let Some(base) = title_score.max(keyword_score).or(aliased.then_some(0)) else { continue };
+            if !self.hidden.is_empty() && self.hidden.contains(&item.action) {
+                continue;
+            }
             let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + self.learned_bonus(query, &item.action) + self.alias_bonus(query, &item.action);
             ranked.push((score, index));
         }
@@ -458,6 +468,15 @@ pub unsafe extern "C" fn lc_clear_aliases(core: *mut Core) {
     (*core).clear_aliases();
 }
 
+/// Hides these actions (newline-separated) from every query; an empty string shows everything again.
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_set_hidden(core: *mut Core, actions: *const c_char) {
+    let list: Vec<&str> = str_arg(actions).split('\n').collect();
+    (*core).set_hidden(&list);
+}
+
 /// Records that the typed `query` led to `action` (learned abbreviations + frecency).
 /// # Safety
 /// As for `lc_add_item`.
@@ -640,6 +659,17 @@ mod tests {
         assert_eq!(c.query("BR ", 5)[0].title, "Safari");
         c.clear_aliases();
         assert!(c.query("br", 5).iter().all(|h| h.title != "Safari"));
+    }
+
+    #[test]
+    fn hidden_actions_never_match() {
+        let mut c = core();
+        c.add_item(KIND_APP, "Hidden Thing", "", "ext:a/b", "");
+        assert!(c.query("hidden thing", 5).iter().any(|h| h.action == "ext:a/b"));
+        c.set_hidden(&["ext:a/b"]);
+        assert!(c.query("hidden thing", 5).iter().all(|h| h.action != "ext:a/b"));
+        c.set_hidden(&[]);
+        assert!(c.query("hidden thing", 5).iter().any(|h| h.action == "ext:a/b"));
     }
 
     #[test]
