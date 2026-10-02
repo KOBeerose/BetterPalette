@@ -218,7 +218,7 @@ final class ClipboardHistory {
     }
 
     func start() {
-        guard timer == nil else { return }
+        guard timer == nil, Settings.shared.policy.clipboardHistoryEnabled != false else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.recognizeTextInPendingImages() }
         lastChangeCount = NSPasteboard.general.changeCount
         // NSPasteboard has no change notification; polling changeCount is cheap.
@@ -235,7 +235,19 @@ final class ClipboardHistory {
     /// Ignore pasteboard changes until this time (our own ⌘C round-trips for selected text).
     var ignoreUntil = Date.distantPast
 
+    private var lastPrune = Date()
+
+    /// Apps never recorded: the user's list plus the ones a managed profile adds (ClipboardIgnoredApps).
+    static func isIgnored(_ bundle: String) -> Bool {
+        Settings.shared.data.clipboardIgnoredApps.contains(bundle) || Settings.shared.policy.ignoresClipboard(from: bundle)
+    }
+
+    /// Days unpinned items are kept: the user's choice, capped by a managed profile (ClipboardMaxDays).
+    static var retentionDays: Int { Settings.shared.policy.clipboardRetention(Settings.shared.data.clipboardRetentionDays) }
+
     private func poll() {
+        // The app runs for weeks: drop expired items hourly, not only at launch.
+        if Date().timeIntervalSince(lastPrune) > 3600 { prune() }
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
@@ -245,7 +257,7 @@ final class ClipboardHistory {
         guard types.isDisjoint(with: Self.skippedTypes) else { return }
         let app = NSWorkspace.shared.frontmostApplication
         let bundle = app?.bundleIdentifier ?? ""
-        guard !Settings.shared.data.clipboardIgnoredApps.contains(bundle) else { return }
+        guard !Self.isIgnored(bundle) else { return }
         let appName = app?.localizedName ?? ""
 
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
@@ -393,11 +405,15 @@ final class ClipboardHistory {
     func clearUnpinned() { exec("DELETE FROM items WHERE pinned = 0"); loadCache(); onChange() }
 
     func prune() {
-        let cutoff = Date().timeIntervalSince1970 - Double(Settings.shared.data.clipboardRetentionDays) * 86400
+        lastPrune = Date()
+        let cutoff = Self.pruneCutoff()
         exec("DELETE FROM items WHERE pinned = 0 AND created < \(cutoff)")
         exec("DELETE FROM items WHERE pinned = 0 AND id NOT IN (SELECT id FROM items ORDER BY pinned DESC, created DESC LIMIT \(maxItems))")
         loadCache()
     }
+
+    /// Unpinned items created before this (seconds since 1970) are deleted.
+    static func pruneCutoff(now: Date = Date()) -> Double { now.timeIntervalSince1970 - Double(retentionDays) * 86400 }
 
     // MARK: Copy / paste
 

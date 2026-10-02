@@ -6,7 +6,7 @@ A private, native, fast keyboard launcher for macOS (Windows later). It's a Rust
 INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install to ~/Applications, launch
 ```
 
-**Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md). Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html`.
+**Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md), one folder per sidebar section, with screenshots in `docs/manual/images/<page>/` and the site's CSS and JS in `docs/theme/`. Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html` (no server needed).
 
 ## Using it
 
@@ -64,7 +64,7 @@ Type `keyboard shortcuts` in the palette for the full list.
 - **Menu Items of the front app.** Pin items with ⌘⇧P; pinned items also appear on the empty search while that app is in front.
 - **Running Apps, My Schedule** (join meetings), **Calculator History, Display Resolution**.
 - **Copy Text from Screen** (OCR), **Scan QR Code on Screen**, plus the same two for the clipboard image.
-- **Pick Color, Caffeinate, Quit All Applications, Quit All Except Frontmost**, and system commands such as Lock, Sleep and Empty Trash.
+- **Pick Color, Caffeinate, Quit All Applications, Quit All Except Frontmost**, and system commands such as Lock, Sleep, volume, media keys and Show Desktop. **Switch Windows** (`win`) searches every window of every app.
 - **Search Selection.** Give it a hotkey. Selected text becomes the search; Finder files become results.
 
 ### AI

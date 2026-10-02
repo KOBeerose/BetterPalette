@@ -18,7 +18,8 @@
 // (navigation-provider.tsx:50).
 //
 // Isolation in this slice: one Node process per running command with a scrubbed environment
-// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR only), inside a sandbox-exec profile (ExtensionSandbox.swift).
+// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR, plus the system proxy and corporate CAs from CorporateNetwork.swift),
+// inside a sandbox-exec profile (ExtensionSandbox.swift).
 //
 // BetterPalette additions (bp-overlay.js, preloaded with `node -r`; the vendored runtime stays
 // unmodified): AI.ask → BP/aiAsk (streamed as BP/aiChunk events, ExtensionAI.swift),
@@ -53,13 +54,24 @@ enum RenderCache {
         dir.appendingPathComponent("\(ext.name)__\(command.name).json")
     }
 
+    /// Parsed caches, so reopening a command in the same session costs nothing (a handful, small:
+    /// action panels are stripped).
+    private static var memory: [String: ExtNode] = [:]
+
     static func save(_ root: [String: Any], ext: InstalledExtension, command: ExtensionCommand) {
         guard command.isView, !Settings.isTestRun || ProcessInfo.processInfo.environment["BP_RENDER_CACHE_TEST"] != nil else { return }
         let key = ext.name + "/" + command.name
         let work = DispatchWorkItem {
-            guard allowed(ext), let data = try? JSONSerialization.data(withJSONObject: root) else { return }
+            guard allowed(ext) else { return }
+            let slim = stripped(root)
+            guard let data = try? JSONSerialization.data(withJSONObject: slim) else { return }
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? data.write(to: file(ext, command), options: .atomic)
+            let node = ExtNode(slim)
+            lock.lock()
+            memory[key] = node
+            if memory.count > 6 { memory.removeValue(forKey: memory.keys.first { $0 != key }!) }
+            lock.unlock()
         }
         lock.lock()
         pending[key]?.cancel()
@@ -68,10 +80,29 @@ enum RenderCache {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1, execute: work)
     }
 
+    /// Cached rows can't run actions (their handlers belong to a process that's gone), and action
+    /// panels are ~95% of a render: svgl's 1,000 logos go from 5.5 MB to about 300 KB without them.
+    private static func stripped(_ node: [String: Any]) -> [String: Any] {
+        guard let children = node["children"] as? [[String: Any]] else { return node }
+        var copy = node
+        copy["children"] = children.filter { $0["$t"] as? String != "action-panel" }.map(stripped)
+        return copy
+    }
+
     static func load(ext: InstalledExtension, command: ExtensionCommand) -> ExtNode? {
-        guard command.isView, allowed(ext), let data = try? Data(contentsOf: file(ext, command)),
+        guard command.isView, allowed(ext) else { return nil }
+        let key = ext.name + "/" + command.name
+        lock.lock()
+        let hit = memory[key]
+        lock.unlock()
+        if let hit { return hit }
+        guard let data = try? Data(contentsOf: file(ext, command)),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return ExtNode(root)
+        let node = ExtNode(stripped(root)) // files written before stripping existed
+        lock.lock()
+        memory[key] = node
+        lock.unlock()
+        return node
     }
 }
 
@@ -88,6 +119,10 @@ final class ExtNode {
         props = p
         children = (json["children"] as? [[String: Any]] ?? []).map(ExtNode.init)
     }
+
+    /// The view model for this tree, built once (on the host's reader thread for live renders).
+    private(set) var screen: ExtScreen?
+    func prepare() { if screen == nil { screen = ExtScreen(self) } }
 
     subscript(_ key: String) -> Any? { props[key] }
     func string(_ key: String) -> String? { props[key] as? String }
@@ -215,6 +250,12 @@ final class ExtensionHost {
     /// Ensures the Node runtime (downloading it the first time), then loads the command.
     func start() {
         startedAt = Date()
+        // Managed settings (ExtensionsEnabled, ExtensionAllowList): every launch path comes through here.
+        if let why = Settings.shared.policy.extensionBlockReason(ext.name) {
+            Self.log("[\(ext.name)/\(command.name)] not started: \(why)")
+            onFailure(why)
+            return
+        }
         NodeRuntime.ensure(progress: { [weak self] in self?.onStatus($0) }) { [weak self] result in
             guard let self, !self.stopping else { return }
             switch result {
@@ -223,6 +264,16 @@ final class ExtensionHost {
                 do { try self.launch(node: node) } catch { self.onFailure("Couldn't start the extension runtime: \(error.localizedDescription)") }
             }
         }
+    }
+
+    /// The Node process's environment: scrubbed (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR; no tokens, no user PATH),
+    /// plus the system proxy and the corporate root CAs (CorporateNetwork.swift).
+    static func childEnvironment(menuBar: Bool) -> [String: String] {
+        let env = ProcessInfo.processInfo.environment
+        var childEnv = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
+        if menuBar { childEnv["BP_COMMAND_MODE"] = "menu-bar" } // environment.commandMode
+        childEnv.merge(CorporateNetwork.environment()) { mine, _ in mine }
+        return childEnv
     }
 
     private func launch(node: URL) throws {
@@ -243,7 +294,7 @@ final class ExtensionHost {
             try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             let profile = ExtensionSandbox.profile(node: node, manager: script, extensionDir: ext.dir,
                                                    writable: [support, data, ext.dir.appendingPathComponent("assets")],
-                                                   capabilities: ExtensionSandbox.capabilities(of: ext.name))
+                                                   capabilities: ExtensionSandbox.capabilities(of: ext.name), readable: [CorporateNetwork.caFile])
             p.executableURL = ExtensionSandbox.sandboxExec
             p.arguments = ["-p", profile, node.path] + preload + [script.path]
         } else {
@@ -252,10 +303,7 @@ final class ExtensionHost {
             Self.log("[\(ext.name)] running WITHOUT the OS sandbox")
         }
         p.currentDirectoryURL = ext.dir
-        let env = ProcessInfo.processInfo.environment
-        var childEnv = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
-        if command.isMenuBar { childEnv["BP_COMMAND_MODE"] = "menu-bar" } // environment.commandMode
-        p.environment = childEnv
+        p.environment = Self.childEnvironment(menuBar: command.isMenuBar)
         let input = Pipe(), output = Pipe(), errors = Pipe()
         p.standardInput = input
         p.standardOutput = output
@@ -507,6 +555,8 @@ final class ExtensionHost {
                     if v["dirty"] as? Bool == true, let r = v["root"] as? [String: Any] { next.append(ExtNode(r)) } else { next.append(i < views.count ? views[i] : nil) }
                 }
                 views = next
+                // Turning the tree into items (thousands of actions for a big grid) happens here, off the main thread.
+                for (i, v) in list.enumerated() where v["dirty"] as? Bool == true { next[i]?.prepare() }
                 // Remember a settled root view so the next launch can show it at once (RenderCache).
                 if list.count == 1, list[0]["dirty"] as? Bool == true, let r = list[0]["root"] as? [String: Any], r["isLoading"] as? Bool != true {
                     RenderCache.save(r, ext: ext, command: command)

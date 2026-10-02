@@ -93,7 +93,8 @@ enum Providers {
         ("Top Left Quarter", "q1", "window corner"), ("Top Right Quarter", "q2", "window corner"),
         ("Bottom Left Quarter", "q3", "window corner"), ("Bottom Right Quarter", "q4", "window corner"),
         ("Center Half", "centerhalf", "window middle focus"), ("Reasonable Size", "reasonable", "window medium center 60%"),
-        ("Next Display", "nextdisplay", "window move monitor screen"),
+        ("Next Display", "nextdisplay", "window move monitor screen"), ("Previous Display", "prevdisplay", "window move monitor screen"),
+        ("Restore", "restore", "window undo previous size back"), ("Toggle Fullscreen", "fullscreen", "window full screen zoom"),
     ]
 
     static func commands(into index: CoreIndex, settings: SettingsData) {
@@ -103,6 +104,7 @@ enum Providers {
         index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
+        index.add(.command, "Switch Windows", "BetterPalette", "cmd:windows", keywords: "window switcher focus raise minimise minimize close tab alt")
         for a in settings.agents {
             index.add(.command, a.name, "AI Agent", a.action, keywords: "ai agent assistant chat " + a.name)
         }
@@ -112,6 +114,7 @@ enum Providers {
         index.add(.command, "Confetti", "BetterPalette", "cmd:confetti", keywords: "celebrate party 🎉")
         index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")
+        index.add(.command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", keywords: "new snippet add save text template")
         for s in SnippetStore.shared.snippets {
             index.add(.snippet, s.name, s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)", "snippet:\(s.id.uuidString)",
                       keywords: ([s.keyword] + s.tags.map { "#" + $0 } + [String(s.text.prefix(80))]).joined(separator: " "))
@@ -150,8 +153,9 @@ enum Providers {
         }
         // Installed Raycast extensions (scripts/install-extension.sh): one root entry per command.
         // Switched-off commands are indexed but hidden, so the Enabled checkbox needn't rebuild.
+        // Extensions a managed profile blocks stay out of search (Settings → Raycast Extensions says why).
         index.setHidden(Set(settings.disabledCommands))
-        for ext in ExtensionRegistry.reload() {
+        for ext in ExtensionRegistry.reload() where ManagedPolicy.shared.extensionBlockReason(ext.name) == nil {
             for c in ext.commands {
                 index.add(.command, c.title, ext.title, ExtensionRegistry.action(ext, c), keywords: ([ext.name, ext.title] + c.keywords).joined(separator: " "))
             }
@@ -202,12 +206,24 @@ enum Providers {
 
     // MARK: SVG logos (simple-icons, CC0, bundled at build time)
 
-    struct Logo: Decodable { let slug: String; let title: String; let hex: String; let aliases: [String]? }
+    struct Logo: Decodable { let slug: String; let title: String; let hex: String; let aliases: [String]?; let o: Int?; let n: Int? }
+
+    /// logos.svgpack (every SVG back to back, memory-mapped) and where each slug sits in it.
+    private static var pack: Data?
+    private static var packRanges: [String: Range<Int>] = [:]
+    private static let packLock = NSLock()
 
     static func logos(into index: CoreIndex) -> [String: Logo] {
         guard let url = Bundle.main.url(forResource: "logos", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Logo].self, from: data) else { return [:] }
+        var ranges: [String: Range<Int>] = [:]
+        for logo in list { if let o = logo.o, let n = logo.n { ranges[logo.slug] = o..<(o + n) } }
+        let mapped = Bundle.main.url(forResource: "logos", withExtension: "svgpack").flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
+        packLock.lock()
+        pack = mapped
+        packRanges = ranges
+        packLock.unlock()
         var bySlug: [String: Logo] = [:]
         for logo in list {
             bySlug[logo.slug] = logo
@@ -217,7 +233,9 @@ enum Providers {
     }
 
     static func logoSVG(_ slug: String) -> String? {
-        guard let url = Bundle.main.url(forResource: slug, withExtension: "svg", subdirectory: "logos") else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
+        packLock.lock()
+        defer { packLock.unlock() }
+        guard let pack, let r = packRanges[slug], r.upperBound <= pack.count else { return nil }
+        return String(data: pack.subdata(in: r), encoding: .utf8)
     }
 }

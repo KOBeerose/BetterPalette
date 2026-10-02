@@ -109,16 +109,16 @@ final class GlyphGrid: NSView {
 
     static func clearCache() { bitmaps.removeAll(); pending.removeAll() }
 
-    /// Per frame, a few missing tiles are rendered on the spot so a new search never flashes empty.
-    private var syncBudget = 0
+    /// Per frame, missing tiles are rendered on the spot for up to 4 ms so a new search never flashes
+    /// empty; the rest arrive from the background queue a frame or two later.
+    private var syncDeadline: CFTimeInterval = 0
 
     private func bitmap(_ glyph: String, points: CGFloat, visible: Bool = false) -> CGImage? {
         let key = "\(glyph)@\(points)"
         if let b = Self.bitmaps[key] { return b }
-        if visible, syncBudget > 0, !Self.pending.contains(key) {
-            syncBudget -= 1
+        if visible, CACurrentMediaTime() < syncDeadline, !Self.pending.contains(key) {
             let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-            if let image = Self.render(glyph, points: points, scale: scale) {
+            if let image = Self.render(glyph, points: points, scale: scale, space: Icons.displaySpace()) {
                 if Self.bitmaps.count > 900 { Self.bitmaps.removeAll() }
                 Self.bitmaps[key] = image
                 return image
@@ -126,8 +126,9 @@ final class GlyphGrid: NSView {
         }
         guard Self.pending.insert(key).inserted else { return nil }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let space = Icons.displaySpace()
         Self.queue.async { [weak self] in
-            let image = Self.render(glyph, points: points, scale: scale)
+            let image = Self.render(glyph, points: points, scale: scale, space: space)
             DispatchQueue.main.async {
                 Self.pending.remove(key)
                 guard let image else { return }
@@ -139,10 +140,9 @@ final class GlyphGrid: NSView {
         return nil
     }
 
-    private static func render(_ glyph: String, points: CGFloat, scale: CGFloat) -> CGImage? {
+    private static func render(_ glyph: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
         let px = Int(ceil(points * 1.3 * scale))
-        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        guard let ctx = Icons.bitmapContext(width: px, height: px, space: space) else { return nil }
         let font = CTFontCreateUIFontForLanguage(.system, points * scale, nil) ?? CTFontCreateWithName("Helvetica" as CFString, points * scale, nil)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: CGColor(gray: 1, alpha: 1)]
         // ©, ®, ™, ↔… default to text style: ask for the emoji presentation (U+FE0F).
@@ -167,7 +167,7 @@ final class GlyphGrid: NSView {
         let t = tile
         let glyphPoints = round(t * 0.42)
         let headerAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: round(11.5 * scale), weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]
-        syncBudget = 16
+        syncDeadline = CACurrentMediaTime() + 0.004
         // Ask for the next screenful too, so scrolling finds bitmaps ready.
         let ahead = offset + bounds.height * 2
         for entry in lines where entry.y >= offset + bounds.height && entry.y < ahead {

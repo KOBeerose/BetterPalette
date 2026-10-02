@@ -42,6 +42,11 @@ enum ExtensionAI {
     /// answer or the provider's error. Both run on the main queue.
     static func ask(_ prompt: String, chunk: @escaping (String) -> Void, done: @escaping (Result<String, Error>) -> Void) -> Request {
         let request = Request()
+        // Managed settings: AI off or this provider not allowed (the chat below checks again before sending).
+        if let why = Settings.shared.policy.aiBlockReason(provider?.provider ?? .none) {
+            DispatchQueue.main.async { done(.failure(error(why))) }
+            return request
+        }
         guard let provider else {
             DispatchQueue.main.async { done(.failure(error(notConfigured))) }
             return request

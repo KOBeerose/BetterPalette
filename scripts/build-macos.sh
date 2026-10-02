@@ -30,7 +30,13 @@ swiftc -O -swift-version 5 -target "arm64-apple-macos$MIN_MACOS" \
   "$ROOT"/macos/Sources/*.swift "$ROOT"/macos/Sources/Extensions/*.swift \
   -L "${CARGO_TARGET_DIR:-$ROOT/core/target}/release" -lbp_core -lsqlite3 \
   -framework AppKit -framework Carbon -framework SwiftUI -framework ServiceManagement \
+  -Xlinker -dead_strip -g \
   -o "$APP/Contents/MacOS/BetterPalette"
+# Symbols go to a dSYM next to the app (for reading crash reports), not into the shipped binary.
+rm -rf "$OUT/BetterPalette.app.dSYM"
+if [[ -d "$APP/Contents/MacOS/BetterPalette.dSYM" ]]; then mv "$APP/Contents/MacOS/BetterPalette.dSYM" "$OUT/BetterPalette.app.dSYM"
+else dsymutil "$APP/Contents/MacOS/BetterPalette" -o "$OUT/BetterPalette.app.dSYM" 2>/dev/null || true; fi
+strip -x "$APP/Contents/MacOS/BetterPalette"
 
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -80,23 +86,28 @@ else
   echo "  (no bang DB found; set BANGS_JSON) — bangs disabled"
 fi
 if [[ -d "$SIMPLE_ICONS_DIR/icons" ]]; then
-  mkdir -p "$APP/Contents/Resources/logos"
-  cp "$SIMPLE_ICONS_DIR"/icons/*.svg "$APP/Contents/Resources/logos/"
-  # Join each SVG's <title> with data/simple-icons.json (hex, aliases) into a small index.
-  python3 - "$SIMPLE_ICONS_DIR" "$APP/Contents/Resources/logos.json" <<'PY'
+  # All SVGs in one file (memory-mapped at run time) instead of 3,400 small files: 5 MB on disk
+  # instead of 15 MB of 4 KB blocks, and one open instead of one per logo.
+  # Each SVG's <title> is joined with data/simple-icons.json (hex, aliases) into a small index,
+  # with its offset and length in the pack.
+  python3 - "$SIMPLE_ICONS_DIR" "$APP/Contents/Resources/logos.json" "$APP/Contents/Resources/logos.svgpack" <<'PY'
 import glob, html, json, os, re, sys
-src, out = sys.argv[1], sys.argv[2]
+src, out, pack = sys.argv[1], sys.argv[2], sys.argv[3]
 meta = {i["title"]: i for i in json.load(open(os.path.join(src, "data", "simple-icons.json")))}
 logos = []
-for path in sorted(glob.glob(os.path.join(src, "icons", "*.svg"))):
-    m = re.search(r"<title>(.*?)</title>", open(path, encoding="utf-8").read())
-    if not m:
-        continue
-    title = html.unescape(m.group(1))
-    info = meta.get(title, {})
-    aliases = info.get("aliases", {})
-    names = list(aliases.get("aka", [])) + [d.get("title", "") for d in aliases.get("dup", [])]
-    logos.append({"slug": os.path.basename(path)[:-4], "title": title, "hex": info.get("hex", "888888"), "aliases": [n for n in names if n]})
+with open(pack, "wb") as blob:
+    for path in sorted(glob.glob(os.path.join(src, "icons", "*.svg"))):
+        raw = open(path, "rb").read()
+        m = re.search(r"<title>(.*?)</title>", raw.decode("utf-8"))
+        if not m:
+            continue
+        title = html.unescape(m.group(1))
+        info = meta.get(title, {})
+        aliases = info.get("aliases", {})
+        names = list(aliases.get("aka", [])) + [d.get("title", "") for d in aliases.get("dup", [])]
+        logos.append({"slug": os.path.basename(path)[:-4], "title": title, "hex": info.get("hex", "888888"), "aliases": [n for n in names if n],
+                      "o": blob.tell(), "n": len(raw)})
+        blob.write(raw)
 json.dump(logos, open(out, "w"), separators=(",", ":"))
 print(f"  {len(logos)} logos")
 PY

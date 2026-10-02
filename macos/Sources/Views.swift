@@ -111,7 +111,7 @@ final class PanelChrome: NSView {
 // MARK: - Results list
 
 final class ResultsView: NSView, NSDraggingSource {
-    var rows: [Row] = [] { didSet { top = 0; needsDisplay = true } }
+    var rows: [Row] = [] { didSet { top = 0; pixelOffset = 0; titleWidths.removeAll(keepingCapacity: true); needsDisplay = true } }
     var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected); announceSelection() } } }
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
@@ -124,6 +124,7 @@ final class ResultsView: NSView, NSDraggingSource {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        clipsToBounds = true // rows scrolled half out stay inside the list
         registerForDraggedTypes([.fileURL])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -157,17 +158,22 @@ final class ResultsView: NSView, NSDraggingSource {
     /// While ⌘ is held: ⌘1…⌘9 on the visible rows, so a row is one chord away.
     var showNumbers = false { didSet { if showNumbers != oldValue { needsDisplay = true } } }
     private(set) var top = 0
+    /// How far the first drawn row (`top`) is scrolled up out of view: trackpads scroll by pixels.
+    private var pixelOffset: CGFloat = 0
+    /// Title widths by row (text measuring was a third of a frame's drawing time).
+    private var titleWidths: [Int: CGFloat] = [:]
 
     /// Replaces the rows (same count and order) without resetting scroll or selection.
     func setRows(_ new: [Row], keepingSelection index: Int) {
-        let savedTop = top
+        let savedTop = top, savedOffset = pixelOffset
         rows = new
         top = min(savedTop, max(0, rows.count - 1))
+        pixelOffset = top == savedTop ? savedOffset : 0
         selected = min(index, max(0, rows.count - 1))
         needsDisplay = true
     }
     /// Palette size (Settings → General): every metric below scales with it.
-    var scale: CGFloat = 1 { didSet { applyScale(); needsDisplay = true } }
+    var scale: CGFloat = 1 { didSet { applyScale(); titleWidths.removeAll(); needsDisplay = true } }
     private(set) var rowHeight: CGFloat = 38
     private(set) var cardHeight: CGFloat = 104
     private(set) var sectionHeight: CGFloat = 24
@@ -226,13 +232,15 @@ final class ResultsView: NSView, NSDraggingSource {
     private func height(of index: Int) -> CGFloat { ownHeight(index) + (rows[index].section != nil ? sectionHeight : 0) }
 
     private func lastVisible(from start: Int) -> Int {
-        var y: CGFloat = 0, i = start
+        var y: CGFloat = start == top ? -pixelOffset : 0, i = start
         while i < rows.count, y + height(of: i) <= bounds.height { y += height(of: i); i += 1 }
         return max(start, i - 1)
     }
 
     private func keepVisible() {
-        if selected < top { top = selected; return }
+        if selected < top || (selected == top && pixelOffset > 0) { top = selected; pixelOffset = 0; return }
+        guard selected > lastVisible(from: top) else { return }
+        pixelOffset = 0
         while selected > lastVisible(from: top) && top < rows.count - 1 { top += 1 }
     }
 
@@ -250,7 +258,7 @@ final class ResultsView: NSView, NSDraggingSource {
     /// The row's rect in view coordinates, if it's on screen (context menus pop up under it).
     func rect(of index: Int) -> NSRect? {
         guard index >= top else { return nil }
-        var y: CGFloat = 0
+        var y: CGFloat = -pixelOffset
         for i in top..<rows.count {
             let h = height(of: i)
             if i == index { return y + h > bounds.height ? nil : NSRect(x: 0, y: y + h - ownHeight(i), width: bounds.width, height: ownHeight(i)) }
@@ -260,13 +268,13 @@ final class ResultsView: NSView, NSDraggingSource {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        var y: CGFloat = 0
+        var y: CGFloat = -pixelOffset
         var index = top
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
         while index < rows.count, y < bounds.height {
             let row = rows[index]
-            if y + height(of: index) > bounds.height + 1 { break } // no half-drawn rows under the footer
+            if pixelOffset == 0, y + height(of: index) > bounds.height + 1 { break } // at rest, no half-drawn row at the bottom
             if let section = row.section {
                 (section as NSString).draw(at: NSPoint(x: 14, y: y + round(6 * scale)), withAttributes: [.font: sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
                 y += sectionHeight
@@ -320,7 +328,8 @@ final class ResultsView: NSView, NSDraggingSource {
                 familyFonts[family] ?? { let f = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: titleFont.pointSize + 1); familyFonts[family] = f; return f }()
             } ?? titleFont
             let titleAttrs: [NSAttributedString.Key: Any] = [.font: rowFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
-            let titleWidth = min(available, (row.title as NSString).size(withAttributes: titleAttrs).width + 2)
+            let measured = titleWidths[index] ?? { let w = (row.title as NSString).size(withAttributes: titleAttrs).width + 2; titleWidths[index] = w; return w }()
+            let titleWidth = min(available, measured)
             (row.title as NSString).draw(with: NSRect(x: textX, y: y + textY, width: titleWidth, height: lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: titleAttrs)
             if !row.subtitle.isEmpty, available - titleWidth > 40 {
                 (row.subtitle as NSString).draw(with: NSRect(x: textX + titleWidth + 9, y: y + textY, width: available - titleWidth - 9, height: lineHeight),
@@ -359,7 +368,7 @@ final class ResultsView: NSView, NSDraggingSource {
     }
 
     private func index(at point: NSPoint) -> Int? {
-        var y: CGFloat = 0
+        var y: CGFloat = -pixelOffset
         for i in top..<rows.count {
             let h = height(of: i)
             if point.y < y + h { return point.y >= y + h - ownHeight(i) ? i : nil }
@@ -382,10 +391,23 @@ final class ResultsView: NSView, NSDraggingSource {
         onContextMenu(i)
     }
 
+    /// Pixel-precise like any Mac list: a trackpad moves the rows with your fingers (it used to jump a
+    /// whole row per event, dozens of rows per swipe); a mouse wheel moves about a row per notch.
     override func scrollWheel(with event: NSEvent) {
-        let step = event.scrollingDeltaY > 0 ? -1 : (event.scrollingDeltaY < 0 ? 1 : 0)
-        let newTop = min(max(0, top + step), max(0, rows.count - 1))
-        if newTop != top, step < 0 || lastVisible(from: top) < rows.count - 1 { top = newTop; needsDisplay = true }
+        let delta = event.hasPreciseScrollingDeltas ? -event.scrollingDeltaY : -event.scrollingDeltaY * rowHeight
+        guard delta != 0, !rows.isEmpty else { return }
+        var total: CGFloat = 0, before: CGFloat = 0
+        for i in rows.indices {
+            if i == top { before = total }
+            total += height(of: i)
+        }
+        let position = min(max(0, before + pixelOffset + delta), max(0, total - bounds.height))
+        var y: CGFloat = 0, t = 0
+        while t < rows.count - 1, y + height(of: t) <= position { y += height(of: t); t += 1 }
+        guard t != top || position - y != pixelOffset else { return }
+        top = t
+        pixelOffset = position - y
+        needsDisplay = true
     }
 }
 

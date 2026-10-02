@@ -839,6 +839,7 @@ private struct ExtensionDetailPane: View {
             if l.node.command == nil, let d = ext.manifest["description"] as? String, !d.isEmpty {
                 Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if let why = Settings.shared.policy.extensionBlockReason(ext.name) { ManagedNote(why) } // blocked: not in search, won't start
             if l.node.command == nil { actions(ext) }
         }
     }

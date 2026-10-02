@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  BetterPalette managed settings: a sample configuration profile. Keys and their effects:
+  docs/manual/reference/managed-settings.md.
+
+  Before deploying:
+    - replace both REPLACE-WITH-UUID values (run `uuidgen` twice) and PayloadOrganization;
+    - delete every key you don't want to manage (a missing key leaves the setting to the user);
+    - for Jamf "Application & Custom Settings" or a Kandji custom profile you can upload only the
+      inner <dict> under mcx_preference_settings, with preference domain dev.kobetools.betterpalette.
+  Check it with `plutil -lint BetterPalette.mobileconfig`.
+-->
+<plist version="1.0">
+<dict>
+  <key>PayloadDisplayName</key><string>BetterPalette Managed Settings</string>
+  <key>PayloadDescription</key><string>AI, clipboard history, Raycast extension and MCP rules for BetterPalette.</string>
+  <key>PayloadIdentifier</key><string>com.example.betterpalette.managed</string>
+  <key>PayloadOrganization</key><string>Example Corp</string>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadScope</key><string>System</string>
+  <key>PayloadUUID</key><string>REPLACE-WITH-UUID-1</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>com.apple.ManagedClient.preferences</string>
+      <key>PayloadIdentifier</key><string>com.example.betterpalette.managed.preferences</string>
+      <key>PayloadDisplayName</key><string>BetterPalette</string>
+      <key>PayloadUUID</key><string>REPLACE-WITH-UUID-2</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadEnabled</key><true/>
+      <key>PayloadContent</key>
+      <dict>
+        <key>dev.kobetools.betterpalette</key>
+        <dict>
+          <key>Forced</key>
+          <array>
+            <dict>
+              <key>mcx_preference_settings</key>
+              <dict>
+                <!-- AI: on, only on-device and the company gateway (an OpenAI-compatible endpoint). -->
+                <key>AIEnabled</key><true/>
+                <key>AIAllowedProviders</key>
+                <array>
+                  <string>apple</string>
+                  <string>openai</string>
+                </array>
+                <key>AIProvider</key><string>openai</string>
+                <key>AIBaseURL</key><string>https://ai-gateway.example.com/v1</string>
+                <key>AIModel</key><string>REPLACE-WITH-MODEL</string>
+
+                <!-- Clipboard history: on, kept at most 14 days, never from these apps. -->
+                <key>ClipboardHistoryEnabled</key><true/>
+                <key>ClipboardMaxDays</key><integer>14</integer>
+                <key>ClipboardIgnoredApps</key>
+                <array>
+                  <string>com.example.vpn-client</string>
+                  <string>com.example.secrets-manager</string>
+                </array>
+
+                <!-- Raycast extensions: only these, always sandboxed. -->
+                <key>ExtensionsEnabled</key><true/>
+                <key>ExtensionAllowList</key>
+                <array>
+                  <string>svgl</string>
+                  <string>REPLACE-WITH-EXTENSION-NAME</string>
+                </array>
+                <key>ExtensionSandboxRequired</key><true/>
+
+                <!-- MCP servers for Ask AI: only the company's own packages. -->
+                <key>MCPEnabled</key><true/>
+                <key>AllowedMCPServers</key>
+                <array>
+                  <string>npx -y @example-corp/*</string>
+                </array>
+              </dict>
+            </dict>
+          </array>
+        </dict>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

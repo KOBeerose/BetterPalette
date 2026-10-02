@@ -203,6 +203,8 @@ enum ExtensionStore {
     /// against its blob id, then scans it. `progress` is called on the store queue.
     static func download(_ ext: StoreExtension, progress: @escaping (String) -> Void) throws -> StoreDownload {
         guard let e = endpoints else { throw StoreError.offline }
+        // A managed profile can turn extensions off or allow only some (Managed.swift): refuse before downloading.
+        if let why = ManagedPolicy.shared.extensionBlockReason(ext.name) { throw StoreError.bad(why) }
         progress("Reading the source tree…")
         let treeURL = url(e.github, "git/trees/\(ext.commit):\(ext.path)", ["recursive": "1"])
         guard let tree = try json(treeURL) as? [String: Any], let treeID = tree["sha"] as? String, let entries = tree["tree"] as? [[String: Any]] else {
@@ -266,8 +268,9 @@ enum ExtensionStore {
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
         var env = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory(),
-                   "BP_HOME": ExtensionRegistry.supportRoot.path]
-        if let tools = ProcessInfo.processInfo.environment["BP_TOOLCHAIN"] { env["BP_TOOLCHAIN"] = tools }
+                   "USER": NSUserName(), "BP_HOME": ExtensionRegistry.supportRoot.path]
+        // The pinned toolchain's home (tests) and a test managed policy, passed through as is.
+        for key in ["BP_TOOLCHAIN", "BP_MANAGED_JSON"] { if let v = ProcessInfo.processInfo.environment[key] { env[key] = v } }
         p.environment = env
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -302,6 +305,7 @@ enum ExtensionStore {
     /// per step, on the store queue. The temp folder is removed afterwards.
     static func install(_ d: StoreDownload, progress: @escaping (String) -> Void) throws {
         defer { try? FileManager.default.removeItem(at: d.work) }
+        if let why = ManagedPolicy.shared.extensionBlockReason(d.listing.name) { throw StoreError.bad(why) }
         let steps = ["==> toolchain": "Checking the pinned Node and esbuild…", "  downloading node": "Downloading Node (sha256-pinned)…",
                      "  installing esbuild": "Installing esbuild (pinned)…", "==> npm ci": "Installing dependencies (npm ci --ignore-scripts)…",
                      "==> build": "Building with esbuild…", "==> install": "Installing…", "==> capabilities": "Recording capabilities…"]
@@ -311,6 +315,8 @@ enum ExtensionStore {
         let (status, out) = try run("/bin/bash", args) { line in
             if let step = steps.first(where: { line.hasPrefix($0.key) }) { progress(step.value) }
         }
+        // install-extension.sh exits 3 when the managed policy blocks the name; its message says why.
+        if status == 3 { throw StoreError.bad(out.split(separator: "\n").last.map(String.init) ?? "Blocked by your organization.") }
         guard status == 0 else {
             let tail = out.split(separator: "\n").suffix(12).joined(separator: "\n")
             throw StoreError.install("Install failed (exit \(status)):\n\(tail)")

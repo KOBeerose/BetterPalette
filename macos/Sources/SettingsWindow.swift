@@ -284,6 +284,16 @@ struct Hint: View {
     var body: some View { Text(verbatim: text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }
 
+/// Under a control a configuration profile locks (Managed.swift): "Managed by your organization", plus what it means.
+struct ManagedNote: View {
+    let detail: String
+    init(_ detail: String = "") { self.detail = detail }
+    var body: some View {
+        Label { Text(verbatim: ManagedPolicy.note + (detail.isEmpty ? "" : ": " + detail)) } icon: { Image(systemName: "building.2.fill") }
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// A two-pane page: a list on the left, an editor for the selection on the right, + / − below the list.
 private struct MasterDetail<Item: Identifiable, Row: View, Editor: View>: View {
     let items: [Item]
@@ -459,11 +469,36 @@ private struct GeneralPage: View {
                 Toggle("!bangs (13k DuckDuckGo + Kagi bangs, offline)", isOn: $settings.data.bangs)
                 Toggle("System Settings panes", isOn: $settings.data.systemSettings)
                 Toggle("CPU and memory on running apps", isOn: $settings.data.appStats)
-                Toggle("System commands (Lock Screen, Sleep, Empty Trash, Dark Mode…)", isOn: $settings.data.systemCommands)
+                Toggle("System commands (Lock Screen, Volume, Play / Pause, Show Desktop…)", isOn: $settings.data.systemCommands)
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
             }
+            if settings.data.systemCommands {
+                Section("Quit All Applications leaves these running") {
+                    ForEach(settings.data.quitExcludedApps, id: \.self) { id in
+                        HStack {
+                            if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                            Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id)
+                            Spacer()
+                            Button { settings.data.quitExcludedApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                    Button("Add App…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.application]
+                        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, !settings.data.quitExcludedApps.contains(id) {
+                            settings.data.quitExcludedApps.append(id)
+                        }
+                    }
+                    Hint("Also for Quit All Except Frontmost. Finder and BetterPalette always stay.")
+                }
+            }
             if settings.data.windowCommands {
+                Section("Window layouts") {
+                    Stepper("Gap between windows: \(Int(settings.data.windowGap)) pt", value: $settings.data.windowGap, in: 0...40, step: 2)
+                    Hint("Space left between tiled windows and around the screen's edge. Running a half again cycles ½ → ⅓ → ⅔; Restore puts the window back.")
+                }
                 Section {
                     ForEach($settings.data.customLayouts) { $l in
                         HStack(spacing: 8) {
@@ -651,15 +686,19 @@ extension Kind {
 
 private struct ClipboardPage: View {
     @ObservedObject var settings = Settings.shared
+    private let policy = Settings.shared.policy
 
     var body: some View {
         Form {
             Section {
-                Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory)
-                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...365)
+                Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory).disabled(policy.locksClipboardHistory)
+                if policy.locksClipboardHistory { ManagedNote(settings.data.clipboardHistory ? "always on" : "turned off") }
+                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                if let cap = policy.clipboardMaxDays { ManagedNote("unpinned items are kept \(cap) days at most") }
                 LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
             }
             Section("Never record copies from") {
+                if !policy.clipboardIgnoredApps.isEmpty { ManagedNote("also never recorded: " + policy.clipboardIgnoredApps.map(appName).joined(separator: ", ")) }
                 ForEach(settings.data.clipboardIgnoredApps, id: \.self) { id in
                     HStack {
                         if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
@@ -700,6 +739,7 @@ private struct SnippetsPage: View {
     @ObservedObject var store = SnippetStore.shared
     @ObservedObject var settings = Settings.shared
     @State private var selection: UUID?
+    @State private var showOptions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -716,10 +756,18 @@ private struct SnippetsPage: View {
                         TextField("Tags", text: Binding(get: { store.snippets[i].tags.joined(separator: ", ") },
                                                         set: { store.snippets[i].tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
                                   prompt: Text("email, work"))
-                        Section("Text") {
+                        Section {
                             TextEditor(text: $store.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
+                        } header: {
+                            HStack {
+                                Text("Text")
+                                Spacer()
+                                Menu("Insert Placeholder") {
+                                    ForEach(Self.placeholders, id: \.1) { label, token in Button(label) { store.snippets[i].text += token } }
+                                }.fixedSize()
+                            }
                         }
-                        Section("Preview") { Text(store.snippets[i].expanded()).textSelection(.enabled).foregroundStyle(.secondary) }
+                        Section("Preview") { Text(store.snippets[i].expanded(.preview).text).textSelection(.enabled).foregroundStyle(.secondary) }
                     }
                     .formStyle(.grouped)
                 }
@@ -739,11 +787,65 @@ private struct SnippetsPage: View {
             Divider()
             HStack {
                 Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
+                Button("Expansion Options…") { showOptions = true }
+                    .popover(isPresented: $showOptions, arrowEdge: .top) { SnippetOptionsForm().frame(width: 420, height: 420) }
                 Spacer()
-                Hint("{date} {time} {datetime} {clipboard} {uuid} · needs Input Monitoring · never in password fields")
+                Hint("Needs Input Monitoring · never in password fields")
             }
             .padding(10)
         }
+        .onReceive(store.$editRequest) { id in
+            guard let id else { return }
+            selection = id
+            store.editRequest = nil
+        }
+    }
+
+    static let placeholders: [(String, String)] = [
+        ("Cursor position", "{cursor}"), ("Clipboard", "{clipboard}"), ("Previous clipboard item", "{clipboard offset=1}"),
+        ("Selected text", "{selection}"), ("Date", "{date}"), ("Time", "{time}"), ("Date and time", "{datetime}"), ("Weekday", "{day}"),
+        ("Custom date (in 3 days)", "{date format=\"yyyy-MM-dd\" offset=\"+3d\"}"), ("Argument", "{argument name=\"name\" default=\"\"}"),
+        ("Argument with options", "{argument name=\"tone\" options=\"friendly, formal\"}"), ("Another snippet", "{snippet name=\"\"}"),
+        ("UUID", "{uuid}"), ("Clipboard, trimmed and uppercased", "{clipboard | trim | uppercase}"),
+    ]
+}
+
+/// Settings → Snippets → Expansion Options: when and where typed keywords expand.
+private struct SnippetOptionsForm: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Expand", selection: $settings.data.snippetOptions.mode) {
+                    ForEach(SnippetOptions.Mode.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Expand inside words", isOn: $settings.data.snippetOptions.withinWords)
+                Picker("Delay before pasting", selection: $settings.data.snippetOptions.delay) {
+                    ForEach(SnippetOptions.delays, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                Hint("Off inside words: “;sig” expands after a space or at the start, not in “abc;sig”. A longer delay helps apps that miss the paste.")
+            }
+            Section("Don't expand in") {
+                ForEach(settings.data.snippetOptions.disabledApps, id: \.self) { id in
+                    HStack {
+                        if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id)
+                        Spacer()
+                        Button { settings.data.snippetOptions.disabledApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                Button("Add App…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.application]
+                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                    if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, !settings.data.snippetOptions.disabledApps.contains(id) {
+                        settings.data.snippetOptions.disabledApps.append(id)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -842,6 +944,7 @@ private struct KeywordsPage: View {
         ("contacts", "Contacts", "person.crop.circle"),
         ("files", "Files", "doc.text.magnifyingglass"), ("snippets", "Snippets", "text.quote"), ("ai", "AI", "sparkles"),
         ("menu", "Menu Items", "filemenu.and.selection"), ("running", "Running Apps", "square.stack.3d.up"), ("calendar", "My Schedule", "calendar"),
+        ("windows", "Switch Windows", "macwindow.on.rectangle"),
     ]
 
     var body: some View {
@@ -871,19 +974,25 @@ private struct KeywordsPage: View {
 
 private struct AIPage: View {
     @ObservedObject var settings = Settings.shared
+    private let policy = Settings.shared.policy
     @State private var apiKey = SecretStore.get("ai-api-key") ?? ""
 
     var body: some View {
         Form {
             Section {
-                Picker("Provider", selection: $settings.data.aiProvider) { ForEach(AIProvider.allCases) { Text($0.label).tag($0) } }
+                Picker("Provider", selection: $settings.data.aiProvider) { ForEach(AIProvider.allCases.filter(policy.allowsProvider)) { Text($0.label).tag($0) } }
+                    .disabled(policy.locksAIProvider)
+                if policy.aiEnabled == false { ManagedNote("AI is turned off") }
+                else if policy.locksAIProvider { ManagedNote("this provider is required") }
+                else if let allowed = policy.aiAllowedProviders { ManagedNote("allowed providers: " + allowed.map(\.label).joined(separator: ", ")) }
                 switch settings.data.aiProvider {
                 case .apple:
                     LabeledContent("Status", value: AIProvider.appleAvailable ? "Ready on this Mac" : "Unavailable (needs Apple Intelligence on)")
                     Hint("Apple's on-device model: free, private, nothing leaves this Mac. Good for quick answers and rewriting; not for long research.")
                 case .ollama, .openai, .anthropic:
-                    TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
-                    TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
+                    TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL)).disabled(policy.locksAIBaseURL)
+                    TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel)).disabled(policy.locksAIModel)
+                    if policy.locksAIBaseURL || policy.locksAIModel { ManagedNote(policy.locksAIBaseURL && policy.locksAIModel ? "endpoint and model" : policy.locksAIBaseURL ? "endpoint" : "model") }
                     if settings.data.aiProvider.needsKey {
                         SecureField("API key", text: $apiKey).onSubmit { SecretStore.set("ai-api-key", apiKey) }
                         Button("Save Key") { SecretStore.set("ai-api-key", apiKey); HUD.show("Key saved") }
@@ -949,6 +1058,11 @@ private struct AIPage: View {
                     LabeledContent("Always allowed: \(settings.data.mcpAlwaysAllow.count) tool\(settings.data.mcpAlwaysAllow.count == 1 ? "" : "s")") {
                         Button("Reset") { settings.data.mcpAlwaysAllow = [] }
                     }
+                }
+                if policy.mcpEnabled == false { ManagedNote("MCP servers are turned off") }
+                else if policy.allowedMCPServers != nil {
+                    let blocked = settings.data.mcpServers.filter { policy.mcpBlockReason($0) != nil }.map(\.name)
+                    ManagedNote("only approved servers run" + (blocked.isEmpty ? "" : "; not allowed: " + blocked.joined(separator: ", ")))
                 }
             } header: {
                 Text("MCP servers (tools for Ask AI)")
@@ -1136,7 +1250,8 @@ private struct PrivacyPage: View {
                 Hint("Icons come only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
             }
             Section("Extensions") {
-                Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions)
+                Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions).disabled(settings.policy.locksSandbox)
+                if settings.policy.locksSandbox { ManagedNote("the sandbox is required") }
                 Hint("Each extension runs in its own macOS sandbox. Turn off only to debug one.")
             }
             Section("Permissions") {
@@ -1169,6 +1284,9 @@ private struct AboutPage: View {
                         Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))").foregroundStyle(.secondary)
                     }
                 }
+            }
+            if Settings.shared.policy.isActive {
+                Section("Managed settings") { ManagedNote(Settings.shared.policy.summary) }
             }
             Section("Indexed") {
                 ForEach(summary.sorted { $0.key < $1.key }, id: \.key) { LabeledContent($0.key.capitalized, value: "\($0.value)") }

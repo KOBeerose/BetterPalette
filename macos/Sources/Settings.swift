@@ -37,7 +37,8 @@ struct Quicklink: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
     /// A web URL, an app deep link (notion://…, slack://…) or a file/folder path (~/Projects).
-    /// "{argument}" is replaced by the typed text.
+    /// "{argument}" is replaced by the typed text; any other placeholder works too ({date format=…},
+    /// {clipboard}, {selection}…, see Placeholders.swift). Values are percent-encoded unless `| raw`.
     var url: String
     var keyword: String
     /// App to open it with (path); nil = the default app.
@@ -58,26 +59,32 @@ struct Quicklink: Codable, Hashable, Identifiable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 
-    var takesArgument: Bool { url.contains("{argument}") }
+    var takesArgument: Bool { url.contains("{argument") }
     var isFile: Bool { url.hasPrefix("/") || url.hasPrefix("~") || url.hasPrefix("file://") }
 
-    /// The URL to open, with the argument filled in (percent-encoded for web links).
-    func target(argument: String = "") -> URL? {
+    /// The URL to open, with the argument and placeholders filled in (percent-encoded for web links).
+    /// The default context reads nothing (icons, Copy URL); open() passes the live one.
+    func target(argument: String = "", context: Placeholders.Context = Placeholders.Context()) -> URL? {
+        var ctx = context
+        ctx.fallbackArgument = argument
         if isFile {
             let path = url.hasPrefix("file://") ? (URL(string: url)?.path ?? url) : (url as NSString).expandingTildeInPath
-            return URL(fileURLWithPath: path.replacingOccurrences(of: "{argument}", with: argument))
+            return URL(fileURLWithPath: Placeholders.expand(path, ctx).text)
         }
-        let q = argument.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? argument
-        return URL(string: url.replacingOccurrences(of: "{argument}", with: q))
+        ctx.encode = { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0 }
+        return URL(string: Placeholders.expand(url, ctx).text)
     }
 
     func open(argument: String = "") {
-        guard let target = target(argument: argument) else { return }
-        if let app = openWith, FileManager.default.fileExists(atPath: app) {
-            NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
-        } else {
-            NSWorkspace.shared.open(target)
+        let go = { (selection: String) in
+            guard let target = target(argument: argument, context: .live(selection: selection)) else { return }
+            if let app = openWith, FileManager.default.fileExists(atPath: app) {
+                NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
+            } else {
+                NSWorkspace.shared.open(target)
+            }
         }
+        if Placeholders.uses("selection", in: url) { Selection.text { go($0 ?? "") } } else { go("") }
     }
 }
 
@@ -161,9 +168,14 @@ struct SettingsData: Codable, Equatable {
         "com.teamviewer.TeamViewer", "com.realvnc.vncviewer", "com.philandro.anydesk",
     ]
     var windowCommands = false
+    /// Points between tiled windows and around the screen's edge (window commands).
+    var windowGap: Double = 0
     var systemCommands = true
+    /// Bundle IDs that Quit All Applications and Quit All Except Frontmost leave running.
+    var quitExcludedApps: [String] = []
     var clipboardHistory = true
     var snippetExpansion = false
+    var snippetOptions = SnippetOptions()
     var sandboxExtensions = true
     var logLatency = false
     /// Settings → Commands: action → alias (typing it ranks the command first) and action → global hotkey.
@@ -190,7 +202,7 @@ struct SettingsData: Codable, Equatable {
         Quicklink(name: "Search Google", url: "https://google.com/search?q={argument}", keyword: "google"),
     ]
     /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
-    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"]]
+    var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"], "windows": ["win"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
 
@@ -235,8 +247,11 @@ struct SettingsData: Codable, Equatable {
         inhibitApps = try c.decodeIfPresent([String].self, forKey: .inhibitApps) ?? d.inhibitApps
         windowCommands = try c.decodeIfPresent(Bool.self, forKey: .windowCommands) ?? d.windowCommands
         systemCommands = try c.decodeIfPresent(Bool.self, forKey: .systemCommands) ?? d.systemCommands
+        windowGap = try c.decodeIfPresent(Double.self, forKey: .windowGap) ?? d.windowGap
+        quitExcludedApps = try c.decodeIfPresent([String].self, forKey: .quitExcludedApps) ?? d.quitExcludedApps
         clipboardHistory = try c.decodeIfPresent(Bool.self, forKey: .clipboardHistory) ?? d.clipboardHistory
         snippetExpansion = try c.decodeIfPresent(Bool.self, forKey: .snippetExpansion) ?? d.snippetExpansion
+        snippetOptions = try c.decodeIfPresent(SnippetOptions.self, forKey: .snippetOptions) ?? d.snippetOptions
         sandboxExtensions = try c.decodeIfPresent(Bool.self, forKey: .sandboxExtensions) ?? d.sandboxExtensions
         logLatency = try c.decodeIfPresent(Bool.self, forKey: .logLatency) ?? d.logLatency
         aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases
@@ -263,7 +278,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--store-test"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }
@@ -271,22 +286,37 @@ final class Settings: ObservableObject {
     }()
     private let file = Settings.directory.appendingPathComponent("settings.json")
 
-    @Published var data: SettingsData { didSet { if data != oldValue { save() } } }
+    /// What the app uses: the user's settings with the managed policy (Managed.swift) laid over them.
+    @Published var data: SettingsData {
+        didSet {
+            // A locked value set from anywhere (onboarding, a deep link) snaps back to the policy.
+            if policy.isActive { var enforced = data; policy.apply(to: &enforced); if enforced != data { data = enforced } }
+            if data != oldValue { save() }
+        }
+    }
+    let policy = ManagedPolicy.shared
+    /// The user's own values for the fields the policy overrides, and what the policy made of them:
+    /// settings.json keeps the user's values, so removing the profile brings them back.
+    private var userValues: SettingsData
+    private var managedValues: SettingsData
 
     private init() {
         try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
-        if let raw = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode(SettingsData.self, from: raw) {
-            data = decoded
-        } else {
-            data = SettingsData()
-            save()
-        }
+        let decoded = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SettingsData.self, from: $0) }
+        var effective = decoded ?? SettingsData()
+        policy.apply(to: &effective)
+        userValues = decoded ?? SettingsData()
+        managedValues = effective
+        data = effective
+        if decoded == nil { save() }
     }
 
     private func save() {
+        var out = data
+        ManagedPolicy.preserveUserValues(&out, user: &userValues, managed: &managedValues)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(data).write(to: file, options: .atomic)
+        try? encoder.encode(out).write(to: file, options: .atomic)
     }
 
     var launchAtLogin: Bool {

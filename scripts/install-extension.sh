@@ -41,6 +41,28 @@ done
 SRC="$(cd "$FROM/$NAME" 2>/dev/null && pwd)" || { echo "no extension at $FROM/$NAME" >&2; exit 1; }
 [[ -f "$SRC/package.json" ]] || { echo "$SRC needs a package.json" >&2; exit 1; }
 
+# Managed settings (docs/manual/reference/managed-settings.md): a configuration profile can turn extensions
+# off or allow only some. Same rules as the app: forced values from /Library/Managed Preferences, and
+# BP_MANAGED_JSON only with BP_HOME set (the profile wins key by key).
+MANAGED_BLOCK="$(python3 - "$NAME" <<'PY'
+import json, os, plistlib, sys
+name, values = sys.argv[1], {}
+if os.environ.get("BP_HOME") and os.environ.get("BP_MANAGED_JSON"):
+    try: values.update(json.load(open(os.environ["BP_MANAGED_JSON"])))
+    except Exception: pass
+user = os.environ.get("USER", "")
+for path in ["/Library/Managed Preferences/dev.kobetools.betterpalette.plist", f"/Library/Managed Preferences/{user}/dev.kobetools.betterpalette.plist"]:
+    try: values.update(plistlib.load(open(path, "rb")))
+    except Exception: pass
+allow = values.get("ExtensionAllowList")
+if isinstance(allow, str): allow = [a.strip() for a in allow.split(",") if a.strip()]
+if values.get("ExtensionsEnabled") is False: print("Raycast extensions are turned off by your organization.")
+elif isinstance(allow, list) and name.lower() not in [str(a).lower() for a in allow]:
+    print(f"Your organization doesn't allow the “{name}” extension. Ask IT to add it to the allow-list.")
+PY
+)"
+[[ -z "$MANAGED_BLOCK" ]] || { echo "$MANAGED_BLOCK" >&2; exit 3; }
+
 SUPPORT="${BP_HOME:-$HOME/Library/Application Support/BetterPalette}"
 EXT_ROOT="$SUPPORT/extensions"
 NODE_VERSION="v22.23.1"

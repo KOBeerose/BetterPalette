@@ -1,24 +1,50 @@
 #!/usr/bin/env bash
-# Build the user manual: docs/manual/*.md -> docs/site/ (static HTML, no tracking, no CDN).
+# Build the user manual: docs/manual/**/*.md -> docs/site/ (static HTML, no tracking, no CDN).
 #   bash scripts/build-docs.sh        build, then check every internal link, anchor and image
 #   open docs/site/index.html         view it (works straight from disk, no server needed)
+#
+# Layout of the source:
+#   docs/manual/index.md              the welcome page (first in the sidebar)
+#   docs/manual/<section>/<page>.md   one folder per sidebar section, see SECTIONS below
+#   docs/manual/images/<page>/…       screenshots, one folder per page (settings/ for Settings shots)
+#   docs/theme/style.css, search.js   copied to docs/site/ as they are
+# Every page becomes docs/site/<page>.html (flat), so page names must be unique.
+#
+# Markdown extras: [[⌘K]] keycaps ([[⌃⌥Space|Ctrl+Space]] gives Windows its own keys),
+# `::: mac` / `::: windows` … `:::` blocks shown for one platform, > **Tip:** callouts,
+# {{shortcut-sheet}}. An image alone in its paragraph is a framed screenshot.
 #
 # python3 standard library only. The "Keyboard Shortcuts" page is filled in from the
 # `shortcutSheet` list in macos/Sources/Palette.swift (read-only) so it can't drift from the app.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec python3 - "$ROOT" <<'PY'
-import html, os, re, shutil, sys
+import html, json, os, re, shutil, struct, sys
 
 ROOT = sys.argv[1]
 SRC = os.path.join(ROOT, "docs", "manual")
+IMAGES = os.path.join(SRC, "images")
+THEME = os.path.join(ROOT, "docs", "theme")
 OUT = os.path.join(ROOT, "docs", "site")
 PALETTE = os.path.join(ROOT, "macos", "Sources", "Palette.swift")
 VERSION = open(os.path.join(ROOT, "VERSION")).read().strip() if os.path.exists(os.path.join(ROOT, "VERSION")) else "?"
 
+# Sidebar sections, in order: (folder in docs/manual, title). index.md goes first in the first one.
+SECTIONS = [
+    ("getting-started", "Getting Started"),
+    ("core-features", "Core Features"),
+    ("productivity", "Productivity"),
+    ("ai", "AI"),
+    ("extensions", "Extensions"),
+    ("reference", "Reference"),
+]
+
+def fail(msg):
+    sys.exit("build-docs: " + msg)
+
 # ---------------------------------------------------------------- pages
 
-def read_page(path):
+def read_page(path, section):
     text = open(path, encoding="utf-8").read()
     meta = {}
     if text.startswith("---\n"):
@@ -28,55 +54,123 @@ def read_page(path):
                 k, v = line.split(":", 1)
                 meta[k.strip()] = v.strip()
     slug = os.path.splitext(os.path.basename(path))[0]
-    return {"slug": slug, "title": meta.get("title", slug), "section": meta.get("section", "Manual"),
+    return {"slug": slug, "title": meta.get("title", slug), "section": section, "path": path,
+            "src": os.path.relpath(path, SRC).replace(os.sep, "/"), "dir": os.path.dirname(path),
             "order": float(meta.get("order", 999)), "summary": meta.get("summary", ""), "body": text}
 
-pages = sorted((read_page(os.path.join(SRC, f)) for f in os.listdir(SRC) if f.endswith(".md")),
-               key=lambda p: p["order"])
-sections = []
+folders = [d for d, _ in SECTIONS]
+pages = []
+for entry in sorted(os.listdir(SRC)):
+    full = os.path.join(SRC, entry)
+    if entry.endswith(".md"):
+        pages.append(read_page(full, SECTIONS[0][1]))
+    elif os.path.isdir(full) and entry != "images":
+        if entry not in folders:
+            fail(f"docs/manual/{entry}/ is not a section; add it to SECTIONS in scripts/build-docs.sh")
+        title = dict(SECTIONS)[entry]
+        for f in sorted(os.listdir(full)):
+            if f.endswith(".md"):
+                pages.append(read_page(os.path.join(full, f), title))
+            elif not f.startswith("."):
+                fail(f"docs/manual/{entry}/{f}: only .md files go in section folders (images go in docs/manual/images/)")
+section_titles = [t for _, t in SECTIONS]
+# index.md first, then by section, then by `order:` within a section
+pages.sort(key=lambda p: (section_titles.index(p["section"]), p["slug"] != "index" or p["dir"] != SRC, p["order"], p["slug"]))
+seen = {}
 for p in pages:
-    if p["section"] not in sections:
-        sections.append(p["section"])
+    if p["slug"] in seen:
+        fail(f"two pages are called {p['slug']}.md ({seen[p['slug']]} and {p['src']}); page names must be unique")
+    seen[p["slug"]] = p["src"]
+BY_PATH = {os.path.normpath(p["path"]): p for p in pages}
+CUR = {"page": None}  # the page being rendered, for relative links
+
+# ---------------------------------------------------------------- images
+
+def image_size(path):
+    """(width, height) of a PNG or JPEG, read from its header; None if unknown."""
+    with open(path, "rb") as f:
+        b = f.read(65536)
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", b[16:24])
+    if b[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(b):
+            if b[i] != 0xFF:
+                i += 1
+                continue
+            marker = b[i + 1]
+            if marker in (0xC0, 0xC1, 0xC2):
+                h, w = struct.unpack(">HH", b[i + 5:i + 9])
+                return w, h
+            i += 2 + struct.unpack(">H", b[i + 2:i + 4])[0]
+    return None
 
 # ---------------------------------------------------------------- keycaps
 
 MODS = "⌘⌥⇧⌃"
 KEYISH = set("⌘⌥⇧⌃↵⇥↑↓←→⌫⎋")
 NAMED = {"Esc", "Space", "Tab", "Return", "Delete", "Fn"}
+WIN_MOD = {"⌘": "Ctrl", "⌃": "Ctrl", "⌥": "Alt", "⇧": "Shift"}
+WIN_KEY = {"↵": "Enter", "Return": "Enter", "⌫": "Backspace", "⎋": "Esc", "⇥": "Tab"}
+WIN_ORDER = ["Ctrl", "Alt", "Shift"]
 
-def caps(combo):
-    """'⌘⇧F' -> <kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd>; '⌃⌥Space' -> ⌃ ⌥ Space."""
+def split_combo(combo):
+    """'⌘⇧F' -> ['⌘', '⇧', 'F']; '⌃⌥Space' -> ['⌃', '⌥', 'Space']; '⌘' -> ['⌘']."""
+    if re.search(r"(?<=.)\+(?=.)", combo):  # already spelled out: Ctrl+Alt+V
+        return re.split(r"(?<=.)\+(?=.)", combo)
     out, rest = [], combo
     while rest and rest[0] in MODS and len(rest) > 1:
         out.append(rest[0]); rest = rest[1:]
     if rest:
         out.append(rest)
-    return "".join(f"<kbd>{html.escape(k)}</kbd>" for k in out)
+    return out
+
+def win_combo(keys):
+    """The Windows keys for a Mac combo: ⌘ and ⌃ are Ctrl, ⌥ is Alt, ⇧ is Shift."""
+    mods = {WIN_MOD[k] for k in keys if k in WIN_MOD}
+    rest = [WIN_KEY.get(k, k) for k in keys if k not in WIN_MOD]
+    return [m for m in WIN_ORDER if m in mods] + rest
+
+def kbds(keys):
+    return "".join(f"<kbd>{html.escape(k)}</kbd>" for k in keys)
 
 def keys_html(spec, loose=False):
-    """Space-separated combos. With loose=True (the shortcut sheet), plain words stay text."""
-    parts = []
+    """Space-separated combos, with an optional '|Windows+Keys' part. With loose=True
+    (the shortcut sheet), plain words stay text."""
+    spec, _, win_spec = spec.partition("|")
+    mac, win = [], []
     for tok in spec.split(" "):
         if not tok:
             continue
         if tok == "/":
-            parts.append('<span class="sep">/</span>')
-        elif not loose or any(c in KEYISH for c in tok) or tok in NAMED or len(tok) == 1:
-            parts.append(caps(tok))
+            mac.append('<span class="sep">/</span>'); win.append(mac[-1])
+        elif not loose or any(c in KEYISH for c in tok) or tok in NAMED or len(tok) == 1 or "+" in tok[1:-1]:
+            keys = split_combo(tok)
+            mac.append(kbds(keys)); win.append(kbds(win_combo(keys)))
         else:
-            parts.append(f'<span class="word">{html.escape(tok)}</span>')
-    return '<span class="keys">' + " ".join(parts) + "</span>"
+            mac.append(f'<span class="word">{html.escape(tok)}</span>'); win.append(mac[-1])
+    if win_spec:
+        win = []
+        for tok in win_spec.split(" "):
+            if tok == "/":
+                win.append('<span class="sep">/</span>')
+            elif tok:
+                win.append(kbds(split_combo(tok)))
+    mac, win = " ".join(mac), " ".join(win)
+    if mac == win:
+        return f'<span class="keys">{mac}</span>'
+    return f'<span class="keys"><span class="os-mac">{mac}</span><span class="os-win">{win}</span></span>'
 
 def shortcut_sheet():
     src = open(PALETTE, encoding="utf-8").read()
     m = re.search(r"static let shortcutSheet[^=]*=\s*\[(.*?)\n\s*\]", src, re.S)
     if not m:
-        sys.exit("build-docs: shortcutSheet not found in Palette.swift")
+        fail("shortcutSheet not found in Palette.swift")
     rows = re.findall(r'\("((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\)', m.group(1))
     if not rows:
-        sys.exit("build-docs: shortcutSheet is empty")
+        fail("shortcutSheet is empty")
     body = "".join(f"<tr><td>{keys_html(k, loose=True)}</td><td>{html.escape(d)}</td></tr>" for k, d in rows)
-    return (f'<table class="sheet"><thead><tr><th>Keys</th><th>What it does</th></tr></thead><tbody>{body}</tbody></table>'
+    return (f'<div class="table"><table class="sheet"><thead><tr><th>Keys</th><th>What it does</th></tr></thead><tbody>{body}</tbody></table></div>'
             f'<p class="muted">{len(rows)} shortcuts, read from <code>shortcutSheet</code> in '
             f'<code>macos/Sources/Palette.swift</code> when this manual was built.</p>')
 
@@ -89,12 +183,30 @@ def slugify(text):
     return re.sub(r"[\s_]+", "-", text).strip("-") or "section"
 
 def fix_href(href):
+    """Source-relative link -> site link. Manual pages become <slug>.html, images stay under
+    images/, anything else in the repo is made relative to docs/site/."""
     if re.match(r"^[a-z]+:", href) or href.startswith("#"):
         return href
     path, _, frag = href.partition("#")
-    if path.endswith(".md") and "/" not in path:  # another manual page; repo files stay as they are
-        path = path[:-3] + ".html"
+    if not path or (path.endswith(".html") and "/" not in path):
+        return href
+    full = os.path.normpath(os.path.join(CUR["page"]["dir"], path))
+    if full.endswith(".md") and full in BY_PATH:
+        path = BY_PATH[full]["slug"] + ".html"
+    elif full.startswith(IMAGES + os.sep):
+        path = "images/" + os.path.relpath(full, IMAGES).replace(os.sep, "/")
+    else:
+        path = os.path.relpath(full, OUT).replace(os.sep, "/")
     return path + ("#" + frag if frag else "")
+
+def img_tag(alt, src):
+    url = fix_href(src)
+    size = ""
+    if url.startswith("images/") and os.path.exists(os.path.join(IMAGES, url[7:])):
+        wh = image_size(os.path.join(IMAGES, url[7:]))
+        if wh:
+            size = f' width="{wh[0]}" height="{wh[1]}"'
+    return f'<img src="{html.escape(url)}" alt="{html.escape(alt)}"{size} loading="lazy" decoding="async">'
 
 def inline(text):
     stash = []
@@ -104,10 +216,7 @@ def inline(text):
     text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{html.escape(m.group(1))}</code>"), text)
     text = re.sub(r"\[\[(.+?)\]\]", lambda m: keep(keys_html(m.group(1))), text)
     text = html.escape(text, quote=False)
-    def image(m):
-        alt, src = m.group(1), m.group(2)
-        return keep(f'<img src="{html.escape(src)}" alt="{html.escape(alt)}" loading="lazy">')
-    text = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", image, text)
+    text = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", lambda m: keep(img_tag(html.unescape(m.group(1)), html.unescape(m.group(2)))), text)
     def link(m):
         label, href = m.group(1), fix_href(html.unescape(m.group(2)))
         ext = ' rel="noreferrer noopener"' if re.match(r"^https?:", href) else ""
@@ -122,6 +231,8 @@ def inline(text):
 # ---------------------------------------------------------------- block markdown
 
 LIST_RE = re.compile(r"^(\s*)([-*]|\d+\.)\s+(.*)$")
+OS_RE = re.compile(r"^:::\s*(mac|windows)\s*$")
+OS_CLASS = {"mac": "os-mac", "windows": "os-win"}
 
 def parse_list(lines, i, indent):
     ordered = bool(re.match(r"\d+\.", LIST_RE.match(lines[i]).group(2)))
@@ -157,9 +268,16 @@ def split_row(line):
         else:
             cur += c
     cells.append(cur.strip())
-    return cells
+    # a '|' inside [[keys|win keys]] is not a column break
+    merged = []
+    for c in cells:
+        if merged and merged[-1].count("[[") > merged[-1].count("]]"):
+            merged[-1] += "|" + c
+        else:
+            merged.append(c)
+    return merged
 
-def blocks(text, headings):
+def blocks(text, headings, os_only=""):
     lines = text.split("\n")
     out, i = [], 0
     while i < len(lines):
@@ -175,7 +293,19 @@ def blocks(text, headings):
             while j < len(lines) and not lines[j].strip().startswith("```"):
                 code.append(lines[j]); j += 1
             cls = f' class="lang-{html.escape(lang)}"' if lang else ""
-            out.append(f"<pre><code{cls}>{html.escape(chr(10).join(code))}</code></pre>")
+            label = f'<span class="lang">{html.escape(lang)}</span>' if lang else ""
+            out.append(f'<div class="code">{label}<pre><code{cls}>{html.escape(chr(10).join(code))}</code></pre></div>')
+            i = j + 1
+            continue
+        mo = OS_RE.match(s)
+        if mo:
+            j, inner = i + 1, []
+            while j < len(lines) and lines[j].strip() != ":::":
+                inner.append(lines[j]); j += 1
+            if j == len(lines):
+                fail(f"{CUR['page']['src']}: '::: {mo.group(1)}' block is never closed with ':::'")
+            cls = OS_CLASS[mo.group(1)]
+            out.append(f'<div class="os-block {cls}">{blocks(chr(10).join(inner), headings, cls)}</div>')
             i = j + 1
             continue
         m = re.match(r"^(#{1,4})\s+(.*)$", s)
@@ -185,8 +315,8 @@ def blocks(text, headings):
             base, n = hid, 2
             while hid in [h[1] for h in headings]:
                 hid = f"{base}-{n}"; n += 1
-            headings.append((level, hid, re.sub(r"<[^>]+>", "", title)))
-            anchor = f' <a class="anchor" href="#{hid}" aria-label="Link to this section">#</a>' if level > 1 else ""
+            headings.append((level, hid, re.sub(r"<[^>]+>", "", title), os_only))
+            anchor = f'<a class="anchor" href="#{hid}" aria-label="Link to this section">#</a>' if level > 1 else ""
             out.append(f'<h{level} id="{hid}">{title}{anchor}</h{level}>')
             i += 1
             continue
@@ -208,7 +338,7 @@ def blocks(text, headings):
             quote = []
             while i < len(lines) and lines[i].strip().startswith(">"):
                 quote.append(re.sub(r"^\s*>\s?", "", lines[i])); i += 1
-            inner = blocks("\n".join(quote), headings)
+            inner = blocks("\n".join(quote), headings, os_only)
             kind = "note"
             mk = re.match(r"^<p><strong>(Tip|Note|Warning|Privacy):?</strong>", inner)
             if mk:
@@ -227,151 +357,150 @@ def blocks(text, headings):
             continue
         para = []
         while i < len(lines) and lines[i].strip() and not LIST_RE.match(lines[i]) \
-                and not re.match(r"^\s*(#{1,4}\s|```|>|\|)", lines[i]):
+                and not re.match(r"^\s*(#{1,4}\s|```|>|\||:::)", lines[i]):
             para.append(lines[i].strip()); i += 1
         joined = " ".join(para)
         img = re.fullmatch(r"!\[([^\]]*)\]\(([^)\s]+)\)", joined)
         if img:
             alt = img.group(1)
-            out.append(f'<figure>{inline(joined)}' + (f"<figcaption>{inline(alt)}</figcaption>" if alt else "") + "</figure>")
+            cap = f"<figcaption>{inline(alt)}</figcaption>" if alt else ""
+            out.append(f'<figure class="shot"><div class="frame">{inline(joined)}</div>{cap}</figure>')
         else:
             out.append(f"<p>{inline(joined)}</p>")
     return "\n".join(out)
 
+# ---------------------------------------------------------------- search index
+
+def drop_spans(fragment, cls):
+    """Remove every <span class="cls">…</span>, nested spans included."""
+    start = f'<span class="{cls}">'
+    while start in fragment:
+        i = fragment.index(start)
+        depth, j = 0, i
+        for m in re.finditer(r"<span\b|</span>", fragment[i:]):
+            depth += 1 if m.group(0) == "<span" else -1
+            if depth == 0:
+                j = i + m.end()
+                break
+        fragment = fragment[:i] + fragment[j:]
+    return fragment
+
+def plain(fragment):
+    fragment = re.sub(r'<a class="anchor"[^>]*>#</a>', "", fragment)
+    fragment = re.sub(r"<(script|style)\b.*?</\1>", " ", fragment, flags=re.S)
+    fragment = drop_spans(fragment, "os-win")  # keycaps: the Mac spelling is enough to search on
+    fragment = re.sub(r"</?(p|li|ul|ol|td|th|tr|h\d|div|pre|br|figure|figcaption|table)\b[^>]*>|</b>(?=<span)", " ", fragment)
+    text = html.unescape(re.sub(r"<[^>]+>", "", fragment))
+    return re.sub(r"\s+", " ", text).strip()
+
+def search_entries(p, body):
+    """One entry for the page, then one per h2/h3 section, with its text."""
+    parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', body, flags=re.S)
+    entries = [{"u": p["slug"] + ".html", "t": p["title"], "p": "", "s": p["section"],
+                "x": (p["summary"] + " " + plain(re.sub(r"<h1\b.*?</h1>", "", parts[0], flags=re.S))).strip()}]
+    for k in range(1, len(parts), 2):
+        m = re.match(r'<h([23]) id="([^"]+)">(.*?)</h[23]>', parts[k], re.S)
+        entries.append({"u": f'{p["slug"]}.html#{m.group(2)}', "t": plain(m.group(3)), "p": p["title"],
+                        "s": p["section"], "x": plain(parts[k + 1])})
+    return entries
+
 # ---------------------------------------------------------------- template
 
-CSS = r"""
-:root{--bg:#1b1b1d;--panel:#222224;--raise:#2a2a2d;--line:#38383c;--text:#e8e8ea;--muted:#9c9ca3;--faint:#6e6e75;--accent:#f2f2f4;--code:#2c2c30;
---font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
-*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--font);-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration:underline;text-decoration-color:#5a5a60;text-underline-offset:2px}a:hover{text-decoration-color:var(--accent)}
-.layout{display:grid;grid-template-columns:272px minmax(0,1fr) 220px;min-height:100vh}
-.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:20px 14px 40px}
-.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px;color:var(--text);text-decoration:none;font-weight:650;font-size:15px}
-.brand .logo{width:28px;height:28px;border-radius:7px;background:linear-gradient(#3a3a3e,#232326);border:1px solid #4a4a50;display:grid;place-items:center;font-size:16px}
-.brand small{display:block;color:var(--muted);font-weight:400;font-size:12px}
-.search{position:relative;margin:0 4px 14px}.search input{width:100%;padding:8px 10px 8px 30px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:14px var(--font);outline:none}
-.search input:focus{border-color:#6a6a70}.search svg{position:absolute;left:9px;top:9px;width:14px;height:14px;fill:var(--faint)}
-.search .hint{position:absolute;right:8px;top:6px}
-.nav h4{margin:16px 8px 4px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
-.nav a{display:block;padding:5px 8px;border-radius:6px;color:var(--muted);text-decoration:none;font-size:14px}
-.nav a:hover{background:var(--raise);color:var(--text)}.nav a.active{background:#333337;color:var(--text);font-weight:550}
-.nav .empty{display:none;padding:8px;color:var(--faint);font-size:13px}
-main{padding:44px 56px 80px;max-width:900px;width:100%}
-.crumb{color:var(--faint);font-size:13px;margin-bottom:6px}
-h1{font-size:34px;line-height:1.15;margin:0 0 10px;letter-spacing:-.01em}.lede{color:var(--muted);font-size:17px;margin:0 0 28px}
-h2{font-size:22px;margin:44px 0 10px;padding-top:4px;letter-spacing:-.005em}h3{font-size:17px;margin:28px 0 6px}h4{font-size:15px;margin:22px 0 4px;color:var(--muted)}
-h2 .anchor,h3 .anchor,h4 .anchor{opacity:0;margin-left:6px;text-decoration:none;color:var(--faint);font-weight:400}h2:hover .anchor,h3:hover .anchor,h4:hover .anchor{opacity:1}
-p,ul,ol{margin:0 0 14px}li{margin:3px 0}li>ul,li>ol{margin:4px 0 4px}ul{padding-left:22px}
-code{font:13px var(--mono);background:var(--code);border:1px solid #3a3a3f;border-radius:5px;padding:1px 5px;white-space:nowrap}
-pre{background:#161618;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;margin:0 0 16px}pre code{background:none;border:0;padding:0;white-space:pre;font-size:13px;line-height:1.55}
-kbd{display:inline-block;min-width:22px;padding:0 6px;height:22px;line-height:21px;text-align:center;font:500 12.5px var(--font);color:var(--text);
-background:linear-gradient(#3b3b40,#313135);border:1px solid #4b4b52;border-bottom-color:#26262a;border-radius:5px;box-shadow:0 1px 0 #151517,inset 0 1px 0 #48484e;vertical-align:1px}
-.keys{white-space:nowrap}.keys kbd+kbd{margin-left:3px}.keys .sep,.keys .word{color:var(--muted);margin:0 2px}
-figure{margin:20px 0 26px}figure img{display:block;max-width:100%;height:auto;border-radius:12px;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.35)}
-figcaption{color:var(--faint);font-size:13px;margin-top:8px;text-align:center}
-.table{overflow-x:auto;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:14px}
-th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--line);padding:8px 10px}
-td{border-bottom:1px solid #2e2e32;padding:8px 10px;vertical-align:top}tr:hover td{background:#202023}
-table.sheet td:first-child{width:38%}
-.callout{border:1px solid var(--line);background:var(--panel);border-left:3px solid #8a8a92;border-radius:8px;padding:12px 16px 2px;margin:0 0 18px}
-.callout.tip{border-left-color:#d8d8dc}.callout.warning{border-left-color:#b0b0b6;background:#262628}.callout.privacy{border-left-color:#a6a6ad}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:10px 0 24px}
-.card{display:block;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);text-decoration:none;color:var(--text)}
-.card:hover{background:var(--raise);border-color:#4a4a50}.card b{display:block;margin-bottom:3px}.card span{color:var(--muted);font-size:13.5px;line-height:1.45;display:block}
-.muted{color:var(--muted);font-size:13.5px}
-.pager{display:flex;justify-content:space-between;gap:12px;margin-top:56px;padding-top:20px;border-top:1px solid var(--line)}
-.pager a{flex:1;display:block;padding:12px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;color:var(--text)}.pager a:hover{background:var(--panel)}
-.pager small{display:block;color:var(--faint);font-size:12px}.pager .next{text-align:right}
-.toc{position:sticky;top:0;height:100vh;overflow-y:auto;padding:52px 20px 40px 0;font-size:13px}
-.toc b{display:block;color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
-.toc a{display:block;color:var(--muted);text-decoration:none;padding:3px 0 3px 10px;border-left:1px solid var(--line)}.toc a:hover{color:var(--text);border-left-color:var(--accent)}
-footer{color:var(--faint);font-size:12.5px;margin-top:28px}
-@media (max-width:1180px){.layout{grid-template-columns:260px minmax(0,1fr)}.toc{display:none}}
-@media (max-width:820px){.layout{display:block}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:28px 20px 60px}}
-"""
+ICON = {
+    "search": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 10 4.25 4.25m-3-7.75a4.75 4.75 0 1 1-9.5 0 4.75 4.75 0 0 1 9.5 0Z"/></svg>',
+    "menu": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 4.75h10.5M2.75 8h10.5m-10.5 3.25h10.5"/></svg>',
+    "prev": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.75 3.75 5.5 8l4.25 4.25"/></svg>',
+    "next": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.25 3.75 10.5 8l-4.25 4.25"/></svg>',
+    "system": '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.75h5M8 11.25v2.5"/></svg>',
+    "light": '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.25m0 10.5v1.25M1.5 8h1.25m10.5 0h1.25M3.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9m-7.4 7.4-.9.9"/></svg>',
+    "dark": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1Z"/></svg>',
+}
 
-JS = r"""
-(function () {
-  var input = document.getElementById('q');
-  if (!input) return;
-  var links = Array.prototype.slice.call(document.querySelectorAll('.nav a'));
-  var groups = Array.prototype.slice.call(document.querySelectorAll('.nav section'));
-  var empty = document.querySelector('.nav .empty');
-  function filter() {
-    var q = input.value.trim().toLowerCase(), shown = 0;
-    links.forEach(function (a) {
-      var hit = !q || (a.textContent + ' ' + (a.getAttribute('data-k') || '')).toLowerCase().indexOf(q) !== -1;
-      a.style.display = hit ? '' : 'none';
-      if (hit) shown++;
-    });
-    groups.forEach(function (g) {
-      g.style.display = g.querySelector('a:not([style*="none"])') ? '' : 'none';
-    });
-    empty.style.display = shown ? 'none' : 'block';
-  }
-  input.addEventListener('input', filter);
-  input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') {
-      var first = links.filter(function (a) { return a.style.display !== 'none'; })[0];
-      if (first) location.href = first.href;
-    } else if (e.key === 'Escape') { input.value = ''; filter(); input.blur(); }
-  });
-  document.addEventListener('keydown', function (e) {
-    if ((e.key === '/' || (e.key === 'k' && (e.metaKey || e.ctrlKey))) && document.activeElement !== input) {
-      e.preventDefault(); input.focus(); input.select();
-    }
-  });
-})();
-"""
+# Runs before the first paint: theme and platform from localStorage (or the system), so
+# there's no flash of the wrong theme; and a fade-in when the browser did no view transition.
+HEAD_JS = """(function(){var d=document.documentElement,t,p;
+try{t=localStorage.getItem('bp-theme');p=localStorage.getItem('bp-platform')}catch(e){}
+d.setAttribute('data-theme-pref',t==='light'||t==='dark'?t:'system');
+if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+d.setAttribute('data-theme',t);
+if(p!=='mac'&&p!=='windows')p=/Mac|iPhone|iPad|iPod/i.test(navigator.platform||navigator.userAgent)?'mac':'windows';
+d.setAttribute('data-platform',p);
+if('onpagereveal' in window)addEventListener('pagereveal',function(e){if(!e.viewTransition)d.classList.add('enter')});
+else d.classList.add('enter');})();"""
+
+NAV_RESTORE_JS = "try{var n=document.getElementById('nav'),y=sessionStorage.getItem('bp-nav');if(n&&y)n.scrollTop=+y}catch(e){}"
 
 def page_html(p, idx, nav_html, body, headings):
-    toc = "".join(f'<a href="#{hid}">{html.escape(t)}</a>' for lvl, hid, t in headings if lvl == 2)
+    toc_links = "".join(
+        f'<a href="#{hid}" class="l{lvl}{" " + os_only if os_only else ""}">{html.escape(t)}</a>'
+        for lvl, hid, t, os_only in headings if lvl in (2, 3))
+    toc = (f'<aside class="toc" aria-label="On this page"><div class="toc-inner"><b>On this page</b>'
+           f'<nav class="toc-nav"><span class="toc-ind" aria-hidden="true"></span>{toc_links}</nav></div></aside>') if toc_links else '<aside class="toc"></aside>'
     prev_p = pages[idx - 1] if idx > 0 else None
     next_p = pages[idx + 1] if idx + 1 < len(pages) else None
-    pager = '<nav class="pager">'
-    pager += f'<a class="prev" href="{prev_p["slug"]}.html"><small>Previous</small>{html.escape(prev_p["title"])}</a>' if prev_p else "<span></span>"
-    pager += f'<a class="next" href="{next_p["slug"]}.html"><small>Next</small>{html.escape(next_p["title"])}</a>' if next_p else "<span></span>"
+    pager = '<nav class="pager" aria-label="Previous and next page">'
+    pager += (f'<a class="prev" href="{prev_p["slug"]}.html" rel="prev"><span class="dir">{ICON["prev"]}Previous</span>'
+              f'<span class="title">{html.escape(prev_p["title"])}</span></a>') if prev_p else "<span></span>"
+    pager += (f'<a class="next" href="{next_p["slug"]}.html" rel="next"><span class="dir">Next{ICON["next"]}</span>'
+              f'<span class="title">{html.escape(next_p["title"])}</span></a>') if next_p else "<span></span>"
     pager += "</nav>"
     lede = f'<p class="lede">{inline(p["summary"])}</p>' if p["summary"] else ""
     crumb = f'<div class="crumb">{html.escape(p["section"])}</div>'
     nav = nav_html.replace(f'href="{p["slug"]}.html"', f'href="{p["slug"]}.html" class="active" aria-current="page"')
+    home = ' class="home"' if p["slug"] == "index" else ""
+    brand = (f'<a class="brand" href="index.html"><span class="logo" aria-hidden="true">⌘</span>'
+             f'<span>BetterPalette<small>Manual · v{html.escape(VERSION)}</small></span></a>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark">
+<script>{HEAD_JS}</script>
 <title>{html.escape(p["title"])} · BetterPalette Manual</title><link rel="stylesheet" href="style.css"></head>
-<body><div class="layout">
-<aside class="sidebar">
-<a class="brand" href="index.html"><span class="logo">⌘</span><span>BetterPalette<small>Manual · v{html.escape(VERSION)}</small></span></a>
-<div class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.7 10.3l3.5 3.5-1.4 1.4-3.5-3.5A6.5 6.5 0 1 1 11.7 10.3zM6.5 11a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z"/></svg>
-<input id="q" type="search" placeholder="Search the manual" aria-label="Search page titles" autocomplete="off"><span class="hint"><kbd>/</kbd></span></div>
+<body{home}><a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><button class="icon-btn" type="button" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Open the page list">{ICON["menu"]}</button>
+{brand}<button class="icon-btn" type="button" data-open-search aria-label="Search the manual">{ICON["search"]}</button></header>
+<div class="backdrop" data-nav-close></div>
+<aside class="sidebar" id="sidebar">
+{brand}
+<button class="search-trigger" type="button" data-open-search aria-keyshortcuts="Meta+K Control+K /">{ICON["search"]}<span class="label">Search Manual</span>
+<span class="hint"><span class="os-mac"><kbd>⌘</kbd><kbd>K</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>K</kbd></span></span></button>
 {nav}
+<script>{NAV_RESTORE_JS}</script>
+<div class="sidebar-foot">
+<div class="seg" role="group" aria-label="Platform"><button type="button" data-set-platform="mac">macOS</button><button type="button" data-set-platform="windows">Windows</button></div>
+<div class="seg icons" role="group" aria-label="Theme"><button type="button" data-set-theme="system" title="Match the system" aria-label="Match the system theme">{ICON["system"]}</button><button type="button" data-set-theme="light" title="Light" aria-label="Light theme">{ICON["light"]}</button><button type="button" data-set-theme="dark" title="Dark" aria-label="Dark theme">{ICON["dark"]}</button></div>
+</div>
 </aside>
-<main><article>{crumb}{body.replace("</h1>", "</h1>" + lede, 1)}</article>{pager}
-<footer>Built from <code>docs/manual/{html.escape(p["slug"])}.md</code> by <code>scripts/build-docs.sh</code>. No tracking, no external requests.</footer></main>
-<aside class="toc">{"<b>On this page</b>" + toc if toc else ""}</aside>
-</div><script src="search.js"></script></body></html>
+<div class="page">
+<main id="content" tabindex="-1"><article>{crumb}{body.replace("</h1>", "</h1>" + lede, 1)}</article>{pager}
+<footer>Built from <code>docs/manual/{html.escape(p["src"])}</code> by <code>scripts/build-docs.sh</code>. No tracking, no external requests.</footer></main>
+{toc}
+</div>
+<dialog class="finder" id="finder" aria-label="Search the manual">
+<div class="finder-bar">{ICON["search"]}<input id="finder-q" type="text" placeholder="Search the manual…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="finder-list" aria-autocomplete="list"><kbd>esc</kbd></div>
+<div class="finder-list" id="finder-list" role="listbox" aria-label="Results"></div>
+<div class="finder-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>↵</kbd> to open</span><span><kbd>esc</kbd> to close</span></div>
+</dialog>
+<script src="search.js" defer></script></body></html>
 """
 
 # ---------------------------------------------------------------- build
 
-rendered = []
+rendered, index = [], []
 for p in pages:
+    CUR["page"] = p
     headings = []
     body = blocks(p["body"], headings)
     if not body.lstrip().startswith("<h1"):
         body = f'<h1 id="top">{html.escape(p["title"])}</h1>' + body
     rendered.append((p, body, headings))
+    index += search_entries(p, body)
 
-nav = '<nav class="nav">'
-for s in sections:
-    nav += f"<section><h4>{html.escape(s)}</h4>"
-    for p, _, headings in rendered:
-        if p["section"] == s:
-            keys = " ".join(t for lvl, _, t in headings if lvl == 2).lower()
-            nav += f'<a href="{p["slug"]}.html" data-k="{html.escape(keys)}">{html.escape(p["title"])}</a>'
-    nav += "</section>"
-nav += '<div class="empty">No pages match.</div></nav>'
+nav = '<nav class="nav" id="nav" aria-label="Manual pages">'
+for s in section_titles:
+    items = "".join(f'<a href="{p["slug"]}.html">{html.escape(p["title"])}</a>' for p, _, _ in rendered if p["section"] == s)
+    if items:
+        nav += f"<section><h4>{html.escape(s)}</h4>{items}</section>"
+nav += "</nav>"
 
 if os.path.isdir(OUT):
     shutil.rmtree(OUT)
@@ -379,10 +508,13 @@ os.makedirs(OUT)
 for i, (p, body, headings) in enumerate(rendered):
     with open(os.path.join(OUT, p["slug"] + ".html"), "w", encoding="utf-8") as f:
         f.write(page_html(p, i, nav, body, headings))
-open(os.path.join(OUT, "style.css"), "w").write(CSS.strip() + "\n")
-open(os.path.join(OUT, "search.js"), "w").write(JS.strip() + "\n")
-if os.path.isdir(os.path.join(SRC, "images")):
-    shutil.copytree(os.path.join(SRC, "images"), os.path.join(OUT, "images"))
+for name in ("style.css", "search.js"):
+    shutil.copyfile(os.path.join(THEME, name), os.path.join(OUT, name))
+# A script, not JSON: fetch() doesn't work from file://, a <script src> does.
+with open(os.path.join(OUT, "search-index.js"), "w", encoding="utf-8") as f:
+    f.write("window.BP_SEARCH=" + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";\n")
+if os.path.isdir(IMAGES):
+    shutil.copytree(IMAGES, os.path.join(OUT, "images"), ignore=shutil.ignore_patterns(".*"))
 
 # ---------------------------------------------------------------- check
 
@@ -406,13 +538,20 @@ for f in sorted(ids):
             problems.append(f"{f}: missing {url}")
             continue
         if target.startswith("images/"):
-            used.add(os.path.basename(target))
+            used.add(target[len("images/"):])
         if frag and target.endswith(".html") and frag not in ids.get(os.path.basename(target), set()):
             problems.append(f"{f}: missing anchor {url}")
-images = set(os.listdir(os.path.join(SRC, "images"))) if os.path.isdir(os.path.join(SRC, "images")) else set()
+for name in ("style.css", "search.js"):
+    if re.search(r"https?://(?!www\.w3\.org/)", open(os.path.join(OUT, name), encoding="utf-8").read()):
+        problems.append(f"{name}: has an external URL")
+images = set()
+for d, _, files in os.walk(IMAGES):
+    for x in files:
+        if not x.startswith("."):
+            images.add(os.path.relpath(os.path.join(d, x), IMAGES).replace(os.sep, "/"))
 unused = sorted(images - used)
-size = sum(os.path.getsize(os.path.join(SRC, "images", x)) for x in images)
-print(f"build-docs: {len(pages)} pages, {len(images)} images ({size / 1024:.0f} KB) -> {os.path.relpath(OUT, ROOT)}/index.html")
+size = sum(os.path.getsize(os.path.join(IMAGES, x)) for x in images)
+print(f"build-docs: {len(pages)} pages in {len(section_titles)} sections, {len(images)} images ({size / 1024:.0f} KB) -> {os.path.relpath(OUT, ROOT)}/index.html")
 for u in unused:
     print(f"  unused image: images/{u}")
 if problems:

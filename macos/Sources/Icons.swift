@@ -28,6 +28,7 @@ enum Icons {
             case "cmd:calendar": return symbol("calendar")
             case "cmd:confetti": return symbol("party.popper")
             case "cmd:running": return symbol("square.stack.3d.up")
+            case "cmd:windows": return symbol("macwindow.on.rectangle")
             case "cmd:logos": return symbol("seal")
             case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
@@ -36,12 +37,13 @@ enum Icons {
             }
         case .window:
             let map = ["left": "rectangle.lefthalf.filled", "right": "rectangle.righthalf.filled", "top": "rectangle.tophalf.filled",
-                       "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled"]
+                       "bottom": "rectangle.bottomhalf.filled", "maximize": "rectangle.fill", "almost": "rectangle.inset.filled", "center": "rectangle.center.inset.filled",
+                       "restore": "arrow.uturn.backward.square", "fullscreen": "arrow.up.left.and.arrow.down.right", "prevdisplay": "rectangle.on.rectangle"]
             return symbol(map[String(hit.action.dropFirst(7))] ?? "macwindow")
         case .glance: return symbol("clock")
         case .file: return file(hit.action)
         case .snippet: return symbol("text.quote")
-        case .system: return symbol(SystemCommands.all.first { "sys:" + $0.id == hit.action }?.symbol ?? "gearshape.2")
+        case .system: return symbol(SystemCommands.symbol(forAction: hit.action))
         case .emoji, .clipboard, .logo: return nil
         }
     }
@@ -86,44 +88,130 @@ enum Icons {
         return cache[key]
     }
 
-    /// simple-icons SVGs are single black paths: render them in the brand colour.
-    private static var logoPending = Set<String>()
-    private static let logoQueue = DispatchQueue(label: "dev.kobetools.betterpalette.logos", qos: .userInitiated)
+    /// Bitmaps drawn every frame must already be decoded, in the display's colour space and in the
+    /// pixel format Core Animation uses (BGRA): a PNG straight from ImageIO is otherwise inflated and
+    /// colour-converted again on every draw (most of a scrolling frame in svgl's grid).
+    static func displaySpace() -> CGColorSpace {
+        NSScreen.main?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    }
 
-    /// A list-sized logo as a ready bitmap, or nil while it renders in the background (`ready` redraws).
+    static func bitmapContext(width: Int, height: Int, space: CGColorSpace) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    static func drawReady(_ image: CGImage, space: CGColorSpace) -> CGImage? {
+        guard let ctx = bitmapContext(width: image.width, height: image.height, space: space) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage()
+    }
+
+    static func loadPNG(_ url: URL, space: CGColorSpace) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        return drawReady(cg, space: space)
+    }
+
+    static func savePNG(_ image: CGImage, to url: URL) {
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
+    }
+
+    /// simple-icons SVGs are single black paths: render them in the brand colour.
+    /// Thumbnails render off the main thread, newest request first: scrolling fast through 3,400 logos
+    /// leaves a backlog, and the rows on screen now matter more than the ones scrolled past (those are
+    /// dropped and asked for again if they're drawn again). Each one is also kept as a small PNG in
+    /// Caches, so later they load in ~0.1 ms, on the spot, instead of popping in.
+    private static var logoThumbs: [String: NSImage] = [:]
+    private static var logoWanted: [(slug: String, hex: String, points: CGFloat, ready: () -> Void)] = []
+    private static var logoRunning = 0
+    private static let logoQueue = DispatchQueue(label: "dev.kobetools.betterpalette.logos", qos: .userInitiated, attributes: .concurrent)
+    private static let logoDir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("BetterPalette/logo-thumbs")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static var syncUntil: CFTimeInterval = 0
+    private static var syncArmed = false
+
+    /// Up to 3 ms of on-the-spot PNG loads per main-queue turn.
+    private static func syncBudgetLeft() -> Bool {
+        let now = CACurrentMediaTime()
+        if !syncArmed {
+            syncArmed = true
+            syncUntil = now + 0.003
+            DispatchQueue.main.async { syncArmed = false }
+        }
+        return now < syncUntil
+    }
+
+    static var renderLogosInline = false
+
+    /// Memory while hidden matters more than a few PNG reads on the next open.
+    static func dropLogoThumbnails() { logoThumbs.removeAll(); logoWanted.removeAll() }
+
+    /// A logo as a ready bitmap, or nil while it renders in the background (`ready` redraws).
     /// SVG images re-render on every draw, so scrolling thousands of them must never touch the SVG.
-    static func logoThumbnail(slug: String, hex: String, ready: @escaping () -> Void) -> NSImage? {
-        let key = "logothumb:\(slug)"
-        if let hit = cache[key] { return hit }
-        guard logoPending.insert(key).inserted else { return nil }
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        logoQueue.async {
-            let image = autoreleasepool { () -> NSImage? in
-                guard let svg = Providers.logoSVG(slug), let base = NSImage(data: Data(svg.utf8)) else { return nil }
-                let color = NSColor(hex: hex) ?? .white
-                let visible = color.brightnessComponentSafe < 0.2 ? NSColor.white : color
-                let px = Int(size * scale)
-                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-                                                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                      let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-                rep.size = NSSize(width: size, height: size)
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = ctx
-                let rect = NSRect(x: 0, y: 0, width: size, height: size)
-                base.draw(in: rect)
-                visible.set()
-                rect.fill(using: .sourceAtop)
-                NSGraphicsContext.restoreGraphicsState()
-                let out = NSImage(size: rect.size)
-                out.addRepresentation(rep)
-                return out
-            }
-            DispatchQueue.main.async {
-                logoPending.remove(key)
-                if let image { cache[key] = image; ready() }
+    static func logoThumbnail(slug: String, hex: String, points: CGFloat = size, ready: @escaping () -> Void) -> NSImage? {
+        let key = "\(slug)@\(Int(points))"
+        if let hit = logoThumbs[key] { return hit }
+        if syncBudgetLeft(), let img = logoPNG(slug, points) { logoThumbs[key] = img; return img }
+        if renderLogosInline { // snapshots draw in one go, with no run loop turn for the background work to land
+            let image = renderLogo(slug: slug, hex: hex, points: points, scale: NSScreen.main?.backingScaleFactor ?? 2, space: displaySpace(), saveTo: logoFile(slug, points))
+            logoThumbs[key] = image
+            return image
+        }
+        logoWanted.removeAll { $0.slug == slug && $0.points == points }
+        logoWanted.append((slug, hex, points, ready))
+        if logoWanted.count > 48 { logoWanted.removeFirst(logoWanted.count - 48) }
+        pumpLogos()
+        return nil
+    }
+
+    private static func logoFile(_ slug: String, _ points: CGFloat) -> URL {
+        logoDir.appendingPathComponent("\(slug)@\(Int(points * (NSScreen.main?.backingScaleFactor ?? 2))).png")
+    }
+
+    private static func logoPNG(_ slug: String, _ points: CGFloat) -> NSImage? {
+        guard let cg = loadPNG(logoFile(slug, points), space: displaySpace()) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: points, height: points))
+    }
+
+    private static func pumpLogos() {
+        while logoRunning < 2, let job = logoWanted.popLast() {
+            let key = "\(job.slug)@\(Int(job.points))"
+            if logoThumbs[key] != nil { continue }
+            logoRunning += 1
+            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            let file = logoFile(job.slug, job.points)
+            let space = displaySpace()
+            logoQueue.async {
+                let image = autoreleasepool { renderLogo(slug: job.slug, hex: job.hex, points: job.points, scale: scale, space: space, saveTo: file) }
+                DispatchQueue.main.async {
+                    logoRunning -= 1
+                    if let image { logoThumbs[key] = image; job.ready() }
+                    pumpLogos()
+                }
             }
         }
-        return nil
+    }
+
+    private static func renderLogo(slug: String, hex: String, points: CGFloat, scale: CGFloat, space: CGColorSpace, saveTo file: URL) -> NSImage? {
+        guard let svg = Providers.logoSVG(slug), let base = NSImage(data: Data(svg.utf8)) else { return nil }
+        let color = NSColor(hex: hex) ?? .white
+        let visible = color.brightnessComponentSafe < 0.2 ? NSColor.white : color
+        let px = Int(points * scale)
+        guard let ctx = bitmapContext(width: px, height: px, space: space) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let rect = NSRect(x: 0, y: 0, width: px, height: px)
+        base.draw(in: rect)
+        visible.set()
+        rect.fill(using: .sourceAtop)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cg = ctx.makeImage() else { return nil }
+        savePNG(cg, to: file)
+        return NSImage(cgImage: cg, size: NSSize(width: points, height: points))
     }
 
     static func logo(slug: String, hex: String, points: CGFloat = size) -> NSImage? {

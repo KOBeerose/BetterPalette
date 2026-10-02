@@ -1,0 +1,122 @@
+---
+title: Launcher Basics
+order: 2
+summary: The palette is one window with a search bar, a results list and two floating pills at the bottom. Here's how to drive it from the keyboard.
+---
+
+# Launcher Basics
+
+## Opening and closing
+
+- Press your hotkey, [[⌃⌥Space|Ctrl+Space]] by default, from any app. Press it twice for [Clipboard History](../core-features/clipboard-history.md).
+- [[Esc]] clears what you typed and leaves any mode in one press. On an empty search, [[Esc]] closes the palette.
+- By default, clicking outside the palette closes it too.
+
+The palette opens where you last dragged it, on the screen under the mouse. Drag the search row to move it.
+
+## The empty search
+
+Before you type anything, the list shows, in order:
+
+- **Recent:** the last few things you opened.
+- **Favorites:** anything you added with [[⌘⇧F]].
+- **Up Next:** your next meeting, once Calendar access is granted ([[↵]] joins it when it has a meeting link).
+- Menu items you pinned for the app in front. See [Mac Tools](../productivity/mac-tools.md#menu-items-and-pins).
+- **Commands:** Clipboard History, Search Emoji, Search Brand Icons and Settings.
+
+The date and time sit in the top-right corner of the search bar.
+
+![The empty search](../images/launcher/empty-search.png)
+
+## Searching
+
+Type and the list swaps on every keystroke; nothing animates. Results come in sections:
+
+- **Results:** apps, System Settings panes, commands, extension commands, snippets and quicklinks, ranked by how well they match and how often you pick them.
+- **Use "your text" with…:** fallbacks at the bottom: Search Files (Spotlight), Ask AI when a provider is set up, and a web search.
+
+Matching is fuzzy, but the first letter you type has to start a word unless the letters are next to each other in the title. So `saf` finds Safari but not "Ask AI About Front Window".
+
+The grey word on the right of a row says what it is: Application, Command, Quicklink and so on. Running apps show live CPU and memory pills.
+
+![Typing "saf": Safari first, then commands that match](../images/launcher/results.png)
+
+## Answer cards
+
+Some searches are answered right in the list, as a card with the input on the left and the answer on the right: calculations, currency and unit conversions, date maths, time zones and translations. [[↵]] copies the answer. See [Calculator & Answers](../core-features/calculator.md).
+
+## Actions
+
+Every result has a main action and usually a few more. The footer pill on the right shows the main one.
+
+| Keys | Action |
+|---|---|
+| [[↵]] | The main action (Open, Paste, Copy…) |
+| [[⌘↵]] | The second action |
+| [[⇧↵]] | The third action |
+| [[⌘K]] or right-click | The action panel, with every action |
+| [[⌘M]] | The native context menu |
+
+### The action panel
+
+[[⌘K]] opens a panel over the right side of the list, titled with the selected item. Each action shows its own shortcut as keycaps.
+
+- Type to filter the actions; the search line is at the bottom of the panel.
+- [[↑]] [[↓]] or [[⌃N]] [[⌃P]] move, [[↵]] runs, [[Esc]] closes it.
+- Each action's shortcut also works straight from the list, without opening the panel.
+
+![⌘K on Safari](../images/launcher/action-panel.png)
+
+![Typing in the panel filters the actions](../images/launcher/action-panel-filter.png)
+
+Actions that most results share:
+
+- **Add to Favorites** ([[⌘⇧F]]): pins it to the empty search.
+- **Pin to "your text"**: typing exactly that again puts this result first.
+- **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys).
+- **Reset Ranking**: forgets how often you picked it.
+
+On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder ([[⌘I]]), Show Package Contents ([[⌥⌘I]]), and for running apps Quit ([[⌘Q]]), Hide ([[⌘H]]) and Force Quit ([[⌥⌘Q]]). Then Auto Quit, Uninstall… and Hide from Search. See [Mac Tools](../productivity/mac-tools.md).
+
+### The context menu
+
+[[⌘M]] opens a native macOS menu for the selected item: Open With, Show in Finder, Copy Path or Name, Share and Move to Trash, followed by the item's ⌘K actions.
+
+## Moving around
+
+| Keys | What it does |
+|---|---|
+| [[↑]] [[↓]] or [[⌃P]] [[⌃N]] | Move the selection |
+| [[⌥↑]] [[⌥↓]] | Jump to the previous or next section |
+| Hold [[⌘]] | Shows [[⌘1]] to [[⌘9]] on the visible rows |
+| [[⌘1–9]] | Runs that row's main action |
+| [[↑]] on an empty search | Steps back through your past searches |
+| [[⇥]] | Opens the mode a keyword names, completes a bang, or sends the text to AI |
+| [[⇧⇥]] | Puts the selected title in the search |
+| [[⌫]] on an empty search | Leaves a mode and goes back to root search |
+
+The numbers count from the first row you can see, not the first row in the list.
+
+![Holding ⌘ shows a number on each visible row](../images/launcher/number-hints.png)
+
+## Drag and drop
+
+- Drag a row out of the palette to drop the app or file somewhere else.
+- Drop files onto the list to see them as results, with their actions and context menu.
+
+## Palette settings
+
+All in **Settings → General → Palette**:
+
+| Setting | What it does |
+|---|---|
+| Size | Compact (Raycast's measurements), Comfortable (the default, 15% larger) or Large (30% larger). Text, rows, icons, the footer and ⌘K all scale |
+| Show the date and time on the empty search | The clock in the search bar's corner |
+| Close when clicking outside it | Off keeps the palette open until you press Esc |
+| Esc closes it at once | Esc closes straight away and keeps your text and mode for next time |
+| Reopen with what you last typed | Your last search comes back selected, so typing replaces it |
+| Start fresh after | Forget the last search after 1, 5 or 15 minutes, or never |
+
+In **Settings → General → Startup** you can open the palette on the screen of the active window instead of the mouse's, and reset its position to the centre.
+
+> **Tip:** Type `keyboard shortcuts` in the palette for a searchable list of every key. The same list is on the [Keyboard Shortcuts](keyboard-shortcuts.md) page.

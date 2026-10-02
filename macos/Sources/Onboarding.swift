@@ -145,7 +145,7 @@ struct OnboardingView: View {
                         HStack(spacing: 4) { ForEach(ShortcutKeys.parts(s).map { $0.word.isEmpty ? ($0.symbol.isEmpty ? "Space" : $0.symbol) : $0.symbol }, id: \.self) { KeyCap(text: $0) } }
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(on ? 0.1 : 0.04)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.7) : Color.white.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.white.opacity(0.6) : Color.white.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -173,7 +173,7 @@ struct OnboardingView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 14)], spacing: 14) {
                 FeatureTile(symbol: "list.clipboard.fill", title: "Clipboard History", detail: "Everything you copy, searchable. Encrypted, skips passwords.", isOn: $settings.data.clipboardHistory)
                 FeatureTile(symbol: "exclamationmark.circle.fill", title: "!bangs", detail: "13,000 site searches, offline. Try !yt lofi or !gh wox.", isOn: $settings.data.bangs)
-                FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Dark Mode, Empty Trash, Restart.", isOn: $settings.data.systemCommands)
+                FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Volume, Media Keys, Restart.", isOn: $settings.data.systemCommands)
                 FeatureTile(symbol: "rectangle.split.2x1.fill", title: "Window Commands", detail: "Halves, thirds, quarters, next display.", badge: "Accessibility", isOn: $settings.data.windowCommands)
                 FeatureTile(symbol: "text.quote", title: "Snippet Expansion", detail: "Type ;sig anywhere, get your signature.", badge: "Input Monitoring", isOn: $settings.data.snippetExpansion)
                 FeatureTile(symbol: "gearshape.2.fill", title: "System Settings", detail: "Jump straight to any Settings pane.", isOn: $settings.data.systemSettings)
@@ -205,11 +205,11 @@ struct OnboardingView: View {
             title("Quick answers with AI", "Optional. Type ai and a space, or press ⇥ after any search.")
             Toggle("Use AI", isOn: Binding(get: { settings.data.aiProvider != .none },
                                            set: { settings.data.aiProvider = $0 ? (AIProvider.appleAvailable ? .apple : .ollama) : .none }))
-                .toggleStyle(.switch).controlSize(.large).padding(.bottom, 18)
+                .toggleStyle(.switch).controlSize(.large).padding(.bottom, 18).disabled(settings.policy.locksAIProvider)
             if settings.data.aiProvider != .none {
                 VStack(alignment: .leading, spacing: 12) {
                     Picker("Provider", selection: $settings.data.aiProvider) {
-                        ForEach(AIProvider.allCases.filter { $0 != .none && ($0 != .apple || AIProvider.appleAvailable) }) { Text($0.label).tag($0) }
+                        ForEach(AIProvider.allCases.filter { $0 != .none && ($0 != .apple || AIProvider.appleAvailable) && settings.policy.allowsProvider($0) }) { Text($0.label).tag($0) }
                     }
                     Text(providerNote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -305,7 +305,7 @@ struct KeyboardKey: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
         ZStack {
             shape.fill(LinearGradient(colors: [Color(white: lit ? 0.17 : 0.12), Color(white: lit ? 0.11 : 0.07)], startPoint: .top, endPoint: .bottom))
-            shape.strokeBorder(lit ? Color(red: 1, green: 0.45, blue: 0.4).opacity(0.85) : Color.white.opacity(0.1), lineWidth: lit ? 1.2 : 0.75)
+            shape.strokeBorder(lit ? Color.white.opacity(0.85) : Color.white.opacity(0.1), lineWidth: lit ? 1.2 : 0.75)
             if word.isEmpty {
                 Text(symbol).font(.system(size: size * 0.38, weight: .medium)).foregroundStyle(Color.white.opacity(lit ? 0.95 : 0.45))
             } else {
@@ -314,12 +314,12 @@ struct KeyboardKey: View {
                     Spacer()
                     Text(word).font(.system(size: size * 0.2, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .foregroundStyle(lit ? Color(red: 1, green: 0.62, blue: 0.58) : Color.white.opacity(0.4))
+                .foregroundStyle(lit ? Color.white.opacity(0.95) : Color.white.opacity(0.4))
                 .padding(size * 0.13)
             }
         }
         .frame(width: size * width, height: size)
-        .shadow(color: lit ? Color(red: 1, green: 0.35, blue: 0.3).opacity(pulse ? 0.65 : 0.25) : .clear, radius: lit ? (pulse ? 18 : 8) : 0)
+        .shadow(color: lit ? Color.white.opacity(pulse ? 0.45 : 0.15) : .clear, radius: lit ? (pulse ? 18 : 8) : 0) // a white glow, like a backlit key
         .onAppear { if lit { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true } } }
     }
 }

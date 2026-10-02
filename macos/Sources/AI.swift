@@ -102,11 +102,18 @@ final class AIChat {
         var s = Settings.shared.data
         if let override { s.aiProvider = override.provider; s.aiBaseURL = override.base; s.aiModel = override.model }
         if let agent, !agent.model.isEmpty { s.aiModel = agent.model }
-        guard s.aiProvider != .none else { return }
+        (s.aiBaseURL, s.aiModel) = Settings.shared.policy.aiEndpoint(base: s.aiBaseURL, model: s.aiModel)
+        guard s.aiProvider != .none || Settings.shared.policy.aiEnabled == false else { return }
         answerApproval(false)
         task?.cancel()
         messages.append(ChatMessage(role: "user", content: prompt, images: attachments))
         attachments = []
+        // Managed settings: nothing goes to a provider the organization turned off or didn't allow.
+        if let why = Settings.shared.policy.aiBlockReason(s.aiProvider) {
+            messages.append(ChatMessage(role: "assistant", content: "⚠️ \(why)"))
+            update()
+            return
+        }
         if s.aiProvider == .apple, !(messages.last?.images.isEmpty ?? true) {
             messages.append(ChatMessage(role: "assistant", content: "⚠️ Apple's on-device model can't see images. Pick Anthropic, an OpenAI-compatible provider or an Ollama vision model in Settings → AI."))
             update()
@@ -121,7 +128,7 @@ final class AIChat {
             sendApple(prompt, system: system, update: update)
             return
         }
-        let useMCP = (agent?.useMCP ?? true) && s.mcpServers.contains { $0.enabled }
+        let useMCP = (agent?.useMCP ?? true) && !MCPHub.runnable.isEmpty
         let skills = (agent?.useSkills ?? true) ? Skills.enabled : []
         let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && (useMCP || !skills.isEmpty || s.aiMemory)
         // Runs on the main actor: network waits suspend it, and all chat state stays on one thread.
@@ -208,7 +215,9 @@ final class AIChat {
     /// One question, one answer, no history or streaming (translation and other quick helpers).
     @MainActor
     static func quick(_ prompt: String, system: String = "You are a precise assistant. Follow the instruction exactly.") async throws -> String {
-        let s = Settings.shared.data
+        var s = Settings.shared.data
+        if let why = Settings.shared.policy.aiBlockReason(s.aiProvider) { throw MCPError.failed(why) }
+        (s.aiBaseURL, s.aiModel) = Settings.shared.policy.aiEndpoint(base: s.aiBaseURL, model: s.aiModel)
         if s.aiProvider == .apple {
             #if canImport(FoundationModels)
             if #available(macOS 26, *) {

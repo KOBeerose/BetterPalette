@@ -82,6 +82,7 @@ final class StoreModel: ObservableObject {
 
     /// Step 1: download and scan, then wait for the user's yes.
     func prepare(_ ext: StoreExtension) {
+        if let why = Settings.shared.policy.extensionBlockReason(ext.name) { phases[ext.name] = .failed(why); return }
         phases[ext.name] = .downloading("Downloading source…")
         ExtensionStore.queue.async {
             do {
@@ -106,6 +107,7 @@ final class StoreModel: ObservableObject {
     /// Step 2: the user agreed. Build and install off the main thread.
     func confirm(_ name: String) {
         guard let d = downloads.removeValue(forKey: name) else { return }
+        if let why = Settings.shared.policy.extensionBlockReason(name) { try? FileManager.default.removeItem(at: d.work); phases[name] = .failed(why); return }
         phases[name] = .installing("Starting…")
         ExtensionStore.queue.async {
             do {
@@ -234,6 +236,7 @@ private struct StoreDetail: View {
                     Spacer()
                     button
                 }
+                if let why = Settings.shared.policy.extensionBlockReason(ext.name) { ManagedNote(why) }
                 if ext.killListed {
                     Label("Raycast has pulled this extension from the store.", systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red).font(.callout)
                 }
@@ -266,6 +269,7 @@ private struct StoreDetail: View {
     @ViewBuilder private var button: some View {
         let phase = model.phases[ext.name]
         let busy: Bool = { if case .downloading = phase { return true }; if case .installing = phase { return true }; return phase == .confirm }()
+            || Settings.shared.policy.extensionBlockReason(ext.name) != nil
         switch model.installed(ext) {
         case .no where phase != .installed:
             Button("Install") { model.prepare(ext) }.buttonStyle(.borderedProminent).disabled(busy || ext.killListed)

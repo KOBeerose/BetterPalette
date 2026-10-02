@@ -42,7 +42,7 @@ kill $AIMOCK 2>/dev/null
 python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
-r, idx = d["root"], d["indexed"]
+r, idx, p = d["root"], d["indexed"], d["placeholders"]
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
@@ -62,6 +62,7 @@ checks = [
     ("logo search", "GitHub" in d["logos"]["github"]),
     ("world clock", "Tokyo" in d["world_clock"]["time in tokyo"]),
     ("favicon privacy", d["favicon_private"]["rides.lyft.net"] and not d["favicon_private"]["lyft.com"] and not d["favicon_private"]["github.com"]),
+    ("no managed settings in a plain test run (a real profile is ignored)", d.get("managed") is False),
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
@@ -95,7 +96,28 @@ checks = [
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
+    ("Switch Windows (fixture): 40 windows, current Space first, sections, search, ↵ unminimises and focuses, ⌘↵ minimises",
+     d["interactions"].get("switch_windows") == "40 first=BetterPalette — Pull Request #42 sections=Current Space/Minimised and Hidden/Other Spaces raycast=Raycast Manual — Window Management log=focus 204 unminimised,minimise 202"),
+    ("system commands: media, volume, mic, desktop, hide/unhide, Open Trash; no Empty Trash; all searchable",
+     {"playpause", "nexttrack", "previoustrack", "volumeup", "volumedown", "mute", "volume:50", "micmute", "showdesktop", "hideothers", "unhideall", "opentrash", "quitall"} <= set(d["system_commands"])
+     and "emptytrash" not in d["system_commands"] and all(v.endswith("[System]") for v in d["system_commands_root"].values())),
+    ("volume math: sixteenth steps, clamped; 'volume 40' / 'vol 40%%' parse (%s | %s)" % (d["volume_math"], d["volume_parse"]),
+     d["volume_math"] == "0.3750 0.2500 0.0000 1.0000 0.3750" and d["volume_parse"] == "40,40,100,-,-,-" and d["volume_hit"] == "Set Volume to 35% sys:volume:35"),
+    ("window commands: halves cycle ½ → ⅓ → ⅔ → ½, gaps, previous display (%s)" % d["window_geometry"],
+     d["window_geometry"] == "left×4: 0,25 720x800 → 0,25 480x800 → 0,25 960x800 → 0,25 720x800 | right gap 10: 725,35 705x780 | prev display: 120,99 600x400"),
     ("⌘K → Set Alias prompts inline and the alias works", d["interactions"]["prompt_mode"] == "prompt" and d["interactions"]["alias"] == "Safari"),
+    ("placeholders: {date} {time} {datetime} {day}, locale (%s)" % [p["date"], p["time"], p["datetime"], p["day"], p["day_fr"]], p["date"] == "Mar 15, 2026" and p["time"] == "2:05 PM" and p["datetime"] == "Mar 15, 2026 at 2:05 PM" and p["day"] == "Sunday" and p["day_fr"] == "dimanche"),
+    ("placeholders: format= (straight and smart quotes, quoted literals)", p["format"] == "2026-03-15" and p["format_smart_quotes"] == "2026" and p["format_literal"] == "2:05 on Sunday"),
+    ("placeholders: offset= +3d -2w +1M +1y, -1d +2y, +2h -30m (%s)" % p["offsets"], p["offsets"] == "2026-03-18 2026-03-01 2026-04-15 2027-03-15 2028-03-14" and p["offset_time"] == "15:35"),
+    ("placeholders: {clipboard}, offset=1, offset=2, missing offset", p["clipboard"] == "[  Hello World  ]" and p["clipboard_offsets"] == "older|oldest|"),
+    ("placeholders: modifiers trim, uppercase, lowercase, percent-encode, json-stringify", p["modifiers"] == "HELLO WORLD|hello world|Hello%20World" and p["selection"] == 'a&b "c" a%26b%20%22c%22 "a&b \\"c\\""'),
+    ("placeholders: {cursor} (first one wins), {uuid}; unknown names and JSON untouched", p["cursor"] == "Hi there|5" and p["uuid_unknown_json"] == 'UUID-1 {foo} {"a": 1} {date'),
+    ("placeholders: {argument} name/default/options, shared names, positional (%s)" % p["argument_values"], p["argument_list"] == "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Taha:" and p["argument_values"] == "I am sad, sad | I am happy, happy | a + b + z"),
+    ("placeholders: nested {snippet} (with its arguments and cursor), recursion guard", p["nested"] == "Thanks!\nBest,\nTaha | Best,\nBob" and p["nested_cursor"] == "1<>2|2" and p["recursion"] == "AB||" and p["uses"] == "true false"),
+    ("placeholders: previews read nothing; quicklinks encode values unless raw", p["preview"] == "‹clipboard› ‹selection› ‹who› d" and p["quicklink"] == "https://x.test/s?q=c%20d&y=2026&s=a%26b%20%22c%22&r=older" and p["quicklink_target"] == "https://x.test/?q=a%20b"),
+    ("snippet keywords: immediately, inside words or not, after a delimiter kept/removed (%s)" % p["match"], p["match"] == "sig/4/ short/3/ - short/3/ sig/5/  sig/5/ - -"),
+    ("snippet arguments asked in the palette: options as rows, default prefilled, caret at {cursor}", d["interactions"]["snippet_form"] == "prompt happy,sad | Who Bob | sad Bob!|1"),
+    ("snippets: pin puts it first under Pinned; delete asks first", d["interactions"]["snippet_pin_delete"] == "BP Pin Me Pinned | prompt Delete Snippet,Cancel | deleted:true snippets"),
     ("Reset Ranking forgets learned picks", d["interactions"]["reset_ranking"] == "true → false"),
     ("active window's screen found", d["interactions"]["active_screen"] in ("found", "locked")),
     ("keyboard shortcuts sheet", d["interactions"]["shortcuts"].startswith("Context menu")),
@@ -165,6 +187,112 @@ import json;d=json.load(open('$TMP/probe.json'))
 bad=[k for k,v in d.items() if isinstance(v,str) and v=='READ' and any(s in k for s in ['.ssh','.zshrc','secrets.json','clipboard.sqlite','Documents'])]
 assert not bad and d.get('exec')=='EPERM' and d.get('writeHome')=='EPERM', bad\""
 
+echo "==> managed settings (BP_MANAGED_JSON, no profile installed) and corporate network for extensions"
+# The user's own settings.json; two policies (allow-lists, then the off switches); a fake system proxy on
+# 127.0.0.1 and a throwaway root CA standing in for the keychain's. No real network, no keychain.
+MT="$TMP/managed-home" # BP_HOME: its own folder, so a concurrent test run can't clear it underneath
+user_settings() {
+  rm -rf "$MT" && mkdir -p "$MT"
+  python3 - "$MT/settings.json" <<'PY'
+import json, sys, uuid
+json.dump({"aiProvider": "openai", "aiBaseURL": "https://user.example/v1", "aiModel": "user-model", "clipboardHistory": True,
+           "clipboardRetentionDays": 90, "sandboxExtensions": False, "showClock": True, "clipboardIgnoredApps": ["com.user.app"], "onboardingDone": True,
+           "mcpServers": [{"id": str(uuid.uuid4()), "name": "approved", "command": "npx", "args": ["-y", "@corp/mcp-jira"], "enabled": True},
+                          {"id": str(uuid.uuid4()), "name": "homemade", "command": "python3", "args": ["server.py"], "enabled": True}]}, open(sys.argv[1], "w"))
+PY
+}
+cat > "$TMP/managed-allow.json" <<'JSON'
+{"AIEnabled": true, "AIAllowedProviders": ["apple", "ollama"], "AIProvider": "ollama", "AIBaseURL": "http://ai-gateway.corp.test:11434",
+ "AIModel": "corp-model", "ClipboardHistoryEnabled": false, "ClipboardMaxDays": 7, "ClipboardIgnoredApps": ["com.corp.secrets"],
+ "ExtensionsEnabled": true, "ExtensionAllowList": ["svgl"], "ExtensionSandboxRequired": true, "MCPEnabled": true, "AllowedMCPServers": ["npx -y @corp/*"]}
+JSON
+cat > "$TMP/managed-off.json" <<'JSON'
+{"AIEnabled": false, "ClipboardHistoryEnabled": true, "ExtensionsEnabled": false, "MCPEnabled": false}
+JSON
+python3 - "$TMP/proxy.port" "$TMP/proxy.log" <<'PY' &
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 0)); s.listen(8); s.settimeout(40)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+try:
+    while True:
+        c, _ = s.accept()
+        line = c.recv(1024).split(b"\r\n")[0].decode(errors="replace")
+        open(sys.argv[2], "a").write(line + "\n")
+        c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"); c.close()
+except Exception:
+    pass
+PY
+PROXY_PID=$!
+sleep 0.5
+PORT="$(cat "$TMP/proxy.port")"
+printf '{"HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": %s, "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": %s, "ExceptionsList": ["*.corp.test", "169.254/16", "intranet"]}' "$PORT" "$PORT" > "$TMP/proxy.json"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMP/ca.key" -out "$TMP/ca.pem" -days 2 -subj "/CN=BP Test Corporate Root" >/dev/null 2>&1
+user_settings
+BP_HOME="$MT" BP_MANAGED_JSON="$TMP/managed-allow.json" BP_TEST_PROXY_JSON="$TMP/proxy.json" BP_TEST_CA_PEM="$TMP/ca.pem" "$BIN" --managed-test "$TMP/managed-allow.out.json" >/dev/null 2>&1
+user_settings
+BP_HOME="$MT" BP_MANAGED_JSON="$TMP/managed-off.json" "$BIN" --managed-test "$TMP/managed-off.out.json" >/dev/null 2>&1
+{ kill $PROXY_PID && wait $PROXY_PID; } 2>/dev/null
+# The install script refuses what the policy blocks, before building anything.
+mkdir -p "$TMP/ext-src/bp-not-allowed" "$TMP/mhome" && echo '{"name": "bp-not-allowed"}' > "$TMP/ext-src/bp-not-allowed/package.json"
+BP_HOME="$TMP/mhome" BP_MANAGED_JSON="$TMP/managed-allow.json" bash "$ROOT/scripts/install-extension.sh" bp-not-allowed --from "$TMP/ext-src" >"$TMP/install-blocked.log" 2>&1
+INSTALL_STATUS=$?
+python3 - "$TMP/managed-allow.out.json" "$TMP/managed-off.out.json" "$TMP/proxy.log" "$TMP/ca.pem" "$INSTALL_STATUS" "$TMP/install-blocked.log" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+a, o = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+proxy_log = open(sys.argv[3]).read() if __import__("os").path.exists(sys.argv[3]) else ""
+ca = "".join(l for l in open(sys.argv[4]).read().splitlines() if "CERTIFICATE" not in l)
+install_status, install_log = int(sys.argv[5]), open(sys.argv[6]).read()
+e, f, env = a.get("effective", {}), a.get("file_after_locked_edits", {}), a.get("node_env", {})
+probe = a.get("node_probe") if isinstance(a.get("node_probe"), dict) else {}
+checks = [
+    ("policy read from BP_MANAGED_JSON", a.get("active") and a.get("source") == "BP_MANAGED_JSON"),
+    ("AIProvider / AIBaseURL / AIModel forced and locked", e.get("aiProvider") == "ollama" and e.get("aiBaseURL") == "http://ai-gateway.corp.test:11434" and e.get("aiModel") == "corp-model"
+     and all(a["locks"][k] for k in ("aiProvider", "aiBaseURL", "aiModel"))),
+    ("AIAllowedProviders: a request to OpenAI is refused, nothing sent", "doesn't allow OpenAI-compatible" in a.get("ai_openai", "") and a["ai_block"]["anthropic"] and not a["ai_block"]["ollama"] and not a["ai_block"]["apple"]),
+    ("AIBaseURL / AIModel win over the user's endpoint at request time", a.get("ai_endpoint") == "http://ai-gateway.corp.test:11434 corp-model"),
+    ("ClipboardHistoryEnabled=false: recording off and locked", e.get("clipboardHistory") is False and a["locks"]["clipboardHistory"] and not a.get("clipboard_capture_allowed")),
+    ("ClipboardMaxDays=7 caps retention (90 → 7, 300 → 7) and the cleanup cutoff", e.get("clipboardRetentionDays") == 7 and a["after_locked_edits"]["clipboardRetentionDays"] == 7
+     and a.get("clipboard_retention_days") == 3 and a.get("clipboard_cutoff_days") == 3),
+    ("ClipboardIgnoredApps adds to the user's list", a.get("clipboard_ignored") == ["com.corp.secrets", "com.user.app"]),
+    ("ExtensionSandboxRequired: sandbox forced on and locked", e.get("sandboxExtensions") is True and a["after_locked_edits"]["sandboxExtensions"] is True and a["locks"]["sandbox"]),
+    ("locked values snap back when set from code", a["after_locked_edits"]["aiProvider"] == "ollama" and a["after_locked_edits"]["clipboardHistory"] is False),
+    ("settings.json keeps the user's own values (profile never written)", f.get("aiProvider") == "openai" and f.get("aiBaseURL") == "https://user.example/v1" and f.get("aiModel") == "user-model"
+     and f.get("clipboardHistory") is True and f.get("clipboardRetentionDays") == 90 and f.get("sandboxExtensions") is False and f.get("showClock") is False),
+    ("a change under the cap is the user's and is saved", a.get("file_retention_after_user_change") == 3),
+    ("ExtensionAllowList: svgl allowed, others refuse to start with the reason", a["extension_failures"].get("svgl") == "" and "doesn't allow the “bp-not-allowed” extension" in a["extension_failures"].get("bp-not-allowed", "")),
+    ("ExtensionAllowList: install-extension.sh refuses before building (exit 3)", install_status == 3 and "doesn't allow the “bp-not-allowed” extension" in install_log),
+    ("AllowedMCPServers: only the approved command line runs", a.get("mcp_runnable") == ["approved"] and "homemade" in a["mcp_block"]["homemade"] and a["mcp_block"]["approved"] == ""),
+    ("AIEnabled=false: provider off, chat and extension AI refused, file keeps openai", o["effective"]["aiProvider"] == "none" and o["locks"]["aiProvider"]
+     and "AI is turned off by your organization" in o.get("ai_openai", "") and "AI is turned off" in o.get("extension_ai", "") and o["file_after_locked_edits"]["aiProvider"] == "openai"),
+    ("ClipboardHistoryEnabled=true locks it on", o["effective"]["clipboardHistory"] is True and o["locks"]["clipboardHistory"]),
+    ("ExtensionsEnabled=false blocks every extension", "turned off by your organization" in o["extension_failures"].get("svgl", "") and "turned off" in o["extension_failures"].get("bp-not-allowed", "")),
+    ("MCPEnabled=false: no server starts", o.get("mcp_runnable") == [] and all("turned off" in v for v in o["mcp_block"].values())),
+    ("node env: HTTPS_PROXY/HTTP_PROXY from the system proxy, NODE_USE_ENV_PROXY=1", env.get("HTTPS_PROXY", "").startswith("http://127.0.0.1:") and env.get("HTTP_PROXY") == env.get("HTTPS_PROXY")
+     and env.get("https_proxy") == env.get("HTTPS_PROXY") and env.get("NODE_USE_ENV_PROXY") == "1" and env.get("PATH") == "/usr/bin:/bin"),
+    ("node env: NO_PROXY = localhost + exceptions (CIDR dropped): %s" % env.get("NO_PROXY"), env.get("NO_PROXY") == "localhost,127.0.0.1,::1,*.corp.test,intranet"),
+    ("node env: NODE_EXTRA_CA_CERTS → PEM with the keychain's extra root (0644)", env.get("NODE_EXTRA_CA_CERTS", "").endswith("extra-ca-certs.pem") and ca and ca in a.get("ca_file", "").replace("\n", "") and a.get("ca_file_mode") == 0o644),
+    ("sandboxed node reads the CA bundle and loads it (no 'Ignoring extra certs')", probe.get("ca") == "READ" and "Ignoring extra certs" not in a.get("node_stderr", "") and "EHPA" not in a.get("node_stderr", "")),
+    ("sandboxed node fetch goes through the proxy (CONNECT bp-proxy-test.invalid:443)", "CONNECT bp-proxy-test.invalid:443" in proxy_log),
+]
+ok = True
+for name, good in checks:
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
+    ok &= bool(good)
+sys.exit(0 if ok else 1)
+PY
+rm -rf "$MT"
+python3 - "$ROOT" <<'PY' || FAILS=$((FAILS + 1))
+import plistlib, re, sys
+root = sys.argv[1]
+p = plistlib.load(open(root + "/docs/managed/BetterPalette.mobileconfig", "rb"))
+keys = set(p["PayloadContent"][0]["PayloadContent"]["dev.kobetools.betterpalette"]["Forced"][0]["mcx_preference_settings"])
+code = set(re.findall(r'"([A-Za-z]+)"', re.search(r"static let keys = \[(.*?)\]", open(root + "/macos/Sources/Managed.swift").read(), re.S).group(1)))
+doc = set(re.findall(r"^\| `(\w+)` \|", open(root + "/docs/manual/reference/managed-settings.md").read(), re.M))
+good = keys <= code and code == doc
+print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "sample profile parses; every key in it and in Managed.swift is documented" + ("" if good else " %s" % ((keys - code, code ^ doc),)))
+sys.exit(0 if good else 1)
+PY
+
 echo "==> settings window speed"
 "$BIN" --perf-settings "$TMP/sp.json" >/dev/null 2>&1
 python3 - "$TMP/sp.json" <<'PY' || FAILS=$((FAILS + 1))
@@ -175,6 +303,34 @@ worst = max(d, key=lambda k: d[k]["first"])
 print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every Settings page opens < 1 s and redraws < 250 ms (slowest: %s %.0f ms)" % (worst, d[worst]["first"]) + ("" if not bad else " · slow: %s" % bad))
 sys.exit(1 if bad else 0)
 PY
+
+echo "==> live palette speed (real key and scroll events on screen, main-thread time per frame)"
+# --perf-live drives the on-screen palette (nearly transparent) and times every run-loop turn: the
+# event, the layout, the frame, and any late async work landing in between. Best of two runs (three if those disagree).
+PERF_EXT=""
+[[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]] && PERF_EXT="svgl/index"
+BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live1.json" >/dev/null 2>&1
+BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live2.json" >/dev/null 2>&1
+cat > "$TMP/live.py" <<'PY'
+import json, sys
+quiet = sys.argv[1] == "-q"
+runs = [json.load(open(p)) for p in sys.argv[2:] if open(p).read().strip()]
+best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0]}
+bad = []
+for k, v in sorted(best.items()):
+    if k.endswith("_open"): limit = ("cpu_worst", 40)       # hotkey to first frame: 30 ms budget, some slack
+    elif k == "ext_live_render": limit = ("cpu_worst", 16)  # an extension's late render must fit in a frame
+    else: limit = ("cpu_worst", 25)                         # typing, ⌫, held arrows, trackpad scroll
+    if v[limit[0]] > limit[1] or (not k.endswith("_open") and v["cpu_p95"] > 10): bad.append("%s %.1f/%.1f ms" % (k, v["cpu_worst"], v["cpu_p95"]))
+summary = ", ".join("%s %.0f" % (k, v["cpu_worst"]) for k, v in sorted(best.items()))
+quiet or print(("  \033[32m✓\033[0m " if not bad else "  \033[31m✗\033[0m ") + "every frame's main-thread work < 25 ms, p95 < 10 ms; opening a mode < 40 ms (" + summary + ")" + ("" if not bad else " · slow: " + "; ".join(bad)))
+sys.exit(1 if bad else 0)
+PY
+# A busy machine (parallel builds) can push one scenario over; a third run decides.
+if ! python3 "$TMP/live.py" -q "$TMP/live1.json" "$TMP/live2.json"; then
+  BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live3.json" >/dev/null 2>&1
+fi
+python3 "$TMP/live.py" - "$TMP"/live[0-9].json || FAILS=$((FAILS + 1))
 
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1

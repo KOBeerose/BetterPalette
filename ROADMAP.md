@@ -25,7 +25,7 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 
 ---
 
-## Status (2026-10-01)
+## Status (2026-10-02)
 
 | Area | State |
 |---|---|
@@ -135,6 +135,55 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2c.12 | **Extensions settings, really fixed.** `--perf-settings` measured 7.3 s to open and 500 ms per change. Cause: about 30 preference controls (native checkboxes at roughly 100 ms each) in a grouped Form inside an HSplitView, which re-measured on every pass. Now a fixed-width pane, a lazy stack and drawn checkboxes: 0.29 s and 49 ms. `test.sh` now fails if any Settings page opens in more than 1 s or redraws in more than 250 ms | ✅ |
 | 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ✅ whole word, then word prefix, then inside a word or keyword; Unicode order breaks ties |
 
+## Phase 2d: feedback round 4 (2026-10-02)
+
+| # | Item | Status |
+|---|---|---|
+| 2d.1 | **svgl flashed:** the cached grid showed, then svgl's first live render (an empty "loading" view) blanked it for seconds, then the logos came back. The cached view now stays until the live view has items, and the switch keeps the selection and scroll | ✅ |
+| 2d.2 | **svgl slow to open and scroll:** the render cache was 5.5 MB (95% action panels, useless while cached) and was parsed on the main thread; remote SVG icons were decoded and rasterised inside `draw`; every tile hit the disk for its assets folder; PNGs were re-inflated and colour-converted every frame. Now: action panels stripped (244 KB) and kept parsed in memory; icons decoded on a background queue into display-ready BGRA bitmaps kept on disk as PNG; live renders are turned into view models off the main thread | ✅ |
+| 2d.3 | **Brand Icons slow when typing and scrolling:** thumbnails render newest-first on 2 workers (stale requests dropped), are cached as PNG, and the large preview renders off the main thread too; the 3,464 SVGs ship as one memory-mapped pack | ✅ |
+| 2d.4 | **Scrolling "too much":** the list jumped a whole row per trackpad event (dozens of rows per swipe). Now pixel-precise, like any Mac list | ✅ |
+| 2d.5 | **Hidden main-thread stalls found by the new live harness:** the Calendar permission check (a ~50 ms synchronous XPC call on every open), CPU/memory pills listing running apps on the main thread every second, an environment lookup per keystroke, emoji ranking splitting names inside the sort | ✅ all moved off the main thread or cached |
+| 2d.6 | **Guardrail that sees real use:** `--perf-live` drives the on-screen palette with real key and trackpad events (typing, ⌫, held arrows, scrolling; Brand Icons, emoji, clipboard, svgl) and times the main thread per frame, including late async work. `test.sh` fails if any frame's work passes 25 ms, p95 10 ms, or opening a mode 40 ms | ✅ |
+| 2d.7 | Onboarding: the hotkey keys glow white, not red | ✅ |
+| 2d.8 | Manual: centred layout, light/dark, ⌘K search, bold section titles, Mac/Windows switch, TOC scroll-spy, page transitions, ‹ › page buttons, screenshots on a soft "desktop" backdrop, folders per section | ✅ (view transitions only checked from file://, see the log) |
+| 2d.9 | Extensions settings: still laggy in real use; no way to install extensions from the app | in progress (store + interaction perf) |
+| 2d.10 | Bundle 25 MB → 11 MB: logos packed into one file (15 MB of 4 KB blocks → 5 MB), binary dead-stripped and stripped (8.2 → 4.2 MB, symbols kept in a dSYM next to the build) | ✅ |
+
+## Phase 5: Raycast manual gaps (from `research/raycast-manual-gap.md`, 2026-10-02)
+
+The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). These are the top missing items, ranked for daily use and a company rollout. S ≤ 2 days, M ≈ a week, L more.
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ✅ 2026-10-02: `Placeholders.swift`, Raycast syntax, also `{day}`, `locale=`, `raw`; quicklinks and AI prompts too (no asked arguments there yet: 5.9, 5.12); no `{calculator}`/`{browser-tab}` |
+| 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ✅ 2026-10-02: `win` or **Switch Windows**; current Space first, then minimised/hidden, then other Spaces; ↵ raises (unminimises, unhides); ⌘K close, minimise, fullscreen, quit, hide, copy title. AX off the main thread, 0.3 s per app, cached list. `SwitchWindows.swift` |
+| 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
+| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ✅ 13 keys for `dev.kobetools.betterpalette` (`Managed.swift`), laid over settings without touching settings.json and checked where each feature runs; locked controls say "Managed by your organization"; sample `docs/managed/BetterPalette.mobileconfig`, manual page Reference → Managed Settings. Read at launch only |
+| 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
+| 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ |
+| 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ |
+| 5.8 | Rich clipboard: keep RTF/HTML, "Paste as", primary-action setting, Emails filter, unlimited retention, OCR speed setting | M | ☐ |
+| 5.9 | Quicklinks 2.0: several arguments with defaults and options, custom icon, Create Quicklink from the front browser tab, Save as Quicklink | M | ☐ |
+| 5.10 | Hotkey clash detection between BetterPalette's own commands; per-command double-tap, left/right modifiers | S | ☐ |
+| 5.11 | Calendar actions: create event, accept/decline, copy availability, choose calendars, more meeting providers | M | ☐ |
+| 5.12 | AI commands: model per command, `{selection}`/`{argument}`/`{clipboard}` in prompts, Quick Fix in place, Create AI Command | S | ☐ |
+| 5.13 | In-app extension store: browse, install, update, uninstall | M | in progress (2d.9) |
+| 5.14 | Snippet expansion options: after a delimiter or at once, inside words, per-app off list, delay; create/pin/edit/delete from the palette | S | ✅ 2026-10-02: Settings → Snippets → Expansion Options…; ⌘N ⌘P ⌘E ⌘D ⌃X in Search Snippets |
+| 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ |
+| 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ✅ 2026-10-02: Restore, Toggle Fullscreen, Previous Display; halves cycle ½ → ⅓ → ⅔; gap setting. Still off by default |
+| 5.17 | Configurable fallback commands | S | ☐ |
+| 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ |
+| 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ |
+| 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ✅ 2026-10-02 except Do Not Disturb (no public API). Empty Trash removed (never delete outright) |
+| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
+| 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
+| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ✅ static proxies and PAC → `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + `NODE_USE_ENV_PROXY=1` (the pinned Node 22.23.1's fetch and https honour it); admin/user trusted roots → `extra-ca-certs.pem` → `NODE_EXTRA_CA_CERTS`, readable in the sandbox (`CorporateNetwork.swift`). No proxy credentials, SOCKS or WPAD |
+| 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ |
+| 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | ☐ |
+
+Docs drift found by the comparison: `docs/manual/extensions.md` still called BrowserExtension, `runInTerminal` and window management unsupported, and `script-commands.md` said inline mode wasn't supported (both fixed 2026-10-02). ROADMAP 2.12 overstated agents (no per-tool MCP choice yet).
+
 ## Phase 4: documentation (for another agent)
 
 - **4.1 User manual site, in the style and spirit of manual.raycast.com.** ✅ 2026-10-01: 20 pages in `docs/manual/`, built by `scripts/build-docs.sh` into `docs/site/` (gitignored)
@@ -159,6 +208,20 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Log
 
+- **2026-10-02 (5.1, 5.14, snippets):** placeholders now follow Raycast's syntax, in one pure engine (`Placeholders.swift`) shared by snippets, quicklink links and AI command prompts. `{cursor}` (caret moved back with ← after the paste), `{clipboard}` and `{clipboard offset=N}` (Clipboard History), `{selection}`, `{date}` `{time}` `{datetime}` `{day}` with `format=`, `locale=` and `offset="+3d -2w +1M +2h -30m"`, `{uuid}`, `{argument name= default= options=}` (asked one at a time in the palette's inline prompt; options are rows, defaults are prefilled; one name = one answer), nested `{snippet name=}` with a loop guard (by name, 8 levels), and pipe modifiers `uppercase`, `lowercase`, `trim`, `percent-encode`, `json-stringify`, `raw`. Unknown `{…}` stay as typed. Curly quotes from TextEditor are accepted. Previews read nothing (‹clipboard›). Quicklinks URL-encode each value unless `raw`; `{selection}` in an AI command prompt puts the text there instead of after it. Expansion options (Settings → Snippets → Expansion Options…): immediately or after a space/punctuation (kept or removed), inside words or not, a delay before pasting, and a per-app "don't expand in" list (password managers by default). A typed keyword whose snippet has arguments opens the palette to ask, then pastes and restores the clipboard; {clipboard} in typed expansions now reads the clipboard before it's replaced (it came out empty before). Clicks reset the keyword buffer; keywords are matched from a precomputed table with a last-character set, so a keystroke costs one set lookup. Search Snippets: Pin (⌘P, a Pinned section), Edit (⌘E opens Settings on that snippet), Duplicate (⌘D), Create (⌘N or ↵ on "Create Snippet “…”", from the query or the clipboard, then name and keyword), Delete (⌃X, confirmed); a root **Create Snippet** command. Self-test covers every placeholder, offsets, modifiers, nesting and recursion, keyword matching in each mode, and the argument prompt, on a fixed clock and a fake clipboard. Not done: `{calculator}`, `{browser-tab}`, several separately asked arguments in quicklinks (5.9) and asked arguments in AI commands (5.12).
+- **2026-10-02 (5.4, 5.23, company rollout):**
+  - Managed settings: a configuration profile for `dev.kobetools.betterpalette` sets `AIEnabled`, `AIAllowedProviders`, `AIProvider`, `AIBaseURL`, `AIModel`, `ClipboardHistoryEnabled`, `ClipboardMaxDays`, `ClipboardIgnoredApps`, `ExtensionsEnabled`, `ExtensionAllowList`, `ExtensionSandboxRequired`, `MCPEnabled` and `AllowedMCPServers`. Only keys macOS reports as forced count.
+  - The values are laid over the user's settings in memory: settings.json keeps the user's own, and a locked value set from code snaps back.
+  - They're enforced where things run: AI requests (chat, quick, extensions' `AI.ask`), clipboard capture and an hourly cleanup, `ExtensionHost.start` (every launch path), search and menu-bar sync, `install-extension.sh` (exit 3), and MCP start.
+  - Settings greys out locked controls with a note, and About lists the policy.
+  - Corporate network: extensions' Node gets the system proxy (static or PAC), `NODE_USE_ENV_PROXY=1` and the admin/user trusted roots as a PEM. The roots are collected off the main thread, cached for five minutes, and the PEM is only rewritten when it changes. Verified against the pinned Node: `fetch` and `https` go through the proxy, and the warning is silenced.
+  - Tests: `--managed-test` with `BP_MANAGED_JSON` (honoured only in test runs or with BP_HOME), a fake system proxy and a throwaway root CA. 24 checks in `test.sh`, including a sandboxed node fetch that must CONNECT through the fake proxy. Plain test runs ignore any real profile.
+- **2026-10-02 (5.2, 5.16, 5.20: windows and system commands):**
+  - Switch Windows (`win`, `SwitchWindows.swift`): every AX window of every regular app, with app icons, grouped current Space → minimised and hidden → other Spaces, searched by title and app name. ↵ unminimises, unhides, raises and activates (AX frontmost, then `activate()`); ⌘↵ minimise, ⇧↵ fullscreen, ⌘⇧W close, ⌘Q quit, ⌘H hide, ⌘⇧C copy title. Enumeration runs on a serial queue with one concurrent AX conversation per app (0.3 s timeout, one batched attribute read per window): ~100 ms cold, ~5 ms warm on 12 apps; the last list shows at once; apps that don't answer are named in the footer. A row in Settings → Commands and Keywords. Test runs use a 40-window `FakeWorld`; `--perf-live` gains `windows_open` and `windows` (worst 14 ms and 5 ms of main-thread work).
+  - System commands: Play / Pause, Next and Previous Track (NX media keys; Accessibility), Volume Up/Down in sixteenths, Toggle Mute, Set Volume to 0–100% plus `volume 40` in root search, Toggle Microphone Mute (input mute, or input volume 0 and back), Show Desktop (Mission Control), Hide All Apps Except Frontmost, Unhide All Apps, Open Trash. Sound goes through Core Audio, so nothing prompts. Quit All and Quit All Except Frontmost skip a list of apps (Settings → General). Empty Trash is gone, and Do Not Disturb isn't there because macOS has no public way to toggle Focus.
+  - Window commands: Restore (the frame before the first command), Toggle Fullscreen, Previous Display, halves cycle ½ → ⅓ → ⅔ on repeat, and a gap setting. The geometry is pure functions with self-test coverage.
+
+- **2026-10-02 (4.1, manual redesign):** the manual now looks and moves like manual.raycast.com. Sidebar, a centred 760 px article and the "On this page" list sit together; light and dark follow the system, with a System / Light / Dark switch saved in localStorage and set before the first paint. A macOS / Windows switch at the bottom of the sidebar turns ⌘ ⌥ ⇧ ⌃ keycaps into Ctrl, Alt and Shift (`[[⌃⌥Space|Ctrl+Space]]` overrides) and shows `::: mac` / `::: windows` blocks. ⌘K (Ctrl+K, or /) opens a palette-style search over every page and section, with ↑ ↓ and ↵; the index is a script so it works from file://. The table of contents highlights the current section with a sliding bar (IntersectionObserver). Pages change with a cross-document view transition of the article only, a fade-in where that's unsupported, nothing with reduced motion. Previous / Next cards with arrows, framed screenshots on a muted two-hue "desktop" (CSS only), Raycast-style keycaps, callout icons, copy buttons, a mobile drawer. Sources are now one folder per section (`docs/manual/<section>/`), images one folder per page (`docs/manual/images/<page>/`), and the CSS and JS live in `docs/theme/`. Page URLs are unchanged.
 - **2026-10-01 (round 4):**
   - Emoji ranking, the footer status pill, clipboard rename and paste stack, row menus, custom window layouts.
   - `inline` script commands show their output as the subtitle and honour `refreshTime`.

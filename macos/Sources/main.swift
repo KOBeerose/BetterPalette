@@ -36,12 +36,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateInhibit(NSWorkspace.shared.frontmostApplication)
         updateStatusItem()
         if Settings.shared.data.clipboardHistory { ClipboardHistory.shared.start() }
+        // A typed keyword whose snippet has {argument}s: the palette asks for them, then pastes.
+        SnippetExpander.shared.onNeedsArguments = { [unowned self] s, suffix in palette.insertSnippet(s, suffix: suffix, restoreClipboard: true) }
         if Settings.shared.data.snippetExpansion { startExpander() }
         // Snippets are searchable from root: rebuild the index when they change (debounced while typing in Settings).
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
+        // System proxy and corporate CAs for extensions' Node, ready before the first one runs (off the main thread).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if !ExtensionRegistry.installed.isEmpty { CorporateNetwork.refresh() } }
         SelfTest.runIfRequested(self)
+        PerfLive.runIfRequested(palette)
         SandboxProbe.runIfRequested()
+        ManagedTest.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         SettingsPerf.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         StoreTest.runIfRequested()

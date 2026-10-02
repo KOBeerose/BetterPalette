@@ -60,6 +60,7 @@ final class MCPClient: @unchecked Sendable { // pending/buffer/nextID are guarde
 
     func start() async throws {
         guard !isRunning else { return }
+        if let why = Settings.shared.policy.mcpBlockReason(config) { throw MCPError.failed(why) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = [config.command] + config.args
@@ -187,11 +188,17 @@ final class MCPHub {
     private var clients: [UUID: MCPClient] = [:]
     private(set) var lastErrors: [String: String] = [:]
 
-    var hasServers: Bool { Settings.shared.data.mcpServers.contains { $0.enabled } }
+    var hasServers: Bool { !Self.runnable.isEmpty }
+
+    /// Enabled servers a managed profile allows (MCPEnabled, AllowedMCPServers); the others never start.
+    nonisolated static var runnable: [MCPServerConfig] {
+        let policy = Settings.shared.policy
+        return Settings.shared.data.mcpServers.filter { $0.enabled && policy.mcpBlockReason($0) == nil }
+    }
 
     /// Starts enabled servers that aren't running (in parallel) and returns every tool.
     func tools() async -> [MCPTool] {
-        let configs = Settings.shared.data.mcpServers.filter(\.enabled)
+        let configs = Self.runnable
         for (id, client) in clients where !configs.contains(client.config) { client.stop(); clients[id] = nil }
         await withTaskGroup(of: Void.self) { group in
             for config in configs {

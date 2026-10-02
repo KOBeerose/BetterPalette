@@ -6,6 +6,7 @@ import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
     case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall, displays, screenshots, contacts
+    case windows // Switch Windows (SwitchWindows.swift)
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -31,6 +32,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "displays"
         case .screenshots: "screenshots"
         case .contacts: "contacts"
+        case .windows: "windows"
         case .extensionCommand: "extension"
         }
     }
@@ -61,6 +63,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "Search resolutions…"
         case .screenshots: "Search screenshots by text, name or date…"
         case .contacts: "Search contacts…"
+        case .windows: "Search windows by title or app…"
         case .extensionCommand: "Search…"
         }
     }
@@ -86,6 +89,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "Display Resolution"
         case .screenshots: "Screenshots"
         case .contacts: "Contacts"
+        case .windows: "Switch Windows"
         case .extensionCommand: "Extension"
         }
     }
@@ -179,6 +183,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     var onOpenSettingsPage: (SettingsPage) -> Void = { _ in }
     /// The inline text prompt (.prompt mode): what ↵ does with the typed text.
     private var pendingPrompt: (title: String, submit: (String) -> Void)?
+    /// Choices for the prompt (a snippet's {argument options=…}), listed as rows to pick from.
+    private var promptOptions: [String] = []
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
@@ -235,13 +241,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     .map { Hit(kind: .emoji, title: $0.key, subtitle: $0.value, action: "emoji:\($0.key)") }
             }
         }
-        if logoMeta.isEmpty {
-            logoMeta = Providers.logos(into: logoIndex)
-            logoIndex.finishLoading()
-            loaded["logos"] = logoMeta.count
-            logoAll = logoMeta.values.sorted { $0.title.lowercased() < $1.title.lowercased() }
-                .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
-        }
         if panel.isVisible { refresh() }
         Icons.prewarm(root.catalog.filter { $0.kind == .app }.map(\.action) + ["/System/Applications/System Settings.app"])
         ExtensionRegistry.prewarmIcons()
@@ -249,7 +248,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
     }
 
-    var indexSummary: [String: Int] { loaded }
+    var indexSummary: [String: Int] { loadLogos(); return loaded } // Settings → About shows every count
     /// Everything that can get an alias or hotkey (Settings → Commands).
     var commandCatalog: [Hit] { root.catalog }
 
@@ -261,7 +260,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         guard let hit = root.catalog.first(where: { $0.action == action }) ?? extensionHit(action) else { return }
         if let target = Mode.forCommand(action) { show(mode: target); return }
         if action.hasPrefix("ext:") { show(mode: .root); open(hit); return }
-        if hit.kind == .snippet, let s = snippet(for: hit) { paste(s.expanded()); return }
+        if hit.kind == .snippet, let s = snippet(for: hit) { insertSnippet(s); return }
         open(hit)
     }
 
@@ -270,7 +269,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     var rootIndex: CoreIndex { root }
     var emojiIndexForTests: CoreIndex { emojiIndex }
-    var logoIndexForTests: CoreIndex { logoIndex }
+    var logoIndexForTests: CoreIndex { loadLogos(); return logoIndex }
+
+    /// Brand Icons load the first time they're used (about 15 ms), not at launch: 3,464 logos in the
+    /// index, their metadata and the sorted list are ~2 MB that most sessions never need.
+    private func loadLogos() {
+        guard logoMeta.isEmpty else { return }
+        logoMeta = Providers.logos(into: logoIndex)
+        logoIndex.finishLoading()
+        loaded["logos"] = logoMeta.count
+        logoAll = logoMeta.values.sorted { $0.title.lowercased() < $1.title.lowercased() }
+            .map { Hit(kind: .logo, title: $0.title, subtitle: "#\($0.hex) · \($0.slug)", action: "logo:\($0.slug)") }
+    }
 
     func setRates(date: String, rates: [String: Double]) {
         self.rates = (date, rates)
@@ -364,6 +374,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         results.onDropFiles = { [unowned self] in self.showDroppedFiles($0) }
         panel.onFlagsChanged = { [unowned self] in self.modifiersChanged($0) }
         AppStats.shared.onUpdate = { [weak self] in self?.refreshStatBadges() }
+        CalendarAgenda.shared.onUpdate = { [weak self] in
+            guard let self, self.panel.isVisible, self.mode == .root, self.query.isEmpty else { return }
+            self.refresh() // the "Up Next" meeting appeared, moved or ended
+        }
+        if !Settings.isTestRun { CalendarAgenda.shared.refresh() }
         applyScale()
     }
 
@@ -610,6 +625,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()
         if Settings.shared.data.appStats { AppStats.shared.start() }
+        if !Settings.isTestRun { CalendarAgenda.shared.refresh() } // for the next open, or onUpdate if it changed
         updateClock()
         updateAskHint()
         clockTimer?.invalidate()
@@ -638,6 +654,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.orderOut(nil)
         AppStats.shared.stop()
         GlyphGrid.clearCache() // emoji bitmaps are cheap to redo; memory while hidden isn't
+        ExtIcons.trim(keep: 60) // the last screenful of extension icons, for an instant reopen
+        Icons.dropLogoThumbnails()
         clockTimer?.invalidate()
         clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
@@ -695,6 +713,30 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private var menuDenied = false
 
+    /// Switch Windows: the last list shows at once; the fresh one (AX, off the main thread) replaces it in place.
+    private func loadWindows(after delay: Double = 0) {
+        SwitchWindows.reload(after: delay) { [weak self] in
+            guard let self, self.mode == .windows else { return }
+            self.refreshWindows(keepingSelection: true)
+        }
+    }
+
+    private func refreshWindows(keepingSelection: Bool) {
+        if SwitchWindows.denied {
+            hits = [Hit(kind: .command, title: "Allow Accessibility to switch windows", subtitle: "Privacy & Security → Accessibility", action: "cmd:accessibility")]
+            results.rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("lock.shield"))]
+            return
+        }
+        let list = SwitchWindows.search(SwitchWindows.cached, query)
+        let selectedAction = selectedHit?.action
+        hits = list.map { Hit(kind: .command, title: $0.displayTitle, subtitle: $0.app, action: "winid:" + $0.id) }
+        let keep = hits.firstIndex { $0.action == selectedAction } ?? results.selected
+        let rows = list.isEmpty
+            ? [Row(title: !SwitchWindows.loadedOnce ? "Reading windows…" : query.isEmpty ? "No windows open" : "No windows match", subtitle: "", icon: Icons.symbol("macwindow"))]
+            : SwitchWindows.rows(list)
+        if keepingSelection { results.setRows(rows, keepingSelection: keep) } else { results.rows = rows }
+    }
+
     private func loadAgenda() {
         let cal = CalendarAgenda.shared
         if cal.authorized { agenda = cal.upcoming(); return }
@@ -718,6 +760,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
+        if newMode == .windows { loadWindows() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
         mode = newMode
         field.stringValue = ""
@@ -874,6 +917,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         case .prompt:
             let title = pendingPrompt?.title ?? ""
+            let options = promptOptions.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+            if !options.isEmpty {
+                hits = options.map { Hit(kind: .command, title: $0, subtitle: "", action: "prompt:option:" + $0) }
+                results.rows = hits.map { Row(title: $0.title, subtitle: "", icon: Icons.symbol("list.bullet")) }
+                break
+            }
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
             results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("character.cursor.ibeam")) }
         case .displays:
@@ -977,6 +1026,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 }
                 results.rows = rows
             }
+        case .windows: refreshWindows(keepingSelection: false)
         case .running:
             let q = query.lowercased()
             let apps = RunningApps.list().filter { q.isEmpty || ($0.localizedName ?? "").lowercased().contains(q) }
@@ -984,17 +1034,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             results.rows = zip(apps, hits).map { app, hit in Row(title: hit.title, subtitle: hit.subtitle, icon: app.icon.map { Icons.thumbnail($0) }, badges: statBadges(for: hit)) }
         case .snippets:
             let q = query.lowercased()
-            hits = SnippetStore.shared.snippets
+            let list = SnippetStore.shared.snippets
                 .filter { snippetTag == nil || $0.tags.contains(snippetTag!) }
                 .filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.keyword.lowercased().contains(q) || $0.text.lowercased().contains(q) || $0.tags.contains { "#" + $0 == q || $0 == q } }
-                .map { Hit(kind: .snippet, title: $0.name, subtitle: $0.keyword, action: "snippet:\($0.id.uuidString)") }
-            results.rows = hits.isEmpty ? [Row(title: SnippetStore.shared.snippets.isEmpty ? "No snippets yet: add them in Settings → Snippets" : "No matches", subtitle: "", icon: Icons.symbol("text.quote"))]
-                : hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: Icons.symbol("text.quote")) }
+            let shown = list.filter(\.pinned) + list.filter { !$0.pinned } // pinned first, as in Raycast
+            hits = shown.map { Hit(kind: .snippet, title: $0.name, subtitle: $0.keyword, action: "snippet:\($0.id.uuidString)") }
+            var rows = zip(shown, hits).map { s, hit in Row(title: hit.title, subtitle: hit.subtitle, accessory: s.pinned ? "Pinned" : "", icon: Icons.symbol(s.pinned ? "pin" : "text.quote")) }
+            if shown.first?.pinned == true, let i = shown.firstIndex(where: { !$0.pinned }) { rows[0].section = "Pinned"; rows[i].section = "Snippets" }
+            if hits.isEmpty, !q.isEmpty {
+                hits = [Hit(kind: .command, title: "Create Snippet “\(query)”", subtitle: "↵ to name it", action: "cmd:snippet-create")]
+                rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("plus.square"))]
+            }
+            results.rows = rows.isEmpty ? [Row(title: SnippetStore.shared.snippets.isEmpty ? "No snippets yet: type one and ↵, or ⌘N" : "No matches", subtitle: "", icon: Icons.symbol("text.quote"))] : rows
         case .extensionCommand:
             hits = []
             extensionView?.setQuery(query)
             results.rows = extensionView?.rows() ?? []
         case .logos:
+            loadLogos()
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
             results.rows = hits.map { hit in
                 let slug = String(hit.action.dropFirst(5))
@@ -1040,6 +1097,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
         if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) ?? DateMath.hit(for: query) { found.insert(clock, at: 0) }
+        if s.systemCommands, let volume = SystemCommands.volumeHit(for: query) { found.insert(volume, at: 0) } // "volume 40"
         found.insert(contentsOf: ColorFormats.hits(for: query), at: 0)
         if let t = Translator.parse(query) {
             let q = query
@@ -1294,6 +1352,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     /// Types `text` into the current mode exactly as the field would (performance tests).
+    /// Mode, search text and row count, for --perf-live's report.
+    var perfState: String { "\(mode.id) \"\(query)\" rows=\(results.rows.count) first=\(panel.firstResponder.map { String(describing: type(of: $0)) } ?? "-")" }
+
     func typeForTest(_ text: String) {
         field.stringValue = text
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
@@ -1330,6 +1391,26 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             Settings.shared.data.aliases = Settings.shared.data.aliases.filter { $0.value != "sfz" }
             applyAliases()
         }
+        // Snippet arguments are asked in the field (options as rows, defaults prefilled); pin and delete from the list.
+        let form = Snippet(name: "BP Form", keyword: "", text: "{argument name=\"tone\" options=\"happy, sad\"} {argument name=\"who\" default=\"Bob\"}{cursor}!")
+        var formResult = "-"
+        insertSnippet(form) { formResult = "\($0.text)|\($0.afterCursor)" }
+        let firstPrompt = "\(mode.id) \(hits.map(\.title).joined(separator: ","))"
+        results.selected = 1
+        runAction(0)
+        let secondPrompt = "\(modeChip.stringValue) \(query)"
+        runAction(0)
+        out["snippet_form"] = "\(firstPrompt) | \(secondPrompt) | \(formResult)"
+        let pinMe = SnippetStore.shared.add(name: "BP Pin Me", text: "pinned text")
+        prepareSnapshot(mode: .snippets, query: "bp pin me", actions: false)
+        actions().first { $0.title == "Pin Snippet" }?.run()
+        prepareSnapshot(mode: .snippets, query: "", actions: false)
+        let pinned = "\(hits.first?.title ?? "-") \(results.rows.first?.section ?? "-")"
+        actions().first { $0.title == "Delete Snippet…" }?.run()
+        let confirm = "\(mode.id) \(hits.map(\.title).joined(separator: ","))"
+        runAction(0)
+        out["snippet_pin_delete"] = "\(pinned) | \(confirm) | deleted:\(!SnippetStore.shared.snippets.contains { $0.id == pinMe.id }) \(mode.id)"
+        SnippetStore.shared.snippets.removeAll { $0.id == pinMe.id }
         if let safari = root.catalog.first(where: { $0.kind == .app && $0.title == "Safari" }) {
             for _ in 0..<3 { root.recordChoice(query: "zzrank", action: safari.action) }
             let before = root.frecency.contains("zzrank")
@@ -1347,6 +1428,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         // Fonts mode, menu pins for the app in front, Caffeinate, image conversion.
         prepareSnapshot(mode: .fonts, query: "helvetica", actions: false)
         out["fonts"] = "\(hits.count) \(hits.first?.title ?? "-")"
+        // Switch Windows on its fixture (SwitchWindows.FakeWorld): order, sections, search, ↵ and ⌘↵ recorded, nothing moved.
+        if let fake = SwitchWindows.fake {
+            prepareSnapshot(mode: .windows, query: "", actions: false)
+            let count = hits.count, first = hits.first?.title ?? "-", sections = results.rows.compactMap(\.section).joined(separator: "/")
+            prepareSnapshot(mode: .windows, query: "raycast", actions: false)
+            let found = hits.map(\.title).joined(separator: "|")
+            prepareSnapshot(mode: .windows, query: "groc", actions: false)
+            actions().first?.run() // Switch to Window, on a minimised one
+            prepareSnapshot(mode: .windows, query: "zsh", actions: false)
+            actions().first { $0.title == "Minimise" }?.run()
+            out["switch_windows"] = "\(count) first=\(first) sections=\(sections) raycast=\(found) log=\(fake.log.joined(separator: ","))"
+        }
         if let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
             Settings.shared.data.menuPins[bundle] = ["File › BP Test Item"]
             prepareSnapshot(mode: .root, query: "", actions: false)
@@ -1432,6 +1525,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// `configure`: show the command's preferences form instead of running it (⌘K → Configure Extension).
     func openExtension(_ action: String, configure: Bool = false, launch: ExtLaunchOptions = ExtLaunchOptions()) {
         guard let (ext, command) = ExtensionRegistry.find(action) else { HUD.show("That extension isn't installed any more"); return }
+        if let why = Settings.shared.policy.extensionBlockReason(ext.name) { HUD.show(why); return } // managed allow-list
         if command.isMenuBar && !configure && ExtensionRegistry.preferences(ext, command).missing.isEmpty { hide(); ExtensionMenuBar.shared.launchFromRoot(action); return }
         let host = ExtensionHost(extension: ext, command: command)
         host.launchOptions = launch
@@ -1653,8 +1747,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
             detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
         } else if mode == .snippets, let hit = selectedHit, let s = snippet(for: hit) {
-            detail.show(text: s.expanded(), image: nil, meta: [("Name", s.name), ("Keyword", s.keyword.isEmpty ? "none" : s.keyword),
-                                                              ("Placeholders", "{date} {time} {datetime} {clipboard} {uuid}")])
+            let args = s.arguments.map(\.name).joined(separator: ", ")
+            detail.show(text: s.expanded(.preview).text, image: nil, meta: [("Name", s.name), ("Keyword", s.keyword.isEmpty ? "none" : s.keyword)]
+                + (args.isEmpty ? [] : [("Asks for", args)]) + (s.tags.isEmpty ? [] : [("Tags", s.tags.joined(separator: ", "))]))
         } else if mode == .extensionCommand, let ext = extensionView {
             ext.selectionChanged(to: results.selected)
             if !grid.isHidden { grid.sync(ext, selected: results.selected) }
@@ -1670,7 +1765,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if mode == .logos, let hit = selectedHit {
             let slug = String(hit.action.dropFirst(5))
             let m = logoMeta[slug]
-            detail.show(text: nil, image: Icons.logo(slug: slug, hex: m?.hex ?? "888888", points: 160),
+            // The large preview renders off the main thread too; the list thumbnail stands in meanwhile.
+            let hex = m?.hex ?? "888888"
+            let large = Icons.logoThumbnail(slug: slug, hex: hex, points: 160) { [weak self] in
+                if self?.mode == .logos, self?.selectedHit?.action == hit.action { self?.selectionChanged() }
+            }
+            detail.show(text: nil, image: large ?? Icons.logoThumbnail(slug: slug, hex: hex) {},
                         meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also known as", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
         }
         updateFooter()
@@ -1690,6 +1790,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .screenshots:
             let pending = Screenshots.shared.pending
             footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
+        case .windows:
+            let slow = SwitchWindows.unresponsive
+            let total = SwitchWindows.cached.count
+            footer.left = !slow.isEmpty ? "Not answering: " + slow.joined(separator: ", ") : query.isEmpty ? "\(total) windows" : "\(hits.count) of \(total) windows"
         case .snippets: footer.left = "Snippets · " + (snippetTag.map { "#" + $0 } ?? "All") + (SnippetStore.shared.snippets.contains { !$0.tags.isEmpty } ? "  (⇥ to filter)" : "")
         default: footer.left = "" // the mode's name is already in the search field
         }
@@ -1848,6 +1952,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             })
             return list
         }
+        if mode == .windows, let hit = selectedHit, let w = SwitchWindows.window(for: hit.action) {
+            // Switching and full screen leave the palette; the rest keep it open on the updated list.
+            func act(_ a: SwitchWindows.Action, leave: Bool = false) -> () -> Void {
+                { [unowned self] in
+                    if leave { self.hide() }
+                    SwitchWindows.perform(a, w) { [weak self] message in
+                        if let message { HUD.show(message) }
+                        if !leave { self?.loadWindows(after: a == .quit || a == .close ? 0.4 : 0.1) }
+                    }
+                }
+            }
+            return [
+                PaletteAction(title: "Switch to Window", shortcut: "↵", run: act(.focus, leave: true)),
+                PaletteAction(title: w.minimized ? "Unminimise" : "Minimise", shortcut: "⌘↵", run: act(w.minimized ? .unminimize : .minimize)),
+                PaletteAction(title: "Toggle Fullscreen", shortcut: "⇧↵", run: act(.fullscreen, leave: true)),
+                PaletteAction(title: "Close Window", shortcut: "⌘⇧W", run: act(.close)),
+                PaletteAction(title: "Quit \(w.app)", shortcut: "⌘Q", run: act(.quit)),
+                PaletteAction(title: "Hide \(w.app)", shortcut: "⌘H", run: act(.hide)),
+                PaletteAction(title: "Copy Title", shortcut: "⌘⇧C") { [unowned self] in self.copy(w.displayTitle) },
+            ]
+        }
         if let hit = selectedHit, hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)), let app = NSRunningApplication(processIdentifier: pid) {
             return [
                 PaletteAction(title: "Switch to \(hit.title)", shortcut: "↵") { [unowned self] in self.hide(); app.activate() },
@@ -1999,10 +2124,32 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             ]
         case .snippet:
             guard let s = snippet(for: hit) else { return [] }
+            let store = SnippetStore.shared
             return [
-                PaletteAction(title: "Paste Snippet", shortcut: "↵") { [unowned self] in self.paste(s.expanded()) },
-                PaletteAction(title: "Copy Snippet", shortcut: "⌘↵") { [unowned self] in self.copy(s.expanded()) },
-                PaletteAction(title: "Edit Snippets…", shortcut: "") { [unowned self] in self.hide(); self.onOpenSettings() },
+                PaletteAction(title: "Paste Snippet", shortcut: "↵") { [unowned self] in self.insertSnippet(s) },
+                PaletteAction(title: "Copy Snippet", shortcut: "⌘↵") { [unowned self] in self.insertSnippet(s, copyOnly: true) },
+                PaletteAction(title: s.pinned ? "Unpin Snippet" : "Pin Snippet", shortcut: "⌘P") { [unowned self] in
+                    if let i = store.snippets.firstIndex(where: { $0.id == s.id }) { store.snippets[i].pinned.toggle() }
+                    self.refresh()
+                },
+                PaletteAction(title: "Edit Snippet…", shortcut: "⌘E") { [unowned self] in
+                    store.editRequest = s.id
+                    self.hide()
+                    self.onOpenSettingsPage(.snippets)
+                },
+                PaletteAction(title: "Duplicate Snippet", shortcut: "⌘D") { [unowned self] in
+                    store.snippets.append(Snippet(name: s.name + " copy", keyword: "", text: s.text, tags: s.tags))
+                    self.refresh()
+                },
+                PaletteAction(title: "Create Snippet…", shortcut: "⌘N") { [unowned self] in self.createSnippet() },
+                PaletteAction(title: "Delete Snippet…", shortcut: "⌃X") { [unowned self] in
+                    self.ask("Delete “\(s.name)”?", options: ["Delete Snippet", "Cancel"]) { choice in
+                        let delete = choice == "Delete Snippet"
+                        if delete { store.snippets.removeAll { $0.id == s.id } }
+                        self.enter(.snippets)
+                        if delete { self.showStatus("Deleted “\(s.name)”", .success) }
+                    }
+                },
             ]
         case .command, .window, .clipboard, .system:
             if hit.action.hasPrefix("ext:") {
@@ -2171,12 +2318,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if nameWords.contains(where: { $0.hasPrefix(first) }) { return 1 } // a word starting with it
             return 2                                                         // inside a word ("down-pointing") or a keyword
         }
-        return found.enumerated().sorted { a, b in
-            let (ta, tb) = (tier(a.element), tier(b.element))
-            if ta != tb { return ta < tb }
-            let (ra, rb) = (emojiRank[a.element.title] ?? Int.max, emojiRank[b.element.title] ?? Int.max)
-            return ra != rb ? ra < rb : a.offset < b.offset
-        }.map(\.element)
+        // Keys computed once per emoji, not per comparison (splitting names inside the sort cost ~20 ms).
+        let keyed = found.enumerated().map { (tier: tier($0.element), rank: emojiRank[$0.element.title] ?? Int.max, offset: $0.offset, hit: $0.element) }
+        return keyed.sorted { ($0.tier, $0.rank, $0.offset) < ($1.tier, $1.rank, $1.offset) }.map(\.hit)
     }
     private var emojiRank: [String: Int] = [:]
 
@@ -2189,12 +2333,69 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         chat.agent = nil
     }
 
-    /// Asks for one line of text in the search field itself (no modal window).
-    private func ask(_ title: String, submit: @escaping (String) -> Void) {
+    /// Asks for one line of text in the search field itself (no modal window). `initial` is prefilled
+    /// and selected (typing replaces it); with `options` the rows are the choices, `initial` preselected.
+    private func ask(_ title: String, initial: String = "", options: [String] = [], submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
+        promptOptions = options
         enter(.prompt)
         modeChip.stringValue = title
         layoutContent()
+        if !options.isEmpty {
+            results.selected = options.firstIndex(of: initial) ?? 0
+        } else if !initial.isEmpty {
+            field.stringValue = initial
+            refresh()
+            field.currentEditor()?.selectAll(nil)
+        }
+    }
+
+    // MARK: Snippets
+
+    /// Pastes (or copies) a snippet: first asks for its {argument}s in the field, one at a time, reads
+    /// {selection} only if it's used, and leaves the caret at {cursor}. `suffix` and `restoreClipboard`
+    /// come from a typed keyword (its kept delimiter; the clipboard goes back as it was). `deliver`: tests.
+    func insertSnippet(_ s: Snippet, copyOnly: Bool = false, suffix: String = "", restoreClipboard: Bool = false, deliver: ((Placeholders.Result) -> Void)? = nil) {
+        let args = s.arguments
+        if !args.isEmpty, !panel.isVisible, deliver == nil { show(mode: .root) }
+        collectArguments(args[...], values: [:]) { [weak self] values in
+            guard let self else { return }
+            let finish = { (selection: String) in
+                let r = s.expanded(.live(selection: selection, arguments: values))
+                if let deliver { deliver(r); return }
+                if copyOnly { self.copy(r.text); return }
+                self.hide()
+                let back = r.cursor == nil ? 0 : r.afterCursor + suffix.count
+                if !SnippetPaste.paste(r.text + suffix, caretBack: back, restoreClipboard: restoreClipboard) {
+                    HUD.show("Copied. Allow BetterPalette in Accessibility to paste directly")
+                }
+            }
+            if s.usesSelection, deliver == nil { Selection.text { finish($0 ?? "") } } else { finish("") }
+        }
+    }
+
+    private func collectArguments(_ args: ArraySlice<Placeholders.Argument>, values: [String: String], done: @escaping ([String: String]) -> Void) {
+        guard let a = args.first else { done(values); return }
+        ask(a.name.capitalizedFirst, initial: a.defaultValue, options: a.options) { [weak self] value in
+            var values = values
+            values[a.key] = value
+            self?.collectArguments(args.dropFirst(), values: values, done: done)
+        }
+    }
+
+    /// Create Snippet: the text is what's typed in Search Snippets, or else the clipboard; then a name and a keyword.
+    private func createSnippet() {
+        let typed = mode == .snippets ? query.trimmingCharacters(in: .whitespaces) : ""
+        let text = typed.isEmpty ? NSPasteboard.general.string(forType: .string) ?? "" : typed
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { showStatus("Type the snippet's text in Search Snippets, or copy it first", .failure); return }
+        let firstLine = text.split(separator: "\n").first.map { String($0.prefix(40)) } ?? "New Snippet"
+        ask("Snippet name", initial: firstLine) { [weak self] name in
+            self?.ask("Keyword (optional, e.g. ;sig)") { keyword in
+                SnippetStore.shared.add(name: name.isEmpty ? firstLine : name, text: text, keyword: keyword)
+                self?.enter(.snippets)
+                self?.showStatus("Saved “\(name.isEmpty ? firstLine : name)”", .success)
+            }
+        }
     }
 
     /// Keys for the "Keyboard Shortcuts" sheet (keep in sync with handleKey and README).
@@ -2203,8 +2404,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         ("⌘M", "Context menu (Open With, Show in Finder, Share…)"), ("⌘1–9", "Run a visible row (hold ⌘ to see numbers)"),
         ("↑ ↓ / ⌃P ⌃N", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
         ("⇥", "Open a mode (cb, e, f…) or complete a bang"), ("⇧⇥", "Put the selected title in the search"),
-        ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item"), ("⌃X", "Delete a clipboard item"),
-        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
+        ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
+        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
         ("Esc", "Clear, then go back, then close"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
         ("Drop files", "Act on the dropped files"),
     ]
@@ -2295,8 +2496,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             enter(target)
             return
         }
-        if hit.action == "prompt:submit" {
-            let text = query.trimmingCharacters(in: .whitespaces)
+        if hit.action == "prompt:submit" || hit.action.hasPrefix("prompt:option:") {
+            let text = hit.action.hasPrefix("prompt:option:") ? String(hit.action.dropFirst(14)) : query.trimmingCharacters(in: .whitespaces)
             let prompt = pendingPrompt
             pendingPrompt = nil
             enter(.root)
@@ -2416,6 +2617,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:logos": enter(.logos)
             case "cmd:files": enter(.files)
             case "cmd:settings": hide(); onOpenSettings()
+            case "cmd:snippet-create": createSnippet()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
@@ -2506,7 +2708,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             self.enter(.ai)
             self.modeChip.stringValue = command.name
             self.layoutContent()
-            self.chat.send("\(command.prompt)\n\n---\n\(text)") { [weak self] in self?.renderChat() }
+            // Placeholders work in prompts; {selection} puts the text there instead of after the prompt.
+            let prompt = Placeholders.expand(command.prompt, .live(selection: text)).text
+            self.chat.send(Placeholders.uses("selection", in: command.prompt) ? prompt : "\(prompt)\n\n---\n\(text)") { [weak self] in self?.renderChat() }
             self.renderChat()
         }
     }
@@ -2612,7 +2816,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func remember(_ hit: Hit) {
         guard [.app, .setting, .command, .window, .quicklink, .system].contains(hit.kind) else { return }
         // Internal rows (prompts, toggles, one-off answers) aren't things to come back to.
-        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:"].contains(where: { hit.action.hasPrefix($0) }) else { return }
+        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:", "cmd:snippet-create"].contains(where: { hit.action.hasPrefix($0) }) else { return }
         recents.removeAll { $0.action == hit.action }
         recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
         recents = Array(recents.prefix(12))

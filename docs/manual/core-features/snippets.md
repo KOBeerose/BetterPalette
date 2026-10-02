@@ -1,0 +1,143 @@
+---
+title: Snippets
+order: 3
+summary: Text you type often, such as a signature, an address or a shrug, saved once and pasted from the palette or expanded as you type, with dates, the clipboard and fill-in fields.
+---
+
+# Snippets
+
+## Opening them
+
+- Type `sn` or `snip` and a space, or run **Search Snippets**.
+- Snippets also show up in root search by name, keyword, tag or text, so typing `shrug` finds the Shrug snippet.
+
+![Search Snippets with a preview of the expanded text](../images/snippets/snippets.png)
+
+## Keys
+
+| Keys | Action |
+|---|---|
+| [[↵]] | Paste Snippet into the app you were in |
+| [[⌘↵]] | Copy Snippet |
+| [[⌘P]] | Pin or unpin: pinned snippets come first, under **Pinned** |
+| [[⌘E]] | Edit Snippet: opens Settings → Snippets with it selected |
+| [[⌘D]] | Duplicate Snippet |
+| [[⌘N]] | Create Snippet |
+| [[⌃X]] | Delete Snippet (asks first) |
+| [[⇥]] | Filter by tag |
+| [[⌘K]] | All of the above |
+
+The preview shows the text with its placeholders filled in. Nothing is read for it: the clipboard shows as ‹clipboard›, the selection as ‹selection›, and an argument as its default or its name. The Information table lists the arguments the snippet will ask for.
+
+## Making a snippet
+
+**From the palette:** type the text in Search Snippets and press [[↵]] on **Create Snippet “…”**, or press [[⌘N]]. With nothing typed, it uses the text on the clipboard. The root command **Create Snippet** does the same from the clipboard. You're then asked for a name (the first line is filled in) and an optional keyword, right in the search field.
+
+**In Settings → Snippets**, each snippet has:
+
+- a **name**, which is what you search for;
+- an optional **keyword** such as `;sig`, for expansion;
+- optional **tags** (comma-separated, such as `email, work`), searchable as `#email`;
+- the **text**, with an **Insert Placeholder** menu above it and a live preview under it.
+
+You can also save any clipboard item as a snippet with [[⌘S]] in [Clipboard History](clipboard-history.md).
+
+## Placeholders
+
+Placeholders use Raycast's syntax, so snippets imported from Raycast keep working. Anything in braces that isn't one of these (`{foo}`, JSON, code) is left as typed.
+
+| Placeholder | Becomes |
+|---|---|
+| `{cursor}` | Nothing; the caret lands here after the paste. Only the first one counts |
+| `{clipboard}` | The text on the clipboard |
+| `{clipboard offset=1}` | The copy before it in [Clipboard History](clipboard-history.md) (`offset=2` the one before that, and so on). Needs Clipboard History on |
+| `{selection}` | The text selected in the app you were in |
+| `{date}` | Today's date, such as Oct 1, 2026 |
+| `{time}` | The time, such as 2:37 PM |
+| `{datetime}` | Both |
+| `{day}` | The weekday, such as Thursday |
+| `{uuid}` | A new lowercase UUID |
+| `{argument name="tone"}` | A value you're asked for when the snippet is inserted (see below) |
+| `{snippet name="Signature"}` | Another snippet's text, with its own placeholders filled in |
+
+### Dates
+
+`{date}`, `{time}`, `{datetime}` and `{day}` take three options:
+
+| Option | Example | Result |
+|---|---|---|
+| `format` | `{date format="yyyy-MM-dd"}` | 2026-10-01. Unicode date patterns, as in Raycast: `EEEE` weekday, `MMM` short month, `HH:mm` 24-hour time. Put literal words in single quotes: `{date format="h:mm 'on' EEEE"}` |
+| `offset` | `{date offset="+3d"}` | Three days from now. Units: `m` minutes, `h` hours, `d` days, `w` weeks, `M` months, `y` years. Combine them: `offset="+1M -2d"`. No space after the sign |
+| `locale` | `{day locale="fr-FR"}` | jeudi |
+
+### Arguments
+
+A snippet with `{argument}`s asks for them before it's inserted: one question at a time in the search field, then the text is pasted.
+
+| Option | What it does |
+|---|---|
+| `name="tone"` | The question's label. Every `{argument name="tone"}` in the snippet gets the same answer, so it's asked once |
+| `default="happy"` | Filled in and selected, so [[↵]] keeps it and typing replaces it |
+| `options="happy, sad, formal"` | The choices are listed as rows; pick one with ↑ ↓ and [[↵]] |
+
+An `{argument}` without a name is its own question each time it appears. [[Esc]] cancels without inserting anything.
+
+```
+Hi {argument name="who"},
+
+Thanks for {argument name="what" default="your message"}. I'll get back to you by {date format="EEEE" offset="+2d"}.
+{cursor}
+{snippet name="Signature"}
+```
+
+### Nested snippets
+
+`{snippet name="…"}` finds the other snippet by name (or by keyword), ignoring case. Its arguments are asked along with the outer snippet's. A snippet that includes itself, directly or through others, stops there instead of looping; nesting stops after 8 levels.
+
+### Modifiers
+
+Add them after a pipe; they run left to right: `{clipboard | trim | uppercase}`.
+
+| Modifier | Does |
+|---|---|
+| `uppercase` | ALL CAPS |
+| `lowercase` | all lower case |
+| `trim` | Removes spaces and line breaks at both ends |
+| `percent-encode` | URL-encodes it, like `encodeURIComponent` (`a&b` → `a%26b`) |
+| `json-stringify` | A JSON string, quotes included (`say "hi"` → `"say \"hi\""`) |
+| `raw` | In quicklinks, skips the automatic URL-encoding |
+
+### Elsewhere
+
+The same placeholders work in [quicklink](quicklinks.md#placeholders-in-links) links and in the instructions of [AI commands](../ai/ai.md#ai-commands-on-selected-text) (there, `{argument}` takes its default; it isn't asked yet).
+
+## Expanding as you type
+
+Turn on **Settings → Snippets → Expand keywords as I type**. Then typing a snippet's keyword in any app replaces it with the snippet's text.
+
+- It needs **Input Monitoring** permission; BetterPalette only watches for your keywords.
+- It never expands in password fields.
+- It pauses while a VM or remote-desktop app is in front. See [Search, Keywords & Favorites](../getting-started/search.md#in-vms-and-remote-desktops).
+- A snippet with arguments opens the palette to ask for them, then pastes into the app you were typing in.
+- The clipboard is put back as it was afterwards, and the expansion stays out of Clipboard History.
+
+> **Tip:** Start keywords with a character you never type otherwise, such as `;`, so `;date` expands but "date" doesn't.
+
+### Expansion options
+
+**Expansion Options…** next to the toggle:
+
+| Option | Choices |
+|---|---|
+| Expand | **Immediately** when the last character of the keyword is typed; or **after a space or punctuation**, which is then **kept** or **removed**. Waiting for a delimiter lets `;addr` and `;addr2` both work |
+| Expand inside words | On: `;sig` expands anywhere, even in `abc;sig`. Off: only at the start of a word (after a space, punctuation, or a click) |
+| Delay before pasting | None, Short, Medium, Long or Extra Long, for apps that miss the paste |
+| Don't expand in | Apps where keywords never expand. 1Password, Bitwarden and Keychain Access are listed to begin with |
+
+Return, Tab, the arrow keys and clicks end the word being typed, so they never complete a keyword.
+
+## Importing
+
+**Settings → Import** can bring snippets over from Raycast (its export file), Alfred and macOS Text Replacements.
+
+![Settings → Snippets](../images/settings/snippets.jpg)

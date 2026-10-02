@@ -42,7 +42,7 @@ struct InstalledExtension {
     let commands: [ExtensionCommand]
     let manifest: [String: Any]
 
-    var assets: URL { dir.appendingPathComponent("assets") }
+    var assets: URL { dir.appendingPathComponent("assets", isDirectory: true) } // no disk check: grids ask per tile, per frame
     func bundle(_ command: ExtensionCommand) -> URL { dir.appendingPathComponent(command.name + ".js") }
 }
 

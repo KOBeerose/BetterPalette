@@ -1,0 +1,96 @@
+---
+title: Settings Tour
+order: 1
+summary: A quick walk through every page of the Settings window, and where to find each switch.
+---
+
+# Settings Tour
+
+## Opening Settings
+
+- [[⌘,]] while the palette is open, or run **BetterPalette Settings**.
+- **Settings…** in the menu-bar icon's menu.
+- `betterpalette://settings/<page>` from a script or a link.
+
+The sidebar has a **Search settings…** field that filters the pages by what's on them, so `retention` finds Clipboard History and `ollama` finds AI. The capsule at the top left goes back and forward between the pages you've visited.
+
+![Settings → General](../images/settings/general.jpg)
+
+## General
+
+| Section | What's there |
+|---|---|
+| Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open |
+| Palette | Size, the clock, close on click outside, Esc behaviour, reopening with your last search, and hidden apps |
+| Auto Quit apps you're not using | Apps that quit after a set time unused. See [Mac Tools](../productivity/mac-tools.md#auto-quit) |
+| Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
+| Startup | Launch at login, the menu-bar icon, which screen the palette opens on, and resetting its position |
+| Search | Default currency, web search fallback, and switches for bangs, System Settings panes, CPU and memory pills, system commands and window commands |
+| Quit All Applications leaves these running | Apps that Quit All and Quit All Except Frontmost skip (shown while system commands are on). See [Mac Tools](../productivity/mac-tools.md#system-commands) |
+| Window layouts | The gap between tiled windows, and custom layouts (shown while window commands are on). See [Mac Tools](../productivity/mac-tools.md#window-commands) |
+
+## Commands & Hotkeys
+
+Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the scripts folder.
+
+![Settings → Commands & Hotkeys](../images/settings/commands.jpg)
+
+## Keywords
+
+The words that jump into a mode when followed by a space: `cb`, `e`, `f`, `ai` and the rest. Comma-separated, one line per mode. See [Search, Keywords & Favorites](../getting-started/search.md#mode-keywords).
+
+![Settings → Keywords](../images/settings/keywords.jpg)
+
+## Import
+
+One card for each source found on this Mac, saying what it would bring before you import anything:
+
+| Source | What comes over |
+|---|---|
+| Raycast | Quicklinks and snippets from its export file (`~/Desktop/raycast_export.json` by default) |
+| Wox | Web searches, as quicklinks |
+| Alfred | Custom searches (as quicklinks) and snippets |
+| Maccy | Clipboard history, text and images, encrypted on import |
+| macOS Text Replacements | Searchable snippets (macOS keeps expanding them itself) |
+
+**Import a File…** takes a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
+
+![Settings → Import](../images/settings/importing.jpg)
+
+## Privacy & Permissions
+
+The private-domain list for favicons, the extension sandbox switch, the status of Accessibility and Input Monitoring with a **Grant** button for each, what's stored where, and the input-latency log. See [Privacy & Security](privacy.md).
+
+## About
+
+The version, what's indexed (apps, settings panes, bangs and so on), **Show in Finder** for your data and logs folders, and **Show Welcome Tour…**.
+
+![Settings → About](../images/settings/about.jpg)
+
+## AI
+
+The provider, AI commands, agents, personalization and memory, skills, and MCP servers. See [AI](../ai/ai.md).
+
+## Clipboard History
+
+Recording on or off, how long to keep items, the hotkey, apps to never record, and **Delete All Unpinned Items**. See [Clipboard History](../core-features/clipboard-history.md#settings).
+
+![Settings → Clipboard History](../images/settings/clipboard.jpg)
+
+## Snippets
+
+The snippet list and editor (name, keyword, tags, text with an **Insert Placeholder** menu, and a live preview), **Expand keywords as I type**, and **Expansion Options…**: expand immediately or after a space or punctuation, inside words or not, a delay before pasting, and apps to never expand in. See [Snippets](../core-features/snippets.md#expansion-options).
+
+## Quicklinks
+
+The quicklink list and editor (name, keyword, link, open with, tags), with a **Try it** box. See [Quicklinks](../core-features/quicklinks.md).
+
+## Raycast Extensions
+
+Installed extensions and their commands, with alias, hotkey and an enabled switch per command, and a details and preferences pane. See [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
+
+## Where settings live
+
+Settings are one JSON file, `~/Library/Application Support/BetterPalette/settings.json`, saved as soon as you change something. Snippets are next to it in `snippets.json`.
+
+> **Note:** After changing BetterPalette's settings format or defaults, run `bash scripts/backup-settings.sh` yourself. It commits and pushes to the private app-settings repo. `scripts/restore-settings.sh` restores them. Secrets, the clipboard, script commands and extension preferences are never backed up.
