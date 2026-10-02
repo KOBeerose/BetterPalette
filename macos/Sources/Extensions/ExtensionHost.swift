@@ -18,7 +18,8 @@
 // (navigation-provider.tsx:50).
 //
 // Isolation in this slice: one Node process per running command with a scrubbed environment
-// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR only), inside a sandbox-exec profile (ExtensionSandbox.swift).
+// (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR, plus the system proxy and corporate CAs from CorporateNetwork.swift),
+// inside a sandbox-exec profile (ExtensionSandbox.swift).
 //
 // BetterPalette additions (bp-overlay.js, preloaded with `node -r`; the vendored runtime stays
 // unmodified): AI.ask → BP/aiAsk (streamed as BP/aiChunk events, ExtensionAI.swift),
@@ -249,6 +250,12 @@ final class ExtensionHost {
     /// Ensures the Node runtime (downloading it the first time), then loads the command.
     func start() {
         startedAt = Date()
+        // Managed settings (ExtensionsEnabled, ExtensionAllowList): every launch path comes through here.
+        if let why = Settings.shared.policy.extensionBlockReason(ext.name) {
+            Self.log("[\(ext.name)/\(command.name)] not started: \(why)")
+            onFailure(why)
+            return
+        }
         NodeRuntime.ensure(progress: { [weak self] in self?.onStatus($0) }) { [weak self] result in
             guard let self, !self.stopping else { return }
             switch result {
@@ -257,6 +264,16 @@ final class ExtensionHost {
                 do { try self.launch(node: node) } catch { self.onFailure("Couldn't start the extension runtime: \(error.localizedDescription)") }
             }
         }
+    }
+
+    /// The Node process's environment: scrubbed (HOME, PATH=/usr/bin:/bin, LANG, TMPDIR; no tokens, no user PATH),
+    /// plus the system proxy and the corporate root CAs (CorporateNetwork.swift).
+    static func childEnvironment(menuBar: Bool) -> [String: String] {
+        let env = ProcessInfo.processInfo.environment
+        var childEnv = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
+        if menuBar { childEnv["BP_COMMAND_MODE"] = "menu-bar" } // environment.commandMode
+        childEnv.merge(CorporateNetwork.environment()) { mine, _ in mine }
+        return childEnv
     }
 
     private func launch(node: URL) throws {
@@ -277,7 +294,7 @@ final class ExtensionHost {
             try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             let profile = ExtensionSandbox.profile(node: node, manager: script, extensionDir: ext.dir,
                                                    writable: [support, data, ext.dir.appendingPathComponent("assets")],
-                                                   capabilities: ExtensionSandbox.capabilities(of: ext.name))
+                                                   capabilities: ExtensionSandbox.capabilities(of: ext.name), readable: [CorporateNetwork.caFile])
             p.executableURL = ExtensionSandbox.sandboxExec
             p.arguments = ["-p", profile, node.path] + preload + [script.path]
         } else {
@@ -286,10 +303,7 @@ final class ExtensionHost {
             Self.log("[\(ext.name)] running WITHOUT the OS sandbox")
         }
         p.currentDirectoryURL = ext.dir
-        let env = ProcessInfo.processInfo.environment
-        var childEnv = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "LANG": env["LANG"] ?? "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory()]
-        if command.isMenuBar { childEnv["BP_COMMAND_MODE"] = "menu-bar" } // environment.commandMode
-        p.environment = childEnv
+        p.environment = Self.childEnvironment(menuBar: command.isMenuBar)
         let input = Pipe(), output = Pipe(), errors = Pipe()
         p.standardInput = input
         p.standardOutput = output

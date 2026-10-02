@@ -269,7 +269,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }
@@ -277,22 +277,37 @@ final class Settings: ObservableObject {
     }()
     private let file = Settings.directory.appendingPathComponent("settings.json")
 
-    @Published var data: SettingsData { didSet { if data != oldValue { save() } } }
+    /// What the app uses: the user's settings with the managed policy (Managed.swift) laid over them.
+    @Published var data: SettingsData {
+        didSet {
+            // A locked value set from anywhere (onboarding, a deep link) snaps back to the policy.
+            if policy.isActive { var enforced = data; policy.apply(to: &enforced); if enforced != data { data = enforced } }
+            if data != oldValue { save() }
+        }
+    }
+    let policy = ManagedPolicy.shared
+    /// The user's own values for the fields the policy overrides, and what the policy made of them:
+    /// settings.json keeps the user's values, so removing the profile brings them back.
+    private var userValues: SettingsData
+    private var managedValues: SettingsData
 
     private init() {
         try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
-        if let raw = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode(SettingsData.self, from: raw) {
-            data = decoded
-        } else {
-            data = SettingsData()
-            save()
-        }
+        let decoded = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SettingsData.self, from: $0) }
+        var effective = decoded ?? SettingsData()
+        policy.apply(to: &effective)
+        userValues = decoded ?? SettingsData()
+        managedValues = effective
+        data = effective
+        if decoded == nil { save() }
     }
 
     private func save() {
+        var out = data
+        ManagedPolicy.preserveUserValues(&out, user: &userValues, managed: &managedValues)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(data).write(to: file, options: .atomic)
+        try? encoder.encode(out).write(to: file, options: .atomic)
     }
 
     var launchAtLogin: Bool {

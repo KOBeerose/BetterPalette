@@ -386,7 +386,7 @@ final class ExtensionMenuBar {
         ExtensionOAuth.install()
         guard !Settings.isTestRun else { return }
         var wanted = Set<String>()
-        for ext in ExtensionRegistry.installed {
+        for ext in ExtensionRegistry.installed where Settings.shared.policy.extensionBlockReason(ext.name) == nil { // managed allow-list
             for c in ext.commands where c.isMenuBar && Self.isActivated(ext, c) { wanted.insert(ExtensionRegistry.action(ext, c)) }
         }
         for (action, item) in active where !wanted.contains(action) { item.remove(); active[action] = nil }

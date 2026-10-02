@@ -85,6 +85,8 @@ Each command runs in its own Node process with a cleaned-up environment, under a
 
 The switch is **Settings → Privacy & Permissions → Sandbox Raycast extensions**. Turn it off only to debug an extension.
 
+On a company network, extensions use the Mac's proxy settings and the root certificates IT has installed. An organization can also limit which extensions run. See [Managed Settings](../reference/managed-settings.md#corporate-proxy-and-certificates-for-extensions).
+
 ## Settings → Raycast Extensions
 
 Lists each installed extension and its commands, with Type, Alias, Hotkey and Enabled columns. Unticking **Enabled** hides a command from search. The pane on the right shows the extension's details and its preferences.

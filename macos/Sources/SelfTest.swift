@@ -268,6 +268,7 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
+            report["managed"] = Settings.shared.policy.isActive // no profile or BP_MANAGED_JSON in a plain run
             report["vision"] = visionChat.lastAnswer
             report["emoji_ai"] = delegate.palette.aiEmojiForTests("celebrating a launch").joined()
             report["memory"] = memoryChat.lastAnswer.replacingOccurrences(of: "\n", with: " ") + " | " + memoryChat2.lastAnswer + " | " + AIMemory.shared.facts.map(\.text).joined(separator: ",")
@@ -894,6 +895,125 @@ enum SandboxProbe {
         report["with_homedir"] = probe(ExtensionSandbox.capabilities(of: "svgl").union(["homedir"]))
         let data = (try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])) ?? Data()
         try? FileManager.default.removeItem(at: dummy) // exit() below skips the defer
+        FileManager.default.createFile(atPath: out, contents: data)
+        exit(0)
+    }
+}
+
+// MARK: - Managed settings and corporate network
+
+/// `BetterPalette --managed-test <out.json>` with BP_MANAGED_JSON (and optionally BP_TEST_PROXY_JSON,
+/// BP_TEST_CA_PEM): checks every managed key where its feature runs, that settings.json keeps the
+/// user's own values, and that an extension's Node gets the proxy and CA bundle (a sandboxed node
+/// fetch must reach the fake proxy). scripts/test.sh writes the user's settings.json first.
+enum ManagedTest {
+    static func runIfRequested() {
+        guard let i = CommandLine.arguments.firstIndex(of: "--managed-test"), CommandLine.arguments.indices.contains(i + 1) else { return }
+        let out = CommandLine.arguments[i + 1]
+        let settings = Settings.shared, policy = settings.policy
+        var r: [String: Any] = ["active": policy.isActive, "source": policy.source, "summary": policy.summary]
+        func fileValue(_ key: String) -> Any {
+            let url = Settings.directory.appendingPathComponent("settings.json")
+            return (FileManager.default.contents(atPath: url.path).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?[key] ?? NSNull()
+        }
+        // Settings overlay: what the app uses, and locked values snapping back.
+        let d = settings.data
+        r["effective"] = ["aiProvider": d.aiProvider.rawValue, "aiBaseURL": d.aiBaseURL, "aiModel": d.aiModel, "clipboardHistory": d.clipboardHistory,
+                          "clipboardRetentionDays": d.clipboardRetentionDays, "sandboxExtensions": d.sandboxExtensions]
+        r["locks"] = ["aiProvider": policy.locksAIProvider, "aiBaseURL": policy.locksAIBaseURL, "aiModel": policy.locksAIModel,
+                      "clipboardHistory": policy.locksClipboardHistory, "sandbox": policy.locksSandbox]
+        settings.data.showClock.toggle() // an unrelated change: the file is rewritten
+        if policy.locksAIProvider { settings.data.aiProvider = .anthropic }
+        if policy.locksClipboardHistory { settings.data.clipboardHistory.toggle() }
+        if policy.locksSandbox { settings.data.sandboxExtensions = false }
+        if policy.clipboardMaxDays != nil { settings.data.clipboardRetentionDays = 300 }
+        r["after_locked_edits"] = ["aiProvider": settings.data.aiProvider.rawValue, "clipboardHistory": settings.data.clipboardHistory,
+                                   "sandboxExtensions": settings.data.sandboxExtensions, "clipboardRetentionDays": settings.data.clipboardRetentionDays]
+        r["file_after_locked_edits"] = ["aiProvider": fileValue("aiProvider"), "aiBaseURL": fileValue("aiBaseURL"), "aiModel": fileValue("aiModel"),
+                                        "clipboardHistory": fileValue("clipboardHistory"), "clipboardRetentionDays": fileValue("clipboardRetentionDays"),
+                                        "sandboxExtensions": fileValue("sandboxExtensions"), "showClock": fileValue("showClock")]
+        if policy.clipboardMaxDays != nil {
+            settings.data.clipboardRetentionDays = 3 // under the cap: the user's own choice, saved
+            r["file_retention_after_user_change"] = fileValue("clipboardRetentionDays")
+        }
+        // AI: blocked providers never get a request (the override is what extensions and agents use).
+        let chat = AIChat()
+        chat.send("hello", override: (.openai, "http://127.0.0.1:9/v1", "m")) {}
+        r["ai_openai"] = chat.lastAnswer
+        chat.reset()
+        r["ai_block"] = Dictionary(uniqueKeysWithValues: AIProvider.allCases.map { ($0.rawValue, policy.aiBlockReason($0) ?? "") })
+        let endpoint = policy.aiEndpoint(base: "https://user.example/v1", model: "user")
+        r["ai_endpoint"] = endpoint.base + " " + endpoint.model
+        // Clipboard: ignored apps (user's + managed) and the retention cap reach capture and cleanup.
+        r["clipboard_ignored"] = ["com.corp.secrets", "com.user.app", "com.apple.TextEdit"].filter(ClipboardHistory.isIgnored)
+        r["clipboard_retention_days"] = ClipboardHistory.retentionDays
+        r["clipboard_cutoff_days"] = Int(((Date().timeIntervalSince1970 - ClipboardHistory.pruneCutoff()) / 86400).rounded())
+        r["clipboard_capture_allowed"] = policy.clipboardHistoryEnabled != false
+        // Extensions: blocked ones refuse to start (whatever path launched them), with the reason.
+        let fake = ExtensionCommand(name: "index", title: "Probe", subtitle: "", mode: "view", keywords: [], icon: nil, manifest: [:])
+        var failures: [String: String] = [:]
+        for name in ["svgl", "bp-not-allowed"] {
+            let host = ExtensionHost(extension: InstalledExtension(name: name, title: name, author: "", icon: nil, dir: Settings.directory, commands: [fake], manifest: [:]), command: fake)
+            host.onFailure = { failures[name] = $0 }
+            if policy.extensionBlockReason(name) != nil { host.start() } else { failures[name] = "" } // allowed ones would really launch
+        }
+        r["extension_failures"] = failures
+        // MCP: only allowed servers are started.
+        r["mcp_runnable"] = MCPHub.runnable.map(\.name)
+        r["mcp_block"] = Dictionary(uniqueKeysWithValues: settings.data.mcpServers.map { ($0.name, policy.mcpBlockReason($0) ?? "") })
+        // AI from an extension (AI.ask): only checked when AI is off, or it would really ask the provider.
+        guard policy.aiEnabled == false else { network(r, out: out); return }
+        _ = ExtensionAI.ask("hi", chunk: { _ in }) { result in
+            if case .failure(let e) = result { r["extension_ai"] = e.localizedDescription } else { r["extension_ai"] = "answered" }
+            network(r, out: out)
+        }
+    }
+
+    /// Corporate network: the env an extension's Node gets, then a real sandboxed node fetch through the fake proxy.
+    private static func network(_ partial: [String: Any], out: String) {
+        var r = partial
+        CorporateNetwork.refresh {
+            DispatchQueue.main.async {
+                let env = ExtensionHost.childEnvironment(menuBar: false)
+                r["node_env"] = env.filter { ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "NO_PROXY", "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS", "PATH"].contains($0.key) }
+                r["ca_file"] = (try? String(contentsOf: CorporateNetwork.caFile, encoding: .utf8)) ?? ""
+                r["ca_file_mode"] = ((try? FileManager.default.attributesOfItem(atPath: CorporateNetwork.caFile.path))?[.posixPermissions] as? NSNumber)?.intValue ?? 0
+                // Run with BP_HOME (isolated from other test runs): the downloaded Node is still in the real support folder.
+                let real = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/BetterPalette/runtime/node-\(NodeRuntime.version)/node")
+                let node = NodeRuntime.isInstalled ? NodeRuntime.executable : real
+                guard env["HTTPS_PROXY"] != nil, FileManager.default.isExecutableFile(atPath: node.path), let manager = ExtensionHost.managerScript else { finish(r, out: out); return }
+                let script = """
+                    const fs = require('fs'); const out = { proxy: process.env.HTTPS_PROXY || '' };
+                    try { out.ca = fs.readFileSync(process.env.NODE_EXTRA_CA_CERTS, 'utf8').includes('BEGIN CERTIFICATE') ? 'READ' : 'EMPTY'; } catch (e) { out.ca = e.code; }
+                    fetch('https://bp-proxy-test.invalid/', { signal: AbortSignal.timeout(4000) })
+                      .then(res => { out.fetch = 'status ' + res.status; }, e => { out.fetch = String((e.cause && (e.cause.code || e.cause.message)) || e.message); })
+                      .finally(() => console.log(JSON.stringify(out)));
+                    """
+                let profile = ExtensionSandbox.profile(node: node, manager: manager, extensionDir: Settings.directory,
+                                                       writable: [], capabilities: [], readable: [CorporateNetwork.caFile])
+                let p = Process()
+                p.executableURL = ExtensionSandbox.sandboxExec
+                p.arguments = ["-p", profile, node.path, "-e", script]
+                p.environment = env
+                let stdout = Pipe(), stderr = Pipe()
+                p.standardOutput = stdout
+                p.standardError = stderr
+                DispatchQueue.global().async {
+                    try? p.run()
+                    p.waitUntilExit()
+                    let o = stdout.fileHandleForReading.readDataToEndOfFile(), e = stderr.fileHandleForReading.readDataToEndOfFile()
+                    DispatchQueue.main.async {
+                        r["node_probe"] = (try? JSONSerialization.jsonObject(with: o)) ?? String(decoding: o, as: UTF8.self)
+                        r["node_stderr"] = String(decoding: e, as: UTF8.self)
+                        finish(r, out: out)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func finish(_ r: [String: Any], out: String) {
+        let data = (try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
         FileManager.default.createFile(atPath: out, contents: data)
         exit(0)
     }

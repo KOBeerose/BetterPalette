@@ -159,7 +159,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ☐ |
 | 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ✅ 2026-10-02: `win` or **Switch Windows**; current Space first, then minimised/hidden, then other Spaces; ↵ raises (unminimises, unhides); ⌘K close, minimise, fullscreen, quit, hide, copy title. AX off the main thread, 0.3 s per app, cached list. `SwitchWindows.swift` |
 | 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
-| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ☐ |
+| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ✅ 13 keys for `dev.kobetools.betterpalette` (`Managed.swift`), laid over settings without touching settings.json and checked where each feature runs; locked controls say "Managed by your organization"; sample `docs/managed/BetterPalette.mobileconfig`, manual page Reference → Managed Settings. Read at launch only |
 | 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
 | 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ |
 | 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ |
@@ -178,7 +178,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ✅ 2026-10-02 except Do Not Disturb (no public API). Empty Trash removed (never delete outright) |
 | 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
 | 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
-| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ☐ |
+| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ✅ static proxies and PAC → `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + `NODE_USE_ENV_PROXY=1` (the pinned Node 22.23.1's fetch and https honour it); admin/user trusted roots → `extra-ca-certs.pem` → `NODE_EXTRA_CA_CERTS`, readable in the sandbox (`CorporateNetwork.swift`). No proxy credentials, SOCKS or WPAD |
 | 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ |
 | 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | ☐ |
 
@@ -208,6 +208,13 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 
 ## Log
 
+- **2026-10-02 (5.4, 5.23, company rollout):**
+  - Managed settings: a configuration profile for `dev.kobetools.betterpalette` sets `AIEnabled`, `AIAllowedProviders`, `AIProvider`, `AIBaseURL`, `AIModel`, `ClipboardHistoryEnabled`, `ClipboardMaxDays`, `ClipboardIgnoredApps`, `ExtensionsEnabled`, `ExtensionAllowList`, `ExtensionSandboxRequired`, `MCPEnabled` and `AllowedMCPServers`. Only keys macOS reports as forced count.
+  - The values are laid over the user's settings in memory: settings.json keeps the user's own, and a locked value set from code snaps back.
+  - They're enforced where things run: AI requests (chat, quick, extensions' `AI.ask`), clipboard capture and an hourly cleanup, `ExtensionHost.start` (every launch path), search and menu-bar sync, `install-extension.sh` (exit 3), and MCP start.
+  - Settings greys out locked controls with a note, and About lists the policy.
+  - Corporate network: extensions' Node gets the system proxy (static or PAC), `NODE_USE_ENV_PROXY=1` and the admin/user trusted roots as a PEM. The roots are collected off the main thread, cached for five minutes, and the PEM is only rewritten when it changes. Verified against the pinned Node: `fetch` and `https` go through the proxy, and the warning is silenced.
+  - Tests: `--managed-test` with `BP_MANAGED_JSON` (honoured only in test runs or with BP_HOME), a fake system proxy and a throwaway root CA. 24 checks in `test.sh`, including a sandboxed node fetch that must CONNECT through the fake proxy. Plain test runs ignore any real profile.
 - **2026-10-02 (5.2, 5.16, 5.20: windows and system commands):**
   - Switch Windows (`win`, `SwitchWindows.swift`): every AX window of every regular app, with app icons, grouped current Space → minimised and hidden → other Spaces, searched by title and app name. ↵ unminimises, unhides, raises and activates (AX frontmost, then `activate()`); ⌘↵ minimise, ⇧↵ fullscreen, ⌘⇧W close, ⌘Q quit, ⌘H hide, ⌘⇧C copy title. Enumeration runs on a serial queue with one concurrent AX conversation per app (0.3 s timeout, one batched attribute read per window): ~100 ms cold, ~5 ms warm on 12 apps; the last list shows at once; apps that don't answer are named in the footer. A row in Settings → Commands and Keywords. Test runs use a 40-window `FakeWorld`; `--perf-live` gains `windows_open` and `windows` (worst 14 ms and 5 ms of main-thread work).
   - System commands: Play / Pause, Next and Previous Track (NX media keys; Accessibility), Volume Up/Down in sixteenths, Toggle Mute, Set Volume to 0–100% plus `volume 40` in root search, Toggle Microphone Mute (input mute, or input volume 0 and back), Show Desktop (Mission Control), Hide All Apps Except Frontmost, Unhide All Apps, Open Trash. Sound goes through Core Audio, so nothing prompts. Quit All and Quit All Except Frontmost skip a list of apps (Settings → General). Empty Trash is gone, and Do Not Disturb isn't there because macOS has no public way to toggle Focus.

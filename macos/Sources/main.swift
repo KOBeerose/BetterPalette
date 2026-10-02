@@ -38,9 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Snippets are searchable from root: rebuild the index when they change (debounced while typing in Settings).
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
+        // System proxy and corporate CAs for extensions' Node, ready before the first one runs (off the main thread).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if !ExtensionRegistry.installed.isEmpty { CorporateNetwork.refresh() } }
         SelfTest.runIfRequested(self)
         PerfLive.runIfRequested(palette)
         SandboxProbe.runIfRequested()
+        ManagedTest.runIfRequested()
         SettingsSnapshot.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         SettingsPerf.runIfRequested(summary: { [unowned self] in palette.indexSummary }, catalog: { [unowned self] in palette.commandCatalog })
         OnboardingSnapshot.runIfRequested()

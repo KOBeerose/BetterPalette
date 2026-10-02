@@ -281,6 +281,16 @@ private struct Hint: View {
     var body: some View { Text(verbatim: text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }
 
+/// Under a control a configuration profile locks (Managed.swift): "Managed by your organization", plus what it means.
+private struct ManagedNote: View {
+    let detail: String
+    init(_ detail: String = "") { self.detail = detail }
+    var body: some View {
+        Label { Text(verbatim: ManagedPolicy.note + (detail.isEmpty ? "" : ": " + detail)) } icon: { Image(systemName: "building.2.fill") }
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// A two-pane page: a list on the left, an editor for the selection on the right, + / − below the list.
 private struct MasterDetail<Item: Identifiable, Row: View, Editor: View>: View {
     let items: [Item]
@@ -798,6 +808,7 @@ private struct ExtensionsPage: View {
                         }
                     }
                     if let d = l.ext.manifest["description"] as? String { Text(d).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if let why = settings.policy.extensionBlockReason(l.ext.name) { ManagedNote(why) } // blocked: not in search, won't start
                     if !l.prefs.isEmpty {
                         card("Preferences") {
                             ForEach(Array(l.prefs.enumerated()), id: \.offset) { i, p in
@@ -886,15 +897,19 @@ private struct ExtensionsPage: View {
 
 private struct ClipboardPage: View {
     @ObservedObject var settings = Settings.shared
+    private let policy = Settings.shared.policy
 
     var body: some View {
         Form {
             Section {
-                Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory)
-                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...365)
+                Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory).disabled(policy.locksClipboardHistory)
+                if policy.locksClipboardHistory { ManagedNote(settings.data.clipboardHistory ? "always on" : "turned off") }
+                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                if let cap = policy.clipboardMaxDays { ManagedNote("unpinned items are kept \(cap) days at most") }
                 LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
             }
             Section("Never record copies from") {
+                if !policy.clipboardIgnoredApps.isEmpty { ManagedNote("also never recorded: " + policy.clipboardIgnoredApps.map(appName).joined(separator: ", ")) }
                 ForEach(settings.data.clipboardIgnoredApps, id: \.self) { id in
                     HStack {
                         if let icon = Icons.app(bundleID: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
@@ -1107,19 +1122,25 @@ private struct KeywordsPage: View {
 
 private struct AIPage: View {
     @ObservedObject var settings = Settings.shared
+    private let policy = Settings.shared.policy
     @State private var apiKey = SecretStore.get("ai-api-key") ?? ""
 
     var body: some View {
         Form {
             Section {
-                Picker("Provider", selection: $settings.data.aiProvider) { ForEach(AIProvider.allCases) { Text($0.label).tag($0) } }
+                Picker("Provider", selection: $settings.data.aiProvider) { ForEach(AIProvider.allCases.filter(policy.allowsProvider)) { Text($0.label).tag($0) } }
+                    .disabled(policy.locksAIProvider)
+                if policy.aiEnabled == false { ManagedNote("AI is turned off") }
+                else if policy.locksAIProvider { ManagedNote("this provider is required") }
+                else if let allowed = policy.aiAllowedProviders { ManagedNote("allowed providers: " + allowed.map(\.label).joined(separator: ", ")) }
                 switch settings.data.aiProvider {
                 case .apple:
                     LabeledContent("Status", value: AIProvider.appleAvailable ? "Ready on this Mac" : "Unavailable (needs Apple Intelligence on)")
                     Hint("Apple's on-device model: free, private, nothing leaves this Mac. Good for quick answers and rewriting; not for long research.")
                 case .ollama, .openai, .anthropic:
-                    TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL))
-                    TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel))
+                    TextField("Base URL", text: $settings.data.aiBaseURL, prompt: Text(settings.data.aiProvider.defaultBaseURL)).disabled(policy.locksAIBaseURL)
+                    TextField("Model", text: $settings.data.aiModel, prompt: Text(settings.data.aiProvider.defaultModel)).disabled(policy.locksAIModel)
+                    if policy.locksAIBaseURL || policy.locksAIModel { ManagedNote(policy.locksAIBaseURL && policy.locksAIModel ? "endpoint and model" : policy.locksAIBaseURL ? "endpoint" : "model") }
                     if settings.data.aiProvider.needsKey {
                         SecureField("API key", text: $apiKey).onSubmit { SecretStore.set("ai-api-key", apiKey) }
                         Button("Save Key") { SecretStore.set("ai-api-key", apiKey); HUD.show("Key saved") }
@@ -1185,6 +1206,11 @@ private struct AIPage: View {
                     LabeledContent("Always allowed: \(settings.data.mcpAlwaysAllow.count) tool\(settings.data.mcpAlwaysAllow.count == 1 ? "" : "s")") {
                         Button("Reset") { settings.data.mcpAlwaysAllow = [] }
                     }
+                }
+                if policy.mcpEnabled == false { ManagedNote("MCP servers are turned off") }
+                else if policy.allowedMCPServers != nil {
+                    let blocked = settings.data.mcpServers.filter { policy.mcpBlockReason($0) != nil }.map(\.name)
+                    ManagedNote("only approved servers run" + (blocked.isEmpty ? "" : "; not allowed: " + blocked.joined(separator: ", ")))
                 }
             } header: {
                 Text("MCP servers (tools for Ask AI)")
@@ -1372,7 +1398,8 @@ private struct PrivacyPage: View {
                 Hint("Icons come only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
             }
             Section("Extensions") {
-                Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions)
+                Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions).disabled(settings.policy.locksSandbox)
+                if settings.policy.locksSandbox { ManagedNote("the sandbox is required") }
                 Hint("Each extension runs in its own macOS sandbox. Turn off only to debug one.")
             }
             Section("Permissions") {
@@ -1405,6 +1432,9 @@ private struct AboutPage: View {
                         Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))").foregroundStyle(.secondary)
                     }
                 }
+            }
+            if Settings.shared.policy.isActive {
+                Section("Managed settings") { ManagedNote(Settings.shared.policy.summary) }
             }
             Section("Indexed") {
                 ForEach(summary.sorted { $0.key < $1.key }, id: \.key) { LabeledContent($0.key.capitalized, value: "\($0.value)") }
