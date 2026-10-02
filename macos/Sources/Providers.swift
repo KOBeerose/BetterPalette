@@ -200,12 +200,24 @@ enum Providers {
 
     // MARK: SVG logos (simple-icons, CC0, bundled at build time)
 
-    struct Logo: Decodable { let slug: String; let title: String; let hex: String; let aliases: [String]? }
+    struct Logo: Decodable { let slug: String; let title: String; let hex: String; let aliases: [String]?; let o: Int?; let n: Int? }
+
+    /// logos.svgpack (every SVG back to back, memory-mapped) and where each slug sits in it.
+    private static var pack: Data?
+    private static var packRanges: [String: Range<Int>] = [:]
+    private static let packLock = NSLock()
 
     static func logos(into index: CoreIndex) -> [String: Logo] {
         guard let url = Bundle.main.url(forResource: "logos", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Logo].self, from: data) else { return [:] }
+        var ranges: [String: Range<Int>] = [:]
+        for logo in list { if let o = logo.o, let n = logo.n { ranges[logo.slug] = o..<(o + n) } }
+        let mapped = Bundle.main.url(forResource: "logos", withExtension: "svgpack").flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
+        packLock.lock()
+        pack = mapped
+        packRanges = ranges
+        packLock.unlock()
         var bySlug: [String: Logo] = [:]
         for logo in list {
             bySlug[logo.slug] = logo
@@ -215,8 +227,9 @@ enum Providers {
     }
 
     static func logoSVG(_ slug: String) -> String? {
-        // A direct path: Bundle's lookup scans a 3,400-file folder.
-        guard let dir = Bundle.main.resourceURL else { return nil }
-        return try? String(contentsOf: dir.appendingPathComponent("logos/\(slug).svg"), encoding: .utf8)
+        packLock.lock()
+        defer { packLock.unlock() }
+        guard let pack, let r = packRanges[slug], r.upperBound <= pack.count else { return nil }
+        return String(data: pack.subdata(in: r), encoding: .utf8)
     }
 }

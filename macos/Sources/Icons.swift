@@ -143,6 +143,8 @@ enum Icons {
         return now < syncUntil
     }
 
+    static var renderLogosInline = false
+
     /// Memory while hidden matters more than a few PNG reads on the next open.
     static func dropLogoThumbnails() { logoThumbs.removeAll(); logoWanted.removeAll() }
 
@@ -152,6 +154,11 @@ enum Icons {
         let key = "\(slug)@\(Int(points))"
         if let hit = logoThumbs[key] { return hit }
         if syncBudgetLeft(), let img = logoPNG(slug, points) { logoThumbs[key] = img; return img }
+        if renderLogosInline { // snapshots draw in one go, with no run loop turn for the background work to land
+            let image = renderLogo(slug: slug, hex: hex, points: points, scale: NSScreen.main?.backingScaleFactor ?? 2, space: displaySpace(), saveTo: logoFile(slug, points))
+            logoThumbs[key] = image
+            return image
+        }
         logoWanted.removeAll { $0.slug == slug && $0.points == points }
         logoWanted.append((slug, hex, points, ready))
         if logoWanted.count > 48 { logoWanted.removeFirst(logoWanted.count - 48) }

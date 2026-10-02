@@ -25,7 +25,7 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 
 ---
 
-## Status (2026-10-01)
+## Status (2026-10-02)
 
 | Area | State |
 |---|---|
@@ -134,6 +134,55 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2c.10 | **Emoji grid, Raycast style:** 8 tiles per row, Recently Used, then Unicode groups in Unicode order (`windows/data/emoji.tsv`, shared with Windows), the selected tile outlined, the name in the footer, 2D arrows. Glyphs are rasterised once off the main thread into a bounded cache (cleared on hide), with up to 16 drawn on the spot per frame. Scroll worst frame 11 → 2 ms, typing 26 → 7 ms; both limits are in `test.sh` (the old guard only timed opening a mode, never scrolling it) | ✅ |
 | 2c.12 | **Extensions settings, really fixed.** `--perf-settings` measured 7.3 s to open and 500 ms per change. Cause: about 30 preference controls (native checkboxes at roughly 100 ms each) in a grouped Form inside an HSplitView, which re-measured on every pass. Now a fixed-width pane, a lazy stack and drawn checkboxes: 0.29 s and 49 ms. `test.sh` now fails if any Settings page opens in more than 1 s or redraws in more than 250 ms | ✅ |
 | 2c.11 | Emoji ranking: "point" puts ▼ triangles ("down-pointing") before hands ("backhand index pointing"). Weigh Unicode keywords or prefer the pictographic set | ✅ whole word, then word prefix, then inside a word or keyword; Unicode order breaks ties |
+
+## Phase 2d: feedback round 4 (2026-10-02)
+
+| # | Item | Status |
+|---|---|---|
+| 2d.1 | **svgl flashed:** the cached grid showed, then svgl's first live render (an empty "loading" view) blanked it for seconds, then the logos came back. The cached view now stays until the live view has items, and the switch keeps the selection and scroll | ✅ |
+| 2d.2 | **svgl slow to open and scroll:** the render cache was 5.5 MB (95% action panels, useless while cached) and was parsed on the main thread; remote SVG icons were decoded and rasterised inside `draw`; every tile hit the disk for its assets folder; PNGs were re-inflated and colour-converted every frame. Now: action panels stripped (244 KB) and kept parsed in memory; icons decoded on a background queue into display-ready BGRA bitmaps kept on disk as PNG; live renders are turned into view models off the main thread | ✅ |
+| 2d.3 | **Brand Icons slow when typing and scrolling:** thumbnails render newest-first on 2 workers (stale requests dropped), are cached as PNG, and the large preview renders off the main thread too; the 3,464 SVGs ship as one memory-mapped pack | ✅ |
+| 2d.4 | **Scrolling "too much":** the list jumped a whole row per trackpad event (dozens of rows per swipe). Now pixel-precise, like any Mac list | ✅ |
+| 2d.5 | **Hidden main-thread stalls found by the new live harness:** the Calendar permission check (a ~50 ms synchronous XPC call on every open), CPU/memory pills listing running apps on the main thread every second, an environment lookup per keystroke, emoji ranking splitting names inside the sort | ✅ all moved off the main thread or cached |
+| 2d.6 | **Guardrail that sees real use:** `--perf-live` drives the on-screen palette with real key and trackpad events (typing, ⌫, held arrows, scrolling; Brand Icons, emoji, clipboard, svgl) and times the main thread per frame, including late async work. `test.sh` fails if any frame's work passes 25 ms, p95 10 ms, or opening a mode 40 ms | ✅ |
+| 2d.7 | Onboarding: the hotkey keys glow white, not red | ✅ |
+| 2d.8 | Manual: centred layout, light/dark, ⌘K search, bold section titles, Mac/Windows switch, TOC scroll-spy, page transitions, ‹ › page buttons, screenshots on a soft "desktop" backdrop, folders per section | ✅ (view transitions only checked from file://, see the log) |
+| 2d.9 | Extensions settings: still laggy in real use; no way to install extensions from the app | in progress (store + interaction perf) |
+| 2d.10 | Bundle 25 MB → 11 MB: logos packed into one file (15 MB of 4 KB blocks → 5 MB), binary dead-stripped and stripped (8.2 → 4.2 MB, symbols kept in a dSYM next to the build) | ✅ |
+
+## Phase 5: Raycast manual gaps (from `research/raycast-manual-gap.md`, 2026-10-02)
+
+The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). These are the top missing items, ranked for daily use and a company rollout. S ≤ 2 days, M ≈ a week, L more.
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ☐ |
+| 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ☐ |
+| 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
+| 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ☐ |
+| 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
+| 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ |
+| 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ |
+| 5.8 | Rich clipboard: keep RTF/HTML, "Paste as", primary-action setting, Emails filter, unlimited retention, OCR speed setting | M | ☐ |
+| 5.9 | Quicklinks 2.0: several arguments with defaults and options, custom icon, Create Quicklink from the front browser tab, Save as Quicklink | M | ☐ |
+| 5.10 | Hotkey clash detection between BetterPalette's own commands; per-command double-tap, left/right modifiers | S | ☐ |
+| 5.11 | Calendar actions: create event, accept/decline, copy availability, choose calendars, more meeting providers | M | ☐ |
+| 5.12 | AI commands: model per command, `{selection}`/`{argument}`/`{clipboard}` in prompts, Quick Fix in place, Create AI Command | S | ☐ |
+| 5.13 | In-app extension store: browse, install, update, uninstall | M | in progress (2d.9) |
+| 5.14 | Snippet expansion options: after a delimiter or at once, inside words, per-app off list, delay; create/pin/edit/delete from the palette | S | ☐ |
+| 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ |
+| 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ☐ |
+| 5.17 | Configurable fallback commands | S | ☐ |
+| 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ |
+| 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ |
+| 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ☐ |
+| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
+| 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
+| 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ☐ |
+| 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ |
+| 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | ☐ |
+
+Docs drift found by the comparison: `docs/manual/extensions.md` still called BrowserExtension, `runInTerminal` and window management unsupported, and `script-commands.md` said inline mode wasn't supported (both fixed 2026-10-02). ROADMAP 2.12 overstated agents (no per-tool MCP choice yet).
 
 ## Phase 4: documentation (for another agent)
 

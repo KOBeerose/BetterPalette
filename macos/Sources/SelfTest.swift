@@ -295,6 +295,7 @@ enum Snapshot {
         AppStats.shared.start() // CPU needs two samples before the running-apps shot
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             let p = delegate.palette
+            Icons.renderLogosInline = true
             let shots: [(String, Mode, String, Bool)] = [
                 ("1-root-empty", .root, "", false), ("2-root-saf", .root, "saf", false), ("3-currency", .root, "100 usd", false),
                 ("4-units", .root, "5 km to mi", false), ("5-bang", .root, "!yt lofi", false), ("6-actions", .root, "safari", true),

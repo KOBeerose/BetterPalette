@@ -47,7 +47,7 @@ Headers are read from the first 40 lines.
 | `silent` | The palette closes; a HUD shows the last line of output, if there is one |
 | `compact` | The palette closes; a HUD shows the last line, or "done" |
 | `fullOutput` | All the output, in the palette. [[↵]] copies it |
-| `inline` | Treated like `compact`: Raycast's live subtitle isn't supported |
+| `inline` | The last line of output shows as the command's subtitle in search, refreshed every `refreshTime` (at least 10 s; every 10 min if unset) |
 
 If the script exits with an error, the HUD says it failed and shows the last line.
 

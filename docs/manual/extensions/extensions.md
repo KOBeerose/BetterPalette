@@ -105,7 +105,9 @@ for e in hacker-news lorem-ipsum color-picker unicode-symbols emoji-kitchen tldr
 done
 ```
 
-**Not supported yet:** Raycast's native `swift:` and `rust:` modules (commands that need them fail with a clear message; Color Picker's own picker uses macOS's loupe instead), the BrowserExtension API, window management beyond the active window, `runInTerminal`, the FileSearch API, date pickers beyond typed dates, and file pickers.
+**Supported since 2026-10-01:** the BrowserExtension API (tabs and page content in Safari, Chrome, Arc, Edge, Brave and Vivaldi; macOS asks for Automation access per browser the first time), WindowManagement (windows, desktops, move and resize), and `runInTerminal` (always shows the command and asks first).
+
+**Not supported yet:** most of Raycast's native `swift:` and `rust:` modules (commands that need one we don't provide fail with a clear message; Color Picker uses macOS's loupe, and a few others have BetterPalette versions), the FileSearch API, date pickers beyond typed dates, and file pickers.
 
 ## Where things are
 
