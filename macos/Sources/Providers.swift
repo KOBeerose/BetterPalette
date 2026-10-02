@@ -93,7 +93,8 @@ enum Providers {
         ("Top Left Quarter", "q1", "window corner"), ("Top Right Quarter", "q2", "window corner"),
         ("Bottom Left Quarter", "q3", "window corner"), ("Bottom Right Quarter", "q4", "window corner"),
         ("Center Half", "centerhalf", "window middle focus"), ("Reasonable Size", "reasonable", "window medium center 60%"),
-        ("Next Display", "nextdisplay", "window move monitor screen"),
+        ("Next Display", "nextdisplay", "window move monitor screen"), ("Previous Display", "prevdisplay", "window move monitor screen"),
+        ("Restore", "restore", "window undo previous size back"), ("Toggle Fullscreen", "fullscreen", "window full screen zoom"),
     ]
 
     static func commands(into index: CoreIndex, settings: SettingsData) {
@@ -103,6 +104,7 @@ enum Providers {
         index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
+        index.add(.command, "Switch Windows", "BetterPalette", "cmd:windows", keywords: "window switcher focus raise minimise minimize close tab alt")
         for a in settings.agents {
             index.add(.command, a.name, "AI Agent", a.action, keywords: "ai agent assistant chat " + a.name)
         }

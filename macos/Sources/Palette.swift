@@ -6,6 +6,7 @@ import QuickLookThumbnailing
 
 enum Mode: Equatable, CaseIterable {
     case root, clipboard, emoji, logos, files, snippets, ai, menu, running, calendar, scriptArgument, scriptOutput, prompt, shortcuts, calcHistory, fonts, uninstall, displays, screenshots, contacts
+    case windows // Switch Windows (SwitchWindows.swift)
     case extensionCommand // a running Raycast extension command (Extensions/ExtensionView.swift)
 
     /// Settings key for keywords, and the root command that opens the mode.
@@ -31,6 +32,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "displays"
         case .screenshots: "screenshots"
         case .contacts: "contacts"
+        case .windows: "windows"
         case .extensionCommand: "extension"
         }
     }
@@ -61,6 +63,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "Search resolutions…"
         case .screenshots: "Search screenshots by text, name or date…"
         case .contacts: "Search contacts…"
+        case .windows: "Search windows by title or app…"
         case .extensionCommand: "Search…"
         }
     }
@@ -86,6 +89,7 @@ enum Mode: Equatable, CaseIterable {
         case .displays: "Display Resolution"
         case .screenshots: "Screenshots"
         case .contacts: "Contacts"
+        case .windows: "Switch Windows"
         case .extensionCommand: "Extension"
         }
     }
@@ -703,6 +707,30 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private var menuDenied = false
 
+    /// Switch Windows: the last list shows at once; the fresh one (AX, off the main thread) replaces it in place.
+    private func loadWindows(after delay: Double = 0) {
+        SwitchWindows.reload(after: delay) { [weak self] in
+            guard let self, self.mode == .windows else { return }
+            self.refreshWindows(keepingSelection: true)
+        }
+    }
+
+    private func refreshWindows(keepingSelection: Bool) {
+        if SwitchWindows.denied {
+            hits = [Hit(kind: .command, title: "Allow Accessibility to switch windows", subtitle: "Privacy & Security → Accessibility", action: "cmd:accessibility")]
+            results.rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("lock.shield"))]
+            return
+        }
+        let list = SwitchWindows.search(SwitchWindows.cached, query)
+        let selectedAction = selectedHit?.action
+        hits = list.map { Hit(kind: .command, title: $0.displayTitle, subtitle: $0.app, action: "winid:" + $0.id) }
+        let keep = hits.firstIndex { $0.action == selectedAction } ?? results.selected
+        let rows = list.isEmpty
+            ? [Row(title: !SwitchWindows.loadedOnce ? "Reading windows…" : query.isEmpty ? "No windows open" : "No windows match", subtitle: "", icon: Icons.symbol("macwindow"))]
+            : SwitchWindows.rows(list)
+        if keepingSelection { results.setRows(rows, keepingSelection: keep) } else { results.rows = rows }
+    }
+
     private func loadAgenda() {
         let cal = CalendarAgenda.shared
         if cal.authorized { agenda = cal.upcoming(); return }
@@ -726,6 +754,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
         if newMode == .menu { loadMenus() }
+        if newMode == .windows { loadWindows() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
         mode = newMode
         field.stringValue = ""
@@ -985,6 +1014,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 }
                 results.rows = rows
             }
+        case .windows: refreshWindows(keepingSelection: false)
         case .running:
             let q = query.lowercased()
             let apps = RunningApps.list().filter { q.isEmpty || ($0.localizedName ?? "").lowercased().contains(q) }
@@ -1048,6 +1078,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if let j = found.firstIndex(where: { $0.kind == .setting && $0.title == hit.title }), j < i { found.swapAt(i, j) }
         }
         if let clock = WorldClock.hit(for: query) ?? WorldClock.conversion(for: query) ?? DateMath.hit(for: query) { found.insert(clock, at: 0) }
+        if s.systemCommands, let volume = SystemCommands.volumeHit(for: query) { found.insert(volume, at: 0) } // "volume 40"
         found.insert(contentsOf: ColorFormats.hits(for: query), at: 0)
         if let t = Translator.parse(query) {
             let q = query
@@ -1358,6 +1389,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         // Fonts mode, menu pins for the app in front, Caffeinate, image conversion.
         prepareSnapshot(mode: .fonts, query: "helvetica", actions: false)
         out["fonts"] = "\(hits.count) \(hits.first?.title ?? "-")"
+        // Switch Windows on its fixture (SwitchWindows.FakeWorld): order, sections, search, ↵ and ⌘↵ recorded, nothing moved.
+        if let fake = SwitchWindows.fake {
+            prepareSnapshot(mode: .windows, query: "", actions: false)
+            let count = hits.count, first = hits.first?.title ?? "-", sections = results.rows.compactMap(\.section).joined(separator: "/")
+            prepareSnapshot(mode: .windows, query: "raycast", actions: false)
+            let found = hits.map(\.title).joined(separator: "|")
+            prepareSnapshot(mode: .windows, query: "groc", actions: false)
+            actions().first?.run() // Switch to Window, on a minimised one
+            prepareSnapshot(mode: .windows, query: "zsh", actions: false)
+            actions().first { $0.title == "Minimise" }?.run()
+            out["switch_windows"] = "\(count) first=\(first) sections=\(sections) raycast=\(found) log=\(fake.log.joined(separator: ","))"
+        }
         if let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
             Settings.shared.data.menuPins[bundle] = ["File › BP Test Item"]
             prepareSnapshot(mode: .root, query: "", actions: false)
@@ -1706,6 +1749,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .screenshots:
             let pending = Screenshots.shared.pending
             footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
+        case .windows:
+            let slow = SwitchWindows.unresponsive
+            let total = SwitchWindows.cached.count
+            footer.left = !slow.isEmpty ? "Not answering: " + slow.joined(separator: ", ") : query.isEmpty ? "\(total) windows" : "\(hits.count) of \(total) windows"
         case .snippets: footer.left = "Snippets · " + (snippetTag.map { "#" + $0 } ?? "All") + (SnippetStore.shared.snippets.contains { !$0.tags.isEmpty } ? "  (⇥ to filter)" : "")
         default: footer.left = "" // the mode's name is already in the search field
         }
@@ -1863,6 +1910,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.copy("\(e.title)\n\(CalendarAgenda.timeLabel(e))\(e.location.isEmpty ? "" : "\n" + e.location)\(e.meetingURL.map { "\n" + $0.absoluteString } ?? "")")
             })
             return list
+        }
+        if mode == .windows, let hit = selectedHit, let w = SwitchWindows.window(for: hit.action) {
+            // Switching and full screen leave the palette; the rest keep it open on the updated list.
+            func act(_ a: SwitchWindows.Action, leave: Bool = false) -> () -> Void {
+                { [unowned self] in
+                    if leave { self.hide() }
+                    SwitchWindows.perform(a, w) { [weak self] message in
+                        if let message { HUD.show(message) }
+                        if !leave { self?.loadWindows(after: a == .quit || a == .close ? 0.4 : 0.1) }
+                    }
+                }
+            }
+            return [
+                PaletteAction(title: "Switch to Window", shortcut: "↵", run: act(.focus, leave: true)),
+                PaletteAction(title: w.minimized ? "Unminimise" : "Minimise", shortcut: "⌘↵", run: act(w.minimized ? .unminimize : .minimize)),
+                PaletteAction(title: "Toggle Fullscreen", shortcut: "⇧↵", run: act(.fullscreen, leave: true)),
+                PaletteAction(title: "Close Window", shortcut: "⌘⇧W", run: act(.close)),
+                PaletteAction(title: "Quit \(w.app)", shortcut: "⌘Q", run: act(.quit)),
+                PaletteAction(title: "Hide \(w.app)", shortcut: "⌘H", run: act(.hide)),
+                PaletteAction(title: "Copy Title", shortcut: "⌘⇧C") { [unowned self] in self.copy(w.displayTitle) },
+            ]
         }
         if let hit = selectedHit, hit.action.hasPrefix("run:"), let pid = Int32(hit.action.dropFirst(4)), let app = NSRunningApplication(processIdentifier: pid) {
             return [

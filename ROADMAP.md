@@ -157,7 +157,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | # | Item | Effort | Status |
 |---|---|---|---|
 | 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ☐ |
-| 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ☐ |
+| 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ✅ 2026-10-02: `win` or **Switch Windows**; current Space first, then minimised/hidden, then other Spaces; ↵ raises (unminimises, unhides); ⌘K close, minimise, fullscreen, quit, hide, copy title. AX off the main thread, 0.3 s per app, cached list. `SwitchWindows.swift` |
 | 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
 | 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ☐ |
 | 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
@@ -171,11 +171,11 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.13 | In-app extension store: browse, install, update, uninstall | M | in progress (2d.9) |
 | 5.14 | Snippet expansion options: after a delimiter or at once, inside words, per-app off list, delay; create/pin/edit/delete from the palette | S | ☐ |
 | 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ |
-| 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ☐ |
+| 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ✅ 2026-10-02: Restore, Toggle Fullscreen, Previous Display; halves cycle ½ → ⅓ → ⅔; gap setting. Still off by default |
 | 5.17 | Configurable fallback commands | S | ☐ |
 | 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ |
 | 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ |
-| 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ☐ |
+| 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ✅ 2026-10-02 except Do Not Disturb (no public API). Empty Trash removed (never delete outright) |
 | 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
 | 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
 | 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ☐ |
@@ -207,6 +207,11 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-02 (5.2, 5.16, 5.20: windows and system commands):**
+  - Switch Windows (`win`, `SwitchWindows.swift`): every AX window of every regular app, with app icons, grouped current Space → minimised and hidden → other Spaces, searched by title and app name. ↵ unminimises, unhides, raises and activates (AX frontmost, then `activate()`); ⌘↵ minimise, ⇧↵ fullscreen, ⌘⇧W close, ⌘Q quit, ⌘H hide, ⌘⇧C copy title. Enumeration runs on a serial queue with one concurrent AX conversation per app (0.3 s timeout, one batched attribute read per window): ~100 ms cold, ~5 ms warm on 12 apps; the last list shows at once; apps that don't answer are named in the footer. A row in Settings → Commands and Keywords. Test runs use a 40-window `FakeWorld`; `--perf-live` gains `windows_open` and `windows` (worst 14 ms and 5 ms of main-thread work).
+  - System commands: Play / Pause, Next and Previous Track (NX media keys; Accessibility), Volume Up/Down in sixteenths, Toggle Mute, Set Volume to 0–100% plus `volume 40` in root search, Toggle Microphone Mute (input mute, or input volume 0 and back), Show Desktop (Mission Control), Hide All Apps Except Frontmost, Unhide All Apps, Open Trash. Sound goes through Core Audio, so nothing prompts. Quit All and Quit All Except Frontmost skip a list of apps (Settings → General). Empty Trash is gone, and Do Not Disturb isn't there because macOS has no public way to toggle Focus.
+  - Window commands: Restore (the frame before the first command), Toggle Fullscreen, Previous Display, halves cycle ½ → ⅓ → ⅔ on repeat, and a gap setting. The geometry is pure functions with self-test coverage.
 
 - **2026-10-02 (4.1, manual redesign):** the manual now looks and moves like manual.raycast.com. Sidebar, a centred 760 px article and the "On this page" list sit together; light and dark follow the system, with a System / Light / Dark switch saved in localStorage and set before the first paint. A macOS / Windows switch at the bottom of the sidebar turns ⌘ ⌥ ⇧ ⌃ keycaps into Ctrl, Alt and Shift (`[[⌃⌥Space|Ctrl+Space]]` overrides) and shows `::: mac` / `::: windows` blocks. ⌘K (Ctrl+K, or /) opens a palette-style search over every page and section, with ↑ ↓ and ↵; the index is a script so it works from file://. The table of contents highlights the current section with a sliding bar (IntersectionObserver). Pages change with a cross-document view transition of the article only, a fade-in where that's unsupported, nothing with reduced motion. Previous / Next cards with arrows, framed screenshots on a muted two-hue "desktop" (CSS only), Raycast-style keycaps, callout icons, copy buttons, a mobile drawer. Sources are now one folder per section (`docs/manual/<section>/`), images one folder per page (`docs/manual/images/<page>/`), and the CSS and JS live in `docs/theme/`. Page URLs are unchanged.
 - **2026-10-01 (round 4):**

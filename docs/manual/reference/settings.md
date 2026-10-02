@@ -26,6 +26,8 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 | Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
 | Startup | Launch at login, the menu-bar icon, which screen the palette opens on, and resetting its position |
 | Search | Default currency, web search fallback, and switches for bangs, System Settings panes, CPU and memory pills, system commands and window commands |
+| Quit All Applications leaves these running | Apps that Quit All and Quit All Except Frontmost skip (shown while system commands are on). See [Mac Tools](../productivity/mac-tools.md#system-commands) |
+| Window layouts | The gap between tiled windows, and custom layouts (shown while window commands are on). See [Mac Tools](../productivity/mac-tools.md#window-commands) |
 
 ## Commands & Hotkeys
 

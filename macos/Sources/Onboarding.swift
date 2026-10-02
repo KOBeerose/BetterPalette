@@ -173,7 +173,7 @@ struct OnboardingView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 14)], spacing: 14) {
                 FeatureTile(symbol: "list.clipboard.fill", title: "Clipboard History", detail: "Everything you copy, searchable. Encrypted, skips passwords.", isOn: $settings.data.clipboardHistory)
                 FeatureTile(symbol: "exclamationmark.circle.fill", title: "!bangs", detail: "13,000 site searches, offline. Try !yt lofi or !gh wox.", isOn: $settings.data.bangs)
-                FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Dark Mode, Empty Trash, Restart.", isOn: $settings.data.systemCommands)
+                FeatureTile(symbol: "power", title: "System Commands", detail: "Lock, Sleep, Volume, Media Keys, Restart.", isOn: $settings.data.systemCommands)
                 FeatureTile(symbol: "rectangle.split.2x1.fill", title: "Window Commands", detail: "Halves, thirds, quarters, next display.", badge: "Accessibility", isOn: $settings.data.windowCommands)
                 FeatureTile(symbol: "text.quote", title: "Snippet Expansion", detail: "Type ;sig anywhere, get your signature.", badge: "Input Monitoring", isOn: $settings.data.snippetExpansion)
                 FeatureTile(symbol: "gearshape.2.fill", title: "System Settings", detail: "Jump straight to any Settings pane.", isOn: $settings.data.systemSettings)
