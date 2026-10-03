@@ -30,7 +30,7 @@ Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, 
 
 The calculator only answers when what you typed is clearly maths, so searches like `42`, `2fa` or `e` stay searches.
 
-[[↵]] copies the answer and [[Ctrl]] [[↵]] pastes it. On Windows, [[Ctrl]] [[Shift]] [[C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`; the Mac doesn't have it yet.
+[[↵]] copies the answer and [[⌘↵|Ctrl+↵]] pastes it. On Windows, [[Ctrl+Shift+C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`; the Mac doesn't have it yet.
 
 ## Number bases and Unix time
 
