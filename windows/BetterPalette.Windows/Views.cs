@@ -47,7 +47,10 @@ public sealed class Row : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Loads the icon the first time the row is realized on screen (ResultsList), so only
+    /// <summary>The drawn title line (ResultsList), laid out once per width.</summary>
+    public RowDrawCache? DrawCache { get; set; }
+
+    /// <summary>Loads the icon the first time the row is drawn on screen (ResultsList), so only
     /// the visible rows ever ask the shell for an icon or decrypt a thumbnail.</summary>
     public Action<Row>? LazyIcon { get; init; }
     private bool iconRequested;
@@ -92,17 +95,6 @@ public sealed class Row : INotifyPropertyChanged
     private static readonly PropertyChangedEventArgs HintVisibilityChanged = new(nameof(HintVisibility));
     private static readonly PropertyChangedEventArgs AccessoryVisibilityChanged = new(nameof(AccessoryVisibility));
     public event PropertyChangedEventHandler? PropertyChanged;
-}
-
-/// <summary>The results list: a virtualized ListBox that tells each row when its container is realized
-/// (also when a recycled container is reused), which is when the row loads its icon.</summary>
-public sealed class ResultsList : ListBox
-{
-    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
-    {
-        base.PrepareContainerForItemOverride(element, item);
-        (item as Row)?.RequestIcon();
-    }
 }
 
 /// <summary>One "Information" line under the clipboard preview: label left, value right.</summary>

@@ -120,6 +120,9 @@ public sealed class SettingsData
     public bool EscapeCloses { get; set; }
     /// <summary>Mica/acrylic behind the palette on Windows 11 22H2+ (off: solid dark).</summary>
     public bool Translucency { get; set; } = true;
+    /// <summary>Windows only: draw with the GPU. Off by default: software rendering keeps up with the palette and
+    /// saves the driver's ~40 MB while hidden (App.OnStartup). Read at launch.</summary>
+    public bool GpuRendering { get; set; }
     /// <summary>action → alias: typing the alias ranks that command first.</summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
     public int ClipboardRetentionDays { get; set; } = 30;

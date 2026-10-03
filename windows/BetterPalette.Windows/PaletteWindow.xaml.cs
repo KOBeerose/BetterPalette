@@ -116,7 +116,6 @@ public partial class PaletteWindow : Window
     private readonly Dictionary<string, int> loaded = new();
     private IconLoader? icons;
     private int reloadGeneration;
-    private ScrollViewer? resultsScroll;
     private readonly List<Border> filterSegments = new();
 
     // Ctrl number hints: shown after Ctrl has been held alone for a beat (no flicker on Ctrl+K, Ctrl+C).
@@ -521,6 +520,7 @@ public partial class PaletteWindow : Window
     {
         int keep = Results.SelectedIndex;
         hinted.Clear(); // the old rows (and their hints) are gone
+        long t0 = Stopwatch.GetTimestamp();
         switch (Mode)
         {
             case Mode.Root: RefreshRoot(); break;
@@ -530,9 +530,18 @@ public partial class PaletteWindow : Window
             case Mode.Fonts: RefreshFonts(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
         }
+        long t1 = Stopwatch.GetTimestamp();
         Results.ItemsSource = rows;
         Select(keepSelection ? Math.Min(Math.Max(keep, 0), Math.Max(rows.Count - 1, 0)) : 0);
+        long t2 = Stopwatch.GetTimestamp();
         SelectionChanged();
+        if (Perf.Trace is { } trace)
+        {
+            long t3 = Stopwatch.GetTimestamp();
+            trace("refresh:rows", Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds);
+            trace("refresh:list", Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds);
+            trace("refresh:selection", Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds);
+        }
     }
 
     private void RefreshEmoji()
@@ -949,7 +958,7 @@ public partial class PaletteWindow : Window
         if (rows.Count == 0) { Results.SelectedIndex = -1; return; }
         index = Math.Clamp(index, 0, rows.Count - 1);
         Results.SelectedIndex = index;
-        Results.ScrollIntoView(rows[index]);
+        Results.ScrollIntoView(index);
     }
 
     private void Move(int delta)
@@ -1406,10 +1415,8 @@ public partial class PaletteWindow : Window
 
     // ---- Ctrl number hints -------------------------------------------------------------------
 
-    private ScrollViewer? ResultsScroll => resultsScroll ??= FindChild<ScrollViewer>(Results);
-
-    /// <summary>The first row on screen: with item scrolling, the scroll offset counts rows.</summary>
-    private int FirstVisibleRow() => Math.Max(0, (int)Math.Floor(ResultsScroll?.VerticalOffset ?? 0));
+    /// <summary>The first row on screen.</summary>
+    private int FirstVisibleRow() => Results.FirstVisibleIndex;
 
     private void ShowHints()
     {
@@ -1449,11 +1456,7 @@ public partial class PaletteWindow : Window
 
     // ---- Mouse -------------------------------------------------------------------------------
 
-    private int RowIndexAt(MouseButtonEventArgs e)
-    {
-        if (ItemsControl.ContainerFromElement(Results, (DependencyObject)e.OriginalSource) is not ListBoxItem item) return -1;
-        return Results.ItemContainerGenerator.IndexFromContainer(item);
-    }
+    private int RowIndexAt(MouseButtonEventArgs e) => Results.IndexAt(e.GetPosition(Results));
 
     private void OnResultsMouseDown(object sender, MouseButtonEventArgs e)
     {

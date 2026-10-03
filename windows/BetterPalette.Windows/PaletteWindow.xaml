@@ -65,92 +65,8 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- Results: one plain row, or an answer card. No per-row controls beyond text, one icon and
-             (while Ctrl is held) two keycaps. -->
-        <DataTemplate x:Key="RowTemplate" DataType="{x:Type local:Row}">
-            <Grid>
-                <Grid Height="38" Visibility="{Binding RowVisibility, Mode=OneTime}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="33" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Image Width="22" Height="22" Source="{Binding Icon}" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="{Binding Glyph, Mode=OneTime}" FontFamily="{Binding GlyphFont, Mode=OneTime}" FontSize="{Binding GlyphSize, Mode=OneTime}"
-                               Visibility="{Binding GlyphVisibility}" Foreground="#D1D1D6" Width="22" TextAlignment="Center"
-                               HorizontalAlignment="Left" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,1" FontSize="14">
-                        <Run Text="{Binding Title, Mode=OneTime}" FontFamily="{Binding TitleFont, Mode=OneTime}" /><Run Text="{Binding SubtitleSpaced, Mode=OneTime}" Foreground="{StaticResource Secondary}" />
-                    </TextBlock>
-                    <TextBlock Grid.Column="2" Text="{Binding Accessory, Mode=OneTime}" FontSize="13" Foreground="{StaticResource Secondary}"
-                               VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" Visibility="{Binding AccessoryVisibility}" />
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HintVisibility}">
-                        <Border Style="{StaticResource Cap}" MinWidth="20"><TextBlock Text="Ctrl" Style="{StaticResource CapText}" /></Border>
-                        <Border Style="{StaticResource Cap}" MinWidth="20" Margin="3,0,0,0"><TextBlock Text="{Binding NumberHint}" Style="{StaticResource CapText}" /></Border>
-                    </StackPanel>
-                </Grid>
-
-                <!-- Answer card: input on the left, answer on the right, an arrow between, label pills under. -->
-                <Grid Height="104" Visibility="{Binding CardVisibility, Mode=OneTime}" Margin="-11,0,-8,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Margin="16,0">
-                        <TextBlock Text="{Binding Card.Left, Mode=OneTime}" FontSize="24" FontWeight="Medium" Margin="0,22,0,0" Height="32"
-                                   TextAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <Border Style="{StaticResource Cap}" Height="20" Padding="8,0" Margin="0,10,0,0" HorizontalAlignment="Center"
-                                Visibility="{Binding LeftLabelVisibility, Mode=OneTime}">
-                            <TextBlock Text="{Binding Card.LeftLabel, Mode=OneTime}" Style="{StaticResource CapText}" Foreground="{StaticResource Secondary}" TextTrimming="CharacterEllipsis" />
-                        </Border>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Margin="16,0">
-                        <TextBlock Text="{Binding Card.Right, Mode=OneTime}" FontSize="24" FontWeight="Medium" Margin="0,22,0,0" Height="32"
-                                   TextAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <Border Style="{StaticResource Cap}" Height="20" Padding="8,0" Margin="0,10,0,0" HorizontalAlignment="Center"
-                                Visibility="{Binding RightLabelVisibility, Mode=OneTime}">
-                            <TextBlock Text="{Binding Card.RightLabel, Mode=OneTime}" Style="{StaticResource CapText}" Foreground="{StaticResource Secondary}" TextTrimming="CharacterEllipsis" />
-                        </Border>
-                    </StackPanel>
-                    <Rectangle Grid.ColumnSpan="2" Width="1" Margin="0,14" HorizontalAlignment="Center" Fill="{StaticResource Hairline}" />
-                    <Grid Grid.ColumnSpan="2" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Ellipse x:Name="Disc" Fill="#FF292929" />
-                        <TextBlock Text="→" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2" />
-                    </Grid>
-                </Grid>
-            </Grid>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                    <Setter TargetName="Disc" Property="Fill" Value="#FF383838" />
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-
-        <Style x:Key="RowContainer" TargetType="ListBoxItem">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <StackPanel>
-                            <TextBlock Text="{Binding Section, Mode=OneTime}" Visibility="{Binding SectionVisibility, Mode=OneTime}" Height="18"
-                                       FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" Margin="14,6,0,0"
-                                       TextTrimming="CharacterEllipsis" />
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="4,1" Padding="11,0,8,0">
-                                <ContentPresenter />
-                            </Border>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Selection}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="ActionContainer" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="#F2F2F2" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
@@ -169,7 +85,10 @@
             </Setter>
         </Style>
 
+        <!-- Foreground is set here and on the containers: the theme's ListBox style would otherwise
+             give rows SystemColors.ControlTextBrush (black on the dark palette). -->
         <Style x:Key="BareList" TargetType="ListBox">
+            <Setter Property="Foreground" Value="#F2F2F2" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Focusable" Value="False" />
@@ -235,8 +154,8 @@
                             <TextBlock Text="Tab" Style="{StaticResource CapText}" Foreground="{StaticResource Tertiary}" FontSize="10.5" />
                         </Border>
                     </StackPanel>
-                    <local:ResultsList x:Name="Results" Margin="4,4,4,0" Style="{StaticResource BareList}"
-                                       ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource RowContainer}" />
+                    <!-- Custom-drawn (ResultsList.cs): no per-row elements. -->
+                    <local:ResultsList x:Name="Results" Margin="4,4,4,0" />
                 </DockPanel>
 
                 <!-- Ask AI: the conversation, newest at the bottom (scrolls with ↑↓ / PgUp PgDn while you type). -->

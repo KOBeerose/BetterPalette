@@ -27,7 +27,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
         int test = Array.IndexOf(e.Args, "--selftest");
-        Settings.IsTestRun = test >= 0;
+        int perf = Array.IndexOf(e.Args, "--perf");
+        Settings.IsTestRun = test >= 0 || perf >= 0;
 
         if (!Settings.IsTestRun)
         {
@@ -42,6 +43,10 @@ public partial class App : Application
         }
 
         Settings.Load();
+        // Software rendering by default: the palette is small and mostly text, so WPF's rasteriser keeps up (it runs
+        // on the render thread, not the UI thread), and the hidden app no longer holds the GPU driver's private
+        // allocations: 106 → 63 MB private working set on the first PC (Intel iGPU). The acrylic is DWM's either way.
+        if (!Settings.Data.GpuRendering) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         try
         {
             palette = new PaletteWindow();
@@ -54,6 +59,22 @@ public partial class App : Application
             return;
         }
 
+        if (perf >= 0)
+        {
+            // The real window, but none of the system hooks; stays up if something else takes the focus.
+            var next = Settings.Data.Clone();
+            next.HideOnBlur = false;
+            Settings.Update(next);
+            string output = perf + 1 < e.Args.Length ? e.Args[perf + 1] : "perf.json";
+            palette.Prewarm();
+            palette.ReloadIndexes(_ => Dispatcher.InvokeAsync(async () =>
+            {
+                try { await Perf.Run(palette, Dispatcher, output); }
+                catch (Exception ex) { File.WriteAllText(output, "{\"error\": " + JsonSerializer.Serialize(ex.ToString()) + "}"); }
+                Shutdown();
+            }));
+            return;
+        }
         if (Settings.IsTestRun)
         {
             RunSelfTest(test + 1 < e.Args.Length ? e.Args[test + 1] : "selftest.json");

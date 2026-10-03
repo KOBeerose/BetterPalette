@@ -1,0 +1,187 @@
+// BetterPalette.exe --perf out.json: the Windows counterpart of the Mac's --perf-live. Opens the real
+// palette (own temp data folder, no hotkeys, tray or clipboard monitor), types queries one character at
+// a time through the search field, opens modes, and times each step:
+//   work   the UI thread's share: the change, layout and the render pass (until Loaded priority runs);
+//   frame  until the second CompositionTarget.Rendering after the change, which also waits for the render
+//          thread to finish the previous frame (it rasterises on its own thread in software mode).
+// It also reports the private working set while hidden, which is what Task Manager shows by default.
+
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace BetterPalette;
+
+internal static class Perf
+{
+    /// <summary>Set during --perf: the palette reports how long each phase of a refresh took.</summary>
+    public static Action<string, double>? Trace;
+
+    public static async Task Run(PaletteWindow palette, Dispatcher dispatcher, string output)
+    {
+        var report = new JsonObject();
+        await Task.Delay(1500); // let startup work (answers warm-up, GC) settle
+
+        var show = new List<double>();
+        var showFrame = new List<double>();
+        for (int i = 0; i < 12; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            palette.ShowPalette(Mode.Root);
+            await Idle(dispatcher);
+            show.Add(sw.Elapsed.TotalMilliseconds);
+            await Frames(2);
+            showFrame.Add(sw.Elapsed.TotalMilliseconds);
+            palette.HidePalette();
+            await Task.Delay(120);
+        }
+        report["show"] = Stats(show.Skip(2).ToList());
+        report["showFrame"] = Stats(showFrame.Skip(2).ToList());
+
+        palette.ShowPalette(Mode.Root);
+        await Idle(dispatcher);
+        var traced = new Dictionary<string, List<double>>();
+        Trace = (name, ms) => { if (!traced.TryGetValue(name, out var l)) traced[name] = l = new(); l.Add(ms); };
+        var work = new List<double>();
+        var frame = new List<double>();
+        var slowest = new List<(double Ms, string Text)>();
+        foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800" })
+        {
+            palette.SearchBox.Text = "";
+            await Idle(dispatcher);
+            for (int n = 1; n <= query.Length; n++)
+                await Step(query[..n]);
+            for (int n = query.Length - 1; n >= Math.Max(0, query.Length - 3); n--)
+                await Step(query[..n]); // backspace
+        }
+        Trace = null;
+        report["keystroke:phases"] = new JsonObject(traced.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
+        report["keystroke:work"] = Stats(work);
+        report["keystroke:frame"] = Stats(frame);
+        report["keystroke:slowest"] = new JsonArray(slowest.OrderByDescending(s => s.Ms).Take(5).Select(s => (JsonNode)JsonValue.Create($"{s.Ms:F1} ms  \"{s.Text}\"")!).ToArray());
+
+        // Where a keystroke's time goes, stage by stage, on the same prefixes (no UI involved).
+        var stages = new Dictionary<string, List<double>> { ["core"] = new(), ["worldClock"] = new(), ["dateMath"] = new(), ["colors"] = new(), ["cards"] = new() };
+        foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "display settings", "days until 25 dec", "3pm paris in tokyo" })
+        {
+            for (int n = 1; n <= query.Length; n++)
+            {
+                var q = query[..n];
+                var sw = Stopwatch.StartNew();
+                var found = palette.RootIndex.Query(q);
+                stages["core"].Add(sw.Elapsed.TotalMilliseconds); sw.Restart();
+                _ = Answers.WorldClock.Hit(q) ?? Answers.WorldClock.Conversion(q);
+                stages["worldClock"].Add(sw.Elapsed.TotalMilliseconds); sw.Restart();
+                _ = Answers.DateMath.Hit(q);
+                stages["dateMath"].Add(sw.Elapsed.TotalMilliseconds); sw.Restart();
+                _ = Answers.ColorFormats.Hits(q);
+                stages["colors"].Add(sw.Elapsed.TotalMilliseconds); sw.Restart();
+                if (found.Count > 0) _ = Answers.AnswerCards.For(found[0], q);
+                stages["cards"].Add(sw.Elapsed.TotalMilliseconds);
+            }
+        }
+        report["stages"] = new JsonObject(stages.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
+
+        // Opening a mode (the Mac's test.sh limit is 40 ms).
+        var modes = new JsonObject();
+        foreach (var keyword in new[] { "e ", "cb ", "Search Fonts" })
+        {
+            palette.SearchBox.Text = "";
+            await Idle(dispatcher);
+            var sw = Stopwatch.StartNew();
+            palette.SearchBox.Text = keyword;
+            await Idle(dispatcher);
+            modes[keyword.Trim()] = Math.Round(sw.Elapsed.TotalMilliseconds, 2);
+        }
+        report["modeOpen"] = modes;
+        palette.SearchBox.Text = "";
+        palette.HidePalette();
+
+        // Hidden memory, after things settle.
+        await Task.Delay(4000);
+        report["hiddenPrivateWorkingSetMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
+        report["hiddenPrivateBytesMB"] = Math.Round(Memory.PrivateBytes() / 1048576.0, 1);
+        report["gcHeapMB"] = Math.Round(GC.GetGCMemoryInfo().HeapSizeBytes / 1048576.0, 1);
+        report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
+        File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+        async Task Step(string text)
+        {
+            var sw = Stopwatch.StartNew();
+            palette.SearchBox.Text = text;
+            palette.SearchBox.CaretIndex = text.Length;
+            await Idle(dispatcher);
+            double w = sw.Elapsed.TotalMilliseconds;
+            await Frames(2);
+            double f = sw.Elapsed.TotalMilliseconds;
+            work.Add(w);
+            frame.Add(f);
+            slowest.Add((w, text));
+        }
+    }
+
+    /// <summary>Returns once the dispatcher has run everything above Loaded priority: input, data binding,
+    /// layout and the render pass that hands the frame to the render thread.</summary>
+    private static async Task Idle(Dispatcher dispatcher) => await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+
+    private static Task Frames(int count)
+    {
+        var done = new TaskCompletionSource();
+        int left = count;
+        EventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            if (--left > 0) return;
+            CompositionTarget.Rendering -= handler;
+            done.TrySetResult();
+        };
+        CompositionTarget.Rendering += handler;
+        return done.Task;
+    }
+
+    private static JsonObject Stats(List<double> values)
+    {
+        var sorted = values.OrderBy(v => v).ToList();
+        double P(double q) => sorted.Count == 0 ? 0 : sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(q * sorted.Count) - 1)];
+        return new JsonObject
+        {
+            ["n"] = sorted.Count,
+            ["p50"] = Math.Round(P(0.5), 2),
+            ["p95"] = Math.Round(P(0.95), 2),
+            ["max"] = Math.Round(sorted.LastOrDefault(), 2),
+        };
+    }
+}
+
+/// <summary>This process's memory as Task Manager reports it.</summary>
+internal static class Memory
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_MEMORY_COUNTERS_EX2
+    {
+        public uint cb, PageFaultCount;
+        public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage,
+            QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage,
+            PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    private static extern bool GetProcessMemoryInfo(IntPtr process, ref PROCESS_MEMORY_COUNTERS_EX2 counters, uint size);
+
+    private static PROCESS_MEMORY_COUNTERS_EX2 Read()
+    {
+        var c = new PROCESS_MEMORY_COUNTERS_EX2 { cb = (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS_EX2>() };
+        GetProcessMemoryInfo(Process.GetCurrentProcess().Handle, ref c, c.cb);
+        return c;
+    }
+
+    /// <summary>"Memory (active private working set)", Task Manager's default column (Windows 10 1709+).</summary>
+    public static long PrivateWorkingSet() => (long)Read().PrivateWorkingSetSize;
+
+    public static long PrivateBytes() => (long)Read().PrivateUsage;
+}

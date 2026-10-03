@@ -79,6 +79,9 @@ internal static class Providers
                 if (sub?.GetValue(null) is not string raw) continue;
                 var path = Environment.ExpandEnvironmentVariables(raw.Trim('"'));
                 if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || !targets.Add(path)) continue;
+                // A packaged app's exe (Notepad on Windows 11): the AppsFolder pass below lists it under its real
+                // name, and its version info isn't readable here, so it would show again as "Notepad.exe".
+                if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) continue;
                 var exe = Path.GetFileNameWithoutExtension(path);
                 if (IsNoise(exe)) continue;
                 string title = exe;
