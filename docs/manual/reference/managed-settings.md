@@ -58,6 +58,15 @@ log show --last 5m --predicate 'process == "BetterPalette"' | grep "managed sett
 
 The installer, `scripts/install-extension.sh`, reads the same managed keys and refuses blocked extensions before it builds anything.
 
+## Windows
+
+The same 13 keys are Windows policies under `HKLM\SOFTWARE\Policies\KobeTools\BetterPalette` (computer) and `HKCU\SOFTWARE\Policies\KobeTools\BetterPalette` (user); where both set a key, the computer's value wins. The Administrative Template for Group Policy and Intune is in the repository at **`docs/managed/BetterPalette.admx`**, with **`docs/managed/en-US/BetterPalette.adml`**:
+
+1. Copy the `.admx` to `C:\Windows\PolicyDefinitions` (or your domain's Central Store) and the `.adml` to its `en-US` folder. In Intune, import both under *Devices → Configuration → Import ADMX*.
+2. The policies are under *Administrative Templates → BetterPalette* (AI, Clipboard history, Raycast extensions, MCP servers), for computers and for users.
+
+Booleans are `REG_DWORD` 1 or 0, `ClipboardMaxDays` a `REG_DWORD`, strings `REG_SZ`. Lists are a subkey of the same name with one value per entry, which is what the template writes; a `REG_MULTI_SZ` or a comma-separated string works too. `ClipboardIgnoredApps` holds process names on Windows (`VpnClient`), and bundle ids in the same list are ignored there. As on the Mac, values are read at launch, never written to `settings.json`, and locked controls say "Managed by your organization".
+
 ## Corporate proxy and certificates for extensions
 
 Extensions run on their own copy of Node, which normally ignores macOS's proxy settings and keychain. BetterPalette passes these to it, so extensions work behind a company proxy or a TLS-inspecting gateway:

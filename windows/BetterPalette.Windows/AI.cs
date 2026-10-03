@@ -135,9 +135,12 @@ internal sealed class AiChat
         var answer = new ChatMessage("assistant", "");
         Messages.Add(answer);
         var history = Messages.Take(Messages.Count - 1).Select(m => (m.Role, m.Content)).ToList();
+        // A managed policy (Managed.cs) is checked here too, whatever the settings say: no request to a blocked provider.
+        if (ManagedPolicy.Current.AiBlockReason(provider) is { } blocked) { answer.Content = "⚠ " + blocked; update(); return; }
         var mine = cts = new CancellationTokenSource();
-        var baseUrl = s.AiBaseUrl.Trim().Length > 0 ? s.AiBaseUrl.Trim() : AiProviders.DefaultBaseUrl(provider);
-        var model = s.AiModel.Trim().Length > 0 ? s.AiModel.Trim() : AiProviders.DefaultModel(provider);
+        var (forcedBase, forcedModel) = ManagedPolicy.Current.AiEndpoint(s.AiBaseUrl.Trim(), s.AiModel.Trim());
+        var baseUrl = forcedBase.Length > 0 ? forcedBase : AiProviders.DefaultBaseUrl(provider);
+        var model = forcedModel.Length > 0 ? forcedModel : AiProviders.DefaultModel(provider);
         var key = AiProviders.NeedsKey(provider) ? SecretStore.Get(KeyName) ?? "" : "";
         _ = Stream(provider, baseUrl, model, history, key, answer, mine, update);
     }

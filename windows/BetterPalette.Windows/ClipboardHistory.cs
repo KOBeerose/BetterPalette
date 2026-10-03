@@ -385,7 +385,7 @@ internal sealed partial class ClipboardHistory
         if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return;
         if (Win32.IsClipboardFormatAvailable(FormatCanInclude) && ReadDword(FormatCanInclude) == 0) return;
         var app = SourceApp();
-        if (Settings.Data.IgnoresClipboardFrom(app)) return;
+        if (Settings.Data.IgnoresClipboardFrom(app) || ManagedPolicy.Current.IgnoresClipboard(app)) return;
         // Read after the owner has finished (some apps write formats in several steps).
         dispatcher?.BeginInvoke(DispatcherPriority.Background, () => Capture(app, seq, attempt: 0));
     }
@@ -653,7 +653,7 @@ internal sealed partial class ClipboardHistory
     public void Prune()
     {
         EnsureLoaded();
-        var cutoff = DateTime.UtcNow.AddDays(-Math.Max(1, Settings.Data.ClipboardRetentionDays));
+        var cutoff = DateTime.UtcNow.AddDays(-Math.Max(1, ManagedPolicy.Current.ClipboardRetention(Settings.Data.ClipboardRetentionDays)));
         var keep = sorted.Where(i => i.Pinned || i.Created >= cutoff).Take(MaxItems).Select(i => i.Id).ToHashSet();
         foreach (var i in sorted.Where(i => !i.Pinned && !keep.Contains(i.Id)).ToList())
         {

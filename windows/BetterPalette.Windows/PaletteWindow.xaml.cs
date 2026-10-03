@@ -28,7 +28,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput }
 
 internal static class ModeInfo
 {
@@ -47,6 +47,7 @@ internal static class ModeInfo
         Mode.Running => "running",
         Mode.Snippets => "snippets",
         Mode.Prompt => "prompt",
+        Mode.ScriptOutput => "script-output",
         _ => "root",
     };
 
@@ -81,7 +82,7 @@ internal static class ModeInfo
         Mode.Windows => "Search windows by title or app…",
         Mode.Running => "Search running apps…",
         Mode.Snippets => "Search snippets…",
-        Mode.Prompt => "",
+        Mode.Prompt or Mode.ScriptOutput => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
@@ -99,6 +100,7 @@ internal static class ModeInfo
         Mode.Running => "Running Applications",
         Mode.Snippets => "Snippets",
         Mode.Prompt => "",
+        Mode.ScriptOutput => "Script",
         _ => "BetterPalette",
     };
 }
@@ -431,6 +433,7 @@ public partial class PaletteWindow : Window
             if (s.SystemSettings) counts["settings"] = Providers.WindowsSettings(index);
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
             Providers.Commands(index, s);
+            counts["scripts"] = ScriptCommands.Index(index); // Raycast-format script commands (PaletteWindow.Scripts.cs)
             index.FinishLoading();
             index.SetDefaultCurrency(s.DefaultCurrency);
             index.Frecency = File.Exists(FrecencyFile) ? File.ReadAllText(FrecencyFile) : "";
@@ -506,6 +509,7 @@ public partial class PaletteWindow : Window
         ModeChip.Visibility = next == Mode.Root ? Visibility.Collapsed : Visibility.Visible;
         clipFilter = null;
         snippetTag = null;
+        maskedInput = null; // a password prompt's hidden text never outlives it
         CloseActions();
         // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
         bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets;
@@ -518,14 +522,15 @@ public partial class PaletteWindow : Window
         DetailImage.StretchDirection = next == Mode.Logos ? StretchDirection.Both : StretchDirection.DownOnly;
         DetailImage.Margin = new Thickness(next == Mode.Logos ? 56 : 10);
         if (next == Mode.Fonts) { PreviewFrame.Visibility = Visibility.Collapsed; InfoPanel.Visibility = Visibility.Collapsed; }
-        bool isChat = next == Mode.Ai;
+        bool isChat = next is Mode.Ai or Mode.ScriptOutput; // a script's full output uses the conversation pane
         Results.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
         ChatScroll.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
         if (next == Mode.Files) Files.Warm();
         if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
         Refresh();
         if (next is Mode.Windows or Mode.Running) LoadWindows(); // the last list is up already; the fresh one replaces it in place
-        if (isChat) RenderChat();
+        if (next == Mode.Ai) RenderChat();
+        else if (next == Mode.ScriptOutput) RenderScriptOutput();
         UpdateAskHint();
     }
 
@@ -533,6 +538,7 @@ public partial class PaletteWindow : Window
     {
         Placeholder.Visibility = Query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (suppressText) return;
+        if (Mode == Mode.Prompt && maskedInput != null) { AbsorbMaskedText(); return; } // a password argument: bullets only
         historyCursor = null;
         UpdateAskHint();
         if (Mode == Mode.Root && Query.Length >= 2 && FileSearch.IsPath(Query))
@@ -591,7 +597,7 @@ public partial class PaletteWindow : Window
             case Mode.Shortcuts: RefreshShortcuts(); break;
             case Mode.Snippets: RefreshSnippets(); break;
             case Mode.Prompt: RefreshPrompt(); break;
-            case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
+            case Mode.Ai or Mode.ScriptOutput: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
             case Mode.Windows: RefreshWindows(); break;
             case Mode.Running: RefreshRunning(); break;
         }
@@ -787,6 +793,7 @@ public partial class PaletteWindow : Window
         {
             return ClipRow(c, section);
         }
+        if (IsScript(hit.Action)) return ScriptRow(hit, section);
         if (hit.Kind == Kind.Emoji)
         {
             return new Row { Title = Capitalized(hit.Subtitle), Accessory = "Emoji", Glyph = hit.Title, GlyphIsEmoji = true, Section = section, LazyIcon = EmojiIcon(hit.Title) };
@@ -818,6 +825,11 @@ public partial class PaletteWindow : Window
             // A folder or file shows its own icon; a link with "Open with" shows that program's.
             if (link.IsFile) { var path = link.Target(); lazy = r => icons?.Request(path, r); }
             else if (!string.IsNullOrWhiteSpace(link.OpenWith)) { var exe = link.OpenWith; lazy = r => icons?.Request(exe, r); }
+            else lazy = r => FaviconIcon(link.Target("x"))(r); // the site's own icon (Favicons.cs), never for private domains; worked out only once drawn
+        }
+        else if (hit.Kind is Kind.Url or Kind.Web or Kind.Bang && hit.Action.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            lazy = FaviconIcon(hit.Action);
         }
         var row = new Row
         {
@@ -956,6 +968,7 @@ public partial class PaletteWindow : Window
         {
             ClipKind.Image => r => RequestThumb(c, r),
             ClipKind.File => r => icons?.Request(c.Text.Split('\n')[0], r),
+            ClipKind.Link => FaviconIcon(c.Text.Trim()),
             _ => null,
         };
         int stacked = pasteStack.IndexOf(c.Id);
@@ -1171,6 +1184,9 @@ public partial class PaletteWindow : Window
             case Mode.Prompt:
                 left = "Esc to cancel";
                 break;
+            case Mode.ScriptOutput:
+                left = ScriptFooter();
+                break;
             default:
                 var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
@@ -1211,6 +1227,7 @@ public partial class PaletteWindow : Window
     {
         if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
         if (Mode == Mode.Prompt) return PromptActions();
+        if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
             if (SelectedClip is not { } c) return new();
@@ -1249,6 +1266,7 @@ public partial class PaletteWindow : Window
             return list;
         }
         if (SelectedHit is not { } hit) return new();
+        if (IsScript(hit.Action)) return ScriptActions(hit);
         switch (hit.Kind)
         {
             case Kind.App:
@@ -1374,6 +1392,7 @@ public partial class PaletteWindow : Window
             Refresh();
             return;
         }
+        if (IsScript(action)) { RunScriptHit(hit); return; }
         if (ModeInfo.ForCommand(action) is { } target) { Enter(target); return; }
         if (action.StartsWith("copy:", StringComparison.Ordinal)) { Copy(action[5..]); return; }
         if (action.StartsWith("cmd:", StringComparison.Ordinal))
@@ -1403,6 +1422,7 @@ public partial class PaletteWindow : Window
                     PickColor();
                     break;
                 case "cmd:settings": HidePalette(); OpenSettingsRequested?.Invoke(); break;
+                case "cmd:welcome": HidePalette(); WelcomeTourRequested?.Invoke(); break;
                 case "cmd:reload": ReloadIndexes(c => Hud.Show($"Reloaded: {c.GetValueOrDefault("apps")} apps")); break;
                 case "cmd:quit": QuitRequested?.Invoke(); break;
             }
@@ -1716,6 +1736,7 @@ public partial class PaletteWindow : Window
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
+        if (HandleScriptKey(key, mods)) return true;
 
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }
         if (mods == ModifierKeys.Shift && key == Key.Tab && Mode is Mode.Root or Mode.Files) { TitleIntoSearch(); return true; }

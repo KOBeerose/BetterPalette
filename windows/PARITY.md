@@ -51,12 +51,12 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 20 | Display resolution and presets | Screens.swift | `ChangeDisplaySettingsEx` | ☐ |
 | 21 | Brand Icons (simple-icons) | Providers.swift, Icons.swift | build.ps1 packs logos.json + logos.svgpack (as the Mac build); WPF parses the paths; Copy SVG / PNG / Paste SVG / colour | ✅ 2026-10-03 (list with thumbnails; the Mac's grid view is still to do) |
 | 22 | Tray: Recent Copies | main.swift | | ✅ 2026-10-03 |
-| 23 | Script commands | ScriptCommands.swift | `@raycast.*` headers in .ps1/.py/.cmd | ☐ |
+| 23 | Script commands | ScriptCommands.swift | `@raycast.*` headers in .ps1/.py/.cmd | ✅ 2026-10-03: `ScriptCommands.cs`, `PaletteWindow.Scripts.cs`; .ps1/.py/.cmd/.bat/.js, .sh with Git Bash; the four modes, argument1–3 (text, password masked, dropdown, percentEncoded), needsConfirmation, refreshTime, emoji or image-file icons; `ArgumentList`, batch arguments quoted and `"`/`%` refused; `scriptsDirectory` in Settings → Keywords & Aliases |
 | 24 | Deep links (`betterpalette://`) | DeepLinks.swift | HKCU protocol handler → WM_COPYDATA to the running copy | ✅ 2026-10-03 |
-| 25 | Managed settings | Managed.swift | `HKLM\SOFTWARE\Policies\…` with the Mac's 13 keys | ☐ |
-| 26 | Onboarding | Onboarding.swift | | ☐ |
-| 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ☐ |
-| 29 | Favicons on links (clipboard, quicklinks) with `privateDomains` | Favicons.swift | The site's own origin only (`/favicon.ico`, `<link rel=icon>`), never for private domains; cached on disk | ☐ |
+| 25 | Managed settings | Managed.swift | `HKLM\SOFTWARE\Policies\…` with the Mac's 13 keys | ✅ 2026-10-03: `Managed.cs`; HKLM then HKCU `SOFTWARE\Policies\KobeTools\BetterPalette`, the computer winning; laid over settings, never written to settings.json; locked controls say "Managed by your organization"; checked at AI requests, clipboard capture and cleanup (extension/MCP checks ready for items 15 and 28); `docs/managed/BetterPalette.admx` + `en-US/BetterPalette.adml`; tests use `BP_MANAGED_JSON` or a fake source |
+| 26 | Onboarding | Onboarding.swift | | ✅ 2026-10-03: `Onboarding.cs`, a Windows 11 setup-style window (welcome cards, hotkey keycaps and presets, launch at login, AI provider, import, a glowing hotkey that ends the tour); `onboardingDone`; Welcome Tour in the tray, root search and About; `--snapshot-onboarding`. No confetti (`Celebration.swift`) |
+| 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ✅ 2026-10-03: `Import.cs`, Settings → Import and the tour: Raycast JSON export (`.rayconfig` is encrypted: refused with why), CSV, Flow Launcher web searches, PowerToys Command Palette bookmarks (PowerToys Run has none), AutoHotkey hotstrings → snippets. Win+V history needs package identity, and Windows has no text replacements: said on the page |
+| 29 | Favicons on links (clipboard, quicklinks) with `privateDomains` | Favicons.swift | The site's own origin only (`/favicon.ico`, `<link rel=icon>`), never for private domains; cached on disk | ✅ 2026-10-03: `Favicons.cs`; clipboard links, quicklinks, URL, bang and web rows; same-site redirects only, no cookies, no IPs or localhost; `%LOCALAPPDATA%\BetterPalette\favicons`; Settings → Privacy edits `privateDomains` (the Mac's rules and test cases) |
 | 28 | Raycast extensions and store | Extensions/* | Node host + AppContainer sandbox | ☐ (largest item) |
 
 ## Mac-only (⛔)

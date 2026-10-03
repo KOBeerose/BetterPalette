@@ -233,6 +233,7 @@ internal static class Providers
         index.Add(Kind.Command, "Switch Windows", "BetterPalette", "cmd:windows", "window switcher focus raise minimise minimize close tab alt virtual desktop");
         index.Add(Kind.Command, "Pick Color", "BetterPalette", "cmd:pick-color", "colour color picker eyedropper sample hex rgb");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
+        index.Add(Kind.Command, "Welcome Tour", "BetterPalette", "cmd:welcome", "onboarding tour intro getting started help import");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");
         index.Add(Kind.Command, "Quit BetterPalette", "BetterPalette", "cmd:quit", "exit close");
         if (settings.SystemCommands)

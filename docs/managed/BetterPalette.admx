@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BetterPalette managed settings for Windows: an Administrative Template for Group Policy and Intune.
+  The Windows counterpart of BetterPalette.mobileconfig, with the same 13 value names (docs/manual/reference/managed-settings.md).
+
+  Install: copy this file to C:\Windows\PolicyDefinitions (or the domain's Central Store,
+  \\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions) and en-US\BetterPalette.adml to the en-US folder next to it.
+  The policies appear under Computer Configuration and User Configuration → Administrative Templates → BetterPalette.
+  Intune: Devices → Configuration → Import ADMX, then a profile from the imported template.
+
+  Values land in HKLM\SOFTWARE\Policies\KobeTools\BetterPalette (computer) or HKCU\… (user); the computer's value wins.
+  Lists are a subkey of numbered values. BetterPalette reads them at launch.
+-->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="betterpalette" namespace="KobeTools.Policies.BetterPalette" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_BetterPalette" displayName="$(string.SUPPORTED_BetterPalette)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="BetterPalette" displayName="$(string.Cat_BetterPalette)" />
+    <category name="AI" displayName="$(string.Cat_AI)"><parentCategory ref="BetterPalette" /></category>
+    <category name="Clipboard" displayName="$(string.Cat_Clipboard)"><parentCategory ref="BetterPalette" /></category>
+    <category name="Extensions" displayName="$(string.Cat_Extensions)"><parentCategory ref="BetterPalette" /></category>
+    <category name="MCP" displayName="$(string.Cat_MCP)"><parentCategory ref="BetterPalette" /></category>
+  </categories>
+  <policies>
+    <!-- AI -->
+    <policy name="AIEnabled" class="Both" displayName="$(string.AIEnabled)" explainText="$(string.AIEnabled_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="AIEnabled">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="AIAllowedProviders" class="Both" displayName="$(string.AIAllowedProviders)" explainText="$(string.AIAllowedProviders_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIAllowedProviders)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <list id="AIAllowedProvidersList" key="SOFTWARE\Policies\KobeTools\BetterPalette\AIAllowedProviders" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="AIProvider" class="Both" displayName="$(string.AIProvider)" explainText="$(string.AIProvider_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIProvider)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <enum id="AIProviderEnum" valueName="AIProvider" required="true">
+          <item displayName="$(string.Provider_Ollama)"><value><string>ollama</string></value></item>
+          <item displayName="$(string.Provider_OpenAI)"><value><string>openai</string></value></item>
+          <item displayName="$(string.Provider_Anthropic)"><value><string>anthropic</string></value></item>
+          <item displayName="$(string.Provider_Apple)"><value><string>apple</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="AIBaseURL" class="Both" displayName="$(string.AIBaseURL)" explainText="$(string.AIBaseURL_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIBaseURL)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <text id="AIBaseURLText" valueName="AIBaseURL" required="true" maxLength="2048" />
+      </elements>
+    </policy>
+    <policy name="AIModel" class="Both" displayName="$(string.AIModel)" explainText="$(string.AIModel_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIModel)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <text id="AIModelText" valueName="AIModel" required="true" maxLength="256" />
+      </elements>
+    </policy>
+
+    <!-- Clipboard history -->
+    <policy name="ClipboardHistoryEnabled" class="Both" displayName="$(string.ClipboardHistoryEnabled)" explainText="$(string.ClipboardHistoryEnabled_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="ClipboardHistoryEnabled">
+      <parentCategory ref="Clipboard" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="ClipboardMaxDays" class="Both" displayName="$(string.ClipboardMaxDays)" explainText="$(string.ClipboardMaxDays_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.ClipboardMaxDays)">
+      <parentCategory ref="Clipboard" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <decimal id="ClipboardMaxDaysValue" valueName="ClipboardMaxDays" required="true" minValue="1" maxValue="3650" />
+      </elements>
+    </policy>
+    <policy name="ClipboardIgnoredApps" class="Both" displayName="$(string.ClipboardIgnoredApps)" explainText="$(string.ClipboardIgnoredApps_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.ClipboardIgnoredApps)">
+      <parentCategory ref="Clipboard" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <list id="ClipboardIgnoredAppsList" key="SOFTWARE\Policies\KobeTools\BetterPalette\ClipboardIgnoredApps" valuePrefix="" />
+      </elements>
+    </policy>
+
+    <!-- Raycast extensions -->
+    <policy name="ExtensionsEnabled" class="Both" displayName="$(string.ExtensionsEnabled)" explainText="$(string.ExtensionsEnabled_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="ExtensionsEnabled">
+      <parentCategory ref="Extensions" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="ExtensionAllowList" class="Both" displayName="$(string.ExtensionAllowList)" explainText="$(string.ExtensionAllowList_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.ExtensionAllowList)">
+      <parentCategory ref="Extensions" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <list id="ExtensionAllowListList" key="SOFTWARE\Policies\KobeTools\BetterPalette\ExtensionAllowList" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="ExtensionSandboxRequired" class="Both" displayName="$(string.ExtensionSandboxRequired)" explainText="$(string.ExtensionSandboxRequired_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="ExtensionSandboxRequired">
+      <parentCategory ref="Extensions" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <!-- MCP servers -->
+    <policy name="MCPEnabled" class="Both" displayName="$(string.MCPEnabled)" explainText="$(string.MCPEnabled_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="MCPEnabled">
+      <parentCategory ref="MCP" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="AllowedMCPServers" class="Both" displayName="$(string.AllowedMCPServers)" explainText="$(string.AllowedMCPServers_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AllowedMCPServers)">
+      <parentCategory ref="MCP" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <list id="AllowedMCPServersList" key="SOFTWARE\Policies\KobeTools\BetterPalette\AllowedMCPServers" valuePrefix="" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>
