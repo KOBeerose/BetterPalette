@@ -77,8 +77,15 @@ internal static class Perf
         palette.ShowPalette(Mode.Root);
         await Idle(dispatcher);
         var traced = new Dictionary<string, List<double>>();
-        Trace = (name, ms) => { if (!traced.TryGetValue(name, out var l)) traced[name] = l = new(); l.Add(ms); };
+        var stepPhases = new List<string>();
+        Trace = (name, ms) =>
+        {
+            if (!traced.TryGetValue(name, out var l)) traced[name] = l = new();
+            l.Add(ms);
+            if (ms >= 1) stepPhases.Add($"{name} {ms:F1}");
+        };
         var work = new List<double>();
+        (double Ms, string Text, string Phases) slowestStep = default;
         var frame = new List<double>();
         var slowest = new List<(double Ms, string Text)>();
         foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800" })
@@ -95,6 +102,8 @@ internal static class Perf
         report["keystroke:work"] = Stats(work);
         report["keystroke:frame"] = Stats(frame);
         report["keystroke:slowest"] = new JsonArray(slowest.OrderByDescending(s => s.Ms).Take(5).Select(s => (JsonNode)JsonValue.Create($"{s.Ms:F1} ms  \"{s.Text}\"")!).ToArray());
+        // Where the slowest keystroke's time went (traced phases over 1 ms; the rest is layout and rendering).
+        report["keystroke:slowestPhases"] = $"\"{slowestStep.Text}\": {slowestStep.Phases}";
 
         // Where a keystroke's time goes, stage by stage, on the same prefixes (no UI involved).
         var stages = new Dictionary<string, List<double>> { ["core"] = new(), ["worldClock"] = new(), ["dateMath"] = new(), ["colors"] = new(), ["cards"] = new() };
@@ -168,9 +177,14 @@ internal static class Perf
 
         async Task Step(string text)
         {
+            stepPhases.Clear();
+            int gcBefore = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2);
             var sw = Stopwatch.StartNew();
             palette.SearchBox.Text = text;
             palette.SearchBox.CaretIndex = text.Length;
+            double change = sw.Elapsed.TotalMilliseconds;
+            palette.UpdateLayout();
+            double layout = sw.Elapsed.TotalMilliseconds - change;
             await Idle(dispatcher);
             double w = sw.Elapsed.TotalMilliseconds;
             await Frames(2);
@@ -178,6 +192,11 @@ internal static class Perf
             work.Add(w);
             frame.Add(f);
             slowest.Add((w, text));
+            if (w > slowestStep.Ms)
+            {
+                int gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - gcBefore;
+                slowestStep = (w, text, $"change {change:F1} (" + string.Join(", ", stepPhases) + $"), layout {layout:F1}, render+rest {w - change - layout:F1}" + (gcs > 0 ? $", {gcs} GC" : ""));
+            }
         }
     }
 
