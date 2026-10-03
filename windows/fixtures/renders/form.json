@@ -1,0 +1,96 @@
+{
+ "views": [
+  {
+   "dirty": true,
+   "root": {
+    "$t": "form",
+    "enableDrafts": false,
+    "isLoading": false,
+    "navigationTitle": "Fixture Form",
+    "children": [
+     {
+      "$t": "form-description",
+      "title": "About",
+      "text": "Every common field"
+     },
+     {
+      "$t": "text-field",
+      "id": "name",
+      "title": "Name",
+      "placeholder": "Your name",
+      "defaultValue": "Ada",
+      "onFocus": "handler-24d91ed78725f7066dec51275584f582",
+      "onBlur": "handler-28a995db1034e2f1400704f0256f7a72"
+     },
+     {
+      "$t": "password-field",
+      "id": "secret",
+      "title": "Secret"
+     },
+     {
+      "$t": "text-area-field",
+      "id": "notes",
+      "title": "Notes",
+      "defaultValue": "",
+      "onFocus": "handler-3440e5d5f988887cd8ebed5c05a95e4d",
+      "onBlur": "handler-4c343247f73049a57103b16ad8c30935"
+     },
+     {
+      "$t": "checkbox-field",
+      "id": "agree",
+      "title": "Agree",
+      "label": "I agree",
+      "defaultValue": false,
+      "onFocus": "handler-d716538e8550038751dd65614db42ad8",
+      "onBlur": "handler-e4edd81e5f074847c0a07d0c1c96b4ec"
+     },
+     {
+      "$t": "dropdown-field",
+      "id": "size",
+      "title": "Size",
+      "defaultValue": "m",
+      "onFocus": "handler-360567d6e7feb56f0e54310834086ef4",
+      "onBlur": "handler-b7f7019cc825f32e75ad3e64644c19d1",
+      "children": [
+       {
+        "$t": "dropdown-item",
+        "title": "Small",
+        "value": "s"
+       },
+       {
+        "$t": "dropdown-item",
+        "title": "Medium",
+        "value": "m"
+       },
+       {
+        "$t": "dropdown-item",
+        "title": "Large",
+        "value": "l"
+       }
+      ]
+     },
+     {
+      "$t": "date-picker-field",
+      "id": "when",
+      "title": "When",
+      "onFocus": "handler-e62c9e12b865d28e579c3620a8d6d854",
+      "onBlur": "handler-0f2a23239842e1a2c3ede87f72cf7049"
+     },
+     {
+      "$t": "action-panel",
+      "stableId": "3037e29e-587e-48e4-9357-32f03b5282bd",
+      "children": [
+       {
+        "$t": "action",
+        "onSubmit": "handler-d4d32c060ed977bc02e7e2ca25437266",
+        "stableId": "b75310bf-45fa-4a28-aa5e-de811cb693f9",
+        "title": "Submit Fixture",
+        "onAction": "handler-ba47b3d5b0803e5e9d5e4a7a235f1737"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

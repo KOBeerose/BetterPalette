@@ -1,6 +1,6 @@
-﻿// Explorer's context menu for a file, folder or app (Ctrl+M, the Mac's âŒ˜M): the shell's own IContextMenu for the
-// item (IShellItem â†’ BHID_SFUIObject), so Open with, Send to, Share, Properties and every shell extension are there,
-// followed by the palette's Ctrl+K actions, as the Mac's menu is Finder's items then âŒ˜K's.
+﻿// Explorer's context menu for a file, folder or app (Ctrl+M, the Mac's ⌘M): the shell's own IContextMenu for the
+// item (IShellItem → BHID_SFUIObject), so Open with, Send to, Share, Properties and every shell extension are there,
+// followed by the palette's Ctrl+K actions, as the Mac's menu is Finder's items then ⌘K's.
 //
 // Submenus that the shell fills as they open (Open with, Send to) need WM_INITMENUPOPUP, WM_MEASUREITEM, WM_DRAWITEM
 // and WM_MENUCHAR passed to IContextMenu2/3 while the menu is up: a hook on the palette's window does that.

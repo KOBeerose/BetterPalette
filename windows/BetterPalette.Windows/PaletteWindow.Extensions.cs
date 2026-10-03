@@ -1,0 +1,435 @@
+// Raycast extensions in the palette (the Mac's Palette.swift "Extension mode" and openExtension): root entries for
+// installed commands ("ext:<name>/<command>"), view commands taking over the palette as Mode.Extension, no-view
+// commands running headless, Configure Extension, and the extension keyword jump ("svg " → ext:svgl/index, from
+// settings.json's keywords as on the Mac). Same class as PaletteWindow.xaml.cs; the hooks there are one line each.
+//
+// Drawing: list and grid items are ResultsList rows (custom-drawn; a grid is shown as a list with its tiles as icons);
+// Detail markdown and an item's detail go into FlowDocument viewers made here and laid over the palette's own detail
+// pane; a password field is typed into a PasswordBox laid over the search field, so it never shows or reaches the
+// field's undo history.
+//
+// Keys: ↵ and Ctrl+↵ run the first two actions, each action's own shortcut works (⌘ → Ctrl), Ctrl+K lists them all,
+// Tab / Shift+Tab change the search bar's dropdown (or move between form fields), Esc or Backspace on an empty field
+// goes back one view and then out, Ctrl+Shift+, configures the extension, Ctrl+Shift+P pins an item.
+
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using BetterPalette.Core;
+using BetterPalette.Extensions;
+using BetterPalette.Native;
+
+namespace BetterPalette;
+
+public partial class PaletteWindow
+{
+    private ExtensionSession? extension;
+    private readonly List<ExtensionHost> noViewHosts = new();
+    private readonly Dictionary<object, ExtensionIcons.Plan> extensionPlans = new(ReferenceEqualityComparer.Instance);
+    private FlowDocumentScrollViewer? extensionDetail;   // a Detail view: the whole content area
+    private FlowDocumentScrollViewer? extensionSideDetail; // an item's detail: in the preview frame
+    private PasswordBox? extensionSecret;
+    private bool extensionRefreshing;
+    private string? extensionStatus;
+    private DispatcherTimer? extensionStatusTimer;
+    private DispatcherTimer? extensionStopTimer;
+
+    internal ExtensionSession? RunningExtension => extension;
+
+    /// <summary>Called once from the constructor.</summary>
+    private void WireExtensions()
+    {
+        ExtensionRegistry.Changed += () => ReloadIndexes();
+    }
+
+    // ---- Root search ------------------------------------------------------------------------------------------------
+
+    /// <summary>A command's icon in root search: its own (or its extension's) asset, decoded off the UI thread.</summary>
+    private Action<Row>? ExtensionCommandIcon(string action)
+    {
+        if (ExtensionRegistry.Find(action) is not { } found) return null;
+        var file = found.Command.Icon ?? found.Ext.Icon;
+        if (file == null) return null;
+        var plan = ExtensionIcons.For(JsonValue.Create(file), found.Ext, IconPixels(), Dispatcher);
+        return plan.Lazy;
+    }
+
+    /// <summary>Root search's actions on an extension command: open it, or its preferences (the Mac's ⌘↵).</summary>
+    private List<PaletteAction> ExtensionRootActions(Hit hit) => new()
+    {
+        new("Open Command", "↵", () => Open(hit)),
+        new("Configure Extension", "Ctrl+Shift+,", () => { Remember(hit); OpenExtension(hit.Action, configure: true); }),
+    };
+
+    /// <summary>"svg " in root search jumps into ext:svgl/index when settings.json's keywords say so (the Mac's key).</summary>
+    private bool ExtensionKeywordJump(string text)
+    {
+        int space = text.IndexOf(' ');
+        if (space <= 0) return false;
+        var word = text[..space];
+        foreach (var (key, words) in Settings.Data.Keywords)
+        {
+            if (!key.StartsWith("ext:", StringComparison.Ordinal) || !words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) continue;
+            if (ExtensionRegistry.Find(key) == null) continue;
+            var rest = text[(space + 1)..];
+            OpenExtension(key);
+            if (rest.Length > 0 && Mode == Mode.Extension) { SetQuery(rest); Refresh(); }
+            return true;
+        }
+        return false;
+    }
+
+    // ---- Opening ---------------------------------------------------------------------------------------------------
+
+    /// <summary>Opens "ext:&lt;extension&gt;/&lt;command&gt;": a view command takes over the palette, a no-view command runs
+    /// headless. `configure`: its preferences form instead of running it.</summary>
+    internal void OpenExtension(string action, bool configure = false, ExtLaunchOptions? launch = null)
+    {
+        if (ExtensionRegistry.Find(action) is not { } found) { Hud.Show("That extension isn't installed any more"); return; }
+        var (ext, command) = found;
+        if (command.IsMenuBar) { Hud.Show("Menu-bar commands aren't available on Windows yet"); return; }
+        RecordChoice(action);
+        var host = new ExtensionHost(ext, command, Dispatcher) { LaunchOptions = launch ?? new ExtLaunchOptions() };
+        host.OnLaunchCommand = (a, o) => OpenExtension(a, launch: o);
+        host.OnPaste = () => Paste.Into(previousForeground, Dispatcher);
+        host.Applications = () => root.Catalog.Where(h => h.Kind == Kind.App)
+            .Select(h => new JsonObject { ["id"] = h.Action, ["name"] = h.Title, ["path"] = h.Action }).ToList();
+        host.FrontmostApplication = () =>
+        {
+            if (previousForeground == IntPtr.Zero) return null;
+            Win32.GetWindowThreadProcessId(previousForeground, out uint pid);
+            var path = Processes.ImagePath(pid);
+            return path == null ? null : new JsonObject { ["id"] = path, ["name"] = Processes.WindowAppName(previousForeground) ?? Path.GetFileNameWithoutExtension(path), ["path"] = path };
+        };
+        host.SelectedText = done =>
+        {
+            // A Ctrl+C round trip needs the app in front: the palette steps aside for it, then comes back.
+            bool wasShown = shown;
+            if (wasShown) HidePalette();
+            SelectionReader.Read(previousForeground, Dispatcher, text =>
+            {
+                if (wasShown && Mode == Mode.Extension) ShowPalette(Mode.Extension);
+                done(text);
+            });
+        };
+        bool runsHeadless = !command.IsView && !configure && ExtensionRegistry.Preferences(ext, command).Missing.Count == 0
+                            && ExtensionRegistry.MissingArguments(command, host.LaunchOptions.Arguments).Count == 0;
+        if (runsHeadless)
+        {
+            HidePalette();
+            host.OnFailure = Hud.Show;
+            host.Start();
+            noViewHosts.RemoveAll(h => !h.IsRunning);
+            noViewHosts.Add(host);
+            return;
+        }
+        StopExtension();
+        var session = new ExtensionSession(host);
+        host.OnCloseMainWindow = HidePalette;
+        host.OnPopToRoot = () => Enter(Mode.Root);
+        host.OnToast = ShowExtensionStatus;
+        session.OnChange = reset => ExtensionDidChange(session, reset);
+        extension = session;
+        extensionPlans.Clear();
+        if (!shown) ShowPalette(Mode.Extension); else Enter(Mode.Extension);
+        if (configure) session.ShowPreferences(command.IsView ? ExtensionSession.After.Launch : ExtensionSession.After.Close);
+        else session.Start(); // asks for missing arguments first
+    }
+
+    /// <summary>Leaving Mode.Extension (Esc, another mode, the palette hidden for a while) ends the command's process.</summary>
+    private void LeaveExtension(Mode next)
+    {
+        if (Mode == Mode.Extension && next != Mode.Extension) StopExtension();
+    }
+
+    private void StopExtension()
+    {
+        extensionStopTimer?.Stop();
+        extension?.Host.Stop();
+        extension = null;
+        extensionPlans.Clear();
+        ExtensionLayout();
+    }
+
+    /// <summary>The palette hid while a command was open: its process ends 8 s later unless the palette comes back (the Mac's).</summary>
+    private void ExtensionHidden()
+    {
+        if (Mode != Mode.Extension || extension == null) return;
+        var session = extension;
+        extensionStopTimer?.Stop();
+        extensionStopTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(8) };
+        extensionStopTimer.Tick += (_, _) =>
+        {
+            extensionStopTimer?.Stop();
+            if (!shown && extension == session && Mode == Mode.Extension) Enter(Mode.Root);
+        };
+        extensionStopTimer.Start();
+    }
+
+    // ---- Drawing -----------------------------------------------------------------------------------------------------
+
+    private void RefreshExtension()
+    {
+        if (extension is not { } session) { hits = new(); rows = new(); return; }
+        // Typing may start a form edit or toggle a checkbox, which asks for a redraw: that one waits until this one is done.
+        bool nested = extensionRefreshing;
+        extensionRefreshing = true;
+        try { session.SetQuery(Query); }
+        finally { extensionRefreshing = nested; }
+        var shownRows = session.Rows();
+        rows = shownRows.Select(ExtensionRow).ToList();
+        hits = shownRows.Select((r, i) => new Hit(Kind.Command, r.Title, r.Subtitle, "extrow:" + i)).ToList();
+    }
+
+    private Row ExtensionRow(ExtRow r)
+    {
+        ExtensionIcons.Plan? plan = null;
+        if (r.Icon != null && extension is { } session)
+        {
+            object key = (object?)r.Item ?? r.Icon;
+            if (!extensionPlans.TryGetValue(key, out plan))
+            {
+                plan = ExtensionIcons.For(r.Icon, session.Host.Ext, IconPixels(), Dispatcher, (path, row) => icons?.Request(path, row));
+                extensionPlans[key] = plan;
+            }
+        }
+        var glyph = plan is { Glyph.Length: > 0 } ? plan.Glyph : r.Glyph;
+        var row = new Row
+        {
+            Title = r.Title, Subtitle = r.Subtitle, Accessory = r.Accessory, Section = r.Section,
+            Glyph = glyph, GlyphIsEmoji = plan?.Emoji == true, LazyIcon = plan?.Lazy,
+        };
+        if (plan?.Image != null) row.Icon = plan.Image;
+        return row;
+    }
+
+    /// <summary>The extension rendered, pushed or popped a view, or a form changed: redraw, keeping the selection unless told
+    /// otherwise. Deferred when it happens inside a refresh (typing that starts a form edit).</summary>
+    private void ExtensionDidChange(ExtensionSession session, bool reset)
+    {
+        if (Mode != Mode.Extension || extension != session) return;
+        if (extensionRefreshing) { Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ExtensionDidChange(session, reset)); return; }
+        extensionRefreshing = true;
+        try
+        {
+            if (Query != session.Query) SetQuery(session.Query);
+            Placeholder.Text = session.Placeholder;
+            Placeholder.Visibility = Query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ModeChipText.Text = session.Title;
+            int keep = Results.SelectedIndex;
+            extensionPlans.Clear();
+            Refresh(keepSelection: !reset);
+            int? preferred = reset ? session.TakePreferredSelection() : null;
+            if (preferred is { } p || !reset && keep >= 0)
+            {
+                Select(preferred ?? keep);
+                SelectionChanged();
+            }
+            ExtensionLayout();
+        }
+        finally { extensionRefreshing = false; }
+    }
+
+    /// <summary>Shows the right surfaces for the current view: the list, a full Detail, or the list with an item's detail.</summary>
+    private void ExtensionLayout()
+    {
+        var session = Mode == Mode.Extension ? extension : null;
+        bool detail = session?.IsDetailView == true && session.Failure == null;
+        bool side = session?.ShowsSideDetail == true;
+        if (detail && extensionDetail == null)
+        {
+            extensionDetail = NewViewer();
+            Grid.SetColumnSpan(extensionDetail, 2);
+            extensionDetail.Margin = new Thickness(4, 0, 4, 0);
+            ContentArea.Children.Insert(ContentArea.Children.IndexOf(ActionPanel), extensionDetail);
+        }
+        if (side && extensionSideDetail == null)
+        {
+            extensionSideDetail = NewViewer();
+            ((Grid)PreviewFrame.Child).Children.Add(extensionSideDetail);
+        }
+        if (extensionDetail != null) extensionDetail.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
+        if (extensionSideDetail != null) extensionSideDetail.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        if (session == null) { if (extensionSecret != null) EndSecretEdit(); return; }
+        Results.Visibility = detail ? Visibility.Collapsed : Visibility.Visible;
+        ListColumn.Width = side ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
+        DetailColumn.Width = side ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
+        Detail.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        if (side)
+        {
+            DetailText.Visibility = Visibility.Collapsed;
+            DetailImage.Source = null;
+            PreviewFrame.Visibility = Visibility.Visible;
+        }
+        if (detail && session.Current is { } screen)
+        {
+            extensionDetail!.Document = ExtensionMarkdown.Render(screen.Markdown, screen.Metadata, session.Host.Ext, Dispatcher, OpenFromExtension);
+        }
+        // A password field: typed into a PasswordBox over the search field.
+        if (session.Editing is { Field.Kind: ExtFormField.FieldKind.Password } && extensionSecret == null) BeginSecretEdit();
+        else if (session.Editing is not { Field.Kind: ExtFormField.FieldKind.Password } && extensionSecret != null) EndSecretEdit();
+    }
+
+    private FlowDocumentScrollViewer NewViewer() => new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = false, IsToolBarVisible = false, IsSelectionEnabled = false, Visibility = Visibility.Collapsed,
+    };
+
+    private void OpenFromExtension(string target)
+    {
+        if (ExtensionHost.Open(target, null) is { } problem) Hud.Show(problem); else HidePalette();
+    }
+
+    private void ExtensionSelectionChanged()
+    {
+        if (extension is not { } session) return;
+        int index = Results.SelectedIndex;
+        session.SelectionChanged(index);
+        if (session.ShowsSideDetail && extensionSideDetail != null)
+        {
+            var item = session.Item(index);
+            extensionSideDetail.Document = ExtensionMarkdown.Render(item?.Detail, Array.Empty<ExtMetaEntry>(), session.Host.Ext, Dispatcher, OpenFromExtension);
+            var meta = item?.DetailMetadata.Select(MetaRow).OfType<InfoRow>().ToList() ?? new();
+            InfoRows.ItemsSource = meta;
+            InfoPanel.Visibility = meta.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private static InfoRow? MetaRow(ExtMetaEntry e) => e switch
+    {
+        ExtMetaEntry.Label l => new InfoRow(l.Title, l.Text),
+        ExtMetaEntry.Link k => new InfoRow(k.Title, k.Text),
+        ExtMetaEntry.Tags t => new InfoRow(t.Title, string.Join(" · ", t.Items)),
+        _ => null,
+    };
+
+    private string ExtensionFooter() => extensionStatus ?? extension?.Footer ?? "";
+
+    /// <summary>Toasts land in the footer pill while the palette is open, a HUD once it has closed (as on the Mac).</summary>
+    private void ShowExtensionStatus(string text, string style)
+    {
+        if (!shown) { Hud.Show(text); return; }
+        extensionStatus = style.Contains("fail", StringComparison.OrdinalIgnoreCase) ? "⚠ " + text : text;
+        UpdateFooter();
+        extensionStatusTimer?.Stop();
+        extensionStatusTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(2.5) };
+        extensionStatusTimer.Tick += (_, _) => { extensionStatusTimer?.Stop(); extensionStatus = null; UpdateFooter(); };
+        extensionStatusTimer.Start();
+    }
+
+    private List<PaletteAction> ExtensionActions() => extension?.Actions(Results.SelectedIndex) ?? new();
+
+    // ---- Keys --------------------------------------------------------------------------------------------------------
+
+    /// <summary>true: handled here; false: not handled, and the focused control gets the key (the password box);
+    /// null: not ours, the palette's usual keys apply.</summary>
+    private bool? HandleExtensionKey(Key key, ModifierKeys mods)
+    {
+        if (extension is not { } session) return null;
+        if (extensionSecret != null)
+        {
+            if (key == Key.Enter && mods == ModifierKeys.None) { var secret = extensionSecret.Password; EndSecretEdit(); session.CommitEdit(secret); return true; }
+            if (key == Key.Escape) { EndSecretEdit(); session.CancelEdit(); return true; }
+            if (key == Key.Tab) { session.SetSecretDraft(extensionSecret.Password); EndSecretEdit(); session.CycleDropdown(mods == ModifierKeys.Shift ? -1 : 1); return true; }
+            // Typing, Backspace, arrows, Ctrl+V: the password box's (the search field behind it is empty).
+            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 || IsEditingChord(key, mods)) return false;
+        }
+        switch (key)
+        {
+            case Key.Escape when session.CanPop:
+                session.PopView();
+                return true;
+            case Key.Back when mods == ModifierKeys.None && Query.Length == 0 && session.CanPop:
+                session.PopView();
+                return true;
+            case Key.Tab when mods is ModifierKeys.None or ModifierKeys.Shift:
+                session.CycleDropdown(mods == ModifierKeys.Shift ? -1 : 1);
+                return true;
+            case Key.Down or Key.Up or Key.PageDown or Key.PageUp when mods == ModifierKeys.None && session.IsDetailView && extensionDetail != null:
+                var scroller = FindChild<ScrollViewer>(extensionDetail);
+                if (scroller != null)
+                {
+                    double step = key is Key.PageDown or Key.PageUp ? scroller.ViewportHeight * 0.9 : 40;
+                    scroller.ScrollToVerticalOffset(scroller.VerticalOffset + (key is Key.Down or Key.PageDown ? step : -step));
+                }
+                return true;
+        }
+        if (mods != ModifierKeys.None && !IsEditingChord(key, mods) && session.ActionMatching(key, mods, Results.SelectedIndex) is { } action)
+        {
+            action.Run();
+            return true;
+        }
+        return null;
+    }
+
+    private void BeginSecretEdit()
+    {
+        if (SearchBox.Parent is not Grid field) return;
+        extensionSecret = new PasswordBox
+        {
+            FontSize = SearchBox.FontSize, Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = SearchBox.Foreground,
+            CaretBrush = SearchBox.CaretBrush, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, FocusVisualStyle = null,
+        };
+        extensionSecret.PasswordChanged += (_, _) =>
+        {
+            if (extensionSecret == null) return;
+            extension?.SetSecretDraft(extensionSecret.Password);
+            Placeholder.Visibility = extensionSecret.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        field.Children.Add(extensionSecret);
+        SearchBox.Visibility = Visibility.Hidden;
+        extensionSecret.Focus();
+        Keyboard.Focus(extensionSecret);
+    }
+
+    private void EndSecretEdit()
+    {
+        if (extensionSecret == null) return;
+        var box = extensionSecret;
+        extensionSecret = null;
+        box.Clear();
+        if (box.Parent is Grid field) field.Children.Remove(box);
+        SearchBox.Visibility = Visibility.Visible;
+        SearchBox.Focus();
+        Keyboard.Focus(SearchBox);
+    }
+
+    // ---- Tests --------------------------------------------------------------------------------------------------------
+
+    /// <summary>Runs a command through the real host in this palette (no window shown; --selftest). `pump` waits for
+    /// `until` while the dispatcher runs.</summary>
+    internal ExtensionSession? TestOpenExtension(string action, Action<string, JsonObject> sideEffects)
+    {
+        if (ExtensionRegistry.Find(action) is not { } found) return null;
+        StopExtension();
+        var host = new ExtensionHost(found.Ext, found.Command, Dispatcher) { SideEffectOverride = sideEffects };
+        var session = new ExtensionSession(host);
+        host.OnPopToRoot = () => Enter(Mode.Root);
+        host.OnToast = (_, _) => { };
+        session.OnChange = reset => ExtensionDidChange(session, reset);
+        extension = session;
+        Enter(Mode.Extension);
+        session.Start();
+        return session;
+    }
+
+    internal IReadOnlyList<Row> TestRows => rows;
+    internal List<PaletteAction> TestExtensionActions() => Actions();
+    internal void TestType(string text) { SearchBox.Text = text; }
+    internal bool TestKey(Key key, ModifierKeys mods = ModifierKeys.None) => HandleKey(key, mods, false);
+
+    /// <summary>The password box laid over the field, if one is up, and a way to type into it.</summary>
+    internal bool TestSecretBox(out Action<string> type)
+    {
+        var box = extensionSecret;
+        type = text => { if (box != null) box.Password = text; };
+        return box != null;
+    }
+    internal void TestSelect(int index) { Select(index); SelectionChanged(); }
+    internal string TestFooter => FooterLeftPillText.Text;
+    internal string TestDetailText => extensionDetail?.Document is { } doc && extensionDetail.Visibility == Visibility.Visible ? ExtensionMarkdown.PlainText(doc) : "";
+    internal void TestLeaveExtension() => Enter(Mode.Root);
+}

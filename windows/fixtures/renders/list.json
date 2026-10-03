@@ -1,0 +1,390 @@
+{
+ "views": [
+  {
+   "dirty": true,
+   "root": {
+    "$t": "list",
+    "navigationTitle": "Fixture List",
+    "searchBarPlaceholder": "Search fixture rows",
+    "paginationHasMore": false,
+    "children": [
+     {
+      "$t": "dropdown",
+      "tooltip": "Kind",
+      "onChange": "handler-81141a63f6dbae2bd74b9f2361e91e9b",
+      "children": [
+       {
+        "$t": "dropdown-item",
+        "title": "All",
+        "value": "all"
+       },
+       {
+        "$t": "dropdown-item",
+        "title": "Fruit",
+        "value": "fruit"
+       },
+       {
+        "$t": "dropdown-item",
+        "title": "Vegetables",
+        "value": "veg"
+       }
+      ]
+     },
+     {
+      "$t": "list-section",
+      "title": "Fruit",
+      "subtitle": "3",
+      "children": [
+       {
+        "$t": "list-item",
+        "title": "Apple",
+        "subtitle": "item 1",
+        "keywords": [
+         "ap-kw"
+        ],
+        "icon": {
+         "source": {
+          "raw": "star"
+         }
+        },
+        "accessories": [
+         {
+          "text": "#1"
+         },
+         {
+          "tag": {
+           "color": {
+            "raw": "green"
+           },
+           "value": "tag"
+          }
+         }
+        ],
+        "id": "apple",
+        "children": [
+         {
+          "$t": "list-item-detail",
+          "markdown": "# Apple\n\nA **apple**."
+         },
+         {
+          "$t": "action-panel",
+          "stableId": "46e4f2c9-0c82-4573-9d05-2952d49c7b3c",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Choose",
+            "onAction": "handler-70c46b834b15e10c06103502b66c8e2f",
+            "stableId": "784b6c11-e6d0-4f0d-a748-05968bc45f31"
+           },
+           {
+            "$t": "action",
+            "title": "Copy Name",
+            "onAction": "handler-9154f48142560d6a7486ed76cc6f77c8",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "ecdf5e87-f461-4ebb-bdc1-af0b6b14d67b"
+           },
+           {
+            "$t": "action",
+            "title": "Show Toast",
+            "shortcut": {
+             "modifiers": [
+              "cmd"
+             ],
+             "key": "t"
+            },
+            "onAction": "handler-875d1f8877ef964b7f13848b97b72f2f",
+            "stableId": "4b40ed57-85b2-42d2-8ef8-59f1fa46e8c5"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "list-item",
+        "title": "Banana",
+        "subtitle": "item 2",
+        "keywords": [
+         "ba-kw"
+        ],
+        "icon": {
+         "source": {
+          "raw": "star"
+         }
+        },
+        "accessories": [
+         {
+          "text": "#2"
+         },
+         {
+          "tag": {
+           "color": {
+            "raw": "green"
+           },
+           "value": "tag"
+          }
+         }
+        ],
+        "id": "banana",
+        "children": [
+         {
+          "$t": "list-item-detail",
+          "markdown": "# Banana\n\nA **banana**."
+         },
+         {
+          "$t": "action-panel",
+          "stableId": "36902761-05cd-4c21-a381-15e40ba6ac9a",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Choose",
+            "onAction": "handler-9a682b79c2318eed05155054f0d3e9e6",
+            "stableId": "c2d80b08-4de9-492c-833a-e133d8e98be8"
+           },
+           {
+            "$t": "action",
+            "title": "Copy Name",
+            "onAction": "handler-f91dccc6fc121f0f91a81013301f379f",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "ade7bcb5-2603-42d7-8c74-fc6c7fb8860a"
+           },
+           {
+            "$t": "action",
+            "title": "Show Toast",
+            "shortcut": {
+             "modifiers": [
+              "cmd"
+             ],
+             "key": "t"
+            },
+            "onAction": "handler-9e651978500e831273b28773c450a8c3",
+            "stableId": "2beaed48-e0a5-42ad-b68b-2a4ff35d8b2e"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "list-item",
+        "title": "Cherry",
+        "subtitle": "item 3",
+        "keywords": [
+         "ch-kw"
+        ],
+        "icon": {
+         "source": {
+          "raw": "star"
+         }
+        },
+        "accessories": [
+         {
+          "text": "#3"
+         },
+         {
+          "tag": {
+           "color": {
+            "raw": "green"
+           },
+           "value": "tag"
+          }
+         }
+        ],
+        "id": "cherry",
+        "children": [
+         {
+          "$t": "list-item-detail",
+          "markdown": "# Cherry\n\nA **cherry**."
+         },
+         {
+          "$t": "action-panel",
+          "stableId": "5f6c1aa8-c23c-4a2c-be64-a5efd4e472c9",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Choose",
+            "onAction": "handler-14511dfe335c9f1872dae64a702ffb43",
+            "stableId": "da107a0a-448c-4890-8232-b4483746f6fa"
+           },
+           {
+            "$t": "action",
+            "title": "Copy Name",
+            "onAction": "handler-956a6d06d9c098b80a6529cbe798b319",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "8b67cb54-a5dc-4c2b-b1af-799c6705f759"
+           },
+           {
+            "$t": "action",
+            "title": "Show Toast",
+            "shortcut": {
+             "modifiers": [
+              "cmd"
+             ],
+             "key": "t"
+            },
+            "onAction": "handler-0b9a22683b94b307edf2a49d19e6a6ac",
+            "stableId": "6740049e-328d-426c-be01-1d29017b8043"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "$t": "list-section",
+      "title": "Vegetables",
+      "children": [
+       {
+        "$t": "list-item",
+        "title": "Carrot",
+        "subtitle": "item 1",
+        "keywords": [
+         "ca-kw"
+        ],
+        "icon": {
+         "source": {
+          "raw": "star"
+         }
+        },
+        "accessories": [
+         {
+          "text": "#1"
+         },
+         {
+          "tag": {
+           "color": {
+            "raw": "green"
+           },
+           "value": "tag"
+          }
+         }
+        ],
+        "id": "carrot",
+        "children": [
+         {
+          "$t": "list-item-detail",
+          "markdown": "# Carrot\n\nA **carrot**."
+         },
+         {
+          "$t": "action-panel",
+          "stableId": "2c987229-b7f6-4392-89e1-52333e4bf3e9",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Choose",
+            "onAction": "handler-39970d39787cc7866b75032a450d1987",
+            "stableId": "0785f866-8472-4a01-8f84-d5e942e16e2c"
+           },
+           {
+            "$t": "action",
+            "title": "Copy Name",
+            "onAction": "handler-3c03ca682f71a22eb6a053ea738d296c",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "b772cc07-2350-4c3f-a9bb-f710cbc30f03"
+           },
+           {
+            "$t": "action",
+            "title": "Show Toast",
+            "shortcut": {
+             "modifiers": [
+              "cmd"
+             ],
+             "key": "t"
+            },
+            "onAction": "handler-c5ecc9d02b364d2e5ad2bfb997565d51",
+            "stableId": "e958e8e5-522f-46b2-90eb-32204600ed24"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "list-item",
+        "title": "Leek",
+        "subtitle": "item 2",
+        "keywords": [
+         "le-kw"
+        ],
+        "icon": {
+         "source": {
+          "raw": "star"
+         }
+        },
+        "accessories": [
+         {
+          "text": "#2"
+         },
+         {
+          "tag": {
+           "color": {
+            "raw": "green"
+           },
+           "value": "tag"
+          }
+         }
+        ],
+        "id": "leek",
+        "children": [
+         {
+          "$t": "list-item-detail",
+          "markdown": "# Leek\n\nA **leek**."
+         },
+         {
+          "$t": "action-panel",
+          "stableId": "e6f5d748-b0d8-4487-bb02-731e5c11b8e9",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Choose",
+            "onAction": "handler-ba303a43d10c2849aedd91d4be2852ec",
+            "stableId": "3251dd33-7b3f-47d7-9410-106d6a91dc01"
+           },
+           {
+            "$t": "action",
+            "title": "Copy Name",
+            "onAction": "handler-b81c758932841933cbed6ec925a9f5b1",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "dd5c7ce4-0eb0-4e41-baee-2249921bf41f"
+           },
+           {
+            "$t": "action",
+            "title": "Show Toast",
+            "shortcut": {
+             "modifiers": [
+              "cmd"
+             ],
+             "key": "t"
+            },
+            "onAction": "handler-8ff07c47a863e2ce2bc5b0fddfb77461",
+            "stableId": "f9167f4e-1ff6-4b94-b83a-226c75066acc"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

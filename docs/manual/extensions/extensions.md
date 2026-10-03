@@ -9,7 +9,7 @@ summary: Many of Raycast's open-source extensions run in BetterPalette. Each one
 BetterPalette runs extensions from the open-source [raycast/extensions](https://github.com/raycast/extensions) repository. Each extension is built on your Mac from its source at a known commit, and runs in its own Node process under a macOS sandbox. The Store uses Raycast's public listing to find extensions, but their code never comes from Raycast's servers.
 
 ::: windows
-> **Note:** Raycast extensions are Mac-only. The Windows version doesn't run them; see [Windows](../reference/windows.md).
+> **Note:** On Windows, extensions are a first milestone: install them with `windows\install-extension.ps1 <name>` (no Store yet); lists, details and forms work in the palette, each command runs in its own AppContainer, and sign-in, AI and menu-bar commands aren't there yet. See [Windows](../reference/windows.md) and `windows/README.md`.
 :::
 
 ## Installing from the Store

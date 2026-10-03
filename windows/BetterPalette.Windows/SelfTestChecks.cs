@@ -431,6 +431,9 @@ internal static partial class SelfTestChecks
 
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
+        // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).
+        Extensions.ExtensionChecks.Run(Check, palette, Notes);
+
         return checks;
     }
 

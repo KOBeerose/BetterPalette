@@ -25,9 +25,9 @@ public sealed class Quicklink
     /// <summary>The root-search action, "quicklink:" + the upper-case UUID, as on the Mac.</summary>
     [JsonIgnore] public string Action => "quicklink:" + Id.ToString().ToUpperInvariant();
     public string Name { get; set; } = "";
-    /// <summary>A web URL, an app deep link (notion://â€¦, slack://â€¦, ms-settings:â€¦) or a file or folder path
-    /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///â€¦). "{argument}" is replaced by the typed text;
-    /// any other placeholder works too ({date format=â€¦}, {clipboard}, {selection}â€¦, see Placeholders.cs), and
+    /// <summary>A web URL, an app deep link (notion://…, slack://…, ms-settings:…) or a file or folder path
+    /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///…). "{argument}" is replaced by the typed text;
+    /// any other placeholder works too ({date format=…}, {clipboard}, {selection}…, see Placeholders.cs), and
     /// values are percent-encoded in links unless `| raw`.</summary>
     public string Url { get; set; } = "";
     public string Keyword { get; set; } = "";
@@ -116,7 +116,7 @@ public sealed class Quicklink
     }
 }
 
-/// <summary>A custom window layout: fractions (0â€¦1) of the monitor's work area, y from the top. The Mac's
+/// <summary>A custom window layout: fractions (0…1) of the monitor's work area, y from the top. The Mac's
 /// WindowLayout, same keys; every key is always written, because Swift's decoder requires them all.</summary>
 public sealed class WindowLayout
 {
@@ -160,7 +160,7 @@ public sealed partial class SettingsData
     /// <summary>Windows only: draw with the GPU. Off by default: software rendering keeps up with the palette and
     /// saves the driver's ~40 MB while hidden (App.OnStartup). Read at launch.</summary>
     [JsonPropertyName("windowsGpuRendering")] public bool GpuRendering { get; set; }
-    /// <summary>action â†’ "Ctrl+Alt+N": a global hotkey per command (Settings â†’ Keywords & Aliases). The Mac's
+    /// <summary>action → "Ctrl+Alt+N": a global hotkey per command (Settings → Keywords & Aliases). The Mac's
     /// commandHotkeys holds Carbon key codes, so Windows keeps its own.</summary>
     [JsonPropertyName("windowsCommandHotkeys")] public Dictionary<string, string> CommandHotkeys { get; set; } = new();
     /// <summary>Apps left out of search (their action: a .lnk path, an exe or shell:AppsFolder\AUMID). Same key as the Mac's.</summary>
@@ -172,7 +172,7 @@ public sealed partial class SettingsData
     /// <summary>Process names (no .exe) in front of which hotkeys and double-tap step aside, on top of Inhibit.BuiltIn
     /// (remote desktops, VMs). Same key as the Mac's, whose bundle ids are ignored here.</summary>
     public List<string> InhibitApps { get; set; } = new();
-    /// <summary>action â†’ alias: typing the alias ranks that command first.</summary>
+    /// <summary>action → alias: typing the alias ranks that command first.</summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
     public int ClipboardRetentionDays { get; set; } = 30;
     /// <summary>Process names (without .exe) whose copies are never recorded, on top of BuiltInIgnoredApps.
@@ -203,15 +203,15 @@ public sealed partial class SettingsData
     /// <summary>Double-tap this modifier to open the palette: "" (off), "control", "option" (Alt here) or "shift".
     /// The Mac's "command" has no Windows equivalent and is treated as off.</summary>
     public string DoubleTap { get; set; } = "";
-    /// <summary>Auto Quit: app â†’ minutes of not being in front. The Mac keys this by bundle id; Windows uses the
-    /// exe's full path (C:\â€¦\app.exe, compared case-insensitively). Bundle-id keys from a Mac file are ignored.</summary>
+    /// <summary>Auto Quit: app → minutes of not being in front. The Mac keys this by bundle id; Windows uses the
+    /// exe's full path (C:\…\app.exe, compared case-insensitively). Bundle-id keys from a Mac file are ignored.</summary>
     public Dictionary<string, double> AutoQuit { get; set; } = new();
     /// <summary>"none" | "ollama" | "openai" | "anthropic" ("apple" is Mac-only and counts as off). The API key is
     /// in secrets.dat (DPAPI), never here.</summary>
     public string AiProvider { get; set; } = "none";
     [JsonPropertyName("aiBaseURL")] public string AiBaseUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
-    /// <summary>Window commands (Left Half, Maximize, Next Displayâ€¦) in root search. Off by default, as on the Mac.</summary>
+    /// <summary>Window commands (Left Half, Maximize, Next Display…) in root search. Off by default, as on the Mac.</summary>
     public bool WindowCommands { get; set; }
     /// <summary>Between tiled windows and around the work area's edge: DIPs here, points on the Mac (the same at 100%).</summary>
     public double WindowGap { get; set; }
@@ -240,12 +240,18 @@ public sealed partial class SettingsData
     private List<string> privateDomains = new() { "lyft", "!lyft.com" };
     /// <summary>CPU and memory pills on app rows, sampled only while the palette is open. The Mac's key and default.</summary>
     public bool AppStats { get; set; } = true;
-    /// <summary>Menu items pinned per app: app â†’ menu paths ("File â€º Export â€º PDFâ€¦"). The Mac's key; Windows keys apps
+    /// <summary>Menu items pinned per app: app → menu paths ("File › Export › PDF…"). The Mac's key; Windows keys apps
     /// by process name ("notepad"), the Mac by bundle id (with dots), so both live side by side in one file.</summary>
     public Dictionary<string, List<string>> MenuPins { get; set; } = new();
-    /// <summary>Named display presets: name â†’ display (the monitor's device path) â†’ mode. Windows only: the Mac's
+    /// <summary>Named display presets: name → display (the monitor's device path) → mode. Windows only: the Mac's
     /// displayPresets keys CoreGraphics display UUIDs to mode ids, which mean nothing here (kept in Extra).</summary>
     [JsonPropertyName("windowsDisplayPresets")] public Dictionary<string, Dictionary<string, DisplayModeSpec>> DisplayPresets { get; set; } = new();
+    /// <summary>Raycast extension commands switched off in Settings → Raycast Extensions ("ext:name/cmd"). Same key as the Mac's.</summary>
+    public List<string> DisabledCommands { get; set; } = new();
+    /// <summary>Items pinned to the top of an extension command's list ("ext:name/cmd" → item ids). Same key as the Mac's.</summary>
+    public Dictionary<string, List<string>> ExtensionPins { get; set; } = new();
+    /// <summary>Run each extension's Node in an AppContainer (Extensions/ExtensionSandbox.cs). Same key as the Mac's.</summary>
+    public bool SandboxExtensions { get; set; } = true;
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }

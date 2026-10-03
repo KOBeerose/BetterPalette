@@ -1,0 +1,19 @@
+{
+  "name": "bp-fixture",
+  "title": "BP Fixture",
+  "description": "A hand-written test extension for the Windows extension host (plain JS, no npm packages).",
+  "author": "betterpalette",
+  "icon": "icon.png",
+  "platforms": ["macOS", "Windows"],
+  "preferences": [
+    { "name": "greeting", "title": "Greeting", "description": "Shown by the hello command", "type": "textfield", "required": false, "default": "Hello" },
+    { "name": "token", "title": "API Token", "description": "A secret, kept in the DPAPI secret store", "type": "password", "required": false }
+  ],
+  "commands": [
+    { "name": "list", "title": "Fixture List", "subtitle": "BP Fixture", "description": "A list with sections, accessories, detail and actions", "mode": "view", "keywords": ["fixture", "rows"] },
+    { "name": "detail", "title": "Fixture Detail", "description": "A markdown detail with metadata", "mode": "view" },
+    { "name": "grid", "title": "Fixture Grid", "description": "A grid of colour tiles", "mode": "view" },
+    { "name": "form", "title": "Fixture Form", "description": "A form with every common field", "mode": "view" },
+    { "name": "hello", "title": "Fixture Hello", "description": "A no-view command that shows a HUD", "mode": "no-view" }
+  ]
+}

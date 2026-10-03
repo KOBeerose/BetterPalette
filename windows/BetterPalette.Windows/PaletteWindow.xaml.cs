@@ -24,12 +24,13 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BetterPalette.Answers;
 using BetterPalette.Core;
+using BetterPalette.Extensions;
 using BetterPalette.Native;
 
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension }
 
 internal static class ModeInfo
 {
@@ -53,6 +54,7 @@ internal static class ModeInfo
         Mode.Screenshots => "screenshots",
         Mode.Displays => "displays",
         Mode.Uninstall => "uninstall",
+        Mode.Extension => "extension",
         _ => "root",
     };
 
@@ -116,6 +118,7 @@ internal static class ModeInfo
         Mode.Uninstall => "Uninstall",
         Mode.Prompt => "",
         Mode.ScriptOutput => "Script",
+        Mode.Extension => "Extension",
         _ => "BetterPalette",
     };
 }
@@ -214,6 +217,7 @@ public partial class PaletteWindow : Window
         BuildFilterBar();
         WireDesktop();
         ApplyScale();
+        WireExtensions();
         Enter(Mode.Root);
     }
 
@@ -355,6 +359,7 @@ public partial class PaletteWindow : Window
         if (!shown) return;
         shown = false;
         hiddenAt = DateTime.UtcNow;
+        ExtensionHidden();
         EmojiArt.Release();
         DesktopHidden();
         HideWindowCore();
@@ -471,6 +476,7 @@ public partial class PaletteWindow : Window
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
             Providers.Commands(index, s);
             counts["scripts"] = ScriptCommands.Index(index); // Raycast-format script commands (PaletteWindow.Scripts.cs)
+            counts["extensions"] = ExtensionRegistry.Index(index, s);
             index.FinishLoading();
             index.SetDefaultCurrency(s.DefaultCurrency);
             index.Frecency = File.Exists(FrecencyFile) ? File.ReadAllText(FrecencyFile) : "";
@@ -538,6 +544,7 @@ public partial class PaletteWindow : Window
 
     private void Enter(Mode next)
     {
+        LeaveExtension(next);
         Mode = next;
         historyCursor = null;
         SetQuery("");
@@ -590,6 +597,7 @@ public partial class PaletteWindow : Window
             Refresh();
             return;
         }
+        if (Mode == Mode.Root && ExtensionKeywordJump(Query)) return;
         if (Mode == Mode.Root && KeywordJump(Query) is { } jump)
         {
             Enter(jump.Mode);
@@ -641,6 +649,7 @@ public partial class PaletteWindow : Window
             case Mode.Windows: RefreshWindows(); break;
             case Mode.Running: RefreshRunning(); break;
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall: RefreshDesktop(); break;
+            case Mode.Extension: RefreshExtension(); break;
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -876,6 +885,7 @@ public partial class PaletteWindow : Window
             Kind.Command when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => "Ask AI",
             Kind.Command when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => "Files",
             Kind.Command when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => "Menu Item",
+            Kind.Command when hit.Action.StartsWith("ext:", StringComparison.Ordinal) => "Extension",
             Kind.Command => ModeInfo.ForCommand(hit.Action) != null ? "Tab to open" : "Command",
             Kind.Bang => "Bang",
             Kind.Quicklink => "Quicklink",
@@ -891,6 +901,7 @@ public partial class PaletteWindow : Window
         };
         Action<Row>? lazy = null;
         if (hit.Kind is Kind.App or Kind.File) lazy = r => icons?.Request(hit.Action, r);
+        if (hit.Kind == Kind.Command && hit.Action.StartsWith("ext:", StringComparison.Ordinal)) lazy = ExtensionCommandIcon(hit.Action);
         if (QuicklinkFor(hit.Action) is { } link)
         {
             // A folder or file shows its own icon; a link with "Open with" shows that program's.
@@ -1158,6 +1169,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Logos) ShowLogoDetail(SelectedHit is { Kind: Kind.Logo } l ? l : null);
         if (Mode == Mode.Snippets) ShowSnippetDetail();
         if (Mode == Mode.Screenshots) ShowScreenshotDetail();
+        if (Mode == Mode.Extension) ExtensionSelectionChanged();
         UpdateFooter();
     }
 
@@ -1274,6 +1286,9 @@ public partial class PaletteWindow : Window
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall:
                 left = DesktopFooter();
                 break;
+            case Mode.Extension:
+                left = ExtensionFooter();
+                break;
             default:
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
@@ -1313,6 +1328,7 @@ public partial class PaletteWindow : Window
     private List<PaletteAction> BaseActions()
     {
         if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
+        if (Mode == Mode.Extension) return ExtensionActions();
         if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
         if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();
@@ -1355,6 +1371,7 @@ public partial class PaletteWindow : Window
         }
         if (SelectedHit is not { } hit) return new();
         if (IsScript(hit.Action)) return ScriptActions(hit);
+        if (hit.Action.StartsWith("ext:", StringComparison.Ordinal)) return ExtensionRootActions(hit);
         switch (hit.Kind)
         {
             case Kind.App:
@@ -1487,6 +1504,7 @@ public partial class PaletteWindow : Window
         }
         if (IsScript(action)) { RunScriptHit(hit); return; }
         if (ModeInfo.ForCommand(action) is { } target) { Enter(target); return; }
+        if (action.StartsWith("ext:", StringComparison.Ordinal)) { OpenExtension(action); return; }
         if (action.StartsWith("copy:", StringComparison.Ordinal)) { Copy(action[5..]); return; }
         if (action.StartsWith("cmd:", StringComparison.Ordinal))
         {
@@ -1828,6 +1846,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
+        if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
         if (HandleScriptKey(key, mods)) return true;
 
