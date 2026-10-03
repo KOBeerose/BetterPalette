@@ -89,12 +89,15 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | `AppControl.cs` | Caffeinate (`SetThreadExecutionState`), Quit All (`EnumWindows` + `WM_CLOSE`), Auto Quit (a foreground WinEvent hook and a one-minute check). |
 | `ImageConvert.cs`, `Ocr.cs` | WIC conversion next to the original; `Windows.Media.Ocr`. |
 | `Native/DoubleTap.cs` | The low-level keyboard hook and the tap detector. |
+| `Placeholders.cs` | `{cursor}`, `{clipboard}`, `{date format=…}`, `{argument …}`, `{snippet name=…}`, modifiers: a port of `Placeholders.swift`, used by snippets and quicklinks. |
+| `Snippets.cs`, `PaletteWindow.Snippets.cs`, `SnippetDialog.cs` | `snippets.json`, keyword matching, pasting with the clipboard put back, the `{selection}` round trip, the expander; Search Snippets, the inline prompt and Create Snippet; the Settings editor. |
+| `Native/TypingHook.cs` | The keyword hook for expansion as you type (`WH_KEYBOARD_LL` + `ToUnicodeEx`, and `WH_MOUSE_LL` for clicks). |
 | `Core/CoreIndex.cs` | P/Invoke into `bp_core.dll` with the exact C ABI. Mirrors `Core.swift`. |
 | `Providers.cs` | The providers: apps, Windows Settings pages, bangs, emoji and commands. Mirrors `Providers.swift`. |
 | `ClipboardHistory.cs` | `AddClipboardFormatListener` monitor, privacy checks, encrypted store, copy back. |
 | `Currency.cs` | The daily ECB XML, cached at `%LOCALAPPDATA%\BetterPalette\ecb-rates.xml`. |
 | `Answers/` | Pure logic, no WPF: `ColorFormats.cs`, `WorldClock.cs` (time zones), `DateMath.cs` (dates and discounts) and `AnswerCards.cs` (the two-half card data). Ports of the Swift files of the same names. |
-| `Settings.cs`, `SettingsWindow.xaml(.cs)` | `settings.json` and the settings window (General, Clipboard, Quicklinks, Keywords, About). |
+| `Settings.cs`, `SettingsWindow.xaml(.cs)` | `settings.json` and the settings window (General, Palette, Clipboard, Quicklinks, Snippets, Keywords, AI, About). |
 | `SystemCommands.cs` | Lock, sleep, empty the recycle bin, sign out, restart, shut down. |
 | `Native/` | Win32, DWM, shell COM, DPAPI, the message window (hotkeys, clipboard, tray), and paste. |
 | `../data/` | `WindowsSettings.json` (PowerToys, MIT, unmodified), `WindowsSettings.strings.json` (its English names), `emoji.tsv` (Unicode). Regenerate with `scripts/gen-data.py`; provenance is in `THIRD_PARTY.md`. |
@@ -120,6 +123,8 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Tab with text in root | When nothing else claims it: asks AI ("Ask AI ⇥" shows on the right of the field) |
 | Ask AI: ↵ / Ctrl+↵ / Shift+↵ / Ctrl+N | Send / copy the answer / paste it / new chat. ↑↓ and PgUp PgDn scroll the conversation |
 | Double-tap Ctrl, Alt or Shift | Opens the palette, like the hotkey (Settings → General; off by default) |
+| Snippets: ↵ / Ctrl+↵ / Ctrl+P / Ctrl+E / Ctrl+Shift+D / Ctrl+N / Ctrl+D / Tab | Paste / copy / pin / edit / duplicate / create / delete (asks first) / filter by tag. See "Snippets" below for how these map from the Mac |
+| Clipboard: Ctrl+S | Save as Snippet (the Mac's ⌘S) |
 
 **What you can type:** the same as on the Mac (README.md): app names, Settings pages (`bluetooth`, `display`, `control panel`), `!yt lofi`, `2*(3+4)`, `100 usd`, `5 km to mi`, `google.com`, `ddg cats`, `cb …`, `e …`, `ai …`/`ask …`. An empty search shows the date and time, favourites, recents and commands.
 
@@ -133,6 +138,29 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 - **Ctrl+K on a result:** "Pin to “q”" (typing exactly that search puts it first), "Add to Favorites", "Reset Ranking" (forgets how often and for which searches you picked it), "Remove from Recents" on the empty search, and on apps "Auto Quit After 30 Minutes Unused".
 - **Ctrl+K on images** (a copied image, copied image files, a quicklink to an image file): "Copy Text (OCR)"; on files also "Convert to PNG / JPEG / TIFF / BMP" and "Resize to 50%", written next to the original as `pic.jpg`, then `pic 2.jpg` (never overwritten), and shown in Explorer.
 
+**Snippets** (as on the Mac, `docs/manual/core-features/snippets.md`):
+- **Finding them:** `sn` or `snip` and a space, or **Search Snippets**; every snippet is also in root search by name, keyword, `#tag` or the start of its text. Pinned ones come first, under "Pinned". Tab cycles the tag filter (All → each tag), and typing `#email` finds that tag. The right-hand pane previews the text with its placeholders filled in (nothing is read: ‹clipboard›, ‹selection›, an argument's default or name) and lists Name, Keyword, Asks for and Tags.
+- **Keys**, the Mac's with ⌘ → Ctrl (SCOPE), changed only where a key would mean two things here:
+
+  | Mac | Windows | Action |
+  |---|---|---|
+  | ↵ | ↵ | Paste Snippet into the app you were in |
+  | ⌘↵ | Ctrl+↵ | Copy Snippet |
+  | ⌘P | Ctrl+P | Pin / Unpin (Search Snippets only: in root search Ctrl+P still moves up) |
+  | ⌘E | Ctrl+E | Edit Snippet… (Settings → Snippets, with its editor open) |
+  | ⌘D | **Ctrl+Shift+D** | Duplicate Snippet (Ctrl+D is Delete here, as in clipboard history) |
+  | ⌘N | Ctrl+N | Create Snippet… (Search Snippets only: elsewhere Ctrl+N still moves down) |
+  | ⌃X | **Ctrl+D** | Delete Snippet… (asks first; Ctrl+X stays Cut in the field) |
+  | ⇥ | Tab / Shift+Tab | Filter by tag |
+  | ⌘S (clipboard) | Ctrl+S | Save a clipboard item as a snippet |
+
+  Ctrl+A/C/V/X/Z/Y are never claimed (`IsEditingChord`).
+- **Making one:** type the text in Search Snippets and ↵ on "Create Snippet “…”", or Ctrl+N (with nothing typed it takes the clipboard); the root command **Create Snippet** does the same from the clipboard. The name (first line prefilled) and an optional keyword are asked in the search field. Or Settings → Snippets → Add snippet, with an "Insert placeholder…" menu and a live preview.
+- **Placeholders:** `{cursor}` (the caret lands there: ← presses after the paste), `{clipboard}`, `{clipboard offset=1}` (Clipboard History), `{selection}`, `{date}` `{time}` `{datetime}` `{day}` with `format=` (the Mac's Unicode patterns: `yyyy-MM-dd`, `EEEE`, `h:mm 'on' EEEE`), `offset="+3d -2h"` and `locale="fr-FR"`, `{uuid}`, `{argument name= default= options=}`, `{snippet name=}`, and `| trim | uppercase | lowercase | percent-encode | json-stringify | raw`. Quicklinks take them too, with values percent-encoded in links unless `| raw` (as the Mac's `.urlQueryAllowed`).
+- **Arguments** are asked one at a time in the search field: options as rows, a default prefilled and selected; Esc cancels.
+- **`{selection}`** is read with a Ctrl+C round trip into the app the palette was opened over: the clipboard is put back after and nothing is recorded. Terminals are skipped (Ctrl+C there interrupts), so `{selection}` is empty in them. While expanding a typed keyword nothing is read (the Mac uses Accessibility there; UI Automation is PARITY item 12).
+- **Expand keywords as I type** (Settings → Snippets, off by default): type `;date` in any app and it's replaced. A low-level keyboard hook on its own thread while it's on (like double-tap), turning keys into characters with `ToUnicodeEx` (without disturbing dead keys); it keeps only the longest keyword plus two characters, in memory. Return, Tab, Esc, arrows, Home/End/PgUp/PgDn, clicks and switching windows end the word. The keyword is deleted with Backspaces, the text pasted through the clipboard marked so neither BetterPalette's history, Win+V, the cloud clipboard nor other clipboard managers record it, and the previous clipboard (text, rich text, HTML, files or an image) is put back. Options: Expand (immediately / after a space or punctuation, kept or removed), Expand inside words, Delay before pasting, Don't expand in (process names; the Mac's bundle ids are kept and ignored; password managers always apply). Never in BetterPalette itself or a classic password box (`ES_PASSWORD`).
+
 Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Calculator and conversions:** `2*(3+4)`, `100 usd`, `5 km to mi`.
 - **Colours:** `#ff8800`, `#f80`, `rgb(255 136 0)`, `hsl(32, 100%, 50%)` list HEX, RGB, HSL and a CSS variable, each with a swatch; ↵ copies one.
@@ -142,7 +170,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Quicklinks** can point at files and folders (`C:\Projects`, `~\Documents`, `%USERPROFILE%\Downloads`) and app deep links (`notion://…`, `ms-settings:…`), open with a chosen program, and carry tags you can search as `#work`.
 
 **Where things are:**
-- `%APPDATA%\BetterPalette\settings.json`: settings.
+- `%APPDATA%\BetterPalette\settings.json`: settings; `snippets.json` next to it, in the Mac's shape (`[{id, keyword, name, pinned, tags, text}]`, upper-case ids), so the same file works on both.
 - `%LOCALAPPDATA%\BetterPalette\`: `clipboard.db` and `clipboard.key`, `clipboard-images\`, `frecency.tsv`, `recents.json`, `recent-emoji.json`, `calc-history.json`, `query-history.json`, `secrets.dat` (the AI key, DPAPI) and `ecb-rates.xml`.
 - `BP_HOME` overrides both folders.
 
@@ -153,6 +181,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - `hotkey` is the same key, but its value is a string such as `"Ctrl+Space"`, because the Mac's Carbon key codes don't apply here.
 - Round 3, the Mac's keys: `queryPins` (search → action), `favorites` (`kind`/`title`/`subtitle`/`action`, as the Mac's RecentItem), `doubleTap` (`"control"`, `"option"` = Alt, `"shift"`; the Mac's `"command"` counts as off), `aiProvider` (`none`/`ollama`/`openai`/`anthropic`; the Mac's `apple` counts as off), `aiBaseURL`, `aiModel`, and `keywords.ai` (`ai`, `ask`).
 - `autoQuit` is app → minutes, as on the Mac, but **the app is the exe's full path** (`C:\Program Files\…\app.exe`, compared case-insensitively) instead of a bundle id. Bundle ids from a Mac file are kept but ignored. Store apps can't have a rule: they all run in one `ApplicationFrameHost` process.
+- Snippets, the Mac's keys: `snippetExpansion` (false) and `snippetOptions` `{mode: "immediately" | "delimiterKeep" | "delimiterDiscard", withinWords: true, disabledApps: […], delay: 0…0.6}`, and `keywords.snippets` (`sn`, `snip`). `disabledApps` holds process names here (`notepad`); entries with a dot (bundle ids) are the Mac's. An unknown `mode` reads as `immediately`, so Windows never writes a value the Mac can't decode.
 - The AI key is **not** a settings key: it's in `secrets.dat`, sealed with DPAPI (the Mac keeps it in `secrets.json`).
 - Windows only: `showTrayIcon` and `translucency`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
@@ -170,6 +199,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - Copies carrying `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` = 0. Password managers set these.
 - Copies whose clipboard owner is a process in `clipboardIgnoredApps`.
 - Paste-backs from the history itself.
+- Snippet expansions, the Ctrl+C that reads `{selection}`, and the clipboard put back after either.
 
 ## What's implemented, and what isn't
 
@@ -198,7 +228,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 - **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet:** brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+**Not ported yet:** brand logos, file search, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
 
 **Skipped on purpose:**
 - **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.
@@ -216,6 +246,9 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Image conversion** flattens JPEG and BMP onto white, writes 8 bits per channel, drops EXIF and doesn't apply EXIF rotation.
 - **Auto Quit** closes windows; an app that lives only in the tray has none, so it keeps running.
 - **Quit All and Auto Quit skip cloaked windows**, which includes windows on other virtual desktops (the Mac quits apps on every Space).
+- **Snippet expansion can't see every password field.** Classic Win32 password boxes are skipped; browser and XAML password fields aren't detectable without UI Automation, so a keyword typed there would expand (password managers are never watched at all). Injected input (remote tools, on-screen keyboards) isn't watched. Caps Lock is read from the hook thread's view of the keyboard, which can lag; it only changes the case of letters in a keyword.
+- **`{datetime}`** is "Mar 15, 2026 at 2:05 PM" in English as on the Mac, and "date, time" in other languages (the Mac's ICU phrasing isn't available). Without `format=`, dates follow the culture's long date without the weekday and with short month names.
+- **Snippet paste through the palette** (↵) leaves the text on the clipboard and in history, as on the Mac; only expansions put the clipboard back.
 
 ## Not verified on macOS
 
@@ -356,3 +389,10 @@ All of the following compiles; none of it has run:
     - "Ask AI “q”" sits just above the web search under "Use “q” with…".
     - OpenAI-compatible and Anthropic: paste a key in Settings → AI → Save. `settings.json` has no key; `secrets.dat` doesn't contain it in plain text. A wrong key shows `⚠ HTTP 401: …` in the chat.
     - With the provider Off, Tab does nothing extra, and `ai ` shows "AI is off. Pick a provider…".
+41. **Snippets (not run by the agent that wrote them: no keystrokes were sent to the desktop):**
+    - `sn ` lists "Today's date" and "Shrug" with a preview on the right. ↵ on Shrug pastes `¯\_(ツ)_/¯` into Notepad; Ctrl+↵ copies it.
+    - Ctrl+P pins (it moves under "Pinned"), Ctrl+Shift+D duplicates, Ctrl+D asks "Delete …?" with Delete Snippet / Cancel, Ctrl+E opens Settings → Snippets with its editor. Tab cycles tags.
+    - A snippet `Hi {argument name="who" default="Bob"}, {cursor}!` asks "Who" (Bob selected), pastes `Hi Bob, !` and leaves the caret before `!`.
+    - `{selection}`: select a word in Notepad, open the palette, paste a snippet `[{selection}]`: `[word]` replaces it; clipboard history gets `[word]` (the pasted snippet, as on the Mac) but never `word` alone. In Windows Terminal, `{selection}` is empty and nothing is interrupted.
+    - Settings → Snippets → Expand keywords as I type. In Notepad, `;date` becomes today's date; the clipboard (Win+V too) is unchanged afterwards. With "After a space or punctuation (kept)", `;date ` expands and keeps the space. In a classic Win32 password box or in KeePassXC, nothing expands. Typing stays as fast as before.
+    - The same `snippets.json` on the Mac (copy it over, or restore a backup) lists the same snippets.
