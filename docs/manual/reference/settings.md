@@ -10,7 +10,7 @@ summary: A quick walk through every page of the Settings window, and where to fi
 
 - [[⌘,]] while the palette is open, or run **BetterPalette Settings**.
 - **Settings…** in the menu-bar icon's menu.
-- `betterpalette://settings/<page>` from a script or a link.
+- `betterpalette://settings/<page>` from a script or a link, or `betterpalette://settings/extensions/<name>` for an extension's page.
 
 The sidebar has a **Search settings…** field that filters the pages by what's on them, so `retention` finds Clipboard History and `ollama` finds AI. The capsule at the top left goes back and forward between the pages you've visited.
 
@@ -87,7 +87,7 @@ The quicklink list and editor (name, keyword, link, open with, tags), with a **T
 
 ## Raycast Extensions
 
-Installed extensions and their commands, with alias, hotkey and an enabled switch per command, and a details and preferences pane. See [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
+The overview of installed extensions, with search, the Store and a switch per extension. Each extension also has its own page under **Extensions** at the bottom of the sidebar: its preferences, its commands with alias, hotkey and an on/off checkbox, what it can do, and where it came from. See [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
 
 ## Where settings live
 

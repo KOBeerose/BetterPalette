@@ -47,7 +47,8 @@ enum DeepLinks {
         case "run":
             if let action = query("action") { palette.runFromHotkey(action) }
         case "settings":
-            settings.show(page: path.first.flatMap { SettingsPage(rawValue: $0) } ?? .general)
+            if path.first == "extensions", path.count > 1 { settings.showExtension(path[1]) }
+            else { settings.show(page: path.first.flatMap { SettingsPage(rawValue: $0) } ?? .general) }
         case "store":
             settings.showStore(query: query("q") ?? "")
         default:

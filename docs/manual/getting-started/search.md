@@ -95,6 +95,7 @@ Other tools (Shortcuts, scripts, a browser, BetterModifiers) can drive the palet
 | `betterpalette://mode/clipboard` | Opens a mode: `clipboard`, `emoji`, `logos`, `files`, `snippets`, `ai`, `menu` or `running` |
 | `betterpalette://run?action=sys:lock` | Runs a command by its action id |
 | `betterpalette://settings/general` | Opens Settings, optionally on a page |
+| `betterpalette://settings/extensions/svgl` | Opens an installed extension's page in Settings |
 
 ## In VMs and remote desktops
 

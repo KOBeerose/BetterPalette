@@ -14,7 +14,9 @@ BetterPalette runs extensions from the open-source [raycast/extensions](https://
 
 ## Installing from the Store
 
-**Settings → Raycast Extensions → Browse Store** (or `betterpalette://store?q=svgl`) opens a searchable list of Raycast's store: icon, author, install count, description and commands.
+**Settings → Raycast Extensions → Browse Store**, the **Extension Store** command, or `betterpalette://store?q=svgl` opens a searchable list of Raycast's store: icon, author, install count, description and commands.
+
+![The Store](../images/settings/store.jpg)
 
 1. **Install** downloads the extension's folder from GitHub at the commit the store lists. Every file is checked against its hash in that commit, so nothing changed in transit; screenshots and symlinks are skipped.
 2. Before anything is built, the Store shows **what it can do**, from a scan of its source: network, files, your home folder, running programs, AppleScript, native code, the clipboard, your selection, and so on, plus its dependencies.
@@ -72,7 +74,7 @@ You can open the same form at any time:
 
 - inside a running command: [[⌘K]] → **Configure Extension** ([[⌘⇧,]]); saving restarts it;
 - from root search: [[⌘↵]] on the command, or [[⌘K]] → **Configure Extension**;
-- in **Settings → Raycast Extensions**, in the pane next to the list.
+- in Settings, on the extension's own page (under **Extensions** in the sidebar).
 
 Commands with required arguments (like Wikipedia's Open Page) ask for them in the same way.
 
@@ -103,15 +105,26 @@ On a company network, extensions use the Mac's proxy settings and the root certi
 
 ## Settings → Raycast Extensions
 
-Lists each installed extension and its commands, with Type, Alias, Hotkey and Enabled columns. The search field on top filters both.
+Like Raycast v2, every installed extension has its own entry under **Extensions** at the bottom of the Settings sidebar, and its own page. `betterpalette://settings/extensions/<name>` (for example `…/extensions/svgl`) opens it directly.
 
-- **Alias:** click it and type; it's saved when you press [[↵]] or [[⇥]] or click away ([[Esc]] keeps the old one).
-- **Hotkey:** click it, then press the shortcut. [[Esc]] cancels and [[⌫]] removes it.
-- **Enabled:** unticking hides a command from search. The extension's row switches all of its commands.
-
-The pane on the right shows the selected extension's icon, author, description, commands, preferences (click a field to edit it, then **Save**), the capabilities its scan found and the commit it was built from. **Check for Updates**, and the ⋯ menu (Show in Finder, View Source on GitHub, Open in Store, Uninstall…), are there too. Select a command to see its own description and preferences. **⋯ → Check All for Updates** at the top checks every extension at once.
+**Raycast Extensions** in the sidebar is the overview: a search field that also finds commands, **⋯** (Check All for Updates, Show Extensions Folder), **Browse Store**, and one row per extension with its description, how many of its commands are on, and a switch for all of them. Click a row to open its page. Updates found by **Check All for Updates** are listed on top.
 
 ![Settings → Raycast Extensions](../images/settings/extensions.jpg)
+
+An extension's page has its icon, name and description on top and, at the top right, a switch that turns all its commands on or off. Below:
+
+- **Preferences:** the extension's settings, the label on the left and the control on the right. A change is saved straight away (a text field when you press [[↵]] or click away).
+- **Commands:** each command with an **Add Alias** box, a **Record Hotkey** box and a checkbox:
+  - **Alias:** click it and type; it's saved when you press [[↵]] or [[⇥]] or click away ([[Esc]] keeps the old one).
+  - **Hotkey:** click it, then press the shortcut. [[Esc]] cancels and [[⌫]] removes it.
+  - **Checkbox:** unticking hides the command from search.
+  - A command with its own preferences shows **›** after its name; click it to open them under the command.
+- **What It Can Do:** what the scan of its source found when it was installed, and whether the sandbox is on.
+- **About:** the author, when it was installed, the commit it was built from (a link to the source on GitHub), **Check for Updates**, **Show in Finder** and **Uninstall…**.
+
+Right-click an extension in the sidebar for Show in Finder and Uninstall. Aliases and hotkeys for every command, extensions' included, are also on **Commands & Hotkeys**.
+
+![An extension's page](../images/settings/extension-page.jpg)
 
 ## What works
 
