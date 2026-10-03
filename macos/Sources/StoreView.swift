@@ -149,37 +149,46 @@ struct StoreView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                IconTile(symbol: "bag.fill", colors: SettingsPage.extensions.colors, size: 26)
-                Text("Store").font(.system(size: 15, weight: .semibold))
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search Raycast's store…", text: $model.query).textFieldStyle(.plain)
                         .onChange(of: model.query) { _, _ in model.search() }
                         .onSubmit { model.search(debounce: false) }
                     if model.loading { ProgressView().controlSize(.small) }
                 }
-                .padding(.horizontal, 9).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
-                Button("Done", action: close).keyboardShortcut(.cancelAction)
+                .font(.system(size: 14))
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+                Button("Done", action: close).keyboardShortcut(.cancelAction).buttonStyle(PaneButton())
             }
-            .padding(12)
+            .padding(14)
             Divider()
             HStack(spacing: 0) {
-                list.frame(width: 360)
+                list.frame(width: 340)
                 Divider()
                 Group {
-                    if let ext = model.selected { StoreDetail(model: model, ext: ext) } else {
-                        Text(model.error ?? (model.loading ? "Loading…" : "Nothing found")).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let ext = model.selected { StoreDetail(model: model, ext: ext).id(ext.name) } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "bag").font(.system(size: 28)).foregroundStyle(.tertiary)
+                            Text(model.error ?? (model.loading ? "Loading…" : "Nothing found")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }
+                        .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
-            Hint("Listings come from Raycast's public store. Code never does: each extension is built here from its source on GitHub (raycast/extensions, at the commit the store lists, every file hash-checked) with pinned Node and esbuild, npm ci --ignore-scripts, and runs in its own sandbox.")
-                .font(.caption).padding(.horizontal, 12).padding(.vertical, 8)
+            HStack(spacing: 6) {
+                Image(systemName: "lock.shield").foregroundStyle(.secondary)
+                Text("Only the listing comes from Raycast. Each extension is built on this Mac from its source on GitHub, every file hash-checked, with no install scripts, and runs in its own sandbox.")
+                    .foregroundStyle(.secondary).lineLimit(2)
+            }
+            .font(.system(size: 11)).padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 900, height: 620)
+        .frame(width: 960, height: 640)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var list: some View {
@@ -188,31 +197,43 @@ struct StoreView: View {
             ForEach(model.results) { ext in
                 HStack(spacing: 10) {
                     Group {
-                        if let icon = model.icon(ext) { Image(nsImage: icon).resizable() } else { RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)) }
+                        if let icon = model.icon(ext) { Image(nsImage: icon).resizable() } else { RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.07)) }
                     }
-                    .frame(width: 28, height: 28)
+                    .frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Text(ext.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(ext.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             switch model.installed(ext) {
-                            case .current: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.caption).help("Installed")
-                            case .older: Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor).font(.caption).help("Update available")
+                            case .current: StoreTag("Installed", color: .green)
+                            case .older: StoreTag("Update", color: .accentColor)
                             case .no: EmptyView()
                             }
                         }
-                        Text(ext.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Text("\(ext.author) · \(Self.count(ext.downloads)) installs").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                        Text(ext.description).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(ext.author) · \(Self.count(ext.downloads)) installs").font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
                 .tag(ext.name)
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
     }
 
     static func count(_ n: Int) -> String {
         n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1e6) : n >= 1000 ? String(format: "%.1fk", Double(n) / 1e3) : "\(n)"
+    }
+}
+
+private struct StoreTag: View {
+    let text: String
+    let color: Color
+    init(_ text: String, color: Color) { self.text = text; self.color = color }
+    var body: some View {
+        Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
+            .padding(.horizontal, 5).padding(.vertical, 1.5)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color.opacity(0.14)))
     }
 }
 
@@ -222,48 +243,63 @@ private struct StoreDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 6) {
                     Group {
-                        if let icon = model.icon(ext) { Image(nsImage: icon).resizable() } else { RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.06)) }
+                        if let icon = model.icon(ext) { Image(nsImage: icon).resizable() } else { RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.07)) }
                     }
-                    .frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(ext.title).font(.system(size: 18, weight: .semibold))
-                        Text("by \(ext.author)\(ext.authorHandle.isEmpty ? "" : " (@\(ext.authorHandle))")").font(.callout).foregroundStyle(.secondary)
-                        Text("\(StoreView.count(ext.downloads)) installs · updated \(ext.updated.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.tertiary)
-                    }
-                    Spacer()
-                    button
+                    .frame(width: 60, height: 60)
+                    Text(ext.title).font(.system(size: 20, weight: .bold)).multilineTextAlignment(.center)
+                    Text(ext.description).font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
+                    Text("by \(ext.author)\(ext.authorHandle.isEmpty ? "" : " (@\(ext.authorHandle))") · \(StoreView.count(ext.downloads)) installs · updated \(ext.updated.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.system(size: 11.5)).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+                    button.padding(.top, 8)
                 }
-                if let why = Settings.shared.policy.extensionBlockReason(ext.name) { ManagedNote(why) }
+                .frame(maxWidth: .infinity)
+                if let why = Settings.shared.policy.extensionBlockReason(ext.name) { ManagedNote(why).padding(.top, 12) }
                 if ext.killListed {
-                    Label("Raycast has pulled this extension from the store.", systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red).font(.callout)
+                    Label("Raycast has pulled this extension from the store.", systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red).font(.callout).padding(.top, 12)
                 }
-                Text(ext.description).font(.callout).fixedSize(horizontal: false, vertical: true)
-                status
+                status.padding(.top, 14)
                 if !ext.commands.isEmpty {
-                    section("Commands") {
-                        ForEach(ext.commands, id: \.name) { c in
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack {
-                                    Text(c.title).font(.callout.weight(.medium))
-                                    Spacer()
-                                    Text(c.mode == "menu-bar" ? "Menu Bar" : c.mode == "no-view" ? "No-View" : "Command").font(.caption).foregroundStyle(.secondary)
+                    CardTitle("Commands", trailing: "\(ext.commands.count)")
+                    SettingsCard {
+                        ForEach(Array(ext.commands.enumerated()), id: \.element.name) { i, c in
+                            if i > 0 { RowDivider() }
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(c.title).font(.system(size: 13))
+                                    if c.mode == "menu-bar" { StoreTag("Menu Bar", color: .secondary) }
                                 }
-                                if !c.description.isEmpty { Text(c.description).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                                if !c.description.isEmpty { Text(c.description).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                             }
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
-                HStack(spacing: 14) {
-                    if let url = ext.storeURL { Link("View on raycast.com", destination: url) }
-                    if let url = ext.sourceURL { Link("Source on GitHub", destination: url) }
+                CardTitle("Links")
+                SettingsCard {
+                    if let url = ext.storeURL { link("Raycast Store page", url) }
+                    if ext.storeURL != nil, ext.sourceURL != nil { RowDivider() }
+                    if let url = ext.sourceURL { link("Source on GitHub", url) }
                 }
-                .font(.caption)
             }
-            .padding(18)
+            .padding(.horizontal, 22).padding(.vertical, 20)
         }
+    }
+
+    private func link(_ title: String, _ url: URL) -> some View {
+        Button { NSWorkspace.shared.open(url) } label: {
+            HStack {
+                Text(title).font(.system(size: 13)).foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).frame(minHeight: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var button: some View {
@@ -272,16 +308,17 @@ private struct StoreDetail: View {
             || Settings.shared.policy.extensionBlockReason(ext.name) != nil
         switch model.installed(ext) {
         case .no where phase != .installed:
-            Button("Install") { model.prepare(ext) }.buttonStyle(.borderedProminent).disabled(busy || ext.killListed)
+            Button { model.prepare(ext) } label: { Text("Install").frame(minWidth: 90) }.buttonStyle(PaneButton(prominent: true))
+                .disabled(busy || ext.killListed).opacity(busy || ext.killListed ? 0.5 : 1)
         case .older where phase != .installed:
-            HStack {
-                Button("Uninstall…") { model.uninstall(ext) }.disabled(busy)
-                Button("Update") { model.prepare(ext) }.buttonStyle(.borderedProminent).disabled(busy)
+            HStack(spacing: 8) {
+                Button("Uninstall…") { model.uninstall(ext) }.buttonStyle(PaneButton(destructive: true)).disabled(busy)
+                Button { model.prepare(ext) } label: { Text("Update").frame(minWidth: 80) }.buttonStyle(PaneButton(prominent: true)).disabled(busy).opacity(busy ? 0.5 : 1)
             }
         default:
-            HStack {
-                Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout)
-                Button("Uninstall…") { model.uninstall(ext) }.disabled(busy)
+            HStack(spacing: 8) {
+                Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 12.5, weight: .medium))
+                Button("Uninstall…") { model.uninstall(ext) }.buttonStyle(PaneButton(destructive: true)).disabled(busy)
             }
         }
     }
@@ -289,73 +326,70 @@ private struct StoreDetail: View {
     @ViewBuilder private var status: some View {
         switch model.phases[ext.name] {
         case .downloading(let s), .installing(let s):
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.callout).foregroundStyle(.secondary) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.callout).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
         case .confirm:
             if let d = model.downloads[ext.name] { confirm(d) }
         case .installed:
-            Label("Installed. Its commands are in root search now; set aliases, hotkeys and preferences in Settings → Extensions.", systemImage: "checkmark.circle.fill")
+            Label("Installed. Its commands are in root search now; its page in Settings has its preferences, aliases and hotkeys.", systemImage: "checkmark.circle.fill")
                 .font(.callout).foregroundStyle(.green).fixedSize(horizontal: false, vertical: true)
         case .failed(let why):
             VStack(alignment: .leading, spacing: 6) {
                 Label("Couldn't install", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout.weight(.medium))
                 Text(why).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Button("Try Again") { model.prepare(ext) }.controlSize(.small)
+                Button("Try Again") { model.prepare(ext) }.buttonStyle(PaneButton())
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.08)))
         case nil:
             EmptyView()
         }
     }
 
-    private static let symbols = ["network": "network", "fs": "doc", "homedir": "house", "child_process": "terminal", "applescript": "applescript",
-                                  "native": "cpu", "clipboard": "doc.on.clipboard", "selection": "text.cursor", "oauth": "person.badge.key",
-                                  "ai": "sparkles", "env": "gearshape", "menubar": "menubar.rectangle", "browser": "safari", "windows": "macwindow"]
-
     /// What the scan found, before anything is built; capabilities new in an update are marked.
     private func confirm(_ d: StoreDownload) -> some View {
         let had = Set(model.lock[ext.name]?["capabilities"] as? [String] ?? [])
         let updating = model.installed(ext) != .no
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(updating ? "Update \(ext.title)?" : "Install \(ext.title)?").font(.headline)
-            Text("\(d.files) files (\(ByteCountFormatter.string(fromByteCount: Int64(d.bytes), countStyle: .file))) from raycast/extensions@\(ext.commit.prefix(7)), each matching GitHub's hash. It's built on this Mac with the pinned toolchain; no install scripts run.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("What it can do (static scan of its source)").font(.callout.weight(.medium)).padding(.top, 2)
-            if d.scan.capabilities.isEmpty { Text("Nothing notable found.").font(.callout) }
-            ForEach(d.scan.capabilities, id: \.key) { c in
-                HStack(spacing: 8) {
-                    Image(systemName: Self.symbols[c.key] ?? "circle").frame(width: 18).foregroundStyle(.secondary)
-                    Text(c.description.prefix(1).uppercased() + c.description.dropFirst()).font(.callout)
-                    if updating, !had.contains(c.key) { Text("NEW").font(.caption2.weight(.bold)).foregroundStyle(.orange) }
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(updating ? "Update \(ext.title)?" : "Install \(ext.title)?").font(.system(size: 14, weight: .semibold))
+                Text("\(d.files) files (\(ByteCountFormatter.string(fromByteCount: Int64(d.bytes), countStyle: .file))) from raycast/extensions@\(ext.commit.prefix(7)), each matching GitHub's hash. It's built on this Mac with the pinned toolchain; no install scripts run.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            RowDivider(inset: 0)
+            if d.scan.capabilities.isEmpty { InfoRow(label: "Nothing notable found in its source") { EmptyView() } }
+            ForEach(Array(d.scan.capabilities.enumerated()), id: \.element.key) { i, c in
+                if i > 0 { RowDivider(inset: 44) }
+                HStack(spacing: 10) {
+                    Image(systemName: ExtCapability.symbol(c.key)).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 20)
+                    Text(ExtCapability.info[c.key] != nil ? ExtCapability.label(c.key) : c.description.prefix(1).uppercased() + c.description.dropFirst()).font(.system(size: 13))
+                    if updating, !had.contains(c.key) { StoreTag("New", color: .orange) }
                     Spacer()
-                    Text("\(c.files.count) file\(c.files.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.tertiary).help(c.files.joined(separator: "\n"))
+                    Text("\(c.files.count) file\(c.files.count == 1 ? "" : "s")").font(.system(size: 11.5)).foregroundStyle(.tertiary).help(c.files.joined(separator: "\n"))
                 }
+                .padding(.horizontal, 14).frame(minHeight: 36)
             }
-            ForEach(Array(d.scan.warnings.enumerated()), id: \.offset) { _, w in
-                Label(w.trimmingCharacters(in: .whitespaces), systemImage: w.hasPrefix("   ") ? "arrow.turn.down.right" : "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(d.scan.warnings.enumerated()), id: \.offset) { _, w in
+                    Label(w.trimmingCharacters(in: .whitespaces), systemImage: w.hasPrefix("   ") ? "arrow.turn.down.right" : "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Dependencies: \(d.scan.dependencies.isEmpty ? "none" : d.scan.dependencies.joined(separator: ", "))").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Hint(Settings.shared.data.sandboxExtensions ? "It runs in a macOS sandbox: the network and its own files, plus what's listed here. Never BetterPalette's clipboard history or secrets."
+                                                           : "The extension sandbox is off (Privacy & Permissions): it would run with your full permissions.")
+                    .font(.system(size: 11.5))
+                HStack {
+                    Spacer()
+                    Button("Cancel") { model.cancel(ext.name) }.buttonStyle(PaneButton())
+                    Button(updating ? "Update" : "Install") { model.confirm(ext.name) }.buttonStyle(PaneButton(prominent: true)).keyboardShortcut(.defaultAction)
+                }
+                .padding(.top, 4)
             }
-            Text("Dependencies: \(d.scan.dependencies.isEmpty ? "none" : d.scan.dependencies.joined(separator: ", "))").font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Hint(Settings.shared.data.sandboxExtensions ? "It runs in a macOS sandbox: the network and its own files, plus what's listed here. Never BetterPalette's clipboard or secrets."
-                                                       : "The extension sandbox is OFF (Privacy page): it would run with your full permissions.")
-            HStack {
-                Spacer()
-                Button("Cancel") { model.cancel(ext.name) }
-                Button(updating ? "Update" : "Install") { model.confirm(ext.name) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-            }
+            .padding(14)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.4)))
-    }
-
-    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 8) { content() }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(0.5)))
     }
 }

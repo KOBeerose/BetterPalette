@@ -4,7 +4,7 @@ This is the working plan. Pick up from here on any machine.
 
 - The *why* and the architecture are in `SCOPE.md`; decisions are logged in §8 and in the dated sections.
 - Research behind this file: `research/raycast2-video.md`, a frame-by-frame study of Raycast 2.0's "102 things" video. It includes the full feature catalogue, UI measurements and frame filenames.
-- The video frames themselves are in `.examples/raycast/frames/`, which is gitignored.
+- The video frames themselves are in `.local/raycast/frames/`, which is gitignored and synced by `scripts/local-sync.sh`.
 
 **How to work**
 - `bash scripts/test.sh` must pass before every commit. It covers:
@@ -148,6 +148,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 | 2d.7 | Onboarding: the hotkey keys glow white, not red | ✅ |
 | 2d.8 | Manual: centred layout, light/dark, ⌘K search, bold section titles, Mac/Windows switch, TOC scroll-spy, page transitions, ‹ › page buttons, screenshots on a soft "desktop" backdrop, folders per section | ✅ (view transitions only checked from file://, see the log) |
 | 2d.9 | Extensions settings: still laggy in real use; no way to install extensions from the app | ✅ 2026-10-02: AppKit outline with drawn cells, nothing on the page observes Settings, detail pane in its own hosting view; median 26-34 ms per selection (was 77-103), expand 19 (319), typing a search character 33 (73), Enabled 6 (132). `--perf-settings` times 8 real interactions; `test.sh` fails a median over 50 ms or any over 100 ms. Store: 5.13 |
+| 2d.11 | **Extensions settings rethought, Raycast v2 style** (from Raycast's "Settings in Raycast" video and the v2 manual): every installed extension is a sidebar entry with its own page (icon, name, description, an on/off switch in the toolbar, preferences as label-left/control-right rows saved as you go, commands with alias box, hotkey keycaps and checkbox, "›" for a command's own preferences, what it can do, about, uninstall). The old list-plus-side-pane is now an overview with search, the Store and a switch per extension. The Store sheet restyled to match. `betterpalette://settings/extensions/<name>` | ✅ 2026-10-03 |
 | 2d.10 | Bundle 25 MB → 11 MB: logos packed into one file (15 MB of 4 KB blocks → 5 MB), binary dead-stripped and stripped (8.2 → 4.2 MB, symbols kept in a dSYM next to the build) | ✅ |
 
 ## Phase 5: Raycast manual gaps (from `research/raycast-manual-gap.md`, 2026-10-02)
@@ -207,6 +208,12 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-03 (2d.11, extensions settings rethought):**
+  - Raycast v2 doesn't use a list with a side pane: each extension is its own sidebar entry and page (frames from the "Settings in Raycast" video, and manual.raycast.com/settings → Extensions). Built that way.
+  - Speed, from `--perf-settings` (median/worst ms): opening an extension's page 34/63, going back and forward to the biggest page (27 commands) 41/75, an alias 23/36, a hotkey 19/32, a command off and on 18/23, a search keystroke on the overview 37/45, scrolling 8/55. What it took: rows draw their controls (alias and hotkey are small AppKit views, switches and checkboxes are drawn shapes, a text field exists only while you type); each command and preference row is its own lazy child drawing its slice of the card, so only rows on screen are made; rows are `Equatable`, so a toggle or a navigation redraws only the rows that changed; icons publish from their own store, batched, so a landing icon redraws icons, not pages.
+  - Every Settings page got 2-5× faster to draw (General 259 → 75 ms, Commands 274 → 92): the sidebar icon tiles' and switch knobs' blurred drop shadows were most of the drawing time. They're flat now (the tiles keep their hairline border).
+  - The perf harness's Extensions interactions changed with the page: opening pages, back/forward, scrolling, toggle, alias, hotkey, search (`back_and_forward` replaces the outline's arrow-key and expand checks).
 
 - **2026-10-02 (2d.9, 5.13, extensions settings and store):**
   - Why the Extensions page was slow in real use, measured with the extended `--perf-settings` (which now runs from a run-loop timer: from inside a GCD main-queue block the page's own main-queue work never ran, so the old harness couldn't see it): the SwiftUI Table re-diffed every row on each selection, arrow key and expand (100-360 ms); every settings change re-rendered the whole window (`SettingsView` observed Settings without using it) and an Enabled click rebuilt the whole search index on the main thread (~100 ms); creating an NSButton checkbox, NSTextField and NSButton per row made expanding and scrolling cost 50-130 ms; the preference controls (AppKit text fields and pop-ups) were all rebuilt on each selection.

@@ -94,22 +94,37 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 }
 
 /// Which page is showing, with back/forward history (shared so `show(page:)` can navigate an open window).
+/// An installed extension's own page is `.extensions` plus its name, Raycast v2 style: every extension
+/// is a sidebar entry of its own.
 final class SettingsNavigation: ObservableObject {
+    struct Location: Equatable { var page: SettingsPage; var ext: String? }
     @Published private(set) var page: SettingsPage
-    @Published private(set) var back: [SettingsPage] = []
-    @Published private(set) var forward: [SettingsPage] = []
+    @Published private(set) var ext: String?
+    @Published private(set) var back: [Location] = []
+    @Published private(set) var forward: [Location] = []
     /// Set to open the Store sheet on the Extensions page with this search ("" for the front page).
     @Published var store: String?
     init(_ page: SettingsPage) { self.page = page }
 
-    func go(_ p: SettingsPage) {
-        guard p != page else { return }
-        back.append(page)
+    private var here: Location { Location(page: page, ext: ext) }
+    private func move(_ l: Location) { page = l.page; ext = l.ext }
+
+    func go(_ p: SettingsPage) { go(Location(page: p, ext: nil)) }
+    func open(ext name: String) { go(Location(page: .extensions, ext: name)) }
+    func go(_ l: Location) {
+        guard l != here else { return }
+        back.append(here)
         forward = []
-        page = p
+        move(l)
     }
-    func goBack() { guard let p = back.popLast() else { return }; forward.append(page); page = p }
-    func goForward() { guard let p = forward.popLast() else { return }; back.append(page); page = p }
+    func goBack() { guard let l = back.popLast() else { return }; forward.append(here); move(l) }
+    func goForward() { guard let l = forward.popLast() else { return }; back.append(here); move(l) }
+    /// After an uninstall: the extension's page and its history entries are gone.
+    func forget(ext name: String) {
+        back.removeAll { $0.ext == name }
+        forward.removeAll { $0.ext == name }
+        if ext == name { ext = nil }
+    }
 }
 
 /// The macOS sidebar material behind SwiftUI content.
@@ -136,7 +151,7 @@ struct IconTile: View {
             .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
             .overlay(Image(systemName: symbol).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(.white))
             .frame(width: size, height: size)
-            .shadow(color: .black.opacity(0.25), radius: size * 0.06, y: size * 0.03)
+            // No drop shadow: a blurred shadow per tile was most of drawing the sidebar.
     }
 }
 
@@ -177,6 +192,9 @@ struct SettingsView: View {
         }
         .frame(minWidth: 860, minHeight: 600)
         .ignoresSafeArea()
+        .sheet(isPresented: Binding(get: { nav.store != nil }, set: { if !$0 { nav.store = nil } })) {
+            StoreView(query: nav.store ?? "") { nav.store = nil }
+        }
     }
 
     private var sidebar: some View {
@@ -200,9 +218,10 @@ struct SettingsView: View {
                         Color.clear.frame(height: 14)
                         Text("Features").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 4)
                         ForEach(SettingsPage.featurePages) { row($0) }
+                        ExtensionSidebarSection(nav: nav, filter: "")
                     } else {
                         ForEach(matches) { row($0) }
-                        if matches.isEmpty { Text("No settings match “\(search)”").font(.callout).foregroundStyle(.secondary).padding(10) }
+                        ExtensionSidebarSection(nav: nav, filter: search, emptyNote: matches.isEmpty ? "No settings match “\(search)”" : nil)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -215,15 +234,17 @@ struct SettingsView: View {
         Button { nav.go(p) } label: {
             HStack(spacing: 9) {
                 IconTile(symbol: p.symbol, colors: p.colors, size: 22)
-                Text(p.title).font(.system(size: 13, weight: nav.page == p ? .medium : .regular)).foregroundStyle(.primary).lineLimit(1)
+                Text(p.title).font(.system(size: 13, weight: isCurrent(p) ? .medium : .regular)).foregroundStyle(.primary).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(nav.page == p ? Color.primary.opacity(0.1) : .clear))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isCurrent(p) ? Color.primary.opacity(0.1) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
+
+    private func isCurrent(_ p: SettingsPage) -> Bool { nav.page == p && nav.ext == nil }
 
     private var toolbar: some View {
         HStack(spacing: 0) {
@@ -236,6 +257,7 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             .background(Capsule().fill(Color.primary.opacity(0.07)))
             Spacer()
+            if nav.page == .extensions, let name = nav.ext { ExtensionToolbarActions(name: name, nav: nav) }
         }
         .padding(.horizontal, 14)
         .frame(height: 44)
@@ -252,11 +274,15 @@ struct SettingsView: View {
     }
 
     @ViewBuilder func content(_ p: SettingsPage) -> some View {
-        VStack(spacing: 0) {
-            header(p)
-            page(p)
+        if p == .extensions, let name = nav.ext {
+            ExtensionPage(name: name, nav: nav).id("ext:" + name)
+        } else {
+            VStack(spacing: 0) {
+                header(p)
+                page(p)
+            }
+            .id(p) // fresh state per page, no animation bleed between pages
         }
-        .id(p) // fresh state per page, no animation bleed between pages
     }
 
     @ViewBuilder func page(_ p: SettingsPage) -> some View {
@@ -1343,9 +1369,16 @@ final class SettingsWindowController {
             }
             window = w
         }
+        ExtensionsLibrary.shared.reload() // picks up extensions installed from the command line since
         nav.go(page)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// An installed extension's own page (betterpalette://settings/extensions/<name>).
+    func showExtension(_ name: String) {
+        show(page: .extensions)
+        if ExtensionRegistry.installed.contains(where: { $0.name == name }) { nav.open(ext: name) }
     }
 
     /// Settings → Extensions with the Store open (betterpalette://store?q=…).
@@ -1361,26 +1394,46 @@ enum SettingsSnapshot {
     static func runIfRequested(summary: @escaping () -> [String: Int], catalog: @escaping () -> [Hit]) {
         guard let i = CommandLine.arguments.firstIndex(of: "--snapshot-settings"), CommandLine.arguments.indices.contains(i + 1) else { return }
         let dir = CommandLine.arguments[i + 1]
+        let light = ProcessInfo.processInfo.environment["BP_SNAPSHOT_LIGHT"] != nil
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func capture(_ view: some View, _ file: String, size: NSSize = NSSize(width: 1180, height: 760), wait: Double) {
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            window.titlebarAppearsTransparent = true
+            window.contentView = NSHostingView(rootView: view)
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(wait))
+            window.contentView?.layoutSubtreeIfNeeded()
+            if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                content.cacheDisplay(in: content.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(file).png"))
+            }
+        }
         // A run-loop timer, so the pages' own main-queue work (first selection, icons) lands before each capture.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated {
+            let permissions = { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) }
             for (n, page) in SettingsPage.allCases.enumerated() {
-                let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) })
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-                window.titlebarAppearsTransparent = true
-                window.contentView = NSHostingView(rootView: view)
-                window.appearance = NSAppearance(named: .darkAqua)
-                window.contentView?.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date().addingTimeInterval(page == .extensions ? 0.5 : 0.05))
-                window.contentView?.layoutSubtreeIfNeeded()
-                if let content = window.contentView, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
-                    content.cacheDisplay(in: content.bounds, to: rep)
-                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue).png"))
-                }
-                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 950, height: 720).environment(\.colorScheme, .dark).background(Color(white: 0.12)))
+                let view = SettingsView(page: page, summary: summary, catalog: catalog, permissions: permissions)
+                capture(view, "settings-\(n)-\(page.rawValue)", wait: page == .extensions ? 0.5 : 0.05)
+                let renderer = ImageRenderer(content: view.content(page).padding(10).frame(width: 950, height: 720).environment(\.colorScheme, light ? .light : .dark)
+                    .background(Color(white: light ? 0.95 : 0.12)))
                 if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
+            }
+            // Extension pages: BP_SNAPSHOT_EXT=a,b, or the one with the most preferences and the one with the most commands.
+            let installed = ExtensionsLibrary.shared.installed
+            let prefs = { (e: InstalledExtension) in ExtensionRegistry.declaredPreferences(e, nil).count }
+            let names = ProcessInfo.processInfo.environment["BP_SNAPSHOT_EXT"].map { $0.split(separator: ",").map(String.init) }
+                ?? [installed.max { prefs($0) < prefs($1) }?.name, installed.max { $0.commands.count < $1.commands.count }?.name].compactMap { $0 }
+            for name in Array(NSOrderedSet(array: names)) as? [String] ?? [] {
+                let nav = SettingsNavigation(.extensions)
+                nav.open(ext: name)
+                capture(SettingsView(nav: nav, summary: summary, catalog: catalog, permissions: permissions), "settings-ext-\(name)", wait: 0.6)
+            }
+            // The Store, against BP_STORE_MOCK (scripts/fixtures/store_mock.py); nothing to show without it.
+            if ExtensionStore.endpoints != nil {
+                capture(StoreView(query: "") {}, "settings-store", size: NSSize(width: 960, height: 640), wait: 2)
             }
             NSApp.terminate(nil)
         } }

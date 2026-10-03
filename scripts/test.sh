@@ -294,10 +294,10 @@ sys.exit(0 if good else 1)
 PY
 
 echo "==> settings window speed"
-# --perf-settings: each page's first frame and redraw after a settings change; then the Extensions page's
-# real interactions (arrow keys and clicks in the table, expand/collapse, scrolling, typing in the search
-# field, a click on Enabled, an alias typed and committed, a hotkey recorded), each timed from the event
-# to the main run loop going quiet (SwiftUI update, table, layout, drawing, settings sinks, disk writes).
+# --perf-settings: each page's first frame and redraw after a settings change; then the Extensions pages'
+# real interactions (typing in the overview's search, opening an extension's page, scrolling it, a command
+# turned off and on, an alias typed and committed, a hotkey recorded, going back), each timed from the event
+# to the main run loop going quiet (SwiftUI update, layout, drawing, settings sinks, disk writes).
 # Budgets: the median repetition < 50 ms (three 60 Hz frames, where a click or key starts to feel laggy)
 # and none > 100 ms. The old SwiftUI Table took 77-319 ms (median) and up to 363 ms. Best of two runs
 # when the first is over (a busy machine).
