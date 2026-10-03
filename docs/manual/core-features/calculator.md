@@ -24,10 +24,25 @@ On an answer, [[↵]] copies it and [[⌘↵]] pastes it into the app you were i
 | `200 + 10%`, `200 - 10%` | 220, 180 |
 | `25% off 399` | A discount card |
 | `10 % 3` or `10 mod 3` | 1 (modulo) |
+| `0xff + 1`, `0b1010 * 2` | Hex (`0x`), binary (`0b`) and octal (`0o`) numbers in a sum |
 
-Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `ln`, `log` (base 10), `log2`, `exp`, `abs`, `round`, `floor`, `ceil`. Thousands commas like `1,250 * 3` are fine.
+Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `ln`, `log` (base 10), `log2`, `exp`, `abs`, `round`, `floor`, `ceil`. Thousands commas like `1,250 * 3` are fine.
 
 The calculator only answers when what you typed is clearly maths, so searches like `42`, `2fa` or `e` stay searches.
+
+## Number bases and Unix time
+
+| Type | Answer |
+|---|---|
+| `255 in hex`, `10 to binary`, `64 as octal` | 0xFF, 0b1010, 0o100 (binary in groups of four) |
+| `0xff`, `0b1010` | The number in decimal, and in the other base |
+| `0xff in decimal`, `2^16 - 1 in hex` | From any base, or from a sum (whole numbers only) |
+| `1700000000` | 2023-11-14 22:13:20 UTC (10 digits are seconds, 13 are milliseconds) |
+| `0 to date` | Any timestamp, written out |
+| `2023-11-14 to unix`, `2023-11-14 22:13 in unix` | A date (and time, UTC) as a Unix timestamp |
+| `now in unix`, `unix time` | The current timestamp |
+
+Timestamps are shown in UTC. A bare number only counts as a timestamp between 2001 and 2100, so phone numbers and order numbers stay searches.
 
 ## Currency
 
@@ -41,7 +56,7 @@ Rates are the European Central Bank's daily reference rates. They're downloaded 
 
 ## Units
 
-Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 km to mi`, `72 f to c`, `3 cups in ml`, `500 GB to GiB`. With no target, you get the usual conversions for that unit.
+Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 km to mi`, `72 f to c`, `3 cups in ml`, `500 GB to GiB`. With no target, you get the usual conversions for that unit. `pt` on its own is a pint; write `points` for type sizes.
 
 | Kind | Units |
 |---|---|
@@ -53,6 +68,7 @@ Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 
 | Speed | m/s, km/h, mph, knots |
 | Data | bits to terabytes, decimal (KB, MB) and binary (KiB, MiB) |
 | Time | ms, s, min, h, days, weeks |
+| Typography | px, points, picas, rem (CSS's 96 px per inch and 16 px per rem: `12 points in px`, `24px to rem`) |
 
 ![5 km in miles](../images/calculator/units.png)
 
