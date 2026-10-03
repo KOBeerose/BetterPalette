@@ -313,6 +313,74 @@
                         </local:SettingsCard>
                     </StackPanel>
 
+                    <!-- ================= Window Management ================= -->
+                    <StackPanel x:Name="PageWindows" Tag="Window Management" Visibility="Collapsed">
+                        <TextBlock Text="Window Management" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="Windows and apps" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
+                        <local:SettingsCard Header="Switch Windows" Icon="&#xE7C4;" Keywords="window switcher alt tab virtual desktop focus win"
+                                            Description="Type win and a space: every app window, the current desktop's first (front to back), then minimized ones, then other desktops. ↵ switches; Ctrl+↵ minimizes, Shift+↵ maximizes, Ctrl+Shift+W closes, Ctrl+Q quits the app." />
+                        <local:SettingsCard Header="Running Applications" Icon="&#xE8A9;" Keywords="running apps quit force kill end task process ra"
+                                            Description="Type ra (or running, quit) and a space: every app with a window. ↵ switches, Ctrl+↵ quits (apps still ask about unsaved work), Shift+↵ minimizes; Ctrl+K has Force Quit." />
+                        <local:SettingsCard Header="Quit All leaves these running" Icon="&#xE8BB;" Keywords="quit all exclude keep running apps except frontmost"
+                                            Description="Process names, one per line (Spotify, Teams). Also for Quit All Except Frontmost, and Ctrl+K in Running Applications. Explorer and BetterPalette always stay.">
+                            <local:SettingsCard.Body>
+                                <TextBox x:Name="QuitExcludedBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="13" />
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Window commands" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Window commands" Icon="&#xE737;" Keywords="tile snap left half maximize thirds quarters center next display layout"
+                                            Description="Left Half, Maximize, First Third, Next Display, Restore… in search, acting on the window you opened BetterPalette over. Off by default, as on the Mac.">
+                            <CheckBox x:Name="WindowCommandsBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <StackPanel x:Name="WindowDetails">
+                            <local:SettingsCard Header="Gap between windows" Icon="&#xE9A6;" Keywords="gap margin spacing padding tile"
+                                                Description="Space left between tiled windows and around the screen's edge, scaled with the display. Running a half again cycles ½ → ⅓ → ⅔; Restore puts the window back.">
+                                <ComboBox x:Name="WindowGapBox" Width="190">
+                                    <ComboBoxItem Content="None" Tag="0" />
+                                    <ComboBoxItem Content="2 px" Tag="2" />
+                                    <ComboBoxItem Content="4 px" Tag="4" />
+                                    <ComboBoxItem Content="6 px" Tag="6" />
+                                    <ComboBoxItem Content="8 px" Tag="8" />
+                                    <ComboBoxItem Content="12 px" Tag="12" />
+                                    <ComboBoxItem Content="16 px" Tag="16" />
+                                    <ComboBoxItem Content="24 px" Tag="24" />
+                                    <ComboBoxItem Content="32 px" Tag="32" />
+                                    <ComboBoxItem Content="40 px" Tag="40" />
+                                </ComboBox>
+                            </local:SettingsCard>
+                            <local:SettingsCard Header="Custom layouts" Icon="&#xE8A1;" Keywords="custom layout window fraction percent position size"
+                                                Description="Percent of the screen, from its top-left corner. Each layout is a window command: search it by name, or give it an alias.">
+                                <Button x:Name="AddLayout" Content="Add layout" Style="{StaticResource AccentButton}" MinWidth="120" />
+                                <local:SettingsCard.Body>
+                                    <ItemsControl x:Name="LayoutList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:LayoutRow}">
+                                                <Border Style="{StaticResource ListRow}">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove" Tag="{Binding}" Click="OnRemoveLayout" />
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,8,0">
+                                                            <TextBlock Text="Left" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                            <TextBox Width="56" TextAlignment="Right" Text="{Binding X, UpdateSourceTrigger=LostFocus}" LostFocus="OnLayoutEdited" />
+                                                            <TextBlock Text="Top" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                                            <TextBox Width="56" TextAlignment="Right" Text="{Binding Y, UpdateSourceTrigger=LostFocus}" LostFocus="OnLayoutEdited" />
+                                                            <TextBlock Text="Width" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                                            <TextBox Width="56" TextAlignment="Right" Text="{Binding Width, UpdateSourceTrigger=LostFocus}" LostFocus="OnLayoutEdited" />
+                                                            <TextBlock Text="Height" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                                            <TextBox Width="56" TextAlignment="Right" Text="{Binding Height, UpdateSourceTrigger=LostFocus}" LostFocus="OnLayoutEdited" />
+                                                        </StackPanel>
+                                                        <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" LostFocus="OnLayoutEdited" VerticalAlignment="Center" />
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </local:SettingsCard.Body>
+                            </local:SettingsCard>
+                        </StackPanel>
+                    </StackPanel>
+
                     <!-- ================= Keywords & aliases ================= -->
                     <StackPanel x:Name="PageKeywords" Tag="Keywords &amp; Aliases" Visibility="Collapsed">
                         <TextBlock Text="Keywords &amp; Aliases" Style="{StaticResource PageTitle}" />

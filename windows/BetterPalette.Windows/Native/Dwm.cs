@@ -78,4 +78,22 @@ internal static class Dwm
 
     public static bool IsCloaked(IntPtr hwnd) =>
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int value, sizeof(int)) == 0 && value != 0;
+
+    /// <summary>DWM_CLOAKED_APP (an app cloaked itself: preloaded Store frames), _SHELL (the shell did: another
+    /// virtual desktop, among others), _INHERITED (its owner is cloaked).</summary>
+    public const int CloakedApp = 1, CloakedShell = 2, CloakedInherited = 4;
+
+    /// <summary>0 when shown, else one of the Cloaked* values.</summary>
+    public static int CloakState(IntPtr hwnd) =>
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int value, sizeof(int)) == 0 ? value : 0;
+
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Win32.RECT value, int size);
+
+    /// <summary>The frame you see, in physical pixels: GetWindowRect minus the invisible resize borders
+    /// (about 7 px left, right and bottom on Windows 10 and 11).</summary>
+    public static bool ExtendedFrame(IntPtr hwnd, out Win32.RECT frame) =>
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out frame, Marshal.SizeOf<Win32.RECT>()) == 0 && frame.Width > 0 && frame.Height > 0;
 }

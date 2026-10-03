@@ -22,6 +22,8 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | ✅ Settings window | 2026-10-03: native Windows 11 look (Fluent theme, Mica, navigation pane, setting cards, "Find a setting"). The Mac keeps its own design |
 | ✅ settings.json shared with the Mac | 2026-10-03: `windowsHotkey`/`windowsClipboardHotkey`, upper-case quicklink ids, `showMenuBarIcon`, Mac bundle ids ignored, built-in password managers always on, `sys:logout` and `sys:opentrash` ids |
 | ✅ Performance | 2026-10-03: custom-drawn results list, software rendering by default, `--perf` and `windows/test.ps1` budgets |
+| ✅ Switch Windows, Running Apps (was #8) | 2026-10-03: `EnumWindows` with Alt+Tab's filter (Window Walker's), `IVirtualDesktopManager` for other desktops, Store apps' real process, background enumeration with the last list shown at once; close, minimize, maximize, quit, Force Quit (asks); `quitExcludedApps` (process names) for Quit All. No desktop names (undocumented API) |
+| ✅ Window commands, custom layouts, gap (was #9) | 2026-10-03: the Mac's `window:` ids and geometry on the work area, on the visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), restores minimized/maximized windows first; Toggle Fullscreen is Windows' maximize. Settings → Window Management |
 
 ## To do (ranked)
 
@@ -34,8 +36,8 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
 | 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records; Ocr.cs on an idle queue | ☐ |
 | 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ✅ 2026-10-03: hotkeys per command (Settings → Keywords & Aliases), Set Alias… in the field, Set Hotkey…, `inhibitApps` (remote desktops and VMs built in) |
-| 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
-| 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
+| 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ✅ |
+| 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ✅ |
 | 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
 | 11 | File search and path browsing | FileSearch.swift | Windows Search over in-box ADO (Search.CollatorDSO), name or contents (Tab), `~\` / `C:\` browsing, thumbnail preview | ✅ 2026-10-03 |
 | 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ☐ |
