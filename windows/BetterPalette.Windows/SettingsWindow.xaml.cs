@@ -308,6 +308,7 @@ public partial class SettingsWindow : Window
         TranslucencyCard.IsEnabled = Dwm.SupportsBackdrop;
         GpuBox.IsChecked = s.GpuRendering;
         ActiveScreenBox.IsChecked = s.ShowOnActiveScreen;
+        ClockBox.IsChecked = s.ShowClock;
         HiddenAppsList.ItemsSource = s.HiddenApps.ToList();
         HiddenAppsCard.Visibility = s.HiddenApps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TrayBox.IsChecked = s.ShowTrayIcon;
@@ -459,6 +460,7 @@ public partial class SettingsWindow : Window
         Toggle(TranslucencyBox, (s, on) => s.Translucency = on);
         Toggle(GpuBox, (s, on) => s.GpuRendering = on);
         Toggle(ActiveScreenBox, (s, on) => s.ShowOnActiveScreen = on);
+        Toggle(ClockBox, (s, on) => s.ShowClock = on);
         UnhideAll.Click += (_, _) => { Change(s => s.HiddenApps = new()); RefreshHiddenApps(); };
         Toggle(TrayBox, (s, on) => s.ShowTrayIcon = on);
         DoubleTapBox.SelectionChanged += (_, _) => Change(s => s.DoubleTap = (string)((ComboBoxItem)DoubleTapBox.SelectedItem).Tag);

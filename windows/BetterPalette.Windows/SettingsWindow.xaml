@@ -207,6 +207,11 @@
                             <CheckBox x:Name="TranslucencyBox" Style="{StaticResource ToggleSwitch}" />
                         </local:SettingsCard>
 
+                        <local:SettingsCard Header="Date and time on the empty search" Icon="&#xE823;" Keywords="clock date time week glance today"
+                                            Description="Today's date, the time and the week number above your favourites; ↵ copies them.">
+                            <CheckBox x:Name="ClockBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+
                         <TextBlock Text="Behaviour" Style="{StaticResource GroupHeader}" />
                         <local:SettingsCard Header="Close when clicking outside it" Icon="&#xE8BB;" Keywords="blur focus hide click outside"
                                             Description="Off: it stays until Esc, and the hotkey brings it back to the front.">

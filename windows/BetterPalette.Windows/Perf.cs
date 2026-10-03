@@ -26,6 +26,27 @@ internal static class Perf
         var report = new JsonObject();
         await Task.Delay(1500); // let startup work (answers warm-up, GC) settle
 
+        // BP_PERF_ROUNDS=n: a soak first, n rounds of open → type in every mode → close, with the private working set
+        // after each, to show whether a long day's use grows the hidden footprint (a leak) or levels off.
+        if (int.TryParse(Environment.GetEnvironmentVariable("BP_PERF_ROUNDS"), out int rounds) && rounds > 0)
+        {
+            var soak = new JsonArray();
+            for (int r = 0; r < rounds; r++)
+            {
+                foreach (var text in new[] { "notepad", "e heart", "cb ", "2*(3+4)", "logo git", "f report", "sn ", "win ", "Search Fonts", "" })
+                {
+                    palette.ShowPalette(Mode.Root);
+                    palette.SnapshotState(text, actions: false);
+                    await Idle(dispatcher);
+                    await Task.Delay(40);
+                    palette.HidePalette();
+                }
+                await Task.Delay(300);
+                soak.Add(Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1));
+            }
+            report["soakMB"] = soak;
+        }
+
         var showTraced = new Dictionary<string, List<double>>();
         Trace = (name, ms) => { if (!showTraced.TryGetValue(name, out var l)) showTraced[name] = l = new(); l.Add(ms); };
         var show = new List<double>();

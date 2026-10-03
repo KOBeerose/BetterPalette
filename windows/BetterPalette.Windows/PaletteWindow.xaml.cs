@@ -754,7 +754,9 @@ public partial class PaletteWindow : Window
         var now = DateTime.Now;
         var day = now.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
         var time = now.ToString("t", CultureInfo.CurrentCulture);
-        var output = new List<Hit> { new(Kind.Glance, $"{day} · {time}", $"Week {ISOWeek.GetWeekOfYear(now)}", $"copy:{day}, {time}") };
+        // The date and time (showClock, as on the Mac), then favourites, recents and commands.
+        var output = new List<Hit>();
+        if (Settings.Data.ShowClock) output.Add(new(Kind.Glance, $"{day} · {time}", $"Week {ISOWeek.GetWeekOfYear(now)}", $"copy:{day}, {time}"));
         // Favorites (Ctrl+Shift+F), in the order you added them, then recents that aren't favorites.
         var favorites = Settings.Data.Favorites;
         foreach (var f in favorites) output.Add(new Hit((Kind)f.Kind, f.Title, f.Subtitle, f.Action) { Detail = "Favorites" });
