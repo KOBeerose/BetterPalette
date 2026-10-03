@@ -67,3 +67,8 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 - Spaces (approximated by virtual desktops).
 - The Permissions page, `swift:` extension shims, the Hyper key (BetterModifiers owns it).
 - Calendar and Contacts: WinRT `AppointmentManager`/`ContactManager` need package identity, which an unpackaged app lacks.
+
+## Windows first: the Mac to port (macos/Sources)
+- Workdays in date maths (ROADMAP 5.25): "workdays until 25 dec", "business days between 1 mar and 30 jun", "today + 10 workdays", "in 5 working days" (Monday to Friday). `Answers/DateMath.cs` (`Workdays`, `AddWorkdays`) → `DateMath.swift`.
+- Copy Question and Answer (Ctrl+Shift+C) on calculator, conversion and answer rows: "2*(3+4) = 14". `PaletteWindow.xaml.cs` → the Mac's calc actions (⇧⌘C).
+- Script commands' password and dropdown arguments and `needsConfirmation` (ROADMAP 5.21): `Scripts.cs`.

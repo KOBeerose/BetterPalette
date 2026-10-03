@@ -227,6 +227,27 @@ internal static partial class SelfTestChecks
         SystemChecks(Check, palette);
         ClipboardChecks(Check, palette);
         PickColorChecks(Check, palette);
+        Check("calculator: copy question and answer", () =>
+        {
+            var actions = palette.TestActions("2*(3+4)");
+            return actions.Any(a => a.StartsWith("Copy Question and Answer", StringComparison.Ordinal)) ? null : string.Join(", ", actions);
+        });
+        Check("dates: workdays", () =>
+        {
+            var today = new DateTime(2026, 10, 2); // a Friday
+            string? Right(string q) => Answers.DateMath.Hit(q, today)?.Title;
+            static string Day(int d) => new DateTime(2026, 10, d).ToString("ddd, MMM d, yyyy", System.Globalization.CultureInfo.CurrentCulture);
+            foreach (var (q, want) in new[]
+            {
+                ("workdays until 9 oct 2026", "5 workdays"), ("business days until 5 oct 2026", "1 workday"),
+                ("working days between 1 jan 2026 and 31 jan 2026", "21 workdays"), ("work days since 28 sep 2026", "4 workdays"),
+                ("today + 10 workdays", Day(16)), ("in 1 business day", Day(5)), ("days until 9 oct 2026", "7 days"),
+            })
+            {
+                if (Right(q) is not { } got || !got.StartsWith(want, StringComparison.Ordinal)) return $"{q} → {Right(q) ?? "nothing"}";
+            }
+            return null;
+        });
         AiChecks(Check, palette); // SelfTestChecks.Ai.cs
         DesktopChecks(Check, palette);
         // ---- Placeholders: the Mac's placeholderReport (macos/Sources/SelfTest.swift), expected values from scripts/test.sh

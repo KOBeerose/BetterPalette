@@ -1381,7 +1381,11 @@ public partial class PaletteWindow : Window
                 return LogoActions(hit);
             case Kind.Calc or Kind.Convert or Kind.Glance:
                 var value = hit.Action.StartsWith("copy:", StringComparison.Ordinal) ? hit.Action[5..] : hit.Title;
-                return new() { new($"Copy {value}", "↵", () => Copy(value)), new($"Paste {value}", "Ctrl+↵", () => PasteText(value)) };
+                var answerActions = new List<PaletteAction> { new($"Copy {value}", "↵", () => Copy(value)), new($"Paste {value}", "Ctrl+↵", () => PasteText(value)) };
+                // "2*(3+4) = 14", "100 usd = 136.11 CAD": the sum and its answer, for a note or a chat.
+                if (Query.Trim() is { Length: > 0 } question && Mode == Mode.Root)
+                    answerActions.Add(new("Copy Question and Answer", "Ctrl+Shift+C", () => Copy($"{question} = {value}")));
+                return answerActions;
             case Kind.Emoji:
                 return new()
                 {

@@ -2,6 +2,8 @@
 //   "days until 25 dec", "days since 1 jan 2026", "days between 1 mar and 30 jun", "weeks until dec 25"
 //   "today + 3 weeks", "friday + 10 days", "in 45 days", "3 weeks ago", "25 dec - 2 weeks"
 //   "25% off 399", "399 - 25%", "399 + 13%"
+//   Workdays (Monday to Friday; holidays aren't known): "workdays until 25 dec", "business days between 1 mar and 30 jun",
+//   "today + 10 workdays", "in 5 working days"
 // The Mac reads dates with NSDataDetector; Windows has nothing like it, so DateMath.Date is a small
 // parser for the forms people type: today / tomorrow / yesterday / now, weekday names ("friday",
 // "next fri", "last monday"), "25 dec", "25th of december", "dec 25", "december 25, 2026",
@@ -120,6 +122,7 @@ public static partial class DateMath
             return unit switch
             {
                 "d" or "day" or "days" => date.AddDays(n),
+                "workday" or "workdays" => AddWorkdays(date, n),
                 "w" or "wk" or "wks" or "week" or "weeks" => date.AddDays(n * 7),
                 "mo" or "month" or "months" => date.AddMonths(n),
                 "y" or "yr" or "yrs" or "year" or "years" => date.AddYears(n),
@@ -127,6 +130,32 @@ public static partial class DateMath
             };
         }
         catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    [GeneratedRegex(@"\b(?:workdays?|work\s+days?|business\s+days?|working\s+days?)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex WorkdayWords();
+
+    /// <summary>Monday-to-Friday days after the earlier date, up to and including the later one (Friday to Monday is 1).</summary>
+    internal static int Workdays(DateTime a, DateTime b)
+    {
+        if (b < a) (a, b) = (b, a);
+        int total = (int)(b - a).TotalDays;
+        int weeks = total / 7, count = weeks * 5;
+        for (var d = a.AddDays(weeks * 7 + 1); d <= b; d = d.AddDays(1))
+            if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) count++;
+        return count;
+    }
+
+    /// <summary>`n` workdays after (or before) `date`, skipping weekends.</summary>
+    internal static DateTime AddWorkdays(DateTime date, int n)
+    {
+        int step = Math.Sign(n);
+        for (int left = Math.Abs(n); left > 0;)
+        {
+            date = date.AddDays(step);
+            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) left--;
+        }
+        return date;
     }
 
     private static Hit Card(string left, string leftLabel, string right, string rightLabel, string subtitle) =>
@@ -142,10 +171,10 @@ public static partial class DateMath
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*([+-])\s*(\d+(?:\.\d+)?)\s*%$", RegexOptions.CultureInvariant)]
     private static partial Regex Markup();
 
-    [GeneratedRegex(@"^(days|weeks)\s+(until|till|to|since|from)\s+(.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(days|weeks|workdays)\s+(until|till|to|since|from)\s+(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex Until();
 
-    [GeneratedRegex(@"^days\s+between\s+(.+?)\s+and\s+(.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(days|workdays)\s+between\s+(.+?)\s+and\s+(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex Between();
 
     [GeneratedRegex(@"^in\s+(\d+)\s+([a-z]+)$", RegexOptions.CultureInvariant)]
@@ -161,6 +190,9 @@ public static partial class DateMath
     {
         var q = query.Trim().ToLowerInvariant();
         if (q.Length < 4) return null;
+        // "business days", "working days", "work days" are all workdays.
+        if (q.Contains(" day", StringComparison.Ordinal) || q.StartsWith("work", StringComparison.Ordinal) || q.StartsWith("bus", StringComparison.Ordinal))
+            q = WorkdayWords().Replace(q, "workdays");
         var today = (todayOverride ?? DateTime.Today).Date;
         Match m;
 
@@ -181,14 +213,21 @@ public static partial class DateMath
         {
             int days = (int)(target - today).TotalDays;
             int abs = Math.Abs(days);
-            var n = m.Groups[1].Value == "weeks" ? (abs / 7.0).ToString("0.0", Inv) + " weeks" : $"{abs} day{(abs == 1 ? "" : "s")}";
+            var n = m.Groups[1].Value switch
+            {
+                "weeks" => (abs / 7.0).ToString("0.0", Inv) + " weeks",
+                "workdays" when Workdays(today, target) is var w => $"{w} workday{(w == 1 ? "" : "s")}",
+                _ => $"{abs} day{(abs == 1 ? "" : "s")}",
+            };
             var when = days >= 0 ? "until" : "since";
             return Card("Today", Label(today), n, $"{when} {Label(target)}", $"{n} {when} {Label(target)}");
         }
-        if ((m = Between().Match(q)).Success && Date(m.Groups[1].Value, false, today) is { } a && Date(m.Groups[2].Value, false, today) is { } b)
+        if ((m = Between().Match(q)).Success && Date(m.Groups[2].Value, false, today) is { } a && Date(m.Groups[3].Value, false, today) is { } b)
         {
-            int days = Math.Abs((int)(b - a).TotalDays);
-            return Card(Label(a), "From", $"{days} days", $"to {Label(b)}", $"{days} days between {Label(a)} and {Label(b)}");
+            var unit = m.Groups[1].Value;
+            int days = unit == "workdays" ? Workdays(a, b) : Math.Abs((int)(b - a).TotalDays);
+            var n = unit == "workdays" ? $"{days} workday{(days == 1 ? "" : "s")}" : $"{days} days";
+            return Card(Label(a), "From", n, $"to {Label(b)}", $"{n} between {Label(a)} and {Label(b)}");
         }
         // "in 45 days", "3 weeks ago", "3 weeks from now".
         if ((m = InN().Match(q)).Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, Inv, out var inN) && Add(today, inN, m.Groups[2].Value) is { } inDate)
