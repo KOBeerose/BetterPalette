@@ -320,6 +320,39 @@ internal static class Win32
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     public static extern int GetClassName(IntPtr hwnd, [Out] char[] className, int maxCount);
 
+    // ---- Switch Windows, window commands ----------------------------------------------------------
+    public const int SW_MAXIMIZE = 3, SW_SHOWNOACTIVATE = 4, SW_SHOWMINNOACTIVE = 7;
+    public const uint SWP_NOOWNERZORDER = 0x0200;
+
+    /// <summary>Posts the show request to the window's own thread: a hung app can't hang the palette.</summary>
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsHungAppWindow(IntPtr hWnd);
+
+    /// <summary>"ITaskList_Deleted": the taskbar was told to drop this window (ITaskbarList::DeleteTab).</summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetPropW")]
+    public static extern IntPtr GetProp(IntPtr hWnd, string name);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    public delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, ref RECT rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    /// <summary>MDT_EFFECTIVE_DPI = 0: the monitor's scale (96 at 100%).</summary>
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
     // ---- Foreground changes (Auto Quit's "last used") -------------------------------------------
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000, WINEVENT_SKIPOWNPROCESS = 0x0002;

@@ -34,7 +34,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Bangs
 
 **Options:** `-SkipCore` reuses an existing DLL. `-Install` stops any running copy first.
 
-**Self-test:** `dist\BetterPalette.exe --selftest out.json` builds every index, runs sample queries and writes the top results and the counts. It uses its own temp data folder, never touches your settings or clipboard, shows nothing on screen (no HUD), closes no windows (Quit All is only listed) and makes no network request (Ask AI is checked on its wire format), then exits. It toggles Caffeinate on and off once.
+**Self-test:** `dist\BetterPalette.exe --selftest out.json` builds every index, runs sample queries and writes the top results and the counts. It uses its own temp data folder, never touches your settings or clipboard, shows nothing on screen (no HUD), closes, moves or focuses no windows (Quit All and Switch Windows are only listed; window commands are checked on made-up frames) and makes no network request (Ask AI is checked on its wire format), then exits. It toggles Caffeinate on and off once.
 
 ### Why `Cargo.toml` still says `["staticlib", "rlib"]`
 
@@ -87,6 +87,8 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | `FontCatalog.cs` | The installed families (scanned once, in the background) and their styles. |
 | `AI.cs` | Providers, the DPAPI `SecretStore`, and the chat: the Mac's `request()` and `parse(line:)` wire formats, streamed with `HttpClient`. |
 | `AppControl.cs` | Caffeinate (`SetThreadExecutionState`), Quit All (`EnumWindows` + `WM_CLOSE`), Auto Quit (a foreground WinEvent hook and a one-minute check). |
+| `SwitchWindows.cs`, `PaletteWindow.Windows.cs` | Switch Windows and Running Applications: the Alt+Tab window filter, virtual desktops (`Native/VirtualDesktops.cs`, `IVirtualDesktopManager`), background enumeration, the Mac's search, and the two palette modes. Mirrors `SwitchWindows.swift`. |
+| `WindowCommands.cs` | The `window:` commands: pure geometry (halves cycling, thirds, quarters, gap, displays) and `SetWindowPos` on the visible frame. Mirrors `WindowCommands.swift`. |
 | `ImageConvert.cs`, `Ocr.cs` | WIC conversion next to the original; `Windows.Media.Ocr`. |
 | `Native/DoubleTap.cs` | The low-level keyboard hook and the tap detector. |
 | `Core/CoreIndex.cs` | P/Invoke into `bp_core.dll` with the exact C ABI. Mirrors `Core.swift`. |
@@ -133,6 +135,23 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 - **Ctrl+K on a result:** "Pin to “q”" (typing exactly that search puts it first), "Add to Favorites", "Reset Ranking" (forgets how often and for which searches you picked it), "Remove from Recents" on the empty search, and on apps "Auto Quit After 30 Minutes Unused".
 - **Ctrl+K on images** (a copied image, copied image files, a quicklink to an image file): "Copy Text (OCR)"; on files also "Convert to PNG / JPEG / TIFF / BMP" and "Resize to 50%", written next to the original as `pic.jpg`, then `pic 2.jpg` (never overwritten), and shown in Explorer.
 
+**Window management** (Settings → Window Management):
+- **Switch Windows** (`win` and a space): every app window, as Alt+Tab lists them, with its app's icon. The current virtual desktop's windows come first (front to back), then minimized ones, then those on other desktops, each group under its own header. Search by title or app name: every word must match one of them. The list loads in the background; the last one shows at once on the next open.
+- **Running Applications** (`ra`, `running` or `quit` and a space): every app with a window, by name. "Active" marks the one you opened the palette over, "Kept by Quit All" the ones Quit All leaves running.
+- **Window commands** (off by default, as on the Mac): Left/Right/Top/Bottom Half (run again: ½ → ⅓ → ⅔), Maximize, Almost Maximize, Center, the thirds, two-thirds and quarters, Center Half, Reasonable Size, Next/Previous Display, Restore and Toggle Fullscreen, plus your custom layouts. They act on the window you opened the palette over, inside the monitor's work area (the taskbar stays clear), on the frame you see (the invisible resize borders don't count), with the gap you chose. A minimized or maximized window is restored first. Toggle Fullscreen is Windows' maximize.
+
+| Keys | Switch Windows | Running Applications |
+|---|---|---|
+| ↵ | Switch to the window (restored if minimized; Windows moves to its desktop) | Switch to the app's front window |
+| Ctrl+↵ | Minimize, or restore | Quit (`WM_CLOSE` to its windows: unsaved work still asks) |
+| Shift+↵ | Maximize, or restore down (the Mac's Toggle Fullscreen) | Minimize its windows, or restore them (the Mac's Hide) |
+| Ctrl+Shift+W | Close the window (Ctrl+W still closes the palette, as ⌘W does on the Mac) | |
+| Ctrl+Q | Quit the app | |
+| Ctrl+Shift+C | Copy the title | |
+| Ctrl+K only | Force Quit the app… (asks first, then ends its processes) | Force Quit…, Keep Running on Quit All |
+
+Closing, minimizing and quitting keep the palette open on the updated list. Windows has no Hide (⌘H), so it isn't offered.
+
 Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Calculator and conversions:** `2*(3+4)`, `100 usd`, `5 km to mi`.
 - **Colours:** `#ff8800`, `#f80`, `rgb(255 136 0)`, `hsl(32, 100%, 50%)` list HEX, RGB, HSL and a CSS variable, each with a swatch; ↵ copies one.
@@ -156,6 +175,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - The AI key is **not** a settings key: it's in `secrets.dat`, sealed with DPAPI (the Mac keeps it in `secrets.json`).
 - Windows only: `showTrayIcon` and `translucency`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
+- Window management, the Mac's keys: `windowCommands` (false), `windowGap` (DIPs here, points on the Mac: the same at 100%), `customLayouts` (`id`, `name`, `x`, `y`, `width`, `height`: fractions of the work area, y from the top; ids are upper-case UUIDs and the commands are `window:custom:<id>`), `quitExcludedApps` (process names such as `Spotify`; the Mac's bundle ids are kept but don't apply), and `keywords.windows` (`win`) and `keywords.running` (`ra`, `running`, `quit`).
 - Keys this build doesn't know are kept when the file is saved.
 
 ## Clipboard history at rest
@@ -198,7 +218,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 - **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet:** brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+**Not ported yet:** brand logos, file search, snippets, Raycast extensions, menu-item search, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
 
 **Skipped on purpose:**
 - **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.
@@ -216,6 +236,10 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Image conversion** flattens JPEG and BMP onto white, writes 8 bits per channel, drops EXIF and doesn't apply EXIF rotation.
 - **Auto Quit** closes windows; an app that lives only in the tray has none, so it keeps running.
 - **Quit All and Auto Quit skip cloaked windows**, which includes windows on other virtual desktops (the Mac quits apps on every Space).
+- **Switch Windows can't name virtual desktops** (only "Other Desktops"): the documented `IVirtualDesktopManager` only says whether a window is on the current one; names and switching are in an undocumented interface that changes between Windows builds.
+- **A minimized Store app's window** (Calculator, Settings…) is named by its title and shows the frame host's icon: Windows parks its content elsewhere while it's minimized, so its own process can't be found. Quitting it closes just that window, and it can't be force quit.
+- **Window commands can't move elevated windows** unless BetterPalette runs elevated too (UIPI); the HUD says so. Apps that keep their own size steps (terminals) end up a few pixels off, as on the Mac.
+- **Force Quit** ends every process of that app that owns a listed window, after a confirmation. Explorer, the shell and Store frames are refused.
 
 ## Not verified on macOS
 
@@ -356,3 +380,11 @@ All of the following compiles; none of it has run:
     - "Ask AI “q”" sits just above the web search under "Use “q” with…".
     - OpenAI-compatible and Anthropic: paste a key in Settings → AI → Save. `settings.json` has no key; `secrets.dat` doesn't contain it in plain text. A wrong key shows `⚠ HTTP 401: …` in the chat.
     - With the provider Off, Tab does nothing extra, and `ai ` shows "AI is off. Pick a provider…".
+41. **Switch Windows** (`win` and a space):
+    - The self-test's `switchWindows` line counts the windows by group and lists their apps; its `checks` cover the filter, order, search and both palette modes on made-up windows.
+    - Your windows are listed with their apps' icons, the current desktop's first in Alt+Tab order. Minimize one (it moves under "Minimized"); make a second virtual desktop (Win+Ctrl+D) with a window on it: it's under "Other Desktops". Tool windows, the taskbar, the desktop and BetterPalette never appear.
+    - `win note` finds Notepad by app name; a word from a browser tab's title finds that window.
+    - ↵ switches (a minimized window comes back; one on another desktop switches desktop). Ctrl+↵ minimizes without the palette losing focus, again restores. Shift+↵ maximizes and leaves. Ctrl+Shift+W closes (Notepad with unsaved text asks). Ctrl+Q quits every window of that app. Ctrl+K → Force Quit asks first. Ctrl+Shift+C copies the title.
+    - Close the palette and reopen it with `win `: the list is there at once and updates in place.
+42. **Running Applications** (`ra` and a space): one row per app, "Active" on the one you came from. Ctrl+↵ quits it, Shift+↵ minimizes all its windows, Ctrl+K → Keep Running on Quit All adds it to Settings → Window Management → "Quit All leaves these running", and then Quit All Applications leaves it open.
+43. **Window commands:** Settings → Window Management → Window commands on. From Notepad: `left half` puts it on the left half of the monitor's work area, flush with the edges and the taskbar (no 7 px gap from the invisible borders); again → a third, again → two thirds. `restore` puts it back. Gap 16 px: halves leave 16 px between them and at the edges. A maximized window is restored first. `next display` on two monitors with different scaling keeps it in the same relative spot at the right size. `toggle fullscreen` maximizes and restores. Add a custom layout "Left 60%": searching it applies it.

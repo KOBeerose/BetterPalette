@@ -138,7 +138,8 @@ public partial class App : Application
         if (now.DoubleTap != old.DoubleTap) ConfigureDoubleTap();
         AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
-            || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks))
+            || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
+            || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts))
         {
             palette.ReloadIndexes();
         }
@@ -318,6 +319,12 @@ public partial class App : Application
         var windows = AppWindows.List();
         report["quitAll"] = $"{windows.Count} windows in {windows.Select(w => w.ExePath.ToLowerInvariant()).Distinct().Count()} apps: "
             + string.Join(", ", windows.Select(w => w.ExeName).Distinct(StringComparer.OrdinalIgnoreCase).Take(12));
+
+        // Switch Windows: what it would list right now, by group (read only: nothing is focused or moved).
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var switchable = SwitchWindows.Sorted(SwitchWindows.Enumerate());
+        report["switchWindows"] = $"{switchable.Count} windows in {sw.ElapsedMilliseconds} ms (desktop {switchable.Count(w => w.Group == 0)}, minimized {switchable.Count(w => w.Group == 1)}, "
+            + $"other desktops {switchable.Count(w => w.Group == 2)}): " + string.Join(", ", SwitchWindows.Apps(switchable).Select(a => $"{a.Name} ×{a.Windows.Count}").Take(12));
 
         // Auto Quit's rule: idle past the limit and not in front.
         var now = DateTime.UtcNow;

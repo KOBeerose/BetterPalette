@@ -109,6 +109,22 @@ public sealed class Quicklink
     }
 }
 
+/// <summary>A custom window layout: fractions (0…1) of the monitor's work area, y from the top. The Mac's
+/// WindowLayout, same keys; every key is always written, because Swift's decoder requires them all.</summary>
+public sealed class WindowLayout
+{
+    [JsonConverter(typeof(UpperGuidConverter))]
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Width { get; set; } = 0.5;
+    public double Height { get; set; } = 1;
+
+    /// <summary>The root-search action, "window:custom:" + the upper-case UUID, as on the Mac.</summary>
+    [JsonIgnore] public string Action => "window:custom:" + Id.ToString().ToUpperInvariant();
+}
+
 public sealed class SettingsData
 {
     /// <summary>"Ctrl+Space" style; see Native/Hotkey.Parse. Not the Mac's "hotkey" key (a Carbon key code there).</summary>
@@ -176,6 +192,19 @@ public sealed class SettingsData
     public string AiProvider { get; set; } = "none";
     [JsonPropertyName("aiBaseURL")] public string AiBaseUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
+    /// <summary>Window commands (Left Half, Maximize, Next Display…) in root search. Off by default, as on the Mac.</summary>
+    public bool WindowCommands { get; set; }
+    /// <summary>Between tiled windows and around the work area's edge: DIPs here, points on the Mac (the same at 100%).</summary>
+    public double WindowGap { get; set; }
+    public List<WindowLayout> CustomLayouts { get; set; } = new();
+    /// <summary>Process names (without .exe) that Quit All Applications and Quit All Except Frontmost leave running.
+    /// The Mac keeps bundle ids here; entries with a dot don't apply on Windows.</summary>
+    public List<string> QuitExcludedApps { get; set; } = new();
+
+    /// <summary>Whether Quit All leaves this process (name without .exe) running.</summary>
+    public bool KeepsRunningOnQuitAll(string process) =>
+        QuitExcludedApps.Where(a => !a.Contains('.') || a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            .Any(a => string.Equals(a.Replace(".exe", "", StringComparison.OrdinalIgnoreCase), process, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -185,6 +214,8 @@ public sealed class SettingsData
         ["clipboard"] = new() { "cb", "clip" },
         ["emoji"] = new() { "e", "emoji" },
         ["ai"] = new() { "ai", "ask" },
+        ["windows"] = new() { "win" },
+        ["running"] = new() { "ra", "running", "quit" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

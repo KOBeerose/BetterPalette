@@ -216,12 +216,19 @@ internal static class Providers
         index.Add(Kind.Command, "Search Fonts", "BetterPalette", "cmd:fonts", "font typeface family typography");
         index.Add(Kind.Command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", "awake sleep prevent amphetamine coffee display");
         index.Add(Kind.Command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", "ocr read recognize text image extract");
+        index.Add(Kind.Command, "Running Applications", "BetterPalette", "cmd:running", "quit switch force apps task manager end task");
+        index.Add(Kind.Command, "Switch Windows", "BetterPalette", "cmd:windows", "window switcher focus raise minimise minimize close tab alt virtual desktop");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");
         index.Add(Kind.Command, "Quit BetterPalette", "BetterPalette", "cmd:quit", "exit close");
         if (settings.SystemCommands)
         {
             foreach (var c in SystemCommands.All) index.Add(Kind.System, c.Title, "System", "sys:" + c.Id, c.Keywords);
+        }
+        if (settings.WindowCommands)
+        {
+            foreach (var c in WindowCommands.All) index.Add(Kind.Window, c.Title, "Window", "window:" + c.Id, c.Keywords);
+            foreach (var l in settings.CustomLayouts.Where(l => !string.IsNullOrWhiteSpace(l.Name))) index.Add(Kind.Window, l.Name, "Window · custom", l.Action, "window layout custom");
         }
         // Every quicklink is a root entry (folders and deep links don't need a keyword); tags are
         // searchable as "#work" and "work", as on the Mac (macos/Sources/Providers.swift).

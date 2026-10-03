@@ -27,7 +27,7 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Windows, Running }
 
 internal static class ModeInfo
 {
@@ -39,6 +39,8 @@ internal static class ModeInfo
         Mode.CalcHistory => "calc-history",
         Mode.Fonts => "fonts",
         Mode.Ai => "ai",
+        Mode.Windows => "windows",
+        Mode.Running => "running",
         _ => "root",
     };
 
@@ -51,6 +53,8 @@ internal static class ModeInfo
         "cmd:calc-history" => Mode.CalcHistory,
         "cmd:fonts" => Mode.Fonts,
         "cmd:ai" => Mode.Ai,
+        "cmd:windows" => Mode.Windows,
+        "cmd:running" => Mode.Running,
         _ => null,
     };
 
@@ -61,6 +65,8 @@ internal static class ModeInfo
         Mode.CalcHistory => "Search past calculations…",
         Mode.Fonts => "Search fonts…",
         Mode.Ai => "Ask anything…",
+        Mode.Windows => "Search windows by title or app…",
+        Mode.Running => "Search running apps…",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
@@ -71,6 +77,8 @@ internal static class ModeInfo
         Mode.CalcHistory => "Calculator History",
         Mode.Fonts => "Fonts",
         Mode.Ai => "AI",
+        Mode.Windows => "Switch Windows",
+        Mode.Running => "Running Applications",
         _ => "BetterPalette",
     };
 }
@@ -279,7 +287,7 @@ public partial class PaletteWindow : Window
             previousForeground = fg;
             previousAppResolved = false; // "Paste to <app>" is named again, lazily
         }
-        if (keep) Refresh();
+        if (keep) { Refresh(); if (Mode is Mode.Windows or Mode.Running) LoadWindows(); }
         else if (!shown || Mode != requested) Enter(requested);
         Position();
         if (cloakWorks) Dwm.Cloak(hwnd, false); else Show();
@@ -476,6 +484,7 @@ public partial class PaletteWindow : Window
         ChatScroll.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
         if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
         Refresh();
+        if (next is Mode.Windows or Mode.Running) LoadWindows(); // the last list is up already; the fresh one replaces it in place
         if (isChat) RenderChat();
         UpdateAskHint();
     }
@@ -508,7 +517,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Windows, Mode.Running })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -529,6 +538,8 @@ public partial class PaletteWindow : Window
             case Mode.CalcHistory: RefreshCalcHistory(); break;
             case Mode.Fonts: RefreshFonts(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
+            case Mode.Windows: RefreshWindows(); break;
+            case Mode.Running: RefreshRunning(); break;
         }
         long t1 = Stopwatch.GetTimestamp();
         Results.ItemsSource = rows;
@@ -732,6 +743,7 @@ public partial class PaletteWindow : Window
             Kind.Url => "Open URL",
             Kind.Web => "Web Search",
             Kind.System => "System",
+            Kind.Window => "Window",
             _ => "",
         };
         Action<Row>? lazy = null;
@@ -766,6 +778,7 @@ public partial class PaletteWindow : Window
         Kind.Quicklink => GlyphLink,
         Kind.Glance => GlyphClock,
         Kind.System => SystemCommands.All.FirstOrDefault(c => "sys:" + c.Id == hit.Action)?.Glyph ?? GlyphCommand,
+        Kind.Window => WindowCommands.Glyph(hit.Action.StartsWith("window:", StringComparison.Ordinal) ? hit.Action[7..] : ""),
         Kind.Command => hit.Action switch
         {
             "cmd:clipboard" => GlyphClipboard,
@@ -778,6 +791,8 @@ public partial class PaletteWindow : Window
             "cmd:fonts" => GlyphFont,
             "cmd:caffeinate" => GlyphAwake,
             "cmd:ocr-clipboard" => GlyphText,
+            "cmd:windows" => GlyphWindows,
+            "cmd:running" => GlyphRunning,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
         },
@@ -1062,6 +1077,9 @@ public partial class PaletteWindow : Window
             case Mode.Ai:
                 left = chat.IsStreaming ? "AI · answering…" : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
                 break;
+            case Mode.Windows or Mode.Running:
+                left = WindowsFooter();
+                break;
             default:
                 var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
@@ -1100,6 +1118,7 @@ public partial class PaletteWindow : Window
 
     private List<PaletteAction> BaseActions()
     {
+        if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
             if (SelectedClip is not { } c) return new();
@@ -1251,6 +1270,12 @@ public partial class PaletteWindow : Window
         if (action.StartsWith("sys:", StringComparison.Ordinal))
         {
             if (SystemCommands.Run(action[4..], previousForeground) is { } message) Hud.Show(message);
+            return;
+        }
+        if (action.StartsWith("window:", StringComparison.Ordinal))
+        {
+            // On the window the palette was opened over (hidden first, so that window is in front again).
+            if (WindowCommands.Run(action[7..], previousForeground) is { } problem) Hud.Show(problem);
             return;
         }
         Launch(hit, admin);

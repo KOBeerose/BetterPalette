@@ -51,6 +51,9 @@ internal static class AppWindows
 
     private const string UwpHost = "ApplicationFrameHost";
 
+    /// <summary>Part of Windows (Explorer, the Start menu…): never force quit, never closed by Quit All.</summary>
+    public static bool IsShell(string exeName) => Shell.Contains(exeName);
+
     /// <summary>Every app window on the desktop except ours and the shell's. Cheap (one EnumWindows pass);
     /// runs only when a command or the Auto Quit timer asks.</summary>
     public static List<AppWindow> List()
@@ -96,7 +99,8 @@ internal static class AppWindows
     /// <summary>"Quit All Applications" (`exceptFront` false) or "Quit All Except Frontmost" (the app you were in).</summary>
     public static string QuitAll(bool exceptFront, IntPtr front)
     {
-        var all = List();
+        // Apps listed under Settings → Window Management → "Quit All leaves these running" (quitExcludedApps, as on the Mac).
+        var all = List().Where(w => !Settings.Data.KeepsRunningOnQuitAll(w.ExeName)).ToList();
         if (exceptFront && front != IntPtr.Zero)
         {
             Win32.GetWindowThreadProcessId(front, out uint frontPid);

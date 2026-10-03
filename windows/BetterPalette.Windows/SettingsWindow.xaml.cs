@@ -1,10 +1,11 @@
 // The Settings window (layout in SettingsWindow.xaml, look in SettingsTheme.xaml). Every change is written
-// to settings.json straight away, as on the Mac. Pages: General, Palette, Clipboard, Quicklinks, Keywords &
-// Aliases, AI, About; "Find a setting" searches every card's header, description and keywords.
+// to settings.json straight away, as on the Mac. Pages: General, Palette, Clipboard, Quicklinks, Window Management,
+// Keywords & Aliases, AI, About; "Find a setting" searches every card's header, description and keywords.
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -47,6 +48,34 @@ public sealed class QuicklinkRow
     public string Detail { get; }
 }
 
+/// <summary>A custom window layout as edited: its fractions shown as percents ("60").</summary>
+public sealed class LayoutRow
+{
+    public Guid Id { get; init; }
+    public string Name { get; set; } = "";
+    public string X { get; set; } = "0";
+    public string Y { get; set; } = "0";
+    public string Width { get; set; } = "50";
+    public string Height { get; set; } = "100";
+
+    public static LayoutRow From(WindowLayout l) => new() { Id = l.Id, Name = l.Name, X = Percent(l.X), Y = Percent(l.Y), Width = Percent(l.Width), Height = Percent(l.Height) };
+
+    private static string Percent(double fraction) => Math.Round(fraction * 100, 1).ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>Back to fractions; a box that doesn't hold a number keeps the value it had (`before`).</summary>
+    public WindowLayout ToLayout(WindowLayout? before)
+    {
+        static double Read(string text, double fallback, double min, double max) =>
+            double.TryParse(text.Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.CurrentCulture, out var p) && double.IsFinite(p) ? Math.Clamp(p / 100, min, max) : fallback;
+        return new WindowLayout
+        {
+            Id = Id, Name = Name.Trim(),
+            X = Read(X, before?.X ?? 0, 0, 0.99), Y = Read(Y, before?.Y ?? 0, 0, 0.99),
+            Width = Read(Width, before?.Width ?? 0.5, 0.01, 1), Height = Read(Height, before?.Height ?? 1, 0.01, 1),
+        };
+    }
+}
+
 public sealed class AliasRow
 {
     public string Title { get; init; } = "";
@@ -63,6 +92,7 @@ public partial class SettingsWindow : Window
         new("Palette", "Palette", ""),
         new("Clipboard", "Clipboard History", ""),
         new("Quicklinks", "Quicklinks", ""),
+        new("Windows", "Window Management", ""),
         new("Keywords", "Keywords & Aliases", ""),
         new("Ai", "AI", ""),
         new("About", "About", ""),
@@ -76,6 +106,7 @@ public partial class SettingsWindow : Window
     private readonly ObservableCollection<AutoQuitRow> autoQuitRows = new();
     private List<Quicklink> quicklinks = new();
     private List<AliasRow> aliasRows = new();
+    private List<LayoutRow> layoutRows = new();
     private readonly Dictionary<string, TextBox> keywordBoxes = new();
     private bool loading;
 
@@ -124,13 +155,14 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageKeywords, PageAi, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageWindows, PageKeywords, PageAi, PageAbout };
 
     private StackPanel PanelFor(string id) => id switch
     {
         "Palette" => PagePalette,
         "Clipboard" => PageClipboard,
         "Quicklinks" => PageQuicklinks,
+        "Windows" => PageWindows,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
         "About" => PageAbout,
@@ -260,6 +292,12 @@ public partial class SettingsWindow : Window
         ClipboardBox.IsChecked = s.ClipboardHistory;
         PickNearest(RetentionBox, s.ClipboardRetentionDays);
         IgnoredBox.Text = string.Join(Environment.NewLine, s.ClipboardIgnoredApps);
+        WindowCommandsBox.IsChecked = s.WindowCommands;
+        PickNearest(WindowGapBox, s.WindowGap);
+        layoutRows = s.CustomLayouts.Select(LayoutRow.From).ToList();
+        LayoutList.ItemsSource = layoutRows;
+        QuitExcludedBox.Text = string.Join(Environment.NewLine, s.QuitExcludedApps);
+        UpdateWindowHints(s);
 
         quicklinks = s.Quicklinks.Select(Copy).ToList();
         QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
@@ -289,6 +327,7 @@ public partial class SettingsWindow : Window
         Kind.Command => "Command",
         Kind.System => "System",
         Kind.Quicklink => "Quicklink",
+        Kind.Window => "Window",
         _ => k.ToString(),
     };
 
@@ -309,6 +348,8 @@ public partial class SettingsWindow : Window
         ("ai", "Ask AI", "", "\"ai what is 2+2\" asks your AI provider"),
         ("calc-history", "Calculator History", "", "past answers you copied or pasted"),
         ("fonts", "Search Fonts", "", "every installed font family"),
+        ("windows", "Switch Windows", "", "\"win code\" finds your editor's windows"),
+        ("running", "Running Applications", "", "\"ra\" lists the apps with windows, to switch or quit"),
     };
 
     private void BuildKeywordCards(SettingsData s)
@@ -430,6 +471,16 @@ public partial class SettingsWindow : Window
             var f = AliasFilter.Text.Trim();
             AliasList.ItemsSource = f.Length == 0 ? aliasRows : aliasRows.Where(r => r.Title.Contains(f, StringComparison.CurrentCultureIgnoreCase) || r.Alias.Contains(f, StringComparison.CurrentCultureIgnoreCase)).ToList();
         };
+        Toggle(WindowCommandsBox, (s, on) => s.WindowCommands = on, () => UpdateWindowHints(Settings.Data));
+        WindowGapBox.SelectionChanged += (_, _) => Change(s => s.WindowGap = TagNumber(WindowGapBox.SelectedItem));
+        AddLayout.Click += (_, _) =>
+        {
+            layoutRows.Add(LayoutRow.From(new WindowLayout { Name = "Left 60%", X = 0, Y = 0, Width = 0.6, Height = 1 }));
+            LayoutList.ItemsSource = layoutRows.ToList();
+            CommitLayouts();
+        };
+        QuitExcludedBox.LostFocus += (_, _) => Change(s => s.QuitExcludedApps = QuitExcludedBox.Text
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         OpenSettingsFolder.Click += (_, _) => OpenFolder(Settings.Directory);
         OpenDataFolder.Click += (_, _) => OpenFolder(Settings.LocalDirectory);
     }
@@ -463,6 +514,21 @@ public partial class SettingsWindow : Window
         quicklinks.RemoveAll(q => q.Id == row.Link.Id);
         CommitQuicklinks();
     }
+
+    private void OnRemoveLayout(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not LayoutRow row) return;
+        layoutRows.Remove(row);
+        LayoutList.ItemsSource = layoutRows.ToList();
+        CommitLayouts();
+    }
+
+    /// <summary>Any box in a layout row: written back on leaving it (the list isn't rebuilt, so Tab moves on normally).</summary>
+    private void OnLayoutEdited(object sender, RoutedEventArgs e) => CommitLayouts();
+
+    /// <summary>Writes the layouts back, keeping the ones a Mac file had in the same order.</summary>
+    private void CommitLayouts() =>
+        Change(s => s.CustomLayouts = layoutRows.Select(r => r.ToLayout(s.CustomLayouts.FirstOrDefault(l => l.Id == r.Id))).ToList());
 
     private void OnAliasEdited(object sender, RoutedEventArgs e)
     {
@@ -503,6 +569,13 @@ public partial class SettingsWindow : Window
         AiBaseUrlCard.Description = provider == "none" ? "Pick a provider first." : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
         AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
         AiKeyRow.Description = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+    }
+
+    /// <summary>The gap and layouts only matter with window commands on (the Mac hides them; here they dim).</summary>
+    private void UpdateWindowHints(SettingsData s)
+    {
+        WindowDetails.IsEnabled = s.WindowCommands;
+        WindowDetails.Opacity = s.WindowCommands ? 1 : 0.55;
     }
 
     private void UpdatePaletteHints(SettingsData s)
