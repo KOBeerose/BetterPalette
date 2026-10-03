@@ -407,6 +407,8 @@ internal static partial class SelfTestChecks
             finally { w.Close(); }
         });
 
+        // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
+        ParityChecks.Run(Check, palette);
         return checks;
     }
 

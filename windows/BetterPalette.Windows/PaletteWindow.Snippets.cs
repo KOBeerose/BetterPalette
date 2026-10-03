@@ -238,7 +238,7 @@ public partial class PaletteWindow
 
     private void SubmitPrompt(Hit hit)
     {
-        var text = hit.Action.StartsWith("prompt:option:", StringComparison.Ordinal) ? hit.Action[14..] : Query.Trim();
+        var text = hit.Action.StartsWith("prompt:option:", StringComparison.Ordinal) ? hit.Action[14..] : maskedInput?.ToString() ?? Query.Trim();
         var prompt = pendingPrompt;
         pendingPrompt = null;
         Enter(Mode.Root);

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English strings and presentations for BetterPalette.admx. Copy to PolicyDefinitions\en-US. -->
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>BetterPalette</displayName>
+  <description>Managed settings for BetterPalette: AI, clipboard history, Raycast extensions and MCP servers.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_BetterPalette">BetterPalette for Windows (0.1 and later)</string>
+      <string id="Cat_BetterPalette">BetterPalette</string>
+      <string id="Cat_AI">AI</string>
+      <string id="Cat_Clipboard">Clipboard history</string>
+      <string id="Cat_Extensions">Raycast extensions</string>
+      <string id="Cat_MCP">MCP servers</string>
+
+      <string id="AIEnabled">Allow AI</string>
+      <string id="AIEnabled_Help">Disabled: AI is off everywhere in BetterPalette (Ask AI, AI commands, AI in extensions). The provider shows as Off and can't be changed.
+
+Enabled: AI is allowed, within the other AI policies.
+
+Not configured: people decide.
+
+Value: AIEnabled (REG_DWORD, 1 or 0).</string>
+      <string id="AIAllowedProviders">Allowed AI providers</string>
+      <string id="AIAllowedProviders_Help">The providers people may choose: ollama, openai, anthropic (and apple, which exists only on the Mac). Others are hidden in Settings and refused when a request would be sent. If someone's current provider isn't allowed, the first one in this list is used.
+
+Value: the AIAllowedProviders subkey, one provider per value.</string>
+      <string id="AIProvider">Require an AI provider</string>
+      <string id="AIProvider_Help">Forces one provider and locks the choice. Ignored if "Allowed AI providers" doesn't include it.
+
+Value: AIProvider (REG_SZ).</string>
+      <string id="Provider_Ollama">Ollama (runs on the PC)</string>
+      <string id="Provider_OpenAI">OpenAI-compatible (for example an internal AI gateway)</string>
+      <string id="Provider_Anthropic">Anthropic</string>
+      <string id="Provider_Apple">Apple Intelligence (Mac only; AI is off on Windows)</string>
+      <string id="AIBaseURL">AI endpoint (base URL)</string>
+      <string id="AIBaseURL_Help">Forces the endpoint every AI request goes to, for example https://ai-gateway.example.com/v1. Locked in Settings.
+
+Value: AIBaseURL (REG_SZ).</string>
+      <string id="AIModel">AI model</string>
+      <string id="AIModel_Help">Forces the model name used for every AI request. Locked in Settings.
+
+Value: AIModel (REG_SZ).</string>
+
+      <string id="ClipboardHistoryEnabled">Clipboard history</string>
+      <string id="ClipboardHistoryEnabled_Help">Disabled: nothing is recorded and clipboard history is locked off. Enabled: it's locked on.
+
+Copies that apps mark as excluded (password managers) are never recorded either way.
+
+Value: ClipboardHistoryEnabled (REG_DWORD, 1 or 0).</string>
+      <string id="ClipboardMaxDays">Keep clipboard history at most</string>
+      <string id="ClipboardMaxDays_Help">Unpinned clipboard items are deleted after this many days at most. People can choose fewer days, not more.
+
+Value: ClipboardMaxDays (REG_DWORD, 1 or more).</string>
+      <string id="ClipboardIgnoredApps">Never record copies from these apps</string>
+      <string id="ClipboardIgnoredApps_Help">Process names, without .exe (for example VpnClient). Added to each person's own list; they can't remove these. Mac bundle identifiers in the same list are ignored on Windows.
+
+Value: the ClipboardIgnoredApps subkey, one app per value.</string>
+
+      <string id="ExtensionsEnabled">Allow Raycast extensions</string>
+      <string id="ExtensionsEnabled_Help">Disabled: no Raycast extension runs or can be installed. Applies where BetterPalette runs extensions.
+
+Value: ExtensionsEnabled (REG_DWORD, 1 or 0).</string>
+      <string id="ExtensionAllowList">Allowed Raycast extensions</string>
+      <string id="ExtensionAllowList_Help">Extension names (their folder name, such as svgl or github). Only these run and install.
+
+Value: the ExtensionAllowList subkey, one name per value.</string>
+      <string id="ExtensionSandboxRequired">Require the extension sandbox</string>
+      <string id="ExtensionSandboxRequired_Help">Enabled: extensions always run sandboxed, and the switch is locked.
+
+Value: ExtensionSandboxRequired (REG_DWORD, 1).</string>
+
+      <string id="MCPEnabled">Allow MCP servers</string>
+      <string id="MCPEnabled_Help">Disabled: no MCP server starts. Ask AI still works, without tools.
+
+Value: MCPEnabled (REG_DWORD, 1 or 0).</string>
+      <string id="AllowedMCPServers">Allowed MCP servers</string>
+      <string id="AllowedMCPServers_Help">Command lines MCP servers may run: the command and its arguments joined by spaces, such as npx -y @modelcontextprotocol/server-github. A trailing * matches anything after it, so npx -y @yourcompany/* allows one package scope. Servers that aren't listed never start.
+
+Value: the AllowedMCPServers subkey, one command line per value.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="AIAllowedProviders">
+        <listBox refId="AIAllowedProvidersList">Providers (ollama, openai, anthropic, apple):</listBox>
+      </presentation>
+      <presentation id="AIProvider">
+        <dropdownList refId="AIProviderEnum" noSort="true" defaultItem="1">Provider:</dropdownList>
+      </presentation>
+      <presentation id="AIBaseURL">
+        <textBox refId="AIBaseURLText"><label>Base URL:</label></textBox>
+      </presentation>
+      <presentation id="AIModel">
+        <textBox refId="AIModelText"><label>Model:</label></textBox>
+      </presentation>
+      <presentation id="ClipboardMaxDays">
+        <decimalTextBox refId="ClipboardMaxDaysValue" defaultValue="14" spinStep="1">Days:</decimalTextBox>
+      </presentation>
+      <presentation id="ClipboardIgnoredApps">
+        <listBox refId="ClipboardIgnoredAppsList">Process names:</listBox>
+      </presentation>
+      <presentation id="ExtensionAllowList">
+        <listBox refId="ExtensionAllowListList">Extension names:</listBox>
+      </presentation>
+      <presentation id="AllowedMCPServers">
+        <listBox refId="AllowedMCPServersList">Command lines:</listBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

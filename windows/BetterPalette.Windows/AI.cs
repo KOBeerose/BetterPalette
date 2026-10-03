@@ -184,16 +184,18 @@ internal sealed class AiChat
         Messages.Clear();
     }
 
-    private readonly record struct Endpoint(string Provider, string BaseUrl, string Model, string Key);
+    private readonly record struct Endpoint(string Provider, string BaseUrl, string Model, string Key, string? Blocked = null);
 
     private Endpoint Resolve(SettingsData s)
     {
         var provider = AiProviders.Normalize(s.AiProvider);
-        var model = Agent is { Model.Length: > 0 } a ? a.Model.Trim() : s.AiModel.Trim();
+        // A managed policy (Managed.cs) wins over settings and the agent: its endpoint and model, and no request to a blocked provider.
+        var (baseUrl, model) = ManagedPolicy.Current.AiEndpoint(s.AiBaseUrl.Trim(), Agent is { Model.Length: > 0 } a ? a.Model.Trim() : s.AiModel.Trim());
         return new Endpoint(provider,
-            s.AiBaseUrl.Trim().Length > 0 ? s.AiBaseUrl.Trim() : AiProviders.DefaultBaseUrl(provider),
+            baseUrl.Length > 0 ? baseUrl : AiProviders.DefaultBaseUrl(provider),
             model.Length > 0 ? model : AiProviders.DefaultModel(provider),
-            AiProviders.NeedsKey(provider) ? SecretStore.Get(KeyName) ?? "" : "");
+            AiProviders.NeedsKey(provider) ? SecretStore.Get(KeyName) ?? "" : "",
+            provider == "none" ? null : ManagedPolicy.Current.AiBlockReason(provider));
     }
 
     /// <summary>Sends `prompt` (with any attachments) and answers it: a stream, or the tool loop when there are MCP
@@ -211,6 +213,7 @@ internal sealed class AiChat
         var answer = new ChatMessage("assistant", "");
         Messages.Add(answer);
         var history = Messages.Take(Messages.Count - 1).ToList();
+        if (e.Blocked is { } blocked) { answer.Content = "⚠ " + blocked; update(); return Task.CompletedTask; }
         var system = System;
         if (Agent is { Instructions.Length: > 0 } agent) system += $"\n\nYou are {agent.Name}. " + agent.Instructions;
         system += AiMemory.SystemAddition(s);
@@ -408,6 +411,7 @@ internal sealed class AiChat
         var s = Settings.Data;
         var e = new AiChat().Resolve(s);
         if (e.Provider == "none") throw new InvalidOperationException("AI is off");
+        if (e.Blocked is { } blocked) throw new InvalidOperationException(blocked);
         var wire = new JsonArray { new JsonObject { ["role"] = "user", ["content"] = prompt } };
         var json = await PostJson(ToolRequest(e.Provider, e.BaseUrl, e.Model, system, wire, Array.Empty<McpTool>(), e.Key), token);
         var turn = ParseToolTurn(json, e.Provider) ?? throw new InvalidDataException("Unexpected response");

@@ -117,6 +117,8 @@ public partial class SettingsWindow : Window
         new("Windows", "Window Management", ""),
         new("Keywords", "Keywords & Aliases", ""),
         new("Ai", "AI", ""),
+        new("Import", "Import", ""),   // built in SettingsWindow.Parity.cs
+        new("Privacy", "Privacy", ""),
         new("About", "About", ""),
     };
 
@@ -143,8 +145,10 @@ public partial class SettingsWindow : Window
         Nav.ItemsSource = Pages;
         Nav.SelectionChanged += (_, _) => { if (Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };
         SourceInitialized += (_, _) => ApplyBackdrop();
+        BuildParityPages(); // Import, Privacy, Script commands, Welcome Tour, managed settings (SettingsWindow.Parity.cs)
         Load();
         Wire();
+        ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
 
@@ -177,7 +181,7 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageKeywords, PageAi, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageKeywords, PageAi, PageImport, PagePrivacy, PageAbout };
 
     private StackPanel PanelFor(string id) => id switch
     {
@@ -188,6 +192,8 @@ public partial class SettingsWindow : Window
         "Windows" => PageWindows,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
+        "Import" => PageImport,
+        "Privacy" => PagePrivacy,
         "About" => PageAbout,
         _ => PageGeneral,
     };

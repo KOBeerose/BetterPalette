@@ -229,6 +229,15 @@ public sealed partial class SettingsData
     /// <summary>When and where keywords expand: the Mac's {mode, withinWords, disabledApps, delay}.</summary>
     public SnippetOptions SnippetOptions { get => snippetOptions; set => snippetOptions = value ?? new(); }
     private SnippetOptions snippetOptions = new();
+    /// <summary>The welcome tour has been seen (Onboarding.cs). Same key as the Mac's.</summary>
+    public bool OnboardingDone { get; set; }
+    /// <summary>Folder with Raycast-format script commands; empty = %APPDATA%\BetterPalette\scripts. Same key as the Mac's
+    /// (a Mac path such as ~/Scripts is read as %USERPROFILE%\Scripts).</summary>
+    public string ScriptsDirectory { get; set; } = "";
+    /// <summary>Hosts whose favicons are never fetched (Favicons.cs): "lyft" any host with that label, "corp.com" it and its
+    /// subdomains, "!lyft.com" an exception. Same key and default as the Mac's.</summary>
+    public List<string> PrivateDomains { get => privateDomains; set => privateDomains = value ?? new(); }
+    private List<string> privateDomains = new() { "lyft", "!lyft.com" };
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -330,7 +339,7 @@ public static class Settings
             var merged = SettingsData.DefaultKeywords();
             foreach (var (mode, words) in data.Keywords) merged[mode] = words;
             data.Keywords = merged;
-            Data = data;
+            Data = ManagedOverlay.Current.Begin(data); // a managed policy (Managed.cs) laid over the user's values
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -339,7 +348,7 @@ public static class Settings
                 // Keep a broken file for the user instead of overwriting their edits.
                 try { System.IO.File.Copy(File, File + ".broken", overwrite: true); } catch (IOException) { }
             }
-            Data = new SettingsData();
+            Data = ManagedOverlay.Current.Begin(new SettingsData());
             Save();
         }
     }
@@ -397,7 +406,7 @@ public static class Settings
     public static void Update(SettingsData next)
     {
         var old = Data;
-        Data = next;
+        Data = ManagedOverlay.Current.Enforce(next); // a locked value set from anywhere snaps back to the policy
         Save();
         Changed?.Invoke(old, next);
     }
@@ -405,7 +414,8 @@ public static class Settings
     public static void Save()
     {
         var tmp = File + ".tmp";
-        System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(Data, Json));
+        // The user's own values for the fields a policy overrides: removing the policy brings them back.
+        System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(ManagedOverlay.Current.ForFile(Data), Json));
         System.IO.File.Move(tmp, File, overwrite: true);
     }
 

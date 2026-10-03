@@ -34,6 +34,7 @@ public partial class App : Application
         int perf = Array.IndexOf(e.Args, "--perf");
         int snapshot = Array.IndexOf(e.Args, "--snapshot-settings");
         int paletteSnapshot = Array.IndexOf(e.Args, "--snapshot");
+        int onboardingSnapshot = Array.IndexOf(e.Args, "--snapshot-onboarding");
         int emojiPack = Array.IndexOf(e.Args, "--render-emoji-pack");
         if (emojiPack >= 0)
         {
@@ -46,7 +47,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0;
+        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0 || onboardingSnapshot >= 0;
 
         if (!Settings.IsTestRun)
         {
@@ -90,6 +91,18 @@ public partial class App : Application
                 catch (Exception ex) { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); }
                 Shutdown();
             }));
+            return;
+        }
+        if (onboardingSnapshot >= 0)
+        {
+            // --snapshot-onboarding <dir>: every page of the welcome tour as a PNG, rendered off-screen.
+            string dir = onboardingSnapshot + 1 < e.Args.Length ? e.Args[onboardingSnapshot + 1] : "onboarding-snapshots";
+            var w = new OnboardingWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false };
+            w.Show();
+            try { w.Snapshot(dir); }
+            catch (Exception ex) { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); }
+            w.Close();
+            Shutdown();
             return;
         }
         if (snapshot >= 0)
@@ -142,6 +155,7 @@ public partial class App : Application
         palette.Messages = messages;          // Copy Text from Screen waits for the clipboard through it
         SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
+        palette.WelcomeTourRequested += ShowOnboarding;
         palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
         palette.QuitRequested += Quit;
         palette.Prewarm();
@@ -162,6 +176,8 @@ public partial class App : Application
         // Rescan apps a little after something is installed or removed (Start Menu changes).
         WatchStartMenu();
         if (e.Args.Contains("--settings")) OpenSettings();
+        // The welcome tour, the first time (never in test runs or with BP_HOME).
+        if (OnboardingWindow.ShouldShow(Settings.Data)) Dispatcher.BeginInvoke(ShowOnboarding, DispatcherPriority.ApplicationIdle);
         if (DeepLinks.FromArgs(e.Args) is { } startLink) Dispatcher.BeginInvoke(() => OpenLink(startLink), DispatcherPriority.ApplicationIdle);
     }
 
@@ -170,7 +186,7 @@ public partial class App : Application
         if (palette == null || messages == null) return;
         if (now.Hotkey != old.Hotkey || now.ClipboardHotkey != old.ClipboardHotkey || now.ClipboardHistory != old.ClipboardHistory
             || !now.CommandHotkeys.OrderBy(k => k.Key).SequenceEqual(old.CommandHotkeys.OrderBy(k => k.Key))) RegisterHotkeys();
-        if (!now.HiddenApps.SequenceEqual(old.HiddenApps)) palette.ReloadIndexes();
+        if (!now.HiddenApps.SequenceEqual(old.HiddenApps) || now.ScriptsDirectory != old.ScriptsDirectory) palette.ReloadIndexes();
         if (!now.Aliases.OrderBy(k => k.Key).SequenceEqual(old.Aliases.OrderBy(k => k.Key))) palette.ApplyAliases();
         if (now.ShowTrayIcon != old.ShowTrayIcon) UpdateTray();
         if (now.DefaultCurrency != old.DefaultCurrency) palette.SetDefaultCurrency(now.DefaultCurrency);
@@ -202,7 +218,8 @@ public partial class App : Application
         // A VM or remote desktop in front: every key goes to it (the Mac's inhibitApps).
         if (inhibit?.IsActive == true) { messages!.UnregisterAll(); registeredCommandHotkeys = 0; return; }
         var main = Hotkey.Parse(s.Hotkey);
-        if (main == null || !messages!.RegisterHotkey(HotkeyMain, main, () => palette!.PrimaryHotkey()))
+        // On the welcome tour's last page, the hotkey ends the tour (which then opens the palette).
+        if (main == null || !messages!.RegisterHotkey(HotkeyMain, main, () => { if (onboarding?.HotkeyPressed() != true) palette!.PrimaryHotkey(); }))
         {
             Hud.Show($"{s.Hotkey} is taken by another app (or invalid). Pick another in Settings");
         }
@@ -292,6 +309,7 @@ public partial class App : Application
         items.Add(new("-", null));
         items.Add(new($"{summary.GetValueOrDefault("apps")} apps · {summary.GetValueOrDefault("settings")} settings · {summary.GetValueOrDefault("bangs")} bangs", null));
         items.Add(new("Reload", () => palette?.ReloadIndexes()));
+        items.Add(new("Welcome Tour…", ShowOnboarding));
         items.Add(new("Settings…", OpenSettings));
         items.Add(new("-", null));
         items.Add(new("Quit BetterPalette", Quit));
@@ -304,6 +322,7 @@ public partial class App : Application
         {
             settingsWindow = new SettingsWindow(() => palette?.IndexSummary ?? new Dictionary<string, int>(), () => palette?.CommandCatalog ?? Array.Empty<Hit>());
             settingsWindow.Closed += (_, _) => settingsWindow = null;
+            settingsWindow.WelcomeTourRequested += ShowOnboarding;
             settingsWindow.SuspendHotkeys = on =>
             {
                 if (on) messages?.UnregisterAll(); else RegisterHotkeys();
@@ -311,6 +330,22 @@ public partial class App : Application
         }
         settingsWindow.Show();
         settingsWindow.Activate();
+    }
+
+    private OnboardingWindow? onboarding;
+
+    /// <summary>The welcome tour (Onboarding.cs): one at a time; finishing it opens the palette.</summary>
+    private void ShowOnboarding()
+    {
+        if (onboarding == null)
+        {
+            onboarding = new OnboardingWindow();
+            onboarding.SuspendHotkeys = on => { if (on) messages?.UnregisterAll(); else RegisterHotkeys(); };
+            onboarding.Finished += () => palette?.ShowPalette(Mode.Root);
+            onboarding.Closed += (_, _) => onboarding = null;
+        }
+        onboarding.Show();
+        onboarding.Activate();
     }
 
     private bool answersWarmed;
@@ -367,13 +402,13 @@ public partial class App : Application
             case ("open", _): palette.ShowPalette(Mode.Root); break;
             case ("search", var q): palette.ShowWithQuery(q); break;
             case ("mode", var id):
-                if (Enum.GetValues<Mode>().FirstOrDefault(m => m != Mode.Root && m != Mode.Prompt && m.Id() == id) is var mode && mode != Mode.Root) palette.ShowPalette(mode);
+                if (Enum.GetValues<Mode>().FirstOrDefault(m => m is not (Mode.Root or Mode.Prompt or Mode.ScriptOutput) && m.Id() == id) is var mode && mode != Mode.Root) palette.ShowPalette(mode);
                 else Hud.Show($"Unknown mode: {id}");
                 break;
             case ("run", var action): palette.RunCommand(action); break;
             case ("settings", var page):
                 OpenSettings();
-                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" or "commands" => "Keywords", "ai" => "Ai", "about" => "About", _ => "General" });
+                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" or "commands" => "Keywords", "ai" => "Ai", "import" => "Import", "privacy" => "Privacy", "about" => "About", _ => "General" });
                 break;
             default: Hud.Show($"Unknown link: {link}"); break;
         }
