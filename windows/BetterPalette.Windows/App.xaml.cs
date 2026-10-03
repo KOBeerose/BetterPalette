@@ -23,6 +23,7 @@ public partial class App : Application
     private CurrencyRates? rates;
     private SettingsWindow? settingsWindow;
     private readonly DoubleTap doubleTap = new();
+    private Inhibit? inhibit;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -38,8 +39,9 @@ public partial class App : Application
             single = new Mutex(true, @"Local\BetterPalette-" + Environment.UserName, out bool first);
             if (!first)
             {
-                // Already running: ask that instance to show itself, then leave.
-                Win32.PostMessage(Win32.HWND_BROADCAST, MessageWindow.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+                // Already running: hand it the betterpalette:// link we were started with, or ask it to show itself; then leave.
+                if (DeepLinks.FromArgs(e.Args) is not { } link || !MessageWindow.SendLink(link))
+                    Win32.PostMessage(Win32.HWND_BROADCAST, MessageWindow.ShowMessage, IntPtr.Zero, IntPtr.Zero);
                 Shutdown();
                 return;
             }
@@ -117,12 +119,16 @@ public partial class App : Application
 
         messages = new MessageWindow();
         messages.ShowRequested += () => palette.ShowPalette(Mode.Root);
+        messages.LinkReceived += OpenLink;
+        DeepLinks.Register();
+        inhibit = new Inhibit(_ => { RegisterHotkeys(); UpdateTray(); });
         palette.OpenSettingsRequested += OpenSettings;
         palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
         palette.QuitRequested += Quit;
         palette.Prewarm();
         palette.ReloadIndexes(_ => WarmAnswers());
 
+        inhibit.Start();
         RegisterHotkeys();
         UpdateTray();
         if (Settings.Data.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher);
@@ -136,6 +142,7 @@ public partial class App : Application
         // Rescan apps a little after something is installed or removed (Start Menu changes).
         WatchStartMenu();
         if (e.Args.Contains("--settings")) OpenSettings();
+        if (DeepLinks.FromArgs(e.Args) is { } startLink) Dispatcher.BeginInvoke(() => OpenLink(startLink), DispatcherPriority.ApplicationIdle);
     }
 
     private void Apply(SettingsData old, SettingsData now)
@@ -166,6 +173,8 @@ public partial class App : Application
     private void RegisterHotkeys()
     {
         var s = Settings.Data;
+        // A VM or remote desktop in front: every key goes to it (the Mac's inhibitApps).
+        if (inhibit?.IsActive == true) { messages!.UnregisterAll(); registeredCommandHotkeys = 0; return; }
         var main = Hotkey.Parse(s.Hotkey);
         if (main == null || !messages!.RegisterHotkey(HotkeyMain, main, () => palette!.PrimaryHotkey()))
         {
@@ -192,7 +201,7 @@ public partial class App : Application
 
     /// <summary>The low-level keyboard hook exists only while a double-tap modifier is chosen.</summary>
     private void ConfigureDoubleTap() =>
-        doubleTap.Configure(DoubleTap.Parse(Settings.Data.DoubleTap), Dispatcher, () => palette?.PrimaryHotkey());
+        doubleTap.Configure(DoubleTap.Parse(Settings.Data.DoubleTap), Dispatcher, () => { if (inhibit?.IsActive != true) palette?.PrimaryHotkey(); });
 
     private void UpdateTray()
     {
@@ -206,7 +215,7 @@ public partial class App : Application
                 MenuBuilder = TrayMenu,
             };
         }
-        tray.Show($"BetterPalette ({Settings.Data.Hotkey})" + (Caffeinate.IsOn ? " · Caffeinated" : ""));
+        tray.Show($"BetterPalette ({Settings.Data.Hotkey})" + (Caffeinate.IsOn ? " · Caffeinated" : "") + (inhibit?.IsActive == true ? " · paused while a remote desktop or VM is in front" : ""));
     }
 
     private IReadOnlyList<TrayItem> TrayMenu()
@@ -218,6 +227,17 @@ public partial class App : Application
             new($"Open BetterPalette\t{s.Hotkey}", () => palette?.ShowPalette(Mode.Root)),
         };
         if (s.ClipboardHistory) items.Add(new($"Clipboard History\t{s.ClipboardHotkey}", () => palette?.ShowPalette(Mode.Clipboard)));
+        // Recent Copies, as in the Mac's menu bar: the last six text items; choosing one copies it again.
+        if (s.ClipboardHistory)
+        {
+            var recent = ClipboardHistory.Shared.Items(limit: 12).Where(c => c.Kind != ClipKind.Image).Take(6).Select(c =>
+            {
+                var line = c.Text.Trim().Split('\n').FirstOrDefault()?.Trim() ?? "";
+                if (line.Length > 50) line = line[..50] + "…";
+                return new TrayItem(line.Replace("&", "&&", StringComparison.Ordinal), () => { ClipboardHistory.Shared.Copy(c); Hud.Show("Copied to clipboard"); });
+            }).ToList();
+            if (recent.Count > 0) items.Add(new("Recent Copies", null, Children: recent));
+        }
         items.Add(new("-", null));
         // Quick access, as in the Mac's menu bar: Caffeinate with a checkmark while it's on.
         items.Add(new("Caffeinate", () => Hud.Show(Caffeinate.Toggle() ? "Caffeinated: the PC and its display stay awake" : "Caffeinate off"), Caffeinate.IsOn));
@@ -290,6 +310,27 @@ public partial class App : Application
         }).ToArray();
     }
 
+    /// <summary>betterpalette:// links (DeepLinks.cs), from a second launch or the command line.</summary>
+    private void OpenLink(string link)
+    {
+        if (palette == null) return;
+        switch (DeepLinks.Parse(link))
+        {
+            case ("open", _): palette.ShowPalette(Mode.Root); break;
+            case ("search", var q): palette.ShowWithQuery(q); break;
+            case ("mode", var id):
+                if (Enum.GetValues<Mode>().FirstOrDefault(m => m != Mode.Root && m != Mode.Prompt && m.Id() == id) is var mode && mode != Mode.Root) palette.ShowPalette(mode);
+                else Hud.Show($"Unknown mode: {id}");
+                break;
+            case ("run", var action): palette.RunCommand(action); break;
+            case ("settings", var page):
+                OpenSettings();
+                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" or "commands" => "Keywords", "ai" => "Ai", "about" => "About", _ => "General" });
+                break;
+            default: Hud.Show($"Unknown link: {link}"); break;
+        }
+    }
+
     private void Quit()
     {
         palette?.HidePalette();
@@ -300,6 +341,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         doubleTap.Dispose();
+        inhibit?.Dispose();
         AutoQuit.Shared.Dispose();
         if (Caffeinate.IsOn) Caffeinate.Toggle(); // the state ends with the thread anyway; be explicit
         foreach (var w in watchers) w.Dispose();

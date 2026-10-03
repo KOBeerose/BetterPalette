@@ -33,7 +33,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ☐ |
 | 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
 | 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records; Ocr.cs on an idle queue | ☐ |
-| 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | 🟡 2026-10-03: hotkeys per command (Settings → Keywords & Aliases), Set Alias… in the field, Set Hotkey…; `inhibitApps` still to do |
+| 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ✅ 2026-10-03: hotkeys per command (Settings → Keywords & Aliases), Set Alias… in the field, Set Hotkey…, `inhibitApps` (remote desktops and VMs built in) |
 | 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
 | 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
 | 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
@@ -48,9 +48,9 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 19 | Uninstall | Uninstaller.swift | `UninstallString`; leftovers to the Recycle Bin | ☐ |
 | 20 | Display resolution and presets | Screens.swift | `ChangeDisplaySettingsEx` | ☐ |
 | 21 | Brand Icons (simple-icons) | Providers.swift, Icons.swift | build.ps1 packs logos.json + logos.svgpack (as the Mac build); WPF parses the paths; Copy SVG / PNG / Paste SVG / colour | ✅ 2026-10-03 (list with thumbnails; the Mac's grid view is still to do) |
-| 22 | Tray: Recent Copies | main.swift | | ☐ |
+| 22 | Tray: Recent Copies | main.swift | | ✅ 2026-10-03 |
 | 23 | Script commands | ScriptCommands.swift | `@raycast.*` headers in .ps1/.py/.cmd | ☐ |
-| 24 | Deep links (`betterpalette://`) | DeepLinks.swift | HKCU protocol handler → single-instance message | ☐ |
+| 24 | Deep links (`betterpalette://`) | DeepLinks.swift | HKCU protocol handler → WM_COPYDATA to the running copy | ✅ 2026-10-03 |
 | 25 | Managed settings | Managed.swift | `HKLM\SOFTWARE\Policies\…` with the Mac's 13 keys | ☐ |
 | 26 | Onboarding | Onboarding.swift | | ☐ |
 | 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ☐ |

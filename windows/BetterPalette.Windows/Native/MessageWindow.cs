@@ -23,10 +23,39 @@ internal sealed class MessageWindow : IDisposable
     public event Action<int>? TrayEvent;
     public event Action? TaskbarRestarted;
     public event Action? ShowRequested;
+    /// <summary>A betterpalette:// link handed over by a second launch (WM_COPYDATA).</summary>
+    public event Action<string>? LinkReceived;
+
+    private const int WM_COPYDATA = 0x004A;
+    private const string WindowName = "BetterPalette.MessageWindow";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindWindow(string? className, string windowName);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, ref COPYDATASTRUCT data);
+
+    /// <summary>Hands a link to the running copy; false if there isn't one.</summary>
+    public static bool SendLink(string url)
+    {
+        var target = FindWindow(null, WindowName);
+        if (target == IntPtr.Zero) return false;
+        var text = Marshal.StringToHGlobalUni(url);
+        try
+        {
+            var data = new COPYDATASTRUCT { dwData = (IntPtr)0x4250, cbData = (url.Length + 1) * 2, lpData = text }; // "BP"
+            SendMessage(target, WM_COPYDATA, IntPtr.Zero, ref data);
+            return true;
+        }
+        finally { Marshal.FreeHGlobal(text); }
+    }
 
     public MessageWindow()
     {
-        var p = new HwndSourceParameters("BetterPalette.MessageWindow")
+        var p = new HwndSourceParameters(WindowName)
         {
             Width = 0,
             Height = 0,
@@ -71,6 +100,16 @@ internal sealed class MessageWindow : IDisposable
                 ClipboardChanged?.Invoke();
                 handled = true;
                 break;
+            case WM_COPYDATA:
+                var data = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
+                if (data.dwData == (IntPtr)0x4250 && data.cbData is > 2 and < 8192 && data.lpData != IntPtr.Zero)
+                {
+                    var url = Marshal.PtrToStringUni(data.lpData, data.cbData / 2 - 1);
+                    Dispatch(() => LinkReceived?.Invoke(url)); // after SendMessage returns: the sender isn't kept waiting
+                    handled = true;
+                    return (IntPtr)1;
+                }
+                break;
             case TrayCallback:
                 TrayEvent?.Invoke(lParam.ToInt32() & 0xFFFF);
                 handled = true;
@@ -82,6 +121,8 @@ internal sealed class MessageWindow : IDisposable
         }
         return IntPtr.Zero;
     }
+
+    private void Dispatch(Action action) => source.Dispatcher.BeginInvoke(action);
 
     public void Dispose()
     {
@@ -138,7 +179,7 @@ internal readonly record struct Hotkey(uint Modifiers, uint VirtualKey, string L
 }
 
 /// <summary>One tray menu line: "-" is a separator, no action greys it out, Checked draws a checkmark.</summary>
-internal sealed record TrayItem(string Title, Action? Run, bool Checked = false);
+internal sealed record TrayItem(string Title, Action? Run, bool Checked = false, IReadOnlyList<TrayItem>? Children = null);
 
 /// <summary>The notification-area icon: left click opens the palette, right click shows a menu.</summary>
 internal sealed class TrayIcon : IDisposable
@@ -229,17 +270,32 @@ internal sealed class TrayIcon : IDisposable
 
     private void ShowMenu()
     {
-        var items = MenuBuilder?.Invoke() ?? Array.Empty<TrayItem>();
+        var top = MenuBuilder?.Invoke() ?? Array.Empty<TrayItem>();
+        // Every item gets a command id (1…n, submenu items included); a submenu is its own popup.
+        var items = new List<TrayItem>();
         IntPtr menu = Win32.CreatePopupMenu();
+        var submenus = new List<IntPtr>();
+        void Fill(IntPtr target, IReadOnlyList<TrayItem> list)
+        {
+            foreach (var item in list)
+            {
+                if (item.Title == "-") { Win32.AppendMenu(target, Win32.MF_SEPARATOR, UIntPtr.Zero, null); continue; }
+                if (item.Children is { Count: > 0 } children)
+                {
+                    IntPtr sub = Win32.CreatePopupMenu();
+                    submenus.Add(sub);
+                    Fill(sub, children);
+                    Win32.AppendMenu(target, Win32.MF_POPUP, (UIntPtr)(ulong)sub, item.Title);
+                    continue;
+                }
+                items.Add(item);
+                uint flags = (item.Run is null ? Win32.MF_GRAYED : Win32.MF_STRING) | (item.Checked ? Win32.MF_CHECKED : 0);
+                Win32.AppendMenu(target, flags, (UIntPtr)(uint)items.Count, item.Title);
+            }
+        }
         try
         {
-            for (int i = 0; i < items.Count; i++)
-            {
-                var item = items[i];
-                if (item.Title == "-") { Win32.AppendMenu(menu, Win32.MF_SEPARATOR, UIntPtr.Zero, null); continue; }
-                uint flags = (item.Run is null ? Win32.MF_GRAYED : Win32.MF_STRING) | (item.Checked ? Win32.MF_CHECKED : 0);
-                Win32.AppendMenu(menu, flags, (UIntPtr)(uint)(i + 1), item.Title);
-            }
+            Fill(menu, top);
             Win32.GetCursorPos(out var pt);
             // The owner must be foreground, or the menu never closes when clicking elsewhere.
             Win32.SetForegroundWindow(window.Handle);

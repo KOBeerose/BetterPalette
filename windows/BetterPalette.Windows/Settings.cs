@@ -144,6 +144,9 @@ public sealed class SettingsData
     public List<string> HiddenApps { get; set; } = new();
     /// <summary>Open on the monitor of the window in front instead of the one under the mouse. Same key as the Mac's.</summary>
     public bool ShowOnActiveScreen { get; set; }
+    /// <summary>Process names (no .exe) in front of which hotkeys and double-tap step aside, on top of Inhibit.BuiltIn
+    /// (remote desktops, VMs). Same key as the Mac's, whose bundle ids are ignored here.</summary>
+    public List<string> InhibitApps { get; set; } = new();
     /// <summary>action → alias: typing the alias ranks that command first.</summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
     public int ClipboardRetentionDays { get; set; } = 30;

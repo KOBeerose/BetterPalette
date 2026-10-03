@@ -159,6 +159,31 @@ internal static class SelfTestChecks
             return jump == 2 ? null : $"Alt+↓ landed on {jump}";
         });
 
+        // ---- Deep links, inhibit ---------------------------------------------------------------------
+        Check("deep links", () =>
+        {
+            var cases = new (string Link, string Want)[]
+            {
+                ("betterpalette://open", "open:"), ("betterpalette://search?q=100%20usd", "search:100 usd"), ("betterpalette://search?q=a+b", "search:a b"),
+                ("betterpalette://mode/clipboard", "mode:clipboard"), ("betterpalette://run?action=sys:lock", "run:sys:lock"),
+                ("betterpalette://settings/ai", "settings:ai"), ("BetterPalette://settings", "settings:"), ("betterpalette://nope", "-"), ("https://example.com", "-"),
+            };
+            foreach (var (link, want) in cases)
+            {
+                var got = DeepLinks.Parse(link) is { } p ? $"{p.Verb}:{p.Argument}" : "-";
+                if (got != want) return $"{link} → {got}";
+            }
+            return DeepLinks.FromArgs(new[] { "--settings", "betterpalette://open" }) == "betterpalette://open" ? null : "args";
+        });
+        Check("inhibit", () =>
+        {
+            var s = new SettingsData { InhibitApps = new() { "MyVm.exe", "com.parallels.desktop.console" } };
+            if (Inhibit.Match("mstsc", s) == null || Inhibit.Match("VirtualBoxVM", s) == null) return "built-ins";
+            if (Inhibit.Match("MyVm", s) == null) return "user entry";
+            if (Inhibit.Match("notepad", s) != null || Inhibit.Match("com.parallels.desktop.console", s) != null) return "false match";
+            return null;
+        });
+
         // ---- Settings window -----------------------------------------------------------------------
         Check("settings window", () =>
         {

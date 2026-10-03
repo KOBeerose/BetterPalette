@@ -160,6 +160,12 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 
 **Commands, aliases and hotkeys:** Ctrl+K on a result → **Set Alias…** asks in the search field (↵ saves, empty removes); **Set Hotkey…** opens Settings → Keywords & Aliases on that command, where every command has an alias box and a hotkey recorder (Backspace clears). A command's hotkey runs it from anywhere (modes open the palette in that mode). They're saved as `windowsCommandHotkeys` (the Mac's `commandHotkeys` are Carbon key codes). **Hide from Search** on an app leaves it out (`hiddenApps`, the Mac's key; Settings → General → Hidden apps brings it back). **Keyboard Shortcuts** lists the palette's keys. Alt+↑/↓ jump between sections; Shift+Tab puts the selected title in the search. "Open on the screen you're working on" (`showOnActiveScreen`) uses the monitor of the window in front.
 
+**Deep links:** `betterpalette://open`, `search?q=…`, `mode/<clipboard|emoji|logos|files|ai|fonts|shortcuts…>`, `run?action=<id>` (any command's action, e.g. `sys:lock`) and `settings[/general|palette|clipboard|quicklinks|keywords|ai|about]`, as on the Mac. The scheme is registered for your account (HKCU\Software\Classesetterpalette) each launch, pointing at the running exe; a link starts a second copy that hands it over and quits.
+
+**Remote desktops and VMs:** while Remote Desktop, Windows App, Hyper-V, VMware, VirtualBox, Parsec, TeamViewer, AnyDesk, RustDesk, VNC or Citrix is the app in front, the hotkeys and double-tap step aside so the keys reach it (`inhibitApps`, the Mac's key: add more process names). The tray tooltip says so.
+
+**Tray:** Recent Copies lists the last six text items; choosing one copies it again.
+
 **Commands and modes added in round 3:**
 - **Calculator History:** answers you copied or pasted (calculator, conversions, date and time-zone cards), last 100, searchable; ↵ copies one.
 - **Search Fonts:** every installed family, each name drawn in its own font, with a preview of its styles on the right. ↵ copies the name; Ctrl+Shift+C copies `font-family: "…";`; "Open Fonts Settings".

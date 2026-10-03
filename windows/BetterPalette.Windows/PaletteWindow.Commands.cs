@@ -60,6 +60,15 @@ public partial class PaletteWindow
         rows = list.Select(s => new Row { Title = s.What, Accessory = s.Keys, Glyph = "\uE765" }).ToList();
     }
 
+    /// <summary>betterpalette://search?q=…: the palette, root search, with this query typed.</summary>
+    public void ShowWithQuery(string query)
+    {
+        ShowPalette(Mode.Root);
+        if (Mode != Mode.Root) Enter(Mode.Root);
+        SearchBox.Text = query;
+        SearchBox.CaretIndex = query.Length;
+    }
+
     /// <summary>A command's own global hotkey (Settings → Keywords & Aliases): a mode opens the palette in it;
     /// anything else runs straight away, over the app in front.</summary>
     public void RunCommand(string action)
