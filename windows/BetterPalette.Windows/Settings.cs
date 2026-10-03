@@ -220,6 +220,11 @@ public static class Settings
 
     public static void Load()
     {
+        // A headless test run (no BP_HOME) starts from an empty folder every time, so runs never see each other's data.
+        if (IsTestRun && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BP_HOME")) && System.IO.Directory.Exists(Directory))
+        {
+            try { System.IO.Directory.Delete(Directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
         System.IO.Directory.CreateDirectory(Directory);
         System.IO.Directory.CreateDirectory(LocalDirectory);
         try

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds BetterPalette for Windows into windows\dist (and optionally installs it).
 
