@@ -311,7 +311,7 @@ internal sealed partial class ClipboardHistory
         if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return;
         if (Win32.IsClipboardFormatAvailable(FormatCanInclude) && ReadDword(FormatCanInclude) == 0) return;
         var app = SourceApp();
-        if (Settings.Data.ClipboardIgnoredApps.Any(a => string.Equals(a.Replace(".exe", "", StringComparison.OrdinalIgnoreCase), app, StringComparison.OrdinalIgnoreCase))) return;
+        if (Settings.Data.IgnoresClipboardFrom(app)) return;
         // Read after the owner has finished (some apps write formats in several steps).
         dispatcher?.BeginInvoke(DispatcherPriority.Background, () => Capture(app, seq, attempt: 0));
     }

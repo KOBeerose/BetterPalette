@@ -594,7 +594,7 @@ public partial class PaletteWindow : Window
         var parts = Query.Split(' ', 2);
         if (parts.Length == 2 && parts[1].Length > 0 && s.Quicklinks.FirstOrDefault(q => q.Keyword.Length > 0 && string.Equals(q.Keyword, parts[0], StringComparison.OrdinalIgnoreCase)) is { } link)
         {
-            found.Insert(0, new Hit(Kind.Quicklink, $"{link.Name}: {parts[1]}", "Quicklink", $"quicklink:{link.Id}\u001f{parts[1]}"));
+            found.Insert(0, new Hit(Kind.Quicklink, $"{link.Name}: {parts[1]}", "Quicklink", $"{link.Action}\u001f{parts[1]}"));
         }
         // A command and a settings page with the same name: the command is what you meant.
         for (int i = 0; i < found.Count; i++)
@@ -1213,7 +1213,7 @@ public partial class PaletteWindow : Window
                 Refresh();
                 return;
             }
-            RecordChoice("quicklink:" + link.Id);
+            RecordChoice(link.Action);
             HidePalette();
             try { link.Open(QuicklinkArgument(action)); }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)

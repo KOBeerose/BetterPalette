@@ -284,8 +284,6 @@ internal static class Win32
 
     public const uint SHERB_NOCONFIRMATION = 0x1, SHERB_NOPROGRESSUI = 0x2, SHERB_NOSOUND = 0x4;
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    public static extern int SHEmptyRecycleBin(IntPtr hwnd, string? pszRootPath, uint dwFlags);
 
     public const uint EWX_LOGOFF = 0;
 

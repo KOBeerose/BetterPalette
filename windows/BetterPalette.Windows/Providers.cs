@@ -229,7 +229,7 @@ internal static class Providers
         {
             var subtitle = q.TakesArgument && q.Keyword.Length > 0 ? $"Quicklink · {q.Keyword} <query>" : $"Quicklink · {q.Place}";
             var keywords = string.Join(' ', new[] { q.Keyword }.Concat(q.Tags.Select(t => "#" + t)).Concat(q.Tags).Where(w => w.Length > 0));
-            index.Add(Kind.Quicklink, q.Name, subtitle, "quicklink:" + q.Id, keywords);
+            index.Add(Kind.Quicklink, q.Name, subtitle, q.Action, keywords);
         }
     }
 }

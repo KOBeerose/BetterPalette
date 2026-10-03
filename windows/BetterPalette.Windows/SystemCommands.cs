@@ -1,6 +1,7 @@
 // System commands (Raycast's "System" set, the Windows subset of macos/Sources/SystemCommands.swift).
-// Restart, shut down and sign out ask first, as loginwindow does on the Mac; emptying the
-// recycle bin shows Explorer's own confirmation.
+// Restart, shut down and sign out ask first, as loginwindow does on the Mac. Ids match the Mac's, so
+// aliases, hotkeys and favourites carry across. No "Empty Recycle Bin": nothing is ever deleted outright
+// (ROADMAP 5.20); "Open Recycle Bin" instead.
 
 using System.Diagnostics;
 using System.Windows;
@@ -16,10 +17,10 @@ internal static class SystemCommands
     {
         new("lock", "Lock Screen", "lock away computer", "\uE72E"),
         new("sleep", "Sleep", "suspend standby", "\uE708"),
-        new("emptybin", "Empty Recycle Bin", "trash bin delete recycle", "\uE74D"),
+        new("opentrash", "Open Recycle Bin", "trash bin recycle", "\uE74D"),
         new("quitall", "Quit All Applications", "close all apps exit", "\uE8BB"),
         new("quitothers", "Quit All Except Frontmost", "close other apps exit hide others", "\uE8BB"),
-        new("signout", "Sign Out", "log out logoff logout", "\uE748"),
+        new("logout", "Sign Out", "log out logoff logout sign out", "\uE748"),
         new("restart", "Restart", "reboot", "\uE777"),
         new("shutdown", "Shut Down", "power off turn off", "\uE7E8"),
     };
@@ -38,11 +39,10 @@ internal static class SystemCommands
                 return Win32.LockWorkStation() ? null : "Couldn't lock the screen";
             case "sleep":
                 return Win32.SetSuspendState(false, false, false) ? null : "Sleep isn't available on this PC";
-            case "emptybin":
-                int hr = Win32.SHEmptyRecycleBin(IntPtr.Zero, null, 0);
-                // S_OK, or E_UNEXPECTED/0x8000FFFF when it was already empty, or cancelled by the user.
-                return hr == 0 || hr == unchecked((int)0x8000FFFF) ? null : $"Couldn't empty the recycle bin (0x{hr:X8})";
-            case "signout":
+            case "opentrash":
+                Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true })?.Dispose();
+                return null;
+            case "logout":
                 if (!Confirm("Sign out of Windows now?")) return null;
                 return Win32.ExitWindowsEx(Win32.EWX_LOGOFF, 0) ? null : "Couldn't sign out";
             case "restart":

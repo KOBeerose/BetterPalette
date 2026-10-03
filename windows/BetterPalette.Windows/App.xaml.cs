@@ -531,12 +531,13 @@ public partial class App : Application
                 var typed = palette.TestQuery("bpq hello world").FirstOrDefault();
                 report["quicklinks"] = new JsonObject
                 {
-                    ["folder"] = (byName?.Action == "quicklink:" + folder.Id ? "indexed " : "missing ") + folder.Target() + $" [{byName?.Subtitle}]",
-                    ["tag"] = byTag?.Action == "quicklink:" + folder.Id ? "found" : "missing",
+                    ["folder"] = (byName?.Action == folder.Action ? "indexed " : "missing ") + folder.Target() + $" [{byName?.Subtitle}]",
+                    ["tag"] = byTag?.Action == folder.Action ? "found" : "missing",
                     ["typed"] = typed == null ? "-" : $"{typed.Title} → {withArg.Target("hello world")}",
                     ["isFile"] = $"{new Quicklink { Url = @"C:\Projects" }.IsFile} {new Quicklink { Url = @"%USERPROFILE%\Downloads" }.IsFile} {new Quicklink { Url = "notion://x" }.IsFile}",
                 };
                 RoundThreeSelfTest(report);
+                report["checks"] = SelfTestChecks.Run(palette);
                 report["backdrop"] = Dwm.SupportsBackdrop;
                 report["os"] = Environment.OSVersion.VersionString;
                 File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));

@@ -1,0 +1,75 @@
+// Named checks for --selftest: each is "ok" or "FAIL: why", reported under "checks" and asserted by
+// windows/test.ps1 (so a feature lands with its test, as ROADMAP asks). Pure logic only: no window,
+// no network, nothing written outside the test run's own temp folder.
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace BetterPalette;
+
+internal static class SelfTestChecks
+{
+    public static JsonObject Run(PaletteWindow palette)
+    {
+        var checks = new JsonObject();
+        void Check(string name, Func<string?> body)
+        {
+            string result;
+            try { result = body() is { } why ? "FAIL: " + why : "ok"; }
+            catch (Exception e) { result = $"FAIL: {e.GetType().Name}: {e.Message}"; }
+            checks[name] = result;
+        }
+
+        // ---- settings.json shared with the Mac ----------------------------------------------------
+        Check("settings: mac file", () =>
+        {
+            // A Mac settings.json: Carbon hotkeys, bundle ids, upper-case quicklink ids, Mac-only keys.
+            const string mac = """
+            {
+              "hotkey": {"keyCode": 49, "modifiers": 6144},
+              "clipboardHotkey": {"keyCode": 9, "modifiers": 6144},
+              "showMenuBarIcon": false,
+              "clipboardIgnoredApps": ["com.bitwarden.desktop"],
+              "quicklinks": [{"id": "0F8FAD5B-D9CB-469F-A165-70867728950E", "name": "Docs", "url": "https://example.com/{argument}", "keyword": "docs", "tags": []}],
+              "aliases": {"quicklink:0F8FAD5B-D9CB-469F-A165-70867728950E": "dd"},
+              "snippetExpansion": true
+            }
+            """;
+            var o = (JsonObject)JsonNode.Parse(mac)!;
+            Settings.Migrate(o);
+            var d = o.Deserialize<SettingsData>(Settings.Json)!;
+            if (d.Hotkey != "Ctrl+Space") return $"hotkey {d.Hotkey}";
+            if (d.ShowTrayIcon) return "showMenuBarIcon not read";
+            if (!d.IgnoresClipboardFrom("Bitwarden") || !d.IgnoresClipboardFrom("KeePassXC")) return "built-in password managers not applied";
+            if (d.Quicklinks[0].Action != "quicklink:0F8FAD5B-D9CB-469F-A165-70867728950E") return d.Quicklinks[0].Action;
+            var back = JsonSerializer.SerializeToNode(d, Settings.Json)!.AsObject();
+            if (back["hotkey"] is not JsonObject) return "the Mac's hotkey object was not kept";
+            if (back["clipboardHotkey"] is not JsonObject) return "the Mac's clipboardHotkey object was not kept";
+            if (back["snippetExpansion"]?.GetValue<bool>() != true) return "a Mac-only key was dropped";
+            if (back["quicklinks"]![0]!["id"]!.GetValue<string>() != "0F8FAD5B-D9CB-469F-A165-70867728950E") return "quicklink id case";
+            if (back.ContainsKey("showTrayIcon") || back.ContainsKey("translucency")) return "old Windows key names written";
+            return null;
+        });
+
+        Check("settings: legacy windows file", () =>
+        {
+            const string old = """
+            {"hotkey": "Alt+Space", "clipboardHotkey": "Ctrl+Shift+V", "showTrayIcon": false, "translucency": false,
+             "aliases": {"sys:signout": "bye", "quicklink:0f8fad5b-d9cb-469f-a165-70867728950e": "dd"},
+             "favorites": [{"kind": 7, "title": "Sign Out", "subtitle": "", "action": "sys:signout"}]}
+            """;
+            var o = (JsonObject)JsonNode.Parse(old)!;
+            Settings.Migrate(o);
+            var d = o.Deserialize<SettingsData>(Settings.Json)!;
+            if (d.Hotkey != "Alt+Space" || d.ClipboardHotkey != "Ctrl+Shift+V") return $"hotkeys {d.Hotkey} / {d.ClipboardHotkey}";
+            if (d.ShowTrayIcon || d.Translucency) return "tray/translucency not migrated";
+            if (!d.Aliases.ContainsKey("sys:logout") || !d.Aliases.ContainsKey("quicklink:0F8FAD5B-D9CB-469F-A165-70867728950E")) return "aliases " + string.Join(",", d.Aliases.Keys);
+            if (d.Favorites[0].Action != "sys:logout") return d.Favorites[0].Action;
+            var back = JsonSerializer.SerializeToNode(d, Settings.Json)!.AsObject();
+            if (back.ContainsKey("hotkey")) return "wrote a string hotkey the Mac can't decode";
+            return null;
+        });
+
+        return checks;
+    }
+}

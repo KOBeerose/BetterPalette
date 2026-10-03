@@ -1,6 +1,15 @@
 // User settings: %APPDATA%\BetterPalette\settings.json, the same keys as macos/Sources/Settings.swift
 // where they mean something on Windows. Missing keys keep their defaults, unknown keys are kept
 // (so one file can carry Mac-only keys without losing them).
+//
+// One file can serve both OSes (SCOPE: one config, the same shortcuts), so Windows never writes a key
+// in a shape the Mac can't decode (the Mac resets an undecodable file to defaults):
+//   - hotkeys are {keyCode, modifiers} on the Mac and "Ctrl+Space" strings here, so Windows keeps its own
+//     under windowsHotkey / windowsClipboardHotkey and leaves the Mac's hotkey / clipboardHotkey alone;
+//   - every Windows-only key starts with "windows";
+//   - quicklink ids are upper-case UUIDs, as Swift writes them, so aliases and favourites match across OSes;
+//   - app lists (clipboardIgnoredApps) may hold Mac bundle ids: they're ignored here, and the built-in
+//     password managers always apply.
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,7 +19,11 @@ namespace BetterPalette;
 
 public sealed class Quicklink
 {
+    [JsonConverter(typeof(UpperGuidConverter))]
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>The root-search action, "quicklink:" + the upper-case UUID, as on the Mac.</summary>
+    [JsonIgnore] public string Action => "quicklink:" + Id.ToString().ToUpperInvariant();
     public string Name { get; set; } = "";
     /// <summary>A web URL, an app deep link (notion://…, slack://…, ms-settings:…) or a file or folder path
     /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///…). "{argument}" is replaced by the typed text.</summary>
@@ -98,10 +111,11 @@ public sealed class Quicklink
 
 public sealed class SettingsData
 {
-    /// <summary>"Ctrl+Space" style; see Native/Hotkey.Parse.</summary>
-    public string Hotkey { get; set; } = "Ctrl+Space";
-    public string? ClipboardHotkey { get; set; } = "Ctrl+Alt+V";
-    public bool ShowTrayIcon { get; set; } = true;
+    /// <summary>"Ctrl+Space" style; see Native/Hotkey.Parse. Not the Mac's "hotkey" key (a Carbon key code there).</summary>
+    [JsonPropertyName("windowsHotkey")] public string Hotkey { get; set; } = "Ctrl+Space";
+    [JsonPropertyName("windowsClipboardHotkey")] public string? ClipboardHotkey { get; set; } = "Ctrl+Alt+V";
+    /// <summary>The tray icon: the Mac's menu-bar icon, same key.</summary>
+    [JsonPropertyName("showMenuBarIcon")] public bool ShowTrayIcon { get; set; } = true;
     public string DefaultCurrency { get; set; } = "CAD";
     /// <summary>duckduckgo | google | rebang</summary>
     public string SearchEngine { get; set; } = "duckduckgo";
@@ -119,15 +133,25 @@ public sealed class SettingsData
     /// <summary>Esc closes the palette at once (keeping what you typed) instead of clearing it first.</summary>
     public bool EscapeCloses { get; set; }
     /// <summary>Mica/acrylic behind the palette on Windows 11 22H2+ (off: solid dark).</summary>
-    public bool Translucency { get; set; } = true;
+    [JsonPropertyName("windowsTranslucency")] public bool Translucency { get; set; } = true;
     /// <summary>Windows only: draw with the GPU. Off by default: software rendering keeps up with the palette and
     /// saves the driver's ~40 MB while hidden (App.OnStartup). Read at launch.</summary>
-    public bool GpuRendering { get; set; }
+    [JsonPropertyName("windowsGpuRendering")] public bool GpuRendering { get; set; }
     /// <summary>action → alias: typing the alias ranks that command first.</summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
     public int ClipboardRetentionDays { get; set; } = 30;
-    /// <summary>Process names (without .exe) whose copies are never recorded.</summary>
-    public List<string> ClipboardIgnoredApps { get; set; } = new() { "1Password", "KeePass", "KeePassXC", "Bitwarden", "Dashlane", "LastPass", "Enpass", "CredentialUIBroker" };
+    /// <summary>Process names (without .exe) whose copies are never recorded, on top of BuiltInIgnoredApps.
+    /// Entries with a dot (Mac bundle ids such as com.bitwarden.desktop) don't apply here.</summary>
+    public List<string> ClipboardIgnoredApps { get; set; } = new();
+
+    /// <summary>Password managers and the Windows credential prompt: never recorded, whatever the file says
+    /// (a settings.json from the Mac carries bundle ids instead).</summary>
+    public static readonly string[] BuiltInIgnoredApps = { "1Password", "KeePass", "KeePassXC", "Bitwarden", "Dashlane", "LastPass", "Enpass", "CredentialUIBroker", "Keeper", "RoboForm", "NordPass", "ProtonPass" };
+
+    /// <summary>Whether copies from this process (name without .exe) are never recorded.</summary>
+    public bool IgnoresClipboardFrom(string process) =>
+        BuiltInIgnoredApps.Concat(ClipboardIgnoredApps.Where(a => !a.Contains('.') || a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+            .Any(a => string.Equals(a.Replace(".exe", "", StringComparison.OrdinalIgnoreCase), process, StringComparison.OrdinalIgnoreCase));
     public List<Quicklink> Quicklinks { get; set; } = new()
     {
         new Quicklink { Name = "Search DuckDuckGo", Url = "https://duckduckgo.com/?q={argument}", Keyword = "ddg" },
@@ -191,6 +215,7 @@ public static class Settings
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DictionaryKeyPolicy = null,
         WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // "Ctrl+Space", not "Ctrl\u002BSpace"
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
@@ -230,7 +255,10 @@ public static class Settings
         try
         {
             var text = System.IO.File.ReadAllText(File);
-            var data = JsonSerializer.Deserialize<SettingsData>(text, Json) ?? new SettingsData();
+            var node = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
+                ?? throw new JsonException("settings.json is not an object");
+            Migrate(node);
+            var data = node.Deserialize<SettingsData>(Json) ?? new SettingsData();
             // Keyword lists merge with the defaults, so new modes get their keywords.
             var merged = SettingsData.DefaultKeywords();
             foreach (var (mode, words) in data.Keywords) merged[mode] = words;
@@ -246,6 +274,56 @@ public static class Settings
             }
             Data = new SettingsData();
             Save();
+        }
+    }
+
+    /// <summary>Older Windows files and Mac files, brought to the shared shape before decoding.</summary>
+    internal static void Migrate(JsonObject o)
+    {
+        // Windows builds before 2026-10-03 wrote "Ctrl+Space" strings into the Mac's keys.
+        void Move(string from, string to)
+        {
+            if (o[from] is JsonValue v && v.TryGetValue<string>(out _))
+            {
+                if (!o.ContainsKey(to)) o[to] = v.DeepClone();
+                o.Remove(from);
+            }
+        }
+        Move("hotkey", "windowsHotkey");
+        Move("clipboardHotkey", "windowsClipboardHotkey");
+        foreach (var (from, to) in new[] { ("showTrayIcon", "showMenuBarIcon"), ("translucency", "windowsTranslucency") })
+        {
+            if (o[from] is { } value) { if (!o.ContainsKey(to)) o[to] = value.DeepClone(); o.Remove(from); }
+        }
+        // Actions written by older Windows builds: lower-case quicklink ids, and sys:signout (the Mac's sys:logout).
+        static string Fix(string action) =>
+            action == "sys:signout" ? "sys:logout"
+            : action.StartsWith("quicklink:", StringComparison.Ordinal) ? "quicklink:" + action[10..].ToUpperInvariant()
+            : action;
+        if (o["aliases"] is JsonObject aliases)
+        {
+            foreach (var key in aliases.Select(p => p.Key).ToList())
+            {
+                var fixedKey = Fix(key);
+                if (fixedKey == key) continue;
+                var value = aliases[key]?.DeepClone();
+                aliases.Remove(key);
+                aliases[fixedKey] = value;
+            }
+        }
+        if (o["queryPins"] is JsonObject pins)
+        {
+            foreach (var key in pins.Select(p => p.Key).ToList())
+            {
+                if (pins[key] is JsonValue v && v.TryGetValue<string>(out var a) && Fix(a) != a) pins[key] = Fix(a);
+            }
+        }
+        if (o["favorites"] is JsonArray favorites)
+        {
+            foreach (var f in favorites.OfType<JsonObject>())
+            {
+                if (f["action"] is JsonValue v && v.TryGetValue<string>(out var a) && Fix(a) != a) f["action"] = Fix(a);
+            }
         }
     }
 
@@ -266,4 +344,14 @@ public static class Settings
 
     /// <summary>For the selftest: the settings as JSON.</summary>
     public static JsonNode? Snapshot() => JsonSerializer.SerializeToNode(Data, Json);
+}
+
+/// <summary>UUIDs as Swift's JSONEncoder writes them: upper case.</summary>
+public sealed class UpperGuidConverter : JsonConverter<Guid>
+{
+    public override Guid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Guid.TryParse(reader.GetString(), out var g) ? g : Guid.NewGuid();
+
+    public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString().ToUpperInvariant());
 }
