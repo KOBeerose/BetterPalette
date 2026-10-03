@@ -392,6 +392,9 @@ internal static class SelfTestChecks
             finally { w.Close(); }
         });
 
+        // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).
+        Extensions.ExtensionChecks.Run(Check, palette, Notes);
+
         return checks;
     }
 

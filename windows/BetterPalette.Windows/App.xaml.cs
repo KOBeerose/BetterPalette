@@ -46,7 +46,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0;
+        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0 || Extensions.ExtensionTesting.IsTestFlag(e.Args);
 
         if (!Settings.IsTestRun)
         {
@@ -78,6 +78,7 @@ public partial class App : Application
             return;
         }
 
+        if (Extensions.ExtensionTesting.TryRun(e.Args, palette, Shutdown)) return; // --ext-test, --ext-snapshot, --sandbox-probe
         if (paletteSnapshot >= 0)
         {
             // --snapshot <dir> [names,…]: the palette's states as PNGs, from the cloaked window.

@@ -1,0 +1,161 @@
+{
+ "views": [
+  {
+   "dirty": true,
+   "root": {
+    "$t": "grid",
+    "paginationHasMore": false,
+    "fit": "contain",
+    "throttle": false,
+    "aspectRatio": 1,
+    "columns": 4,
+    "navigationTitle": "Fixture Grid",
+    "searchBarPlaceholder": "Search colours",
+    "children": [
+     {
+      "$t": "grid-section",
+      "title": "Colours",
+      "children": [
+       {
+        "$t": "grid-item",
+        "title": "Red",
+        "subtitle": "#E5484D",
+        "content": {
+         "color": {
+          "raw": "#E5484D"
+         }
+        },
+        "id": "Red",
+        "children": [
+         {
+          "$t": "action-panel",
+          "stableId": "7965799d-58ee-4ed8-a7bf-26710547e832",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Copy Hex",
+            "onAction": "handler-e06319ee60a9ae7c4db2921b81ab9f7b",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "b68dee02-6dcd-428f-b72b-946e7513e130"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "grid-item",
+        "title": "Green",
+        "subtitle": "#30A46C",
+        "content": {
+         "color": {
+          "raw": "#30A46C"
+         }
+        },
+        "id": "Green",
+        "children": [
+         {
+          "$t": "action-panel",
+          "stableId": "0984149c-1073-4df6-820d-5b8df8740cf1",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Copy Hex",
+            "onAction": "handler-4d715e391f268ba22c2606e6268f8156",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "a83dbe64-e0ff-4341-8286-484270af16d2"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "grid-item",
+        "title": "Blue",
+        "subtitle": "#0091FF",
+        "content": {
+         "color": {
+          "raw": "#0091FF"
+         }
+        },
+        "id": "Blue",
+        "children": [
+         {
+          "$t": "action-panel",
+          "stableId": "366888df-2905-4f62-b9e0-f36e49e713fd",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Copy Hex",
+            "onAction": "handler-21ef6be60620f1c4e584409e5cd7d92c",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "6bafe9e1-c46f-45c5-a4de-0bf52356d1e6"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "$t": "grid-item",
+        "title": "Amber",
+        "subtitle": "#FFB224",
+        "content": {
+         "color": {
+          "raw": "#FFB224"
+         }
+        },
+        "id": "Amber",
+        "children": [
+         {
+          "$t": "action-panel",
+          "stableId": "6795a86c-3033-4316-a7cd-6e1ca0a9e9a7",
+          "children": [
+           {
+            "$t": "action",
+            "title": "Copy Hex",
+            "onAction": "handler-58c8fbacd2fd6be973f364b59560b533",
+            "icon": {
+             "source": {
+              "raw": "copy-clipboard"
+             }
+            },
+            "stableId": "4e1b2465-a929-4326-ae02-1a865ffb9acd"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "$t": "grid-section",
+      "title": "Assets",
+      "children": [
+       {
+        "$t": "grid-item",
+        "title": "Icon",
+        "content": {
+         "source": {
+          "raw": "icon.png"
+         }
+        },
+        "id": "icon"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

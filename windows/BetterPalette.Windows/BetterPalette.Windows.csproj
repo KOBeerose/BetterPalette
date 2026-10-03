@@ -51,6 +51,11 @@
     <None Include="..\data\**\*" LinkBase="data" CopyToOutputDirectory="PreserveNewest" />
     <!-- The Rust core, when it has been built on this machine (build.ps1 copies it into dist\ itself). -->
     <None Include="..\..\core\target\release\bp_core.dll" Condition="Exists('..\..\core\target\release\bp_core.dll')" Link="bp_core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Raycast extensions: Vicinae's runtime (vendored, GPL, unmodified) and the Mac's bp-overlay.js, read as-is (Extensions/NodeRuntime.cs). -->
+    <None Include="..\..\vendor\vicinae-runtime\extension-manager.js" Link="vicinae-runtime\extension-manager.js" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\vendor\vicinae-runtime\LICENSE" Link="vicinae-runtime\LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\macos\Sources\Extensions\bp-overlay.js" Link="vicinae-runtime\bp-overlay.js" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Extensions\bp-overlay-win.js" Link="vicinae-runtime\bp-overlay-win.js" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

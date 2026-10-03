@@ -117,6 +117,7 @@ public partial class SettingsWindow : Window
         new("Windows", "Window Management", ""),
         new("Keywords", "Keywords & Aliases", ""),
         new("Ai", "AI", ""),
+        new("Extensions", "Raycast Extensions", ""),
         new("About", "About", ""),
     };
 
@@ -140,6 +141,7 @@ public partial class SettingsWindow : Window
         this.summary = summary;
         this.catalog = catalog;
         InitializeComponent();
+        BuildExtensionsPage();
         Nav.ItemsSource = Pages;
         Nav.SelectionChanged += (_, _) => { if (Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };
         SourceInitialized += (_, _) => ApplyBackdrop();
@@ -177,7 +179,7 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageKeywords, PageAi, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageKeywords, PageAi, PageExtensions, PageAbout };
 
     private StackPanel PanelFor(string id) => id switch
     {
@@ -188,6 +190,7 @@ public partial class SettingsWindow : Window
         "Windows" => PageWindows,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
+        "Extensions" => PageExtensions,
         "About" => PageAbout,
         _ => PageGeneral,
     };

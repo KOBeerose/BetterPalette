@@ -1,0 +1,45 @@
+{
+ "views": [
+  {
+   "dirty": true,
+   "root": {
+    "$t": "detail",
+    "markdown": "# Fixture Detail\n\nSome **bold** and *italic* text with `code` and a [link](https://example.com).\n\n- first\n- second\n\n```\nconst x = 1;\n```\n\n| Key | Value |\n|-----|-------|\n| a   | 1     |",
+    "navigationTitle": "Fixture Detail",
+    "children": [
+     {
+      "$t": "action-panel",
+      "stableId": "5cf81ba5-71c7-47c3-b117-df0b96f41c2b",
+      "children": [
+       {
+        "$t": "action",
+        "title": "Say Hi",
+        "onAction": "handler-d5486baec5450e1791434181261b2758",
+        "stableId": "ae3e110d-ca1f-4f49-b124-dba1fce02c2e"
+       }
+      ]
+     },
+     {
+      "$t": "metadata",
+      "children": [
+       {
+        "$t": "metadata-label",
+        "title": "Status",
+        "text": "Ready"
+       },
+       {
+        "$t": "metadata-separator"
+       },
+       {
+        "$t": "metadata-link",
+        "title": "Docs",
+        "target": "https://example.com",
+        "text": "example.com"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

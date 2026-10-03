@@ -227,6 +227,12 @@ public sealed class SettingsData
     /// <summary>When and where keywords expand: the Mac's {mode, withinWords, disabledApps, delay}.</summary>
     public SnippetOptions SnippetOptions { get => snippetOptions; set => snippetOptions = value ?? new(); }
     private SnippetOptions snippetOptions = new();
+    /// <summary>Raycast extension commands switched off in Settings → Raycast Extensions ("ext:name/cmd"). Same key as the Mac's.</summary>
+    public List<string> DisabledCommands { get; set; } = new();
+    /// <summary>Items pinned to the top of an extension command's list ("ext:name/cmd" → item ids). Same key as the Mac's.</summary>
+    public Dictionary<string, List<string>> ExtensionPins { get; set; } = new();
+    /// <summary>Run each extension's Node in an AppContainer (Extensions/ExtensionSandbox.cs). Same key as the Mac's.</summary>
+    public bool SandboxExtensions { get; set; } = true;
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
