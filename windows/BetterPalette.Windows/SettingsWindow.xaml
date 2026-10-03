@@ -141,9 +141,16 @@
                                             Description="&quot;bluetooth&quot;, &quot;display&quot;, &quot;default apps&quot; open the right page.">
                             <CheckBox x:Name="SettingsPagesBox" Style="{StaticResource ToggleSwitch}" />
                         </local:SettingsCard>
-                        <local:SettingsCard Header="System commands" Icon="&#xE7E8;" Keywords="lock sleep restart shut down sign out recycle bin"
-                                            Description="Lock, sleep, sign out, restart, shut down, Quit All, Open Recycle Bin.">
+                        <local:SettingsCard Header="System commands" Icon="&#xE7E8;" Keywords="lock sleep restart shut down sign out recycle bin volume media mute dark mode"
+                                            Description="Lock, sleep, volume, play / pause, mute, Show Desktop, dark mode, hidden files, Quit All, restart, shut down. Type &quot;volume 40&quot; for any level.">
                             <CheckBox x:Name="SystemCommandsBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Quit All Applications leaves these running" Icon="&#xE8BB;" Keywords="quit all close exclude keep running apps"
+                                            Description="Process names, one per line (notepad, Code). Also for Quit All Except Frontmost. Explorer and BetterPalette always stay.">
+                            <local:SettingsCard.Body>
+                                <TextBox x:Name="QuitExcludedBox" AcceptsReturn="True" Height="80" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="13" />
+                            </local:SettingsCard.Body>
                         </local:SettingsCard>
 
                         <TextBlock Text="Apps" Style="{StaticResource GroupHeader}" />

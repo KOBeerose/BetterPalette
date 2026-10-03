@@ -606,6 +606,7 @@ public partial class PaletteWindow : Window
         // Answers made here rather than in the core: time zones, date maths and discounts, then colours (first).
         if ((WorldClock.Hit(Query) ?? WorldClock.Conversion(Query) ?? DateMath.Hit(Query)) is { } answer) found.Insert(0, answer);
         found.InsertRange(0, ColorFormats.Hits(Query));
+        if (s.SystemCommands && SystemCommands.VolumeHit(Query) is { } volume) found.Insert(0, volume); // "volume 40"
         // A result pinned to exactly this search goes first (Ctrl+K → Pin to “q”).
         if (s.QueryPins.TryGetValue(trimmed.ToLowerInvariant(), out var pinnedAction))
         {
@@ -765,7 +766,7 @@ public partial class PaletteWindow : Window
         Kind.Convert => GlyphConvert,
         Kind.Quicklink => GlyphLink,
         Kind.Glance => GlyphClock,
-        Kind.System => SystemCommands.All.FirstOrDefault(c => "sys:" + c.Id == hit.Action)?.Glyph ?? GlyphCommand,
+        Kind.System => SystemCommands.Glyph(hit.Action),
         Kind.Command => hit.Action switch
         {
             "cmd:clipboard" => GlyphClipboard,
@@ -777,7 +778,8 @@ public partial class PaletteWindow : Window
             "cmd:calc-history" => GlyphHistory,
             "cmd:fonts" => GlyphFont,
             "cmd:caffeinate" => GlyphAwake,
-            "cmd:ocr-clipboard" => GlyphText,
+            "cmd:ocr-clipboard" or "cmd:ocr-screen" => GlyphText,
+            "cmd:pick-color" => GlyphColor,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
         },
@@ -866,10 +868,11 @@ public partial class PaletteWindow : Window
             ClipKind.File => r => icons?.Request(c.Text.Split('\n')[0], r),
             _ => null,
         };
+        int stacked = pasteStack.IndexOf(c.Id);
         var row = new Row
         {
             Title = ClipTitle(c),
-            Accessory = Relative(c.Created),
+            Accessory = stacked >= 0 ? $"Stack {stacked + 1}" : Relative(c.Created),
             Glyph = c.Kind switch { ClipKind.Link => GlyphLink, ClipKind.Image => GlyphImage, ClipKind.File => GlyphFile, ClipKind.Color => GlyphColor, _ => GlyphText },
             Section = section,
             LazyIcon = lazy,
@@ -905,7 +908,7 @@ public partial class PaletteWindow : Window
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    private static string ClipTitle(ClipItem c) => c.Kind switch
+    private static string ClipTitle(ClipItem c) => c.Title.Length > 0 ? c.Title : c.Kind switch
     {
         ClipKind.Image => c.Text,
         ClipKind.File => string.Join(", ", c.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(Path.GetFileName)),
@@ -981,7 +984,7 @@ public partial class PaletteWindow : Window
         if (c == null)
         {
             DetailText.Text = clips.Count == 0
-                ? "Copy anything and it shows up here.\n\n↵ paste · Ctrl+↵ copy · Shift+↵ paste as plain text\nCtrl+P pin · Ctrl+D delete · Tab filter by type\n\nPassword-manager and excluded copies are never recorded."
+                ? "Copy anything and it shows up here.\n\n↵ paste · Ctrl+↵ copy · Shift+↵ paste as plain text\nCtrl+P pin · Ctrl+D delete · Tab filter by type\nCtrl+E edit · Ctrl+R rename · Ctrl+Shift+↵ add to the paste stack\n\nPassword-manager and excluded copies are never recorded."
                 : "";
             DetailText.Visibility = Visibility.Visible;
             PreviewFrame.Visibility = clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -991,9 +994,13 @@ public partial class PaletteWindow : Window
         }
         PreviewFrame.Visibility = Visibility.Visible;
         var meta = new List<InfoRow> { new("Application", c.AppName.Length == 0 ? "Unknown" : c.AppName), new("Type", c.Kind.ToString()) };
+        if (c.Title.Length > 0) meta.Insert(0, new("Name", c.Title));
         switch (c.Kind)
         {
-            case ClipKind.Image: meta.Add(new("Dimensions", $"{c.Width} × {c.Height}")); break;
+            case ClipKind.Image:
+                meta.Add(new("Dimensions", $"{c.Width} × {c.Height}"));
+                if (c.Ocr is { Length: > 0 } read) meta.Add(new("Text", $"{read.Split('\n').Length:N0} line{(read.Contains('\n') ? "s" : "")} (Ctrl+Shift+C copies)"));
+                break;
             case ClipKind.File: meta.Add(new("Files", c.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ToString(CultureInfo.CurrentCulture))); break;
             default:
                 int words = c.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
@@ -1048,7 +1055,7 @@ public partial class PaletteWindow : Window
         {
             case Mode.Clipboard:
                 var label = Array.Find(ClipFilters, f => f.Kind == clipFilter).Label ?? "All";
-                left = $"{clips.Count} item{(clips.Count == 1 ? "" : "s")}" + (clipFilter == null ? "" : $" · {label}");
+                left = $"{clips.Count} item{(clips.Count == 1 ? "" : "s")}" + (clipFilter == null ? "" : $" · {label}") + (pasteStack.Count == 0 ? "" : $" · stack {pasteStack.Count}");
                 break;
             case Mode.Emoji:
                 left = "Emoji";
@@ -1108,7 +1115,7 @@ public partial class PaletteWindow : Window
             {
                 new(target != null ? $"Paste to {target}" : "Paste", "↵", () => PasteClip(c, plain: false)),
                 new("Copy to Clipboard", "Ctrl+↵", () => { ClipboardHistory.Shared.Copy(c); HidePalette(); Hud.Show("Copied to clipboard"); }),
-                new("Paste as Plain Text", "Shift+↵", () => PasteClip(c, plain: true)),
+                new(c.Kind == ClipKind.Image ? "Paste Text in Image" : "Paste as Plain Text", "Shift+↵", () => PasteClip(c, plain: true)),
             };
             var text = c.Text.Trim();
             if (c.Kind == ClipKind.Link && Uri.TryCreate(text, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
@@ -1121,6 +1128,7 @@ public partial class PaletteWindow : Window
                 list.Add(new("Open", "Ctrl+O", () => { HidePalette(); foreach (var f in files) ShellOpen(f); }));
                 if (files.Length > 0) list.Add(new("Show in Explorer", "Ctrl+Shift+O", () => { HidePalette(); ShowInExplorer(files[0]); }));
             }
+            AddClipExtras(list, c);
             list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ClipboardHistory.Shared.SetPinned(c.Id, !c.Pinned); Refresh(keepSelection: true); }));
             if (Mode == Mode.Clipboard) list.Add(new("Filter by Type", "Ctrl+T", () => CycleClipFilter(1)));
             list.Add(new("Delete", "Ctrl+D", () => { ClipboardHistory.Shared.Delete(c.Id); clipThumbs.Remove(c.Id); Refresh(keepSelection: true); }));
@@ -1240,6 +1248,17 @@ public partial class PaletteWindow : Window
                     HidePalette();
                     if (png == null) Hud.Show("No image on the clipboard"); else CopyTextFromImages(new[] { png });
                     break;
+                case "cmd:ocr-screen":
+                    RecordChoice(action);
+                    HidePalette();
+                    if (Messages == null) break; // --selftest: no message window
+                    if (ScreenText.CaptureArea(Messages, Dispatcher, png => CopyTextFromImages(new[] { png })) is { } problem) Hud.Show(problem);
+                    break;
+                case "cmd:pick-color":
+                    RecordChoice(action);
+                    HidePalette();
+                    PickColor();
+                    break;
                 case "cmd:settings": HidePalette(); OpenSettingsRequested?.Invoke(); break;
                 case "cmd:reload": ReloadIndexes(c => Hud.Show($"Reloaded: {c.GetValueOrDefault("apps")} apps")); break;
                 case "cmd:quit": QuitRequested?.Invoke(); break;
@@ -1340,6 +1359,16 @@ public partial class PaletteWindow : Window
 
     private void PasteClip(ClipItem c, bool plain)
     {
+        // Plain text of an image is the text in it (OCR), not its "Image 1831×770" label, as on the Mac.
+        if (plain && c.Kind == ClipKind.Image)
+        {
+            if (c.Ocr == null) { ClipboardHistory.Shared.RecognizePendingImages(); Hud.Show("Still reading the text in this image: try again in a moment"); return; }
+            if (c.Ocr.Length == 0) { Hud.Show("No text found in this image"); return; }
+            ClipboardHistory.CopyUnrecorded(c.Ocr);
+            HidePalette();
+            Paste.Into(previousForeground, Dispatcher);
+            return;
+        }
         ClipboardHistory.Shared.Copy(c, plainText: plain);
         HidePalette();
         Paste.Into(previousForeground, Dispatcher);

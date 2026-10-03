@@ -122,6 +122,9 @@ public sealed class SettingsData
     public bool Bangs { get; set; } = true;
     public bool SystemSettings { get; set; } = true;
     public bool SystemCommands { get; set; } = true;
+    /// <summary>Quit All Applications (and Except Frontmost) leaves these running: process names here ("notepad",
+    /// "Code.exe"); a Mac file's bundle ids are kept but don't apply (AppWindows.WithoutExcluded). Same key as the Mac's.</summary>
+    public List<string> QuitExcludedApps { get; set; } = new();
     public bool ClipboardHistory { get; set; } = true;
     /// <summary>Close the palette when you click outside it (Spotlight/Raycast). Off: it stays until Esc.</summary>
     public bool HideOnBlur { get; set; } = true;

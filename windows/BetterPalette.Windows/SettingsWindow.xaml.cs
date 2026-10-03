@@ -235,6 +235,7 @@ public partial class SettingsWindow : Window
         BangsBox.IsChecked = s.Bangs;
         SettingsPagesBox.IsChecked = s.SystemSettings;
         SystemCommandsBox.IsChecked = s.SystemCommands;
+        QuitExcludedBox.Text = string.Join(Environment.NewLine, s.QuitExcludedApps.Where(IsWindowsAppName));
         PickNearest(ScaleBox, s.PaletteScale);
         HideOnBlurBox.IsChecked = s.HideOnBlur;
         EscapeClosesBox.IsChecked = s.EscapeCloses;
@@ -363,6 +364,10 @@ public partial class SettingsWindow : Window
         Toggle(BangsBox, (s, on) => s.Bangs = on);
         Toggle(SettingsPagesBox, (s, on) => s.SystemSettings = on);
         Toggle(SystemCommandsBox, (s, on) => s.SystemCommands = on);
+        // A shared settings.json's Mac bundle ids aren't shown, and are kept when the list is edited here.
+        QuitExcludedBox.LostFocus += (_, _) => Change(s => s.QuitExcludedApps = s.QuitExcludedApps.Where(a => !IsWindowsAppName(a))
+            .Concat(QuitExcludedBox.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         ScaleBox.SelectionChanged += (_, _) => Change(s => s.PaletteScale = TagNumber(ScaleBox.SelectedItem));
         Toggle(HideOnBlurBox, (s, on) => s.HideOnBlur = on);
         Toggle(EscapeClosesBox, (s, on) => s.EscapeCloses = on, () => UpdatePaletteHints(Settings.Data));
@@ -512,6 +517,9 @@ public partial class SettingsWindow : Window
             ? "Esc closes the palette; your text and mode stay for next time."
             : "Off: Esc clears the search and leaves any mode (cb, e…) in one press; Esc on an empty search closes.";
     }
+
+    /// <summary>A Windows process name ("notepad", "Code.exe") rather than a Mac bundle id (com.apple.Safari).</summary>
+    private static bool IsWindowsAppName(string app) => !app.Contains('.') || app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The exe's description ("Notepad"), else its file name.</summary>
     private static string AppName(string path)

@@ -1,13 +1,20 @@
 // The palette's newer modes and actions, ported from macos/Sources/Palette.swift: Calculator History,
 // query history (↑), query pins, favourites, Reset Ranking, Search Fonts, Ask AI, Auto Quit from Ctrl+K,
-// image conversion and OCR. Same class as PaletteWindow.xaml.cs, split only to keep files readable.
+// image conversion and OCR, clipboard Edit/Rename/paste stack/Copy Text, Pick Color. Same class as
+// PaletteWindow.xaml.cs, split only to keep files readable.
+//
+// Clipboard shortcuts are the Mac's with ⌘ → Ctrl, none of them a text-editing chord (Ctrl+A/C/V/X/Z stay with
+// the field): Edit… Ctrl+E, Rename… Ctrl+R, Copy Text Ctrl+Shift+C, Add to Paste Stack Ctrl+Shift+↵,
+// Paste Stack Alt+↵ (⌥↵).
 
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BetterPalette.Core;
+using BetterPalette.Native;
 
 namespace BetterPalette;
 
@@ -18,6 +25,11 @@ public partial class PaletteWindow
     /// <summary>Start Menu shortcut → its exe (built with the index), so Ctrl+K never resolves a .lnk on the UI thread.</summary>
     private Dictionary<string, string> appTargets = new(StringComparer.OrdinalIgnoreCase);
     private List<FontEntry> fontShown = new();
+    /// <summary>Clipboard items to paste together, in the order added (the Mac's paste stack). Lives until pasted or cleared.</summary>
+    private readonly List<long> pasteStack = new();
+
+    /// <summary>The app's message window (WM_CLIPBOARDUPDATE for Copy Text from Screen); null in --selftest.</summary>
+    internal MessageWindow? Messages { get; set; }
 
     private static readonly HashSet<Kind> FavoriteKinds = new() { Kind.App, Kind.Setting, Kind.Command, Kind.System, Kind.Window, Kind.Quicklink, Kind.Snippet };
     private static readonly HashSet<Kind> PinKinds = new() { Kind.App, Kind.Setting, Kind.Command, Kind.System, Kind.Window, Kind.Quicklink, Kind.Snippet, Kind.File };
@@ -220,6 +232,92 @@ public partial class PaletteWindow
         }
     }
 
+    // ---- Clipboard extras: Edit, Copy Text, paste stack, Rename -------------------------------------
+
+    /// <summary>The Mac's clipboard actions after Open/Show (Palette.swift, clipboard branch of actions()).</summary>
+    private void AddClipExtras(List<PaletteAction> list, ClipItem c)
+    {
+        if (c.Kind is ClipKind.Text or ClipKind.Link or ClipKind.Color)
+        {
+            list.Add(new("Edit…", "Ctrl+E", () =>
+            {
+                HidePalette();
+                ClipDialogs.Edit(c, () => { });
+            }));
+        }
+        if (c.Kind == ClipKind.Image && c.Ocr is { Length: > 0 } read)
+        {
+            list.Add(new("Copy Text", "Ctrl+Shift+C", () => Copy(read, "Copied the text in the image")));
+        }
+        bool stacked = pasteStack.Contains(c.Id);
+        list.Add(new(stacked ? "Remove from Paste Stack" : "Add to Paste Stack", "Ctrl+Shift+↵", () =>
+        {
+            if (stacked) pasteStack.Remove(c.Id); else pasteStack.Add(c.Id);
+            Hud.Show(pasteStack.Count == 0 ? "Paste stack empty" : $"Paste stack: {pasteStack.Count} item{(pasteStack.Count == 1 ? "" : "s")} · Alt+↵ pastes them");
+            Refresh(keepSelection: true);
+        }));
+        if (pasteStack.Count > 0)
+        {
+            list.Add(new($"Paste Stack ({pasteStack.Count})", "Alt+↵", PasteStackNow));
+            list.Add(new("Clear Paste Stack", "", () => { pasteStack.Clear(); Refresh(keepSelection: true); }));
+        }
+        list.Add(new(c.Title.Length == 0 ? "Rename…" : $"Rename ({c.Title})…", "Ctrl+R", () =>
+        {
+            HidePalette();
+            ClipDialogs.Rename(c, () => ShowPalette(Mode.Clipboard));
+        }));
+    }
+
+    /// <summary>The stack's texts joined one per line (an image gives the text in it), pasted once into the app you
+    /// were in; not recorded as a new item. Then the stack is empty.</summary>
+    private void PasteStackNow()
+    {
+        var joined = PasteStackText();
+        if (joined.Length == 0) { Hud.Show("Nothing to paste in the stack"); return; }
+        pasteStack.Clear();
+        ClipboardHistory.CopyUnrecorded(joined);
+        HidePalette();
+        Paste.Into(previousForeground, Dispatcher);
+    }
+
+    private string PasteStackText() => StackText(pasteStack, ClipboardHistory.Shared.Get);
+
+    internal static string StackText(IEnumerable<long> ids, Func<long, ClipItem?> get) => string.Join("\n", ids
+        .Select(get)
+        .Select(c => c == null ? null : c.Kind == ClipKind.Image ? (c.Ocr is { Length: > 0 } t ? t : null) : c.Text)
+        .Where(t => t != null));
+
+    // ---- Pick Color ---------------------------------------------------------------------------------
+
+    /// <summary>The colour under a click anywhere on screen: copies its HEX and opens the palette on it, so every
+    /// other format is one ↵ away (as on the Mac).</summary>
+    private void PickColor()
+    {
+        // Let the palette leave the screen (DWM drops the cloaked window on its next frame) before the capture.
+        var wait = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(150) };
+        wait.Tick += (_, _) =>
+        {
+            wait.Stop();
+            ColorPicker.Pick(hex =>
+            {
+                if (hex == null) return;
+                ClipboardHistory.CopyText(hex);
+                Hud.Show($"Copied {hex}");
+                ShowWithQuery(hex);
+            });
+        };
+        wait.Start();
+    }
+
+    /// <summary>Opens the palette on root search with `text` typed in.</summary>
+    public void ShowWithQuery(string text)
+    {
+        ShowPalette(Mode.Root);
+        if (Mode != Mode.Root) Enter(Mode.Root);
+        SetQuery(text);
+        Refresh();
+    }
+
     // ---- More actions -----------------------------------------------------------------------------
 
     /// <summary>Actions every result kind can get: favourites, pins, Reset Ranking, Auto Quit, images, fonts.</summary>
@@ -276,7 +374,7 @@ public partial class PaletteWindow
         List<string>? imageFiles = null;
         if (SelectedClip is { } clip)
         {
-            if (clip.Kind == ClipKind.Image)
+            if (clip.Kind == ClipKind.Image && clip.Ocr == null) // not read in the background yet (else: Copy Text, Ctrl+Shift+C)
             {
                 long id = clip.Id;
                 list.Add(new("Copy Text (OCR)", "", () => CopyTextFromImages(new Func<byte[]?>[] { () => ClipboardHistory.Shared.Image(id) })));
@@ -467,6 +565,28 @@ public partial class PaletteWindow
         var titles = Actions().Select(a => a.Title).Where(t => t.StartsWith("Convert", StringComparison.Ordinal) || t.StartsWith("Resize", StringComparison.Ordinal) || t.Contains("OCR", StringComparison.Ordinal)).ToList();
         inlineClips.Remove(fake.Id);
         return titles;
+    }
+
+    /// <summary>The Ctrl+K list for a fake clipboard item ("Title [Ctrl+E]"), with `stacked` ids in the paste stack and
+    /// the text the stack would paste; never touches the real history or clipboard.</summary>
+    internal (List<string> Actions, string StackText, string Title) TestClipActions(ClipItem fake, params ClipItem[] stacked)
+    {
+        Enter(Mode.Root);
+        pasteStack.Clear();
+        pasteStack.AddRange(stacked.Select(s => s.Id));
+        inlineClips[fake.Id] = fake;
+        hits = new() { new Hit(Kind.Clipboard, ClipTitle(fake), "", "clip:" + fake.Id) };
+        rows = new() { ClipRow(fake, null) };
+        Results.ItemsSource = rows;
+        Results.SelectedIndex = 0;
+        var actions = Actions().Select(a => a.Shortcut.Length == 0 ? a.Title : $"{a.Title} [{a.Shortcut}]").ToList();
+        // The stack's text, from the fakes rather than the shared history.
+        var byId = stacked.ToDictionary(s => s.Id);
+        var text = StackText(pasteStack, byId.GetValueOrDefault);
+        var title = rows[0].Title + " · " + rows[0].Accessory;
+        pasteStack.Clear();
+        inlineClips.Remove(fake.Id);
+        return (actions, text, title);
     }
 
     /// <summary>Root search with the AI fallback: the section headers and where "Ask AI" lands.</summary>

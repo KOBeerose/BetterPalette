@@ -215,7 +215,9 @@ internal static class Providers
         index.Add(Kind.Command, "Calculator History", "BetterPalette", "cmd:calc-history", "calc math results past conversions history");
         index.Add(Kind.Command, "Search Fonts", "BetterPalette", "cmd:fonts", "font typeface family typography");
         index.Add(Kind.Command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", "awake sleep prevent amphetamine coffee display");
+        index.Add(Kind.Command, "Copy Text from Screen", "BetterPalette · OCR", "cmd:ocr-screen", "ocr read recognize text image screenshot capture extract snip");
         index.Add(Kind.Command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", "ocr read recognize text image extract");
+        index.Add(Kind.Command, "Pick Color", "BetterPalette", "cmd:pick-color", "colour color picker eyedropper sample hex rgb");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");
         index.Add(Kind.Command, "Quit BetterPalette", "BetterPalette", "cmd:quit", "exit close");

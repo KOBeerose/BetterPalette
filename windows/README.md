@@ -110,11 +110,11 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 |---|---|
 | `BetterPalette.Windows/App.xaml.cs` | Entry point: single instance, settings, hotkeys, tray, clipboard monitor, ECB rates, Start Menu watcher, `--selftest`. Mirrors `macos/Sources/main.swift`. |
 | `PaletteWindow.xaml(.cs)` | The palette: the pre-created cloaked window, modes (root, clipboard, emoji), keyword jumps, glance, actions, keys. Mirrors `Palette.swift`. |
-| `PaletteWindow.Modes.cs` | The same class: Calculator History, query history, pins, favourites, Reset Ranking, Search Fonts, the Ask AI chat, Auto Quit from Ctrl+K, image and OCR actions, and their self-test hooks. |
+| `PaletteWindow.Modes.cs` | The same class: Calculator History, query history, pins, favourites, Reset Ranking, Search Fonts, the Ask AI chat, Auto Quit from Ctrl+K, image and OCR actions, clipboard Edit/Rename/paste stack/Copy Text, Pick Color, and their self-test hooks. |
 | `History.cs` | `calc-history.json` (last 100) and `query-history.json` (last 50), written off the UI thread. |
 | `FontCatalog.cs` | The installed families (scanned once, in the background) and their styles. |
 | `AI.cs` | Providers, the DPAPI `SecretStore`, and the chat: the Mac's `request()` and `parse(line:)` wire formats, streamed with `HttpClient`. |
-| `AppControl.cs` | Caffeinate (`SetThreadExecutionState`), Quit All (`EnumWindows` + `WM_CLOSE`), Auto Quit (a foreground WinEvent hook and a one-minute check). |
+| `AppControl.cs` | Caffeinate (`SetThreadExecutionState`), Quit All (`EnumWindows` + `WM_CLOSE`, minus `quitExcludedApps`), Minimize Others / Restore, Auto Quit (a foreground WinEvent hook and a one-minute check). |
 | `ImageConvert.cs`, `Ocr.cs` | WIC conversion next to the original; `Windows.Media.Ocr`. |
 | `Native/DoubleTap.cs` | The low-level keyboard hook and the tap detector. |
 | `Core/CoreIndex.cs` | P/Invoke into `bp_core.dll` with the exact C ABI. Mirrors `Core.swift`. |
@@ -123,7 +123,10 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | `Currency.cs` | The daily ECB XML, cached at `%LOCALAPPDATA%\BetterPalette\ecb-rates.xml`. |
 | `Answers/` | Pure logic, no WPF: `ColorFormats.cs`, `WorldClock.cs` (time zones), `DateMath.cs` (dates and discounts) and `AnswerCards.cs` (the two-half card data). Ports of the Swift files of the same names. |
 | `Settings.cs`, `SettingsWindow.xaml(.cs)` | `settings.json` and the settings window (General, Clipboard, Quicklinks, Keywords, About). |
-| `SystemCommands.cs` | Lock, sleep, empty the recycle bin, sign out, restart, shut down. |
+| `SystemCommands.cs` | The Mac's system commands with its `sys:` ids: session, media keys, volume and microphone, Show Desktop, dark mode, hidden files, Quit All; the `volume 40` answer. |
+| `Native/Audio.cs` | Core Audio's `IAudioEndpointVolume`, hand-declared `[ComImport]`: default speakers and microphone. |
+| `ScreenTools.cs` | Pick Color (per-monitor overlay over a `BitBlt` capture, with a loupe) and Copy Text from Screen (`ms-screenclip:` → the clipboard → OCR). |
+| `ClipDialogs.cs` | Edit… and Rename… for clipboard items (small Fluent windows). |
 | `Native/` | Win32, DWM, shell COM, DPAPI, the message window (hotkeys, clipboard, tray), and paste. |
 | `../data/` | `WindowsSettings.json` (PowerToys, MIT, unmodified), `WindowsSettings.strings.json` (its English names), `emoji.tsv` (Unicode). Regenerate with `scripts/gen-data.py`; provenance is in `THIRD_PARTY.md`. |
 
@@ -142,6 +145,8 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Esc | Clears the text *and* leaves the mode in one press; on an empty search it closes. With "Esc closes it at once" it closes straight away and keeps everything |
 | Backspace on an empty field | Back to root |
 | Clipboard: Ctrl+P / Ctrl+D / Ctrl+T / Ctrl+O / Ctrl+Shift+D | Pin / delete / filter by type / open link or file / delete all unpinned. The Mac's ⌃X stays Cut here |
+| Clipboard: Ctrl+E / Ctrl+R / Ctrl+Shift+C | Edit… (text, links, colours) / Rename… / Copy Text (the text in an image). The Mac's ⌘E, ⌘R, ⌘⇧C |
+| Clipboard: Ctrl+Shift+↵ / Alt+↵ | Add to (or remove from) the paste stack / paste the stack, one item per line. The Mac's ⌘⇧↵ and ⌥↵ |
 | Ctrl+, / Ctrl+W | Settings / close |
 | ↑ on an empty search | Past searches (the last 50), newest first; ↑ again goes further back |
 | Ctrl+Shift+F | Add to (or remove from) Favorites: pinned to the empty search |
@@ -160,6 +165,19 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 - **Ask AI:** a chat with your provider (Settings → AI). Also `ai `/`ask `, Tab on any search, or the "Ask AI “q”" row above the web search.
 - **Ctrl+K on a result:** "Pin to “q”" (typing exactly that search puts it first), "Add to Favorites", "Reset Ranking" (forgets how often and for which searches you picked it), "Remove from Recents" on the empty search, and on apps "Auto Quit After 30 Minutes Unused".
 - **Ctrl+K on images** (a copied image, copied image files, a quicklink to an image file): "Copy Text (OCR)"; on files also "Convert to PNG / JPEG / TIFF / BMP" and "Resize to 50%", written next to the original as `pic.jpg`, then `pic 2.jpg` (never overwritten), and shown in Explorer.
+
+**System commands** (2026-10-03), with the Mac's `sys:` ids, so aliases and favourites carry across (only Eject All Disks is Mac-only):
+- **Media:** Play / Pause, Next Track, Previous Track press the keyboard's media keys (`SendInput` `VK_MEDIA_*`), so they drive whatever is playing.
+- **Sound:** Volume Up / Down (in sixteenths, as on the Mac, unmuting first), Toggle Mute, Set Volume to 0/25/50/75/100%, Toggle Microphone Mute (the default microphone, and the default communications one with it). `volume 40`, `vol 40%` and `set volume to 40` give a "Set Volume to 40%" row. Core Audio's `IAudioEndpointVolume`, no prompt.
+- **Desktop:** Show Desktop (the taskbar's own toggle, `Shell.Application.ToggleDesktop`; run it again to bring the windows back), Minimize All Apps Except Frontmost and Restore Minimized Apps (the Mac's Hide Others / Unhide All; Restore brings back only what it minimized), Turn Off Displays (`SC_MONITORPOWER`), Start Screen Saver (the one chosen in Settings).
+- **Toggles:** Toggle Dark Mode writes `AppsUseLightTheme` and `SystemUsesLightTheme` and broadcasts `ImmersiveColorSet`, as Settings does. Toggle Hidden Files in Explorer flips `Advanced\Hidden` and refreshes open Explorer windows and the desktop.
+- **Quit All** leaves the apps in Settings → General → "Quit All Applications leaves these running" (`quitExcludedApps`) alone.
+
+**Screen tools** (2026-10-03):
+- **Copy Text from Screen** (`cmd:ocr-screen`) opens the Snipping Tool's area capture (`ms-screenclip:`). The area it copies is read by OCR and its text copied (HUD "Copied N lines of text"); the screenshot itself is kept out of clipboard history, as on the Mac (whose capture never reaches the pasteboard). Esc in the Snipping Tool sends no signal, so the wait just ends after 60 s, silently.
+- **Pick Color** (`cmd:pick-color`): every monitor shows a frozen capture of itself with a loupe (15 × 15 pixels, the HEX under it) that follows the pointer. Click (or ↵) picks, Esc or a right-click cancels, arrow keys nudge the pointer one pixel. The HEX is copied and the palette opens on it, so RGB, HSL and the CSS variable are one ↵ away.
+
+**Clipboard extras** (2026-10-03), the Mac's: **Edit…** (Ctrl+E) on text, links and colours opens the full text in a small editor (Ctrl+↵ saves); **Rename…** (Ctrl+R) gives an item a name, shown instead of the content and searchable; the **paste stack** (Ctrl+Shift+↵ adds, Alt+↵ pastes them all, one per line; rows say "Stack 1", "Stack 2"); and **text in images**: each copied image is read by OCR on a lowest-priority background thread (5 s after launch for older ones), so searching finds screenshots by their text, Ctrl+Shift+C copies it, and Shift+↵ pastes it ("Paste Text in Image"). OCR runs on this PC only.
 
 Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Calculator and conversions:** `2*(3+4)`, `100 usd`, `5 km to mi`.
@@ -184,20 +202,23 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - The AI key is **not** a settings key: it's in `secrets.dat`, sealed with DPAPI (the Mac keeps it in `secrets.json`).
 - Windows only: `windowsTranslucency` and `windowsGpuRendering`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
+- `quitExcludedApps` (the Mac's key) lists process names here (`notepad`, `Code.exe`); a Mac file's bundle ids are kept but don't apply.
 - Keys this build doesn't know are kept when the file is saved.
 
 ## Clipboard history at rest
 
-`clipboard.db` is an append-only log of records (add, pin, touch, delete).
+`clipboard.db` is an append-only log of records (add, pin, touch, delete, and since 2026-10-03 title, edit and ocr: a name, edited text, the text in an image).
+- **Compatibility:** older builds skip record kinds they don't know and ignore new fields, so they still open a newer file (they drop names, edits and image text when they next compact it). This build reads older files as they are.
 - **Encryption:** each record is sealed with AES-256-GCM. Images are sealed separately in `clipboard-images\<id>.bin`.
 - **The key:** it is 32 random bytes in `clipboard.key`, wrapped with DPAPI (`CryptProtectData`, current user, app entropy). Only your Windows account on this PC can unwrap it.
 - **Dedupe:** an HMAC under the same key, stored inside the sealed records, so the file shows nothing but record sizes.
-- **Compaction:** deletes, pruning (retention days, and 1,000 items at most), and a log more than twice the live size all rewrite the file, so deleted text doesn't linger in it.
+- **Compaction:** deletes, edits, pruning (retention days, and 1,000 items at most), and a log more than twice the live size all rewrite the file, so deleted or replaced text doesn't linger in it.
 
 **Never recorded:**
 - Copies carrying `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` = 0. Password managers set these.
 - Copies whose clipboard owner is a process in `clipboardIgnoredApps`.
-- Paste-backs from the history itself.
+- Paste-backs from the history itself, the paste stack and an image's pasted text.
+- The Snipping Tool's area for Copy Text from Screen (its recognised text is recorded, as on the Mac).
 
 ## What's implemented, and what isn't
 
@@ -219,14 +240,15 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
   - URLs, quicklinks, and web fallback through the chosen engine.
   - Frecency, learned abbreviations and aliases, saved across launches.
 - **Emoji:** 1,923 entries with Unicode names and group keywords, and recents.
-- **System commands:** lock, sleep, empty the recycle bin, sign out, restart, shut down.
-- **Clipboard history:** text, links, colours, images and files; a clickable type-filter bar (All, Text, Link, Image, File, Color; Tab or Ctrl+T); a framed preview with an "Information" table; "Paste to <app>" naming the window you came from; Open Link, Open and Show in Explorer for files, pin, delete, paste; paste as plain text into the previous window via `SendInput`.
+- **System commands:** the Mac's set but Eject (see "System commands" above), and the `volume 40` answer.
+- **Clipboard history:** text, links, colours, images and files; a clickable type-filter bar (All, Text, Link, Image, File, Color; Tab or Ctrl+T); a framed preview with an "Information" table; "Paste to <app>" naming the window you came from; Open Link, Open and Show in Explorer for files, pin, delete, paste; paste as plain text into the previous window via `SendInput`; Edit…, Rename…, the paste stack, and searchable text in images.
+- **Screen tools:** Copy Text from Screen and Pick Color.
 - **Answers:** colour formats, time-zone conversions, date maths and discounts, as cards (see "What you can type").
 - **Quicklinks:** web links, deep links, files and folders; Open With; tags; every quicklink is in root search, not only those with a keyword.
 - **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 - **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet** (tracked in `PARITY.md`): brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+**Not ported yet** (tracked in `PARITY.md`): brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), onboarding, and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
 
 **Skipped on purpose:**
 - **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.
@@ -244,6 +266,10 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **Image conversion** flattens JPEG and BMP onto white, writes 8 bits per channel, drops EXIF and doesn't apply EXIF rotation.
 - **Auto Quit** closes windows; an app that lives only in the tray has none, so it keeps running.
 - **Quit All and Auto Quit skip cloaked windows**, which includes windows on other virtual desktops (the Mac quits apps on every Space).
+- **Minimize Others / Restore Minimized Apps** stand in for the Mac's Hide / Unhide: Windows has no hidden-app state. Restore only knows what it minimized since BetterPalette started.
+- **Copy Text from Screen** leaves the screenshot on the clipboard when no text is found (the Snipping Tool put it there). Esc in the Snipping Tool can't be detected; a copy of another image within 60 s would be read instead.
+- **Background OCR** loads the WinRT projection (about 25 MB on disk) a few seconds after launch when the history holds images not read yet; once all are read, it only loads for new images.
+- **Toggle Dark Mode** sets apps and Windows to the same mode (a "Custom" split is lost).
 
 ## Not verified on macOS
 
@@ -289,6 +315,7 @@ All of the following compiles; none of it has run:
      - `askAi:notepad` is `Ask AI at N, web at N+1, section Use “notepad” with…, hint Visible`.
      - `actions:ai` is `<b>You</b>hello<b>AI</b>Hi <b>there</b>, run <code>ls</code>. | Send [↵], Copy Answer [Ctrl+↵], Paste Answer [Shift+↵], New Chat [Ctrl+N]`.
      - `secrets` is `roundtrip True, sealed True, removed True`.
+   - `checks` are all `ok` (`windows/test.ps1` asserts them). `checkNotes` says what the read-only ones saw: `audio` (the current volume, unchanged), `clipboardOcr` (`read "BetterPalette 2026"`, or `skipped` without an OCR language) and `pickColor` (each monitor's capture size, in pixels).
 3. **Startup:** launch it. Nothing flashes, and the tray icon appears. In Task Manager, note the memory while hidden.
 4. **Opening:**
    - Ctrl+Space opens instantly, centred near the top of the monitor under the mouse, with the field focused.
@@ -316,8 +343,9 @@ All of the following compiles; none of it has run:
 14. **Keys:** Ctrl+1–9 runs that row. Ctrl+K opens the panel, and ↑↓ ↵ Esc work in it.
 15. **System commands:**
     - `lock` locks the screen.
-    - `empty recycle bin` shows Explorer's confirmation.
+    - `recycle bin` opens it in Explorer.
     - `restart` and `shut down` ask first. Cancel them.
+    - The rest are items 41 and 42.
 16. **Settings:**
     - Record a new hotkey; it works at once.
     - Add a quicklink and an alias, and toggle bangs, settings and commands.
@@ -384,3 +412,22 @@ All of the following compiles; none of it has run:
     - "Ask AI “q”" sits just above the web search under "Use “q” with…".
     - OpenAI-compatible and Anthropic: paste a key in Settings → AI → Save. `settings.json` has no key; `secrets.dat` doesn't contain it in plain text. A wrong key shows `⚠ HTTP 401: …` in the chat.
     - With the provider Off, Tab does nothing extra, and `ai ` shows "AI is off. Pick a provider…".
+41. **Sound and media** (`--selftest` only reads the volume; these change it):
+    - Play music in a browser. `play / pause` pauses and resumes it; `next track` / `previous track` skip.
+    - `volume up` / `volume down`: the HUD says "Volume 56%"-style values in sixteenths, and the taskbar slider moves. `toggle mute` says "Muted" / "Sound on". `volume 40` ↵ sets 40% (and unmutes).
+    - `toggle microphone mute` says "Microphone muted"; Settings → System → Sound → the microphone shows muted (in Teams/Zoom too). Run it again: "Microphone on".
+42. **Desktop:**
+    - `show desktop` minimizes everything like Win+D; again brings it all back.
+    - With Notepad, Paint and Calculator open, from Notepad: `minimize all apps except frontmost` leaves Notepad. `restore minimized apps` brings back Paint and Calculator (not a window you had minimized before).
+    - `turn off displays`: the screens go dark half a second later; moving the mouse wakes them.
+    - `start screen saver` starts the one set in Settings → Personalization → Lock screen → Screen saver, or the HUD says none is set.
+    - `toggle dark mode` flips apps and the taskbar between light and dark; again flips back. `toggle hidden files in explorer`: an open Explorer window shows hidden files (HUD "Hidden files shown"); again hides them.
+    - Settings → General → "Quit All Applications leaves these running": add `mspaint`; Quit All keeps Paint open.
+43. **Copy Text from Screen:** run it: the Snipping Tool's crosshair appears. Drag over some text: the HUD says "Copied N lines of text", the text pastes, and clipboard history has the text but not the screenshot. Run it and press Esc: nothing happens, nothing is recorded. With clipboard history off it still works.
+44. **Pick Color:** run it on two monitors with different scaling: each screen freezes with a crosshair, a loupe follows the pointer on whichever screen it's on, its middle cell and HEX match the pixel under the pointer (check against Paint's eyedropper), arrows nudge one pixel. A click copies the HEX (HUD "Copied #…") and opens the palette on the colour's rows. Esc or a right-click closes it with nothing copied. Alt+Tab away also cancels.
+45. **Clipboard extras:**
+    - On a copied text, Ctrl+E opens the editor; change it, Ctrl+↵: the history shows the new text, and searching the old text finds nothing.
+    - Ctrl+R names it "Invoice": the row shows "Invoice", the Information table has "Name", and `cb invoice` finds it.
+    - Ctrl+Shift+↵ on three items: they say "Stack 1…3" and the footer "stack 3". Alt+↵ pastes the three, one per line, into Notepad; the stack is then empty, and the joined text isn't a new history item.
+    - Copy a screenshot of text (Win+Shift+S). A few seconds later, `cb <a word in it>` finds the image; Ctrl+Shift+C copies its text; Shift+↵ ("Paste Text in Image") pastes it. Restart the app: the image text is still searchable (stored sealed in `clipboard.db`).
+    - Ctrl+A/C/V/X/Z still edit the search text in clipboard history.

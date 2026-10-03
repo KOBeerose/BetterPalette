@@ -1,6 +1,6 @@
-// Caffeinate, Quit All Applications / Quit All Except Frontmost, and Auto Quit: the Windows side of
-// macos/Sources/ImageConvert.swift (Caffeinate), SystemCommands.swift ("quitall", "quitothers") and
-// AutoQuit.swift.
+// Caffeinate, Quit All Applications / Quit All Except Frontmost, Minimize Others / Restore, and Auto Quit:
+// the Windows side of macos/Sources/ImageConvert.swift (Caffeinate), SystemCommands.swift ("quitall",
+// "quitothers", "hideothers", "unhideall") and AutoQuit.swift.
 //
 // "Quitting" here is always graceful: WM_CLOSE is posted to each app's main windows, exactly what the
 // window's close button does, so apps still ask about unsaved work. Nothing is ever killed.
@@ -93,24 +93,70 @@ internal static class AppWindows
         return sent;
     }
 
-    /// <summary>"Quit All Applications" (`exceptFront` false) or "Quit All Except Frontmost" (the app you were in).</summary>
-    public static string QuitAll(bool exceptFront, IntPtr front)
+    /// <summary>Everything but the front app's windows. A Store app in front keeps just its window (all Store apps
+    /// share the frame host process).</summary>
+    private static List<AppWindow> ExceptFront(List<AppWindow> all, IntPtr front)
+    {
+        if (front == IntPtr.Zero) return all;
+        Win32.GetWindowThreadProcessId(front, out uint frontPid);
+        var frontWindow = all.FirstOrDefault(w => w.Handle == front);
+        return frontWindow != null && IsUwpFrame(frontWindow)
+            ? all.Where(w => w.Handle != front).ToList()
+            : all.Where(w => w.ProcessId != frontPid).ToList();
+    }
+
+    /// <summary>Settings' quitExcludedApps: process names ("notepad", "Code.exe"), compared case-insensitively. A Mac
+    /// file's bundle ids (com.apple.Safari: a dot, no .exe) don't apply here and are skipped, as for clipboardIgnoredApps.</summary>
+    public static List<AppWindow> WithoutExcluded(IEnumerable<AppWindow> windows, IEnumerable<string> excluded)
+    {
+        var names = excluded.Where(a => !a.Contains('.') || a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a[..^4] : a)
+            .Select(a => a.Trim()).Where(a => a.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return windows.Where(w => !names.Contains(w.ExeName)).ToList();
+    }
+
+    /// <summary>"Quit All Applications" (`exceptFront` false) or "Quit All Except Frontmost" (the app you were in).
+    /// Apps named in Settings (quitExcludedApps) keep running, as on the Mac.</summary>
+    public static string QuitAll(bool exceptFront, IntPtr front, IEnumerable<string>? excluded = null)
     {
         var all = List();
-        if (exceptFront && front != IntPtr.Zero)
-        {
-            Win32.GetWindowThreadProcessId(front, out uint frontPid);
-            var frontWindow = all.FirstOrDefault(w => w.Handle == front);
-            // A Store app in front: keep just its window (all Store apps share the frame host process).
-            all = frontWindow != null && IsUwpFrame(frontWindow)
-                ? all.Where(w => w.Handle != front).ToList()
-                : all.Where(w => w.ProcessId != frontPid).ToList();
-        }
+        if (exceptFront) all = ExceptFront(all, front);
+        if (excluded != null) all = WithoutExcluded(all, excluded);
         if (all.Count == 0) return "No other apps to quit";
         int apps = all.Select(w => IsUwpFrame(w) ? w.Handle.ToString() : w.ExePath.ToLowerInvariant()).Distinct().Count();
         int sent = Close(all);
         string s = apps == 1 ? "" : "s";
         return sent == all.Count ? $"Quitting {apps} app{s}" : $"Quitting {apps} app{s} ({all.Count - sent} window{(all.Count - sent == 1 ? "" : "s")} refused: run as administrator?)";
+    }
+
+    /// <summary>The windows "Minimize All Apps Except Frontmost" minimized, so "Restore Minimized Apps" brings back
+    /// only those (not windows you had minimized yourself). Top of the z-order first.</summary>
+    private static readonly List<IntPtr> minimizedByUs = new();
+
+    /// <summary>The Mac's "Hide Others": Windows has no hidden-app state, so the other apps' windows are minimized.</summary>
+    public static string? MinimizeOthers(IntPtr front)
+    {
+        var others = ExceptFront(List(), front).Where(w => !Win32.IsIconic(w.Handle)).ToList();
+        if (others.Count == 0) return "Nothing else to minimize";
+        minimizedByUs.RemoveAll(h => !Win32.IsWindow(h) || !Win32.IsIconic(h));
+        foreach (var w in others)
+        {
+            // SW_SHOWMINNOACTIVE: the front window keeps the focus.
+            if (Win32.ShowWindowAsync(w.Handle, Win32.SW_SHOWMINNOACTIVE) && !minimizedByUs.Contains(w.Handle)) minimizedByUs.Add(w.Handle);
+        }
+        return null;
+    }
+
+    /// <summary>The Mac's "Unhide All": restores what MinimizeOthers minimized, bottom first so the old order comes back.</summary>
+    public static void RestoreMinimized()
+    {
+        for (int i = minimizedByUs.Count - 1; i >= 0; i--)
+        {
+            var h = minimizedByUs[i];
+            if (Win32.IsWindow(h) && Win32.IsIconic(h)) Win32.ShowWindowAsync(h, Win32.SW_SHOWNOACTIVATE);
+        }
+        minimizedByUs.Clear();
     }
 }
 

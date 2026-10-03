@@ -27,16 +27,16 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 
 | # | Item | Mac source | Windows approach | Status |
 |---|---|---|---|---|
-| 1 | Copy Text from Screen (area OCR) | ImageText.swift | `ms-screenclip:` (Snipping Tool) → the clipboard listener → Ocr.cs | ☐ |
+| 1 | Copy Text from Screen (area OCR) | ImageText.swift | `ms-screenclip:` (Snipping Tool) → the clipboard listener → Ocr.cs; the screenshot stays out of the history | ✅ 2026-10-03 |
 | 2 | Quicklink and snippet placeholders | Placeholders.swift | C# port, same syntax | ☐ |
-| 3 | Pick Color from the screen | ColorFormats.swift | Full-screen overlay on a `BitBlt` capture with a loupe | ☐ |
+| 3 | Pick Color from the screen | ColorFormats.swift | Full-screen overlay per monitor on a `BitBlt` capture with a loupe; copies HEX, opens the colour rows | ✅ 2026-10-03 |
 | 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ☐ |
 | 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
-| 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records; Ocr.cs on an idle queue | ☐ |
+| 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records (`title`, `edit`, `ocr`; old builds skip them); Ocr.cs on a lowest-priority thread. Ctrl+E/R, Ctrl+Shift+C, Ctrl+Shift+↵, Alt+↵ | ✅ 2026-10-03 |
 | 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ☐ |
 | 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
 | 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
-| 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
+| 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE`; the Mac's ids, `volume 40`, `quitExcludedApps`. Hide = minimize; no Eject | ✅ 2026-10-03 |
 | 11 | File search and path browsing | FileSearch.swift | Windows Search (`search-ms:` shell items) + directory listing | ☐ |
 | 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ☐ |
 | 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ☐ |
@@ -58,7 +58,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 
 ## Mac-only (⛔)
 - Apple Intelligence and the Translation framework.
-- AppleScript/loginwindow commands (Windows equivalents are in item 10).
+- AppleScript/loginwindow commands (Windows equivalents are in item 10), and Eject All Disks (`sys:eject`).
 - Show Package Contents, Font Book, FaceTime, Quick Look.
 - HEIC output and QR decoding: no in-box encoder or decoder on Windows.
 - Spaces (approximated by virtual desktops).

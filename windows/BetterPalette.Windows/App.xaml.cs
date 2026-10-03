@@ -101,6 +101,8 @@ public partial class App : Application
 
         messages = new MessageWindow();
         messages.ShowRequested += () => palette.ShowPalette(Mode.Root);
+        palette.Messages = messages;          // Copy Text from Screen waits for the clipboard through it
+        SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
         palette.QuitRequested += Quit;
         palette.Prewarm();
@@ -557,6 +559,7 @@ public partial class App : Application
                 };
                 RoundThreeSelfTest(report);
                 report["checks"] = SelfTestChecks.Run(palette);
+                report["checkNotes"] = SelfTestChecks.Notes;
                 report["backdrop"] = Dwm.SupportsBackdrop;
                 report["os"] = Environment.OSVersion.VersionString;
                 File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
