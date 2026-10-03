@@ -26,6 +26,8 @@ internal static class Perf
         var report = new JsonObject();
         await Task.Delay(1500); // let startup work (answers warm-up, GC) settle
 
+        var showTraced = new Dictionary<string, List<double>>();
+        Trace = (name, ms) => { if (!showTraced.TryGetValue(name, out var l)) showTraced[name] = l = new(); l.Add(ms); };
         var show = new List<double>();
         var showFrame = new List<double>();
         for (int i = 0; i < 12; i++)
@@ -38,6 +40,15 @@ internal static class Perf
             showFrame.Add(sw.Elapsed.TotalMilliseconds);
             palette.HidePalette();
             await Task.Delay(120);
+        }
+        Trace = null;
+        report["show:phases"] = new JsonObject(showTraced.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
+        // Hotkey to first frame (CLAUDE.md's budget): the window was rendered while cloaked, so it's on screen once it's
+        // uncloaked. Taking the foreground comes after, and its cost depends on the app losing it (it must answer its
+        // deactivation messages): reported in "show", not part of the frame.
+        if (showTraced.TryGetValue("show:content", out var content) && showTraced.TryGetValue("show:position+uncloak", out var uncloak))
+        {
+            report["showVisible"] = Stats(content.Zip(uncloak, (a, b) => a + b).Skip(2).ToList());
         }
         report["show"] = Stats(show.Skip(2).ToList());
         report["showFrame"] = Stats(showFrame.Skip(2).ToList());
@@ -86,6 +97,15 @@ internal static class Perf
         }
         report["stages"] = new JsonObject(stages.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
 
+        // Hidden after a typical session (searching), before the modes: Search Fonts loads every installed family
+        // and keeps those fonts in WPF's cache, which a session that never opens it doesn't pay for.
+        palette.SearchBox.Text = "";
+        palette.HidePalette();
+        await Task.Delay(4000);
+        report["hiddenAfterTypingMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
+        palette.ShowPalette(Mode.Root);
+        await Idle(dispatcher);
+
         // Opening a mode (the Mac's test.sh limit is 40 ms).
         var modes = new JsonObject();
         foreach (var keyword in new[] { "e ", "cb ", "Search Fonts" })
@@ -106,6 +126,8 @@ internal static class Perf
         report["hiddenPrivateWorkingSetMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
         report["hiddenPrivateBytesMB"] = Math.Round(Memory.PrivateBytes() / 1048576.0, 1);
         report["gcHeapMB"] = Math.Round(GC.GetGCMemoryInfo().HeapSizeBytes / 1048576.0, 1);
+        report["assemblies"] = string.Join(", ", AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).Where(n => n != null && !n.StartsWith("System.", StringComparison.Ordinal)).OrderBy(n => n));
+        report["threads"] = Process.GetCurrentProcess().Threads.Count;
         report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 

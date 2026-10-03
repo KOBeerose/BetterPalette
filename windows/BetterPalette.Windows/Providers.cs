@@ -218,6 +218,14 @@ internal static class Providers
         index.Add(Kind.Command, "Search Files", "BetterPalette · Windows Search", "cmd:files", "find file folder document explorer everything");
         index.Add(Kind.Command, "Search Brand Icons", "BetterPalette · simple-icons", "cmd:logos", "svg logo icon brand svgl");
         index.Add(Kind.Command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", "keys help cheat sheet hotkeys");
+        index.Add(Kind.Command, "Search Snippets", "BetterPalette", "cmd:snippets", "snippet text expand template");
+        index.Add(Kind.Command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", "new snippet add save text template");
+        // Every snippet is a root entry, by name, keyword, #tag or the start of its text (as on the Mac).
+        foreach (var s in SnippetStore.Shared.All)
+        {
+            var keywords = string.Join(' ', new[] { s.Keyword }.Concat(s.Tags.Select(t => "#" + t)).Append(s.Text.Length > 80 ? s.Text[..80] : s.Text));
+            index.Add(Kind.Snippet, s.Name, s.Keyword.Length == 0 ? "Snippet" : $"Snippet · {s.Keyword}", s.Action, keywords);
+        }
         index.Add(Kind.Command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", "awake sleep prevent amphetamine coffee display");
         index.Add(Kind.Command, "Copy Text from Screen", "BetterPalette · OCR", "cmd:ocr-screen", "ocr read recognize text image screenshot capture extract snip");
         index.Add(Kind.Command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", "ocr read recognize text image extract");

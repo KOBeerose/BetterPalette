@@ -17,7 +17,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | ✅ Launcher, ranking, frecency, aliases, pins, favourites, recents, query history | Shared Rust core |
 | ✅ Clipboard history (filter bar, Information, Paste to <app>, pin, delete, encrypted) | |
 | ✅ Emoji, calculator, units, currency, colours, time zones, date maths, discounts | Emoji is a monochrome list (WPF can't draw colour fonts) |
-| ✅ Quicklinks: web, deep links, files, folders, Open With, tags | Placeholders beyond `{argument}`: see below |
+| ✅ Quicklinks: web, deep links, files, folders, Open With, tags | Every placeholder since 2026-10-03 (item 2) |
 | ✅ Calculator History, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, OCR of clipboard images, double-tap, Ask AI basics | |
 | ✅ Settings window | 2026-10-03: native Windows 11 look (Fluent theme, Mica, navigation pane, setting cards, "Find a setting"). The Mac keeps its own design |
 | ✅ settings.json shared with the Mac | 2026-10-03: `windowsHotkey`/`windowsClipboardHotkey`, upper-case quicklink ids, `showMenuBarIcon`, Mac bundle ids ignored, built-in password managers always on, `sys:logout` and `sys:opentrash` ids |
@@ -30,10 +30,10 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | # | Item | Mac source | Windows approach | Status |
 |---|---|---|---|---|
 | 1 | Copy Text from Screen (area OCR) | ImageText.swift | `ms-screenclip:` (Snipping Tool) → the clipboard listener → Ocr.cs; the screenshot stays out of the history | ✅ 2026-10-03 |
-| 2 | Quicklink and snippet placeholders | Placeholders.swift | C# port, same syntax | ☐ |
+| 2 | Quicklink and snippet placeholders | Placeholders.swift | C# port, same syntax | ✅ 2026-10-03: `Placeholders.cs`, the Mac's placeholderReport cases as checks; `format=` takes the Mac's Unicode patterns; `{selection}` by a Ctrl+C round trip (terminals skipped); `{datetime}` says "at" only in English |
 | 3 | Pick Color from the screen | ColorFormats.swift | Full-screen overlay per monitor on a `BitBlt` capture with a loupe; copies HEX, opens the colour rows | ✅ 2026-10-03 |
-| 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ☐ |
-| 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
+| 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ✅ 2026-10-03: inline prompt for arguments and Create Snippet, Save as Snippet in clipboard history; ⌘D → Ctrl+Shift+D and ⌃X → Ctrl+D (README) |
+| 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ✅ 2026-10-03: `Native/TypingHook.cs`; the paste is hidden from every clipboard history and the clipboard put back. Not detected: browser/XAML password fields (only classic `ES_PASSWORD` boxes) |
 | 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records (`title`, `edit`, `ocr`; old builds skip them); Ocr.cs on a lowest-priority thread. Ctrl+E/R, Ctrl+Shift+C, Ctrl+Shift+↵, Alt+↵ | ✅ 2026-10-03 |
 | 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ✅ 2026-10-03: hotkeys per command (Settings → Keywords & Aliases), Set Alias… in the field, Set Hotkey…, `inhibitApps` (remote desktops and VMs built in) |
 | 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ✅ |

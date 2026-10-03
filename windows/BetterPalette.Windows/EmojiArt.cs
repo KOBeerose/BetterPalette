@@ -61,12 +61,85 @@ internal static class EmojiArt
         {
             if (!Cache.TryGetValue(emoji, out var image))
             {
-                image = Draw(emoji) is { } drawing ? Rasterize(drawing, Pixels) : null;
+                // The pack made at build time when it has this emoji; drawing it from the font otherwise.
+                image = FromPack(emoji) ?? (Draw(emoji) is { } drawing ? Rasterize(drawing, Pixels) : null);
                 if (Cache.Count > 2048) Cache.Clear(); // bounded: the emoji mode shows a few hundred at most
                 Cache[emoji] = image;
             }
             if (image != null) ui.BeginInvoke(DispatcherPriority.Background, () => done(image));
         }
+    }
+
+    // ---- The pack (data\emoji.pngpack + emoji-pack.json), made at build time --------------------------
+    //
+    // Drawing from the font at run time keeps WPF's native font machinery for Segoe UI Emoji loaded (about 11 MB
+    // that stayed after hiding, on the first PC). build.ps1 runs `--render-emoji-pack <data dir>` once instead:
+    // every emoji as a 48 px PNG, back to back in one file (memory-mapped), with an index. At run time an emoji
+    // is one small PNG decode, on the worker.
+
+    private static Dictionary<string, (long Offset, int Length)>? packIndex;
+    private static System.IO.MemoryMappedFiles.MemoryMappedViewAccessor? packView;
+    private static bool packTried;
+
+    private static BitmapSource? FromPack(string emoji)
+    {
+        if (!packTried)
+        {
+            packTried = true;
+            try
+            {
+                var json = Path.Combine(Providers.DataDirectory, "emoji-pack.json");
+                var file = Path.Combine(Providers.DataDirectory, "emoji.pngpack");
+                if (File.Exists(json) && File.Exists(file))
+                {
+                    var map = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long[]>>(File.ReadAllText(json)) ?? new();
+                    packIndex = map.Where(kv => kv.Value.Length == 2).ToDictionary(kv => kv.Key, kv => (kv.Value[0], (int)kv.Value[1]));
+                    var mapped = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateFromFile(file, FileMode.Open, null, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+                    packView = mapped.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { packIndex = null; }
+        }
+        if (packIndex == null || packView == null || !packIndex.TryGetValue(emoji, out var at)) return null;
+        var png = new byte[at.Length];
+        packView.ReadArray(at.Offset, png, 0, png.Length);
+        try
+        {
+            var frame = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+            frame.Freeze();
+            return frame;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException) { return null; }
+    }
+
+    /// <summary>--render-emoji-pack: draws every emoji (in colour, from the font) into dir\emoji.pngpack and its index.</summary>
+    public static int RenderPack(IEnumerable<string> emoji, string dir)
+    {
+        var index = new SortedDictionary<string, long[]>(StringComparer.Ordinal);
+        using (var pack = File.Create(Path.Combine(dir, "emoji.pngpack")))
+        {
+            foreach (var e in emoji.Distinct())
+            {
+                if (Draw(e) is not { } drawing) continue;
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(Rasterize(drawing, Pixels)));
+                using var buffer = new MemoryStream();
+                encoder.Save(buffer);
+                index[e] = new[] { pack.Position, buffer.Length };
+                buffer.Position = 0;
+                buffer.CopyTo(pack);
+            }
+        }
+        File.WriteAllText(Path.Combine(dir, "emoji-pack.json"), System.Text.Json.JsonSerializer.Serialize(index));
+        return index.Count;
+    }
+
+    /// <summary>Lets go of the font tables, the face and the cached bitmaps (the palette was hidden): the Mac clears its
+    /// glyph cache on hide too. They're read again (10-20 ms, on the worker) the next time Emoji opens.</summary>
+    public static void Release()
+    {
+        Cache.Clear();
+        lock (Gate) { tables = null; }
     }
 
     /// <summary>The bitmap size: the list draws emoji at 22 pt × palette scale × display scaling (≈ 38 px at

@@ -24,6 +24,8 @@ public partial class App : Application
     private SettingsWindow? settingsWindow;
     private readonly DoubleTap doubleTap = new();
     private Inhibit? inhibit;
+    private readonly SnippetExpander expander = new();
+    private DispatcherTimer? snippetReload;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -32,6 +34,18 @@ public partial class App : Application
         int perf = Array.IndexOf(e.Args, "--perf");
         int snapshot = Array.IndexOf(e.Args, "--snapshot-settings");
         int paletteSnapshot = Array.IndexOf(e.Args, "--snapshot");
+        int emojiPack = Array.IndexOf(e.Args, "--render-emoji-pack");
+        if (emojiPack >= 0)
+        {
+            // Build step (build.ps1): every emoji in colour as a PNG, packed into the given data folder.
+            Settings.IsTestRun = true;
+            string dir = emojiPack + 1 < e.Args.Length ? e.Args[emojiPack + 1] : Providers.DataDirectory;
+            var list = Providers.Emoji(new CoreIndex()).Select(h => h.Title);
+            int n = EmojiArt.RenderPack(list, dir);
+            Console.WriteLine($"{n} emoji");
+            Shutdown();
+            return;
+        }
         Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0;
 
         if (!Settings.IsTestRun)
@@ -140,6 +154,7 @@ public partial class App : Application
         Caffeinate.Changed += UpdateTray;
         ConfigureDoubleTap();
         AutoQuit.Shared.Configure(Settings.Data, Dispatcher);
+        WireSnippets();
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
         WatchStartMenu();
@@ -164,6 +179,10 @@ public partial class App : Application
         }
         if (now.ClipboardRetentionDays != old.ClipboardRetentionDays) ClipboardHistory.Shared.Prune();
         if (now.DoubleTap != old.DoubleTap) ConfigureDoubleTap();
+        if (now.SnippetExpansion != old.SnippetExpansion || JsonSerializer.Serialize(now.SnippetOptions, Settings.Json) != JsonSerializer.Serialize(old.SnippetOptions, Settings.Json))
+        {
+            expander.Configure(now, Dispatcher);
+        }
         AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
@@ -200,6 +219,28 @@ public partial class App : Application
         }
         if (taken.Count > 0) Hud.Show($"{string.Join(", ", taken)} {(taken.Count == 1 ? "is" : "are")} taken by another app");
         UpdateTray();
+    }
+
+    /// <summary>Snippets: root search follows snippets.json (re-indexed 0.6 s after the last change, as on the Mac),
+    /// the expander's keyword hook exists only while snippetExpansion is on, and a typed keyword whose snippet has
+    /// {argument}s opens the palette to ask for them.</summary>
+    private void WireSnippets()
+    {
+        snippetReload = new DispatcherTimer(TimeSpan.FromSeconds(0.6), DispatcherPriority.Background, (_, _) => { snippetReload!.Stop(); palette?.ReloadIndexes(); }, Dispatcher);
+        snippetReload.Stop();
+        SnippetStore.Shared.Changed += () =>
+        {
+            snippetReload.Stop();
+            snippetReload.Start();
+            expander.SnippetsChanged();
+        };
+        expander.OnNeedsArguments = (s, suffix) => palette?.InsertSnippetFromKeyword(s, suffix);
+        expander.Configure(Settings.Data, Dispatcher);
+        palette!.EditSnippetRequested += id =>
+        {
+            OpenSettings();
+            settingsWindow?.EditSnippet(id);
+        };
     }
 
     /// <summary>The low-level keyboard hook exists only while a double-tap modifier is chosen.</summary>
@@ -345,6 +386,7 @@ public partial class App : Application
     {
         doubleTap.Dispose();
         inhibit?.Dispose();
+        expander.Dispose();
         AutoQuit.Shared.Dispose();
         if (Caffeinate.IsOn) Caffeinate.Toggle(); // the state ends with the thread anyway; be explicit
         foreach (var w in watchers) w.Dispose();

@@ -132,6 +132,15 @@ if ((Test-Path $iconsDir) -and (Test-Path $metaFile)) {
 }
 
 $exe = Join-Path $Dist 'BetterPalette.exe'
+
+# Colour emoji, drawn once here from this PC's Segoe UI Emoji (EmojiArt.cs) into data\emoji.pngpack: at run time
+# the palette only decodes the few PNGs on screen and never loads the colour font (about 11 MB less while hidden).
+$p = Start-Process $exe -ArgumentList '--render-emoji-pack', "`"$data`"" -PassThru -Wait
+if ((Test-Path (Join-Path $data 'emoji.pngpack')) -and $p.ExitCode -eq 0) {
+    Write-Host ("Emoji: {0:N1} MB pack" -f ((Get-Item (Join-Path $data 'emoji.pngpack')).Length / 1MB))
+} else {
+    Write-Warning "The emoji pack wasn't made: emoji are drawn from the font at run time instead."
+}
 Write-Host ""
 Write-Host "Built $exe"
 Get-ChildItem $Dist -File | Where-Object { $_.Extension -in '.exe', '.dll' } |

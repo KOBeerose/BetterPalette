@@ -27,7 +27,8 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running }
+/// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets }
 
 internal static class ModeInfo
 {
@@ -41,10 +42,11 @@ internal static class ModeInfo
         Mode.Ai => "ai",
         Mode.Files => "files",
         Mode.Logos => "logos",
-        Mode.Prompt => "prompt",
         Mode.Shortcuts => "shortcuts",
         Mode.Windows => "windows",
         Mode.Running => "running",
+        Mode.Snippets => "snippets",
+        Mode.Prompt => "prompt",
         _ => "root",
     };
 
@@ -62,6 +64,7 @@ internal static class ModeInfo
         "cmd:shortcuts" => Mode.Shortcuts,
         "cmd:windows" => Mode.Windows,
         "cmd:running" => Mode.Running,
+        "cmd:snippets" => Mode.Snippets,
         _ => null,
     };
 
@@ -73,11 +76,12 @@ internal static class ModeInfo
         Mode.Fonts => "Search fonts…",
         Mode.Ai => "Ask anything…",
         Mode.Logos => "Search SVG logos…",
-        Mode.Prompt => "Type, then ↵",
         Mode.Shortcuts => "Search keyboard shortcuts…",
         Mode.Files => "Search files by name… or browse ~\\ C:\\",
         Mode.Windows => "Search windows by title or app…",
         Mode.Running => "Search running apps…",
+        Mode.Snippets => "Search snippets…",
+        Mode.Prompt => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
@@ -90,10 +94,11 @@ internal static class ModeInfo
         Mode.Ai => "AI",
         Mode.Files => "Files",
         Mode.Logos => "Brand Icons",
-        Mode.Prompt => "",
         Mode.Shortcuts => "Keyboard Shortcuts",
         Mode.Windows => "Switch Windows",
         Mode.Running => "Running Applications",
+        Mode.Snippets => "Snippets",
+        Mode.Prompt => "",
         _ => "BetterPalette",
     };
 }
@@ -302,12 +307,22 @@ public partial class PaletteWindow : Window
             previousForeground = fg;
             previousAppResolved = false; // "Paste to <app>" is named again, lazily
         }
+        long t0 = Stopwatch.GetTimestamp();
         if (keep) { Refresh(); if (Mode is Mode.Windows or Mode.Running) LoadWindows(); }
         else if (!shown || Mode != requested) Enter(requested);
+        long t1 = Stopwatch.GetTimestamp();
         Position();
         if (cloakWorks) Dwm.Cloak(hwnd, false); else Show();
+        long t2 = Stopwatch.GetTimestamp();
         Win32.ForceForeground(hwnd);
         Activate();
+        long t3 = Stopwatch.GetTimestamp();
+        if (Perf.Trace is { } trace)
+        {
+            trace("show:content", Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds);
+            trace("show:position+uncloak", Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds);
+            trace("show:foreground", Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds);
+        }
         shown = true;
         SearchBox.Focus();
         Keyboard.Focus(SearchBox);
@@ -321,6 +336,7 @@ public partial class PaletteWindow : Window
         if (!shown) return;
         shown = false;
         hiddenAt = DateTime.UtcNow;
+        EmojiArt.Release();
         HideWindowCore();
     }
 
@@ -489,9 +505,10 @@ public partial class PaletteWindow : Window
         ModeChipText.Text = next.Title();
         ModeChip.Visibility = next == Mode.Root ? Visibility.Collapsed : Visibility.Visible;
         clipFilter = null;
+        snippetTag = null;
         CloseActions();
-        // Clipboard and Fonts split into list | preview; Ask AI swaps the list for the conversation.
-        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos;
+        // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
@@ -549,7 +566,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -571,8 +588,9 @@ public partial class PaletteWindow : Window
             case Mode.Fonts: RefreshFonts(); break;
             case Mode.Files: RefreshFiles(); break;
             case Mode.Logos: RefreshLogos(); break;
-            case Mode.Prompt: RefreshPrompt(); break;
             case Mode.Shortcuts: RefreshShortcuts(); break;
+            case Mode.Snippets: RefreshSnippets(); break;
+            case Mode.Prompt: RefreshPrompt(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
             case Mode.Windows: RefreshWindows(); break;
             case Mode.Running: RefreshRunning(); break;
@@ -720,6 +738,10 @@ public partial class PaletteWindow : Window
         {
             foreach (var e in recentEmoji.Take(5)) output.Add(new Hit(Kind.Emoji, e, emojiNames.GetValueOrDefault(e, ""), "emoji:" + e) { Detail = target.Title() });
         }
+        else if (target == Mode.Snippets)
+        {
+            output.AddRange(SnippetPreviewHits(target.Title()));
+        }
         return output;
     }
 
@@ -779,6 +801,7 @@ public partial class PaletteWindow : Window
             Kind.Command => ModeInfo.ForCommand(hit.Action) != null ? "Tab to open" : "Command",
             Kind.Bang => "Bang",
             Kind.Quicklink => "Quicklink",
+            Kind.Snippet => "Snippet",
             Kind.Calc => "Calculator",
             Kind.Convert => "Convert",
             Kind.Url => "Open URL",
@@ -821,6 +844,7 @@ public partial class PaletteWindow : Window
         Kind.Calc => GlyphCalc,
         Kind.Convert => GlyphConvert,
         Kind.Quicklink => GlyphLink,
+        Kind.Snippet => GlyphSnippet,
         Kind.Glance => GlyphClock,
         Kind.File => GlyphFile,
         Kind.System => SystemCommands.Glyph(hit.Action),
@@ -835,6 +859,8 @@ public partial class PaletteWindow : Window
             "cmd:ai" => GlyphAi,
             "cmd:calc-history" => GlyphHistory,
             "cmd:fonts" => GlyphFont,
+            "cmd:snippets" => GlyphSnippet,
+            "cmd:snippet-create" => GlyphAdd,
             "cmd:caffeinate" => GlyphAwake,
             "cmd:ocr-clipboard" or "cmd:ocr-screen" => GlyphText,
             "cmd:pick-color" => GlyphColor,
@@ -1041,6 +1067,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Fonts) ShowFontPreview();
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
         if (Mode == Mode.Logos) ShowLogoDetail(SelectedHit is { Kind: Kind.Logo } l ? l : null);
+        if (Mode == Mode.Snippets) ShowSnippetDetail();
         UpdateFooter();
     }
 
@@ -1138,6 +1165,12 @@ public partial class PaletteWindow : Window
             case Mode.Windows or Mode.Running:
                 left = WindowsFooter();
                 break;
+            case Mode.Snippets:
+                left = SnippetFooter();
+                break;
+            case Mode.Prompt:
+                left = "Esc to cancel";
+                break;
             default:
                 var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
@@ -1177,6 +1210,7 @@ public partial class PaletteWindow : Window
     private List<PaletteAction> BaseActions()
     {
         if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
+        if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
             if (SelectedClip is not { } c) return new();
@@ -1200,6 +1234,15 @@ public partial class PaletteWindow : Window
             }
             AddClipExtras(list, c);
             list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ClipboardHistory.Shared.SetPinned(c.Id, !c.Pinned); Refresh(keepSelection: true); }));
+            if (c.Kind is ClipKind.Text or ClipKind.Link or ClipKind.Color)
+            {
+                list.Add(new("Save as Snippet", "Ctrl+S", () =>
+                {
+                    var title = ClipTitle(c);
+                    SnippetStore.Shared.Add(title.Length > 40 ? title[..40] : title, c.Text.ReplaceLineEndings("\n"));
+                    Hud.Show("Saved as snippet");
+                }));
+            }
             if (Mode == Mode.Clipboard) list.Add(new("Filter by Type", "Ctrl+T", () => CycleClipFilter(1)));
             list.Add(new("Delete", "Ctrl+D", () => { ClipboardHistory.Shared.Delete(c.Id); clipThumbs.Remove(c.Id); Refresh(keepSelection: true); }));
             list.Add(new("Delete All Unpinned", "Ctrl+Shift+D", () => { ClipboardHistory.Shared.ClearUnpinned(); Refresh(); }));
@@ -1241,6 +1284,11 @@ public partial class PaletteWindow : Window
                 };
             case Kind.Setting:
                 return new() { new("Open", "↵", () => Open(hit)), new("Copy Command", "Ctrl+↵", () => Copy(hit.Action["setting:".Length..])) };
+            case Kind.Snippet:
+                if (SnippetStore.Shared.ForAction(hit.Action) is not { } snippet) return new();
+                var snippetActions = SnippetActions(snippet);
+                if (Mode == Mode.Root) snippetActions[0] = snippetActions[0] with { Run = () => Open(hit) }; // recents and ranking learn it
+                return snippetActions;
             case Kind.Quicklink when QuicklinkFor(hit.Action) is { } link:
                 var arg = QuicklinkArgument(hit.Action);
                 var where = link.Target(arg);
@@ -1297,13 +1345,26 @@ public partial class PaletteWindow : Window
             }
             RecordChoice(link.Action);
             HidePalette();
-            try { link.Open(QuicklinkArgument(action)); }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+            var argument = QuicklinkArgument(action);
+            void Go(string selection)
             {
-                Hud.Show($"Couldn't open {link.Name}: {e.Message}");
+                try { link.Open(argument, selection); }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    Hud.Show($"Couldn't open {link.Name}: {e.Message}");
+                }
             }
+            if (link.UsesSelection) SelectionReader.Read(previousForeground, Dispatcher, Go); else Go("");
             return;
         }
+        if (action.StartsWith("snippet:", StringComparison.Ordinal))
+        {
+            if (SnippetStore.Shared.ForAction(action) is not { } snippet) return;
+            RecordChoice(action);
+            InsertSnippet(snippet);
+            return;
+        }
+        if (action == "cmd:snippet-create") { CreateSnippet(); return; }
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { Enter(Mode.Ai); SendAi(action[7..]); return; }
         if (action.StartsWith("cmd:files:", StringComparison.Ordinal))
         {
@@ -1415,8 +1476,9 @@ public partial class PaletteWindow : Window
 
     private void Remember(Hit hit)
     {
-        if (hit.Kind is not (Kind.App or Kind.Setting or Kind.Command or Kind.Window or Kind.Quicklink or Kind.System)) return;
-        if (hit.Action.StartsWith("hint:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal)) return;
+        if (hit.Kind is not (Kind.App or Kind.Setting or Kind.Command or Kind.Window or Kind.Quicklink or Kind.System or Kind.Snippet)) return;
+        if (hit.Action.StartsWith("hint:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal)
+            || hit.Action.StartsWith("prompt:", StringComparison.Ordinal) || hit.Action == "cmd:snippet-create") return;
         recents.RemoveAll(r => r.Action == hit.Action);
         recents.Insert(0, new RecentItem((int)hit.Kind, hit.Title, hit.Subtitle, hit.Action));
         if (recents.Count > 12) recents.RemoveRange(12, recents.Count - 12);
@@ -1655,11 +1717,6 @@ public partial class PaletteWindow : Window
         if (ActionsOpen) return HandlePanelKey(key, mods);
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
 
-        if (Mode == Mode.Prompt)
-        {
-            if (key == Key.Enter) { AnswerPrompt(); return true; }
-            if (key == Key.Escape) { promptDone = null; Enter(Mode.Root); return true; }
-        }
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }
         if (mods == ModifierKeys.Shift && key == Key.Tab && Mode is Mode.Root or Mode.Files) { TitleIntoSearch(); return true; }
 
@@ -1675,6 +1732,8 @@ public partial class PaletteWindow : Window
             case Key.Up when mods == ModifierKeys.None: if (!RecallOlderQuery()) Move(-1); return true;
             case Key.PageDown when mods == ModifierKeys.None: Move(8); return true;
             case Key.PageUp when mods == ModifierKeys.None: Move(-8); return true;
+            // Ctrl+N moves down (the Mac's ⌃N), except in Search Snippets, where it creates one (the Mac's ⌘N).
+            case Key.N when mods == ModifierKeys.Control && Mode == Mode.Snippets: CreateSnippet(); return true;
             case Key.N when mods == ModifierKeys.Control: Move(1); return true;
             case Key.Enter:
                 RunEnter(mods);
@@ -1694,6 +1753,9 @@ public partial class PaletteWindow : Window
                 return true;
             case Key.Tab when Mode == Mode.Clipboard:
                 CycleClipFilter(mods == ModifierKeys.Shift ? -1 : 1);
+                return true;
+            case Key.Tab when Mode == Mode.Snippets:
+                CycleSnippetTag(mods == ModifierKeys.Shift ? -1 : 1);
                 return true;
             case Key.Tab:
                 return true; // never move focus out of the field

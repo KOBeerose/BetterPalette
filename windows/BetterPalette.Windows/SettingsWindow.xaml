@@ -381,6 +381,73 @@
                         </StackPanel>
                     </StackPanel>
 
+                    <!-- ================= Snippets ================= -->
+                    <StackPanel x:Name="PageSnippets" Tag="Snippets" Visibility="Collapsed">
+                        <TextBlock Text="Snippets" Style="{StaticResource PageTitle}" />
+                        <local:SettingsCard Header="Snippets" Icon="&#xE70B;" Keywords="snippet text template signature placeholder argument cursor clipboard date"
+                                            Description="Text you type often. Find them with sn (or snip) and a space, or by name in root search; ↵ pastes. Placeholders such as {date}, {clipboard}, {cursor} and {argument name=&quot;who&quot;} fill in when it's pasted. Saved in snippets.json, the Mac's format.">
+                            <Button x:Name="AddSnippet" Content="Add snippet" Style="{StaticResource AccentButton}" MinWidth="120" />
+                            <local:SettingsCard.Body>
+                                <ItemsControl x:Name="SnippetList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:SnippetRow}">
+                                            <Border Style="{StaticResource ListRow}">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Delete" Tag="{Binding}" Click="OnDeleteSnippet" />
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70F;" ToolTip="Edit" Tag="{Binding}" Click="OnEditSnippet" />
+                                                    <Border DockPanel.Dock="Right" Style="{StaticResource Keycap}" Margin="12,0,12,0" VerticalAlignment="Center" Visibility="{Binding KeywordVisibility}">
+                                                        <TextBlock Text="{Binding Keyword}" FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    </Border>
+                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" VerticalAlignment="Center" Margin="0,0,14,0"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Expansion" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Expand keywords as I type" Icon="&#xE765;" Keywords="expand expansion keyword type anywhere hook"
+                                            Description="Type a snippet's keyword (;sig) in any app and it's replaced by the text; the clipboard is put back after, and nothing lands in clipboard history. Uses a low-level keyboard hook while on, which keeps only the last few characters, in memory. Never in BetterPalette, password managers, classic password boxes or the apps below.">
+                            <CheckBox x:Name="SnippetExpansionBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Expand" Icon="&#xE8FD;" Keywords="expand immediately delimiter space punctuation"
+                                            Description="Waiting for a space or punctuation lets ;addr and ;addr2 both work.">
+                            <ComboBox x:Name="SnippetModeBox" Width="300">
+                                <ComboBoxItem Content="Immediately" Tag="immediately" />
+                                <ComboBoxItem Content="After a space or punctuation (kept)" Tag="delimiterKeep" />
+                                <ComboBoxItem Content="After a space or punctuation (removed)" Tag="delimiterDiscard" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Expand inside words" Icon="&#xE8AC;" Keywords="within words inside expansion"
+                                            Description="Off: ;sig expands at the start of a word (after a space, punctuation or a click), not in abc;sig.">
+                            <CheckBox x:Name="SnippetWithinWordsBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Delay before pasting" Icon="&#xE916;" Keywords="delay slow apps paste expansion"
+                                            Description="A longer delay helps apps that miss the paste.">
+                            <ComboBox x:Name="SnippetDelayBox" Width="190">
+                                <ComboBoxItem Content="None" Tag="0" />
+                                <ComboBoxItem Content="Short" Tag="0.05" />
+                                <ComboBoxItem Content="Medium" Tag="0.15" />
+                                <ComboBoxItem Content="Long" Tag="0.3" />
+                                <ComboBoxItem Content="Extra Long" Tag="0.6" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Don't expand in these apps" Icon="&#xE72E;" Keywords="disabled apps exclude ignore password manager expansion"
+                                            Description="Process names, one per line (notepad, Code). Password managers (1Password, Bitwarden, KeePass, KeePassXC…) are always left out. A Mac's entries (bundle ids such as com.bitwarden.desktop) are kept for it and don't apply here.">
+                            <local:SettingsCard.Body>
+                                <TextBox x:Name="SnippetDisabledBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="13" />
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+                    </StackPanel>
+
                     <!-- ================= Keywords & aliases ================= -->
                     <StackPanel x:Name="PageKeywords" Tag="Keywords &amp; Aliases" Visibility="Collapsed">
                         <TextBlock Text="Keywords &amp; Aliases" Style="{StaticResource PageTitle}" />

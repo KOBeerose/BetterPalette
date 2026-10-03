@@ -1,5 +1,5 @@
 // Commands and root-search ergonomics (the Mac's Palette.swift): per-command hotkeys, Set Alias… (asked in
-// the search field, as on the Mac), Set Hotkey… (Settings → Keywords & Aliases), Hide from Search, the
+// the search field with the snippets' prompt, as on the Mac), Set Hotkey… (Settings → Keywords & Aliases), Hide from Search, the
 // Keyboard Shortcuts sheet, Alt+↑/↓ section jumps and Shift+Tab (the selected title into the search).
 
 using System.Windows;
@@ -23,34 +23,6 @@ public partial class PaletteWindow
         ("Esc", "Clear and leave the mode, then close"), ("Hotkey twice", "Clipboard History"), ("~\\ or C:\\", "Browse folders"),
         ("Right-click a row", "All actions"), ("Ctrl+W", "Close"),
     };
-
-    private Action<string>? promptDone;
-
-    /// <summary>Asks for a line of text in the search field (the Mac's ask): ↵ answers, Esc cancels.</summary>
-    private void Ask(string title, string initial, Action<string> done)
-    {
-        Enter(Mode.Prompt);
-        ModeChipText.Text = title;
-        promptDone = done;
-        SetQuery(initial);
-        SearchBox.SelectAll();
-        Refresh();
-    }
-
-    private void RefreshPrompt()
-    {
-        hits = new();
-        rows = new() { new Row { Title = Query.Trim().Length == 0 ? "Type it, then ↵ (empty removes it)" : $"Save “{Query.Trim()}”", Subtitle = "   Esc cancels", Glyph = GlyphCommand } };
-    }
-
-    private void AnswerPrompt()
-    {
-        var done = promptDone;
-        promptDone = null;
-        var text = Query.Trim();
-        Enter(Mode.Root);
-        done?.Invoke(text);
-    }
 
     private void RefreshShortcuts()
     {
@@ -112,7 +84,7 @@ public partial class PaletteWindow
         if (root.Find(hit.Action) == null) return;
         var s = Settings.Data;
         var alias = s.Aliases.GetValueOrDefault(hit.Action);
-        list.Add(new(alias == null ? "Set Alias…" : $"Change Alias ({alias})…", "", () => Ask($"Alias for {hit.Title}", alias ?? "", text =>
+        list.Add(new(alias == null ? "Set Alias…" : $"Change Alias ({alias})…", "", () => Ask($"Alias for {hit.Title}", alias ?? "", null, text =>
         {
             var a = text.ToLowerInvariant();
             var next = Settings.Data.Clone();
@@ -148,7 +120,8 @@ public partial class PaletteWindow
         set.Run();
         var mode = Mode.Id();
         SetQuery(alias);
-        AnswerPrompt();
+        Refresh();
+        SubmitPrompt(hits[0]);
         var top = TestQuery(alias).FirstOrDefault()?.Title ?? "-";
         var next = Settings.Data.Clone();
         foreach (var k in next.Aliases.Where(a => a.Value == alias).Select(a => a.Key).ToList()) next.Aliases.Remove(k);
