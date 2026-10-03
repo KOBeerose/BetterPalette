@@ -129,16 +129,30 @@ internal static class Perf
 
         // Opening a mode (the Mac's test.sh limit is 40 ms).
         var modes = new JsonObject();
-        foreach (var keyword in new[] { "e ", "cb ", "Search Fonts" })
+        var modeNotes = new JsonObject();
+        foreach (var keyword in new[] { "e ", "cb ", "Search Fonts", "win ", "sn ", "logo ", "clip " })
         {
             palette.SearchBox.Text = "";
             await Idle(dispatcher);
+            var phases = new List<string>();
+            Trace = (name, ms) => { if (ms >= 2) phases.Add($"{name} {ms:F1}"); };
+            int gcBefore = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2);
             var sw = Stopwatch.StartNew();
             palette.SearchBox.Text = keyword;
+            double change = sw.Elapsed.TotalMilliseconds;
+            palette.UpdateLayout();
+            double layout = sw.Elapsed.TotalMilliseconds - change;
             await Idle(dispatcher);
-            modes[keyword.Trim()] = Math.Round(sw.Elapsed.TotalMilliseconds, 2);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            phases.Add($"change {change:F1}, layout {layout:F1}, render+rest {ms - change - layout:F1}");
+            Trace = null;
+            modes[keyword.Trim()] = Math.Round(ms, 2);
+            // A slow one says where the time went (phases over 2 ms, and whether a GC ran).
+            int gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - gcBefore;
+            if (ms > 25) modeNotes[keyword.Trim()] = string.Join(", ", phases) + (gcs > 0 ? $", {gcs} GC" : "");
         }
         report["modeOpen"] = modes;
+        if (modeNotes.Count > 0) report["modeOpenSlow"] = modeNotes;
         palette.SearchBox.Text = "";
         palette.HidePalette();
 
