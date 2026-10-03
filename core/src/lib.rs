@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub mod calc;
 pub mod convert;
 pub mod matcher;
+pub mod radix;
+pub mod timestamp;
 
 pub const KIND_APP: u8 = 0;
 pub const KIND_SETTING: u8 = 1;
@@ -232,6 +234,12 @@ impl Core {
         }
         for c in self.converter.convert(query) {
             hits.push(Hit { kind: KIND_CONVERT, action: format!("copy:{}", c.title), title: c.title, subtitle: c.subtitle, score: i32::MAX - 2 });
+        }
+        // Number bases and Unix timestamps: cheap prefix and digit checks first, so ordinary queries cost nothing.
+        if query.bytes().any(|b| b.is_ascii_digit()) || query.contains("unix") || query.contains("epoch") || query.contains("timestamp") {
+            for (title, subtitle) in radix::convert(query).into_iter().chain(timestamp::convert(query)) {
+                hits.push(Hit { kind: KIND_CONVERT, action: format!("copy:{title}"), title, subtitle, score: i32::MAX - 2 });
+            }
         }
         if query.starts_with('!') && !query.contains(' ') {
             hits.extend(self.bang_completions(&query[1..].to_lowercase(), 8));
@@ -632,6 +640,20 @@ mod tests {
             assert!(c.query(q, 5).iter().all(|h| h.kind != KIND_CONVERT), "{q}");
         }
         assert_eq!(c.query("saf", 5)[0].title, "Safari");
+    }
+
+    #[test]
+    fn calculator_extras() {
+        let c = core();
+        let first = |q: &str| c.query(q, 5).into_iter().find(|h| h.kind == KIND_CONVERT || h.kind == KIND_CALC).map(|h| h.title);
+        assert_eq!(first("255 in hex").as_deref(), Some("0xFF"));
+        assert_eq!(first("0xff").as_deref(), Some("255"));
+        assert_eq!(first("0xff + 1").as_deref(), Some("256"));
+        assert_eq!(first("1700000000").as_deref(), Some("2023-11-14 22:13:20 UTC"));
+        assert_eq!(first("12 points in px").as_deref(), Some("16 px"));
+        assert_eq!(first("1 rem in px").as_deref(), Some("16 px"));
+        assert!(first("1 pt in ml").is_some_and(|t| t.ends_with("ml")), "pt alone stays the pint");
+        assert!(first("cosh(0) + 1").is_some_and(|t| t == "2"));
     }
 
     #[test]

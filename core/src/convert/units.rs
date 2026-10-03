@@ -45,6 +45,11 @@ pub static UNITS: &[Unit] = &[
     unit("yd", Length, 0.9144, &["yd", "yds", "yard"], &["m", "ft"]),
     unit("mi", Length, 1609.344, &["mi", "mile"], &["km", "m"]),
     unit("nmi", Length, 1852.0, &["nmi", "nautical mile"], &["km", "mi"]),
+    // Typography, at CSS's 96 px per inch (and 16 px per rem). "pt" alone stays the pint: type "points".
+    unit("px", Length, 0.0254 / 96.0, &["px", "pixel"], &["pt", "rem"]),
+    unit("pt", Length, 0.0254 / 72.0, &["point", "typographic point"], &["px", "mm"]),
+    unit("pc", Length, 0.0254 / 6.0, &["pc", "pica"], &["pt", "px"]),
+    unit("rem", Length, 0.0254 / 6.0, &["rem", "em"], &["px", "pt"]),
     // Mass
     unit("mg", Mass, 1e-6, &["mg", "milligram", "milligramme"], &["g"]),
     unit("g", Mass, 0.001, &["g", "gram", "gramme"], &["oz", "kg"]),
@@ -129,6 +134,11 @@ pub fn by_symbol(symbol: &str) -> Option<&'static Unit> {
     UNITS.iter().find(|u| u.symbol == symbol)
 }
 
+/// A suggested target: by symbol within the source's dimension ("pt" is a pint among volumes, a point among lengths).
+pub fn target(symbol: &str, dim: Dim) -> Option<&'static Unit> {
+    UNITS.iter().find(|u| u.symbol == symbol && u.dim == dim)
+}
+
 /// Converts between two units of the same dimension.
 pub fn convert(value: f64, from: &Unit, to: &Unit) -> f64 {
     (value * from.factor + from.offset - to.offset) / to.factor
@@ -151,7 +161,7 @@ mod tests {
         for u in UNITS {
             assert!(u.targets.len() <= 3, "{}", u.symbol);
             for t in u.targets {
-                let target = by_symbol(t).unwrap_or_else(|| panic!("{} -> {t}", u.symbol));
+                let target = super::target(t, u.dim).unwrap_or_else(|| panic!("{} -> {t}", u.symbol));
                 assert_eq!(target.dim, u.dim, "{} -> {t}", u.symbol);
                 assert_ne!(target.symbol, u.symbol);
             }

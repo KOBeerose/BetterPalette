@@ -138,7 +138,7 @@ impl Converter {
 
     fn default_targets(&self, source: &Measure) -> Vec<Measure> {
         match source {
-            Measure::Unit(unit) => unit.targets.iter().filter_map(|s| units::by_symbol(s)).map(Measure::Unit).collect(),
+            Measure::Unit(unit) => unit.targets.iter().filter_map(|s| units::target(s, unit.dim)).map(Measure::Unit).collect(),
             Measure::Money(code) => {
                 let default = self.default_currency.as_str();
                 if default != code && self.rates.has(default) {

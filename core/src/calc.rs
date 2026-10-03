@@ -50,6 +50,21 @@ fn tokenize(input: &str) -> Option<Vec<Tok>> {
         let c = chars[i];
         match c {
             ' ' | '\t' => i += 1,
+            // 0xFF, 0b1010, 0o17 (radix.rs converts between bases; here they are just numbers).
+            '0' if matches!(chars.get(i + 1), Some('x' | 'X' | 'b' | 'B' | 'o' | 'O')) && chars.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) => {
+                let radix = match chars[i + 1].to_ascii_lowercase() {
+                    'x' => 16,
+                    'b' => 2,
+                    _ => 8,
+                };
+                let start = i + 2;
+                i = start;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                    i += 1;
+                }
+                let digits: String = chars[start..i].iter().filter(|&&c| c != '_').collect();
+                out.push(Tok::Num(i64::from_str_radix(&digits, radix).ok()? as f64));
+            }
             '0'..='9' | '.' => {
                 let start = i;
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || (chars[i] == ',' && i + 3 < chars.len() + 1 && is_thousands(&chars, i))) {
@@ -149,6 +164,12 @@ fn function(name: &str) -> Option<fn(f64) -> f64> {
         "asin" => f64::asin,
         "acos" => f64::acos,
         "atan" => f64::atan,
+        "sinh" => f64::sinh,
+        "cosh" => f64::cosh,
+        "tanh" => f64::tanh,
+        "asinh" => f64::asinh,
+        "acosh" => f64::acosh,
+        "atanh" => f64::atanh,
         "ln" => f64::ln,
         "log" => f64::log10,
         "log2" => f64::log2,
@@ -347,6 +368,18 @@ mod tests {
         assert!(close(eval("log(1000)"), 3.0));
         assert!(close(eval("ln(e)"), 1.0));
         assert!(close(eval("round(2.6) + floor(1.9)"), 4.0));
+        assert!(close(eval("sinh(0) + cosh(0)"), 1.0));
+        assert!(close(eval("tanh(1)"), 1f64.tanh()));
+        assert!(close(eval("asinh(sinh(2))"), 2.0));
+    }
+
+    #[test]
+    fn radix_literals() {
+        assert_eq!(eval("0xff + 1"), Some(256.0));
+        assert_eq!(eval("0b1010 * 2"), Some(20.0));
+        assert_eq!(eval("0o17 - 0x0F"), Some(0.0));
+        assert_eq!(eval("0xff"), None); // a bare literal is the radix converter's
+        assert_eq!(eval("0xzz + 1"), None);
     }
 
     #[test]
