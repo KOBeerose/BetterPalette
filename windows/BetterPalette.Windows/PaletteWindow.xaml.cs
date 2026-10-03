@@ -631,11 +631,32 @@ public partial class PaletteWindow : Window
         {
             hits = emojiIndex.Query(Query, 200).Where(h => h.Kind == Kind.Emoji).ToList();
         }
+        // AI picks for descriptions the names don't cover; the offer to ask when few names match.
+        var q = Query.Trim();
+        Hit? ask = null;
+        if (q.Length >= 3 && AiAvailable())
+        {
+            if (aiEmoji.TryGetValue(q, out var picks) && picks.Count > 0)
+            {
+                hits.RemoveAll(h => picks.Contains(h.Title));
+                hits.InsertRange(0, picks.Select(e => new Hit(Kind.Emoji, e, emojiNames.GetValueOrDefault(e, "AI pick"), "emoji:" + e) { Detail = "AI Picks" }));
+            }
+            else if (hits.Count < 6)
+            {
+                ask = new Hit(Kind.Command, $"Ask AI for emoji: “{q}”", AiProviders.Label(Settings.Data.AiProvider), "emoji-ai:" + q);
+                hits.Add(ask);
+            }
+        }
         rows = new List<Row>(hits.Count);
         string? last = null;
         foreach (var h in hits)
         {
-            var section = searching ? (rows.Count == 0 ? "Results" : null) : (h.Detail ?? "All Emoji");
+            if (h == ask)
+            {
+                rows.Add(new Row { Title = h.Title, Glyph = "✨", GlyphIsEmoji = true, Section = h.Title, LazyIcon = EmojiIcon("✨") });
+                continue;
+            }
+            var section = searching ? (h.Detail ?? (last == null || last == "AI Picks" ? "Results" : null)) : (h.Detail ?? "All Emoji");
             rows.Add(new Row { Title = Capitalized(h.Subtitle), Glyph = h.Title, GlyphIsEmoji = true, Section = section != null && section != last ? section : null, LazyIcon = EmojiIcon(h.Title) });
             if (section != null) last = section;
         }
@@ -1180,7 +1201,7 @@ public partial class PaletteWindow : Window
                 left = $"{clips.Count} item{(clips.Count == 1 ? "" : "s")}" + (clipFilter == null ? "" : $" · {label}") + (pasteStack.Count == 0 ? "" : $" · stack {pasteStack.Count}");
                 break;
             case Mode.Emoji:
-                left = SelectedHit is { Kind: Kind.Emoji } e ? Capitalized(e.Subtitle) : "Emoji";
+                left = SelectedHit switch { { Kind: Kind.Emoji } e => Capitalized(e.Subtitle), { Kind: Kind.Command } c => c.Subtitle, _ => "Emoji" };
                 break;
             case Mode.CalcHistory:
                 left = $"{hits.Count} calculation{(hits.Count == 1 ? "" : "s")}";
@@ -1513,7 +1534,7 @@ public partial class PaletteWindow : Window
     {
         if (hit.Kind is not (Kind.App or Kind.Setting or Kind.Command or Kind.Window or Kind.Quicklink or Kind.System or Kind.Snippet)) return;
         if (hit.Action.StartsWith("hint:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal)
-            || hit.Action.StartsWith("prompt:", StringComparison.Ordinal) || hit.Action == "cmd:snippet-create") return;
+            || hit.Action.StartsWith("prompt:", StringComparison.Ordinal) || hit.Action.StartsWith("emoji-ai:", StringComparison.Ordinal) || hit.Action == "cmd:snippet-create") return;
         recents.RemoveAll(r => r.Action == hit.Action);
         recents.Insert(0, new RecentItem((int)hit.Kind, hit.Title, hit.Subtitle, hit.Action));
         if (recents.Count > 12) recents.RemoveRange(12, recents.Count - 12);

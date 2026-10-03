@@ -531,6 +531,11 @@ internal static partial class SelfTestChecks
             if (!PumpUntil(() => landed, timeout)) return "translation timed out";
             var translated = Translator.Translation(r, () => { });
             if (translated != "Bonjour (mock)") return "translation: " + translated;
+
+            // 8. Ask AI for emoji: the picks come back, keep only pictographs, and lead the grid.
+            palette.FetchAiEmoji("celebrating a launch");
+            if (!PumpUntil(() => palette.TestAiEmoji("celebrating a launch").Count > 0, timeout)) return "emoji picks timed out";
+            if (string.Concat(palette.TestAiEmoji("celebrating a launch")) != "🚀🎉🥳") return "emoji picks: " + string.Concat(palette.TestAiEmoji("celebrating a launch"));
             Notes["toolLoop"] = $"{approvals} approvals; {chat.LastAnswer.Replace("\n", " ")}";
             return null;
         }

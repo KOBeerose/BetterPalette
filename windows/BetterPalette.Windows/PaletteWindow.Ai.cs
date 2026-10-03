@@ -64,6 +64,7 @@ public partial class PaletteWindow
     {
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { LeaveAgent(); Enter(Mode.Ai); SendAi(action[7..]); return true; }
         if (action == "cmd:ai") { LeaveAgent(); Enter(Mode.Ai); return true; }
+        if (action.StartsWith("emoji-ai:", StringComparison.Ordinal)) { FetchAiEmoji(action[9..]); return true; }
         if (action.StartsWith("aicmd:", StringComparison.Ordinal))
         {
             if (AiCommandFor(action) is not { } command) return true;
@@ -284,4 +285,34 @@ public partial class PaletteWindow
         chat.Attachments.Clear();
         Enter(Mode.Root);
     }
+
+    // "Ask AI for emoji" (the Mac's fetchAIEmoji, macos/Sources/Palette.swift): picks for what the names don't cover
+    // ("celebrating a launch"), kept for the session per query and shown first in the grid.
+    private readonly Dictionary<string, List<string>> aiEmoji = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool AiAvailable()
+    {
+        var provider = AiProviders.Normalize(Settings.Data.AiProvider);
+        return provider != "none" && ManagedPolicy.Current.AiBlockReason(provider) == null;
+    }
+
+    internal async void FetchAiEmoji(string q)
+    {
+        string answer;
+        try { answer = await AiChat.Quick($"List up to 8 emoji that best express: {q}. Reply with only the emoji characters separated by spaces."); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or InvalidOperationException or InvalidDataException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (!Settings.IsTestRun) Hud.Show("Couldn't ask AI: " + e.Message);
+            return;
+        }
+        var picks = answer.Split(new[] { ' ', ',', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Where(IsEmoji).Distinct().Take(8).ToList();
+        aiEmoji[q.Trim()] = picks;
+        if (picks.Count == 0 && !Settings.IsTestRun) Hud.Show("No emoji suggestions");
+        if (Mode == Mode.Emoji) Refresh();
+    }
+
+    /// <summary>A pictograph, not a word or a digit the model added ("1.", "Sure").</summary>
+    private static bool IsEmoji(string s) => s.EnumerateRunes().Any(r => r.Value >= 0x1F000 || r.Value is >= 0x2190 and <= 0x2BFF);
+
+    internal IReadOnlyList<string> TestAiEmoji(string q) => aiEmoji.GetValueOrDefault(q) ?? new List<string>();
 }
