@@ -39,8 +39,7 @@ public partial class PaletteWindow
         var slug = hit.Action[5..];
         return new Row
         {
-            Title = hit.Title,
-            Subtitle = hit.Subtitle,
+            Title = hit.Title, // the colour and slug are in the preview, as on the Mac
             Glyph = GlyphImage,
             LazyIcon = r =>
             {

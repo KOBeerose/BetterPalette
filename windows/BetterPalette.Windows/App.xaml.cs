@@ -102,6 +102,9 @@ public partial class App : Application
                 {
                     WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
                 };
+                // --snapshot-settings <dir> light|dark: that theme instead of the system's.
+                if (e.Args.Contains("light")) w.ThemeMode = ThemeMode.Light;
+                if (e.Args.Contains("dark")) w.ThemeMode = ThemeMode.Dark;
                 w.Show();
                 w.Snapshot(dir);
                 w.Close();
