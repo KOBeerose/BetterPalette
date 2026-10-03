@@ -25,12 +25,12 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 
 ---
 
-## Status (2026-10-02)
+## Status (2026-10-03)
 
 | Area | State |
 |---|---|
 | **macOS app** | Daily-driver ready. v0.9.x, installed from source, `scripts/test.sh` green. |
-| **Windows shell (WPF)** | Compiles, but has never run. Next step: run `windows/build.ps1` and the checklist in `windows/README.md` on the PC. |
+| **Windows shell (WPF)** | Runs on the PC (.NET 10). `windows/test.ps1` green: 162 checks plus perf gates (hotkey to first frame p95 ≤ 30 ms, ~2.5 ms measured; keystroke p95 ≤ 16 ms, ~9; mode open ≤ 40 ms; hidden ≤ 60 MB, ~50). Parity items 1–29 done except Raycast extensions (first milestone: fixture extension only, the real Node download not yet run). What's left for a person on the PC is the checklist in `windows/README.md`. |
 | **Raycast extensions** | 20+ built from source and sandboxed; installable from Settings (Browse Store) since 2026-10-02; WindowManagement, BrowserExtension, `runInTerminal` and 7 native Swift modules added 2026-10-01 (SCOPE "M3b, round 2"). Gaps: EventKit modules (Apple Reminders), BrowserExtension untried against a real browser, Form.FilePicker. |
 | **Settings window** | Redesigned Raycast-style on 2026-10-01: custom sidebar with search, icon tiles, page headers, back/forward, and a grouped commands table. |
 
@@ -208,6 +208,13 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-03 (Windows, the shell runs; calculator extras in the core):**
+  - The WPF shell runs on .NET 10 with a PowerToys-style Settings window (Fluent theme, Mica, its own title bar) that leaves the Mac's look alone. Settings.json is shared with the Mac (Windows-only keys start with `windows`).
+  - Ported in parallel worktrees and merged: AI beyond the chat (selection, AI commands, agents, screenshots, translation, MCP, skills, memory), script commands, managed settings (ADMX template), the welcome tour, import, favicons, menu items, screenshots, uninstall, display modes, CPU/memory pills, drag and drop, Ctrl+M, and the Raycast extension host (AppContainer + Job object). Ask AI for emoji, workdays and Copy Question and Answer on top.
+  - Core (both shells): `0xff`, `0b1010`, `0o17` in sums and `255 in hex/binary/octal/decimal` (`radix.rs`), Unix timestamps both ways in UTC (`timestamp.rs`), sinh…atanh, px/points/picas/rem at CSS's 96 dpi. Units now look up targets within the source's dimension, so `pt` stays the pint while `points` is typographic.
+  - Memory: two seconds after the palette hides, one aggressive GC hands the session's garbage back to Windows (hidden 80 → 50 MB; the gate in `test.ps1` is now 60). CPU/memory pills sample only while app rows are on screen (the emoji grid's first open had gone 13 → 124 ms). Screenshot OCR uses one worker thread and one engine per batch instead of one each per picture.
+  - Perf report: the slowest keystroke's phases (the first letter after opening is ~40 ms, mostly the first render of a full list: next to look at).
 
 - **2026-10-03 (2d.11, extensions settings rethought):**
   - Raycast v2 doesn't use a list with a side pane: each extension is its own sidebar entry and page (frames from the "Settings in Raycast" video, and manual.raycast.com/settings → Extensions). Built that way.
