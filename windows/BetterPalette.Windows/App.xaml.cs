@@ -28,7 +28,8 @@ public partial class App : Application
         base.OnStartup(e);
         int test = Array.IndexOf(e.Args, "--selftest");
         int perf = Array.IndexOf(e.Args, "--perf");
-        Settings.IsTestRun = test >= 0 || perf >= 0;
+        int snapshot = Array.IndexOf(e.Args, "--snapshot-settings");
+        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0;
 
         if (!Settings.IsTestRun)
         {
@@ -59,6 +60,23 @@ public partial class App : Application
             return;
         }
 
+        if (snapshot >= 0)
+        {
+            // Every Settings page as a PNG, rendered off-screen (nothing shows, nothing takes the focus).
+            string dir = snapshot + 1 < e.Args.Length ? e.Args[snapshot + 1] : "settings-snapshots";
+            palette.ReloadIndexes(_ =>
+            {
+                var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
+                };
+                w.Show();
+                w.Snapshot(dir);
+                w.Close();
+                Shutdown();
+            });
+            return;
+        }
         if (perf >= 0)
         {
             // The real window, but none of the system hooks; stays up if something else takes the focus.
@@ -100,6 +118,7 @@ public partial class App : Application
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
         WatchStartMenu();
+        if (e.Args.Contains("--settings")) OpenSettings();
     }
 
     private void Apply(SettingsData old, SettingsData now)

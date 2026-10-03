@@ -10,6 +10,7 @@ internal static class Dwm
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWA_BORDER_COLOR = 34;
+    private const int DWMWA_CAPTION_COLOR = 35;
     private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     private const int DWMWA_CLOAK = 13;
     private const int DWMWA_CLOAKED = 14;
@@ -50,6 +51,27 @@ internal static class Dwm
         var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
         DwmExtendFrameIntoClientArea(hwnd, ref margins);
         return Set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (int)backdrop) == 0;
+    }
+
+    /// <summary>A normal app window (Settings): Mica behind the whole window, light or dark caption buttons to
+    /// match the system theme, the system's own border. Returns true when Mica is active.</summary>
+    public static bool ApplyMica(IntPtr hwnd, bool dark)
+    {
+        Set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1 : 0);
+        if (!SupportsBackdrop) return false;
+        // No caption colour: with "Show accent colour on title bars" on, DWM would paint an accent strip
+        // over the Mica behind our own title row.
+        Set(hwnd, DWMWA_CAPTION_COLOR, unchecked((int)0xFFFFFFFE)); // DWMWA_COLOR_NONE
+        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        DwmExtendFrameIntoClientArea(hwnd, ref margins);
+        return Set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (int)Backdrop.Mica) == 0;
+    }
+
+    /// <summary>Whether apps are in dark mode (Settings → Personalization → Colors → "Choose your app mode").</summary>
+    public static bool AppsUseDarkTheme()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("AppsUseLightTheme") is int light && light == 0;
     }
 
     public static bool Cloak(IntPtr hwnd, bool cloak) => Set(hwnd, DWMWA_CLOAK, cloak ? 1 : 0) == 0;

@@ -64,10 +64,13 @@ if (-not $SkipCore) {
 if (-not (Test-Path $Dll)) { throw "Missing $Dll" }
 
 # ---- 2. WPF shell ---------------------------------------------------------------------------------
-Need dotnet 'Install the .NET 8 SDK: winget install Microsoft.DotNet.SDK.8'
+Need dotnet 'Install the .NET 10 SDK: winget install Microsoft.DotNet.SDK.10'
 $sdks = & dotnet --list-sdks
-if (-not ($sdks | Where-Object { $_ -match '^8\.' })) { throw ".NET 8 SDK not found (have: $($sdks -join ', ')). winget install Microsoft.DotNet.SDK.8" }
+if (-not ($sdks | Where-Object { $_ -match '^(1[0-9])\.' })) { throw ".NET 10 SDK not found (have: $($sdks -join ', ')). winget install Microsoft.DotNet.SDK.10" }
 
+# A copy running from dist\ (a test run, --settings) holds its DLLs: stop it first.
+Get-Process BetterPalette -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Dist, [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { $_.Kill(); $_.WaitForExit(5000) | Out-Null }
 if (Test-Path $Dist) { Remove-Item $Dist -Recurse -Force }
 Write-Host "Publishing the shell..."
 $r2r = if ($NoReadyToRun) { 'false' } else { 'true' }

@@ -70,6 +70,27 @@ internal static class SelfTestChecks
             return null;
         });
 
+        // ---- Settings window -----------------------------------------------------------------------
+        Check("settings window", () =>
+        {
+            var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
+            try
+            {
+                var cards = w.AllCards();
+                if (cards.Count < 30) return $"only {cards.Count} cards";
+                if (cards.FirstOrDefault(c => c.Card.Header.Length == 0) is { Card: not null } blank) return $"a card without a header on {blank.Page.Title}";
+                var hotkeys = w.Search("hotkey").Take(2).Select(h => h.Header).ToList();
+                if (!hotkeys.Contains("Open BetterPalette") || !hotkeys.Contains("Clipboard hotkey")) return "search \"hotkey\" → " + string.Join(", ", hotkeys);
+                foreach (var (query, header) in new[] { ("activation", "Open BetterPalette"), ("password", "Never record copies from these apps"), ("gpu", "Draw with the GPU"), ("ollama", "Provider") })
+                {
+                    var top = w.Search(query).FirstOrDefault();
+                    if (top?.Header != header) return $"search \"{query}\" → {top?.Header ?? "nothing"}";
+                }
+                return null;
+            }
+            finally { w.Close(); }
+        });
+
         return checks;
     }
 }

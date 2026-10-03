@@ -1,5 +1,6 @@
-// A minimal settings window (General, Clipboard, Quicklinks, Keywords, About). Standard WPF
-// controls; every change is written to settings.json straight away, as on the Mac.
+// The Settings window (layout in SettingsWindow.xaml, look in SettingsTheme.xaml). Every change is written
+// to settings.json straight away, as on the Mac. Pages: General, Palette, Clipboard, Quicklinks, Keywords &
+// Aliases, AI, About; "Find a setting" searches every card's header, description and keywords.
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -7,46 +8,75 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BetterPalette.Core;
 using BetterPalette.Native;
 
 namespace BetterPalette;
 
+/// <summary>One Auto Quit rule: the exe, and how long it may sit unused ("30 min").</summary>
+public sealed class AutoQuitRow
+{
+    public static readonly (string Label, double Minutes)[] ChoiceList = { ("5 min", 5), ("15 min", 15), ("30 min", 30), ("1 h", 60), ("2 h", 120), ("4 h", 240) };
+    public IReadOnlyList<string> Choices { get; } = ChoiceList.Select(c => c.Label).ToList();
+    public string Path { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string After { get; set; } = "30 min";
+    public double Minutes => ChoiceList.FirstOrDefault(c => c.Label == After) is { Label: not null } c ? c.Minutes : 30;
+    public static string LabelFor(double minutes) => ChoiceList.OrderBy(c => Math.Abs(c.Minutes - minutes)).First().Label;
+}
+
+/// <summary>A quicklink as listed: glyph, name, where it points, keyword.</summary>
+public sealed class QuicklinkRow
+{
+    public QuicklinkRow(Quicklink link)
+    {
+        Link = link;
+        Glyph = link.IsFile ? (Directory.Exists(SafeTarget(link)) ? "" : "") : link.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "" : "";
+        Detail = link.Url + (link.Tags.Count > 0 ? "   ·   " + string.Join(" ", link.Tags.Select(t => "#" + t)) : "")
+                 + (string.IsNullOrWhiteSpace(link.OpenWith) ? "" : "   ·   with " + System.IO.Path.GetFileNameWithoutExtension(link.OpenWith));
+    }
+    private static string SafeTarget(Quicklink l) { try { return l.Target(); } catch (ArgumentException) { return ""; } }
+    public Quicklink Link { get; }
+    public string Glyph { get; }
+    public string Name => Link.Name;
+    public string Keyword => Link.Keyword;
+    public Visibility KeywordVisibility => Link.Keyword.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string Detail { get; }
+}
+
+public sealed class AliasRow
+{
+    public string Title { get; init; } = "";
+    public string Kind { get; init; } = "";
+    public string Action { get; init; } = "";
+    public string Alias { get; set; } = "";
+}
+
 public partial class SettingsWindow : Window
 {
-    public sealed class KeywordRow
+    private static readonly NavEntry[] Pages =
     {
-        public string Mode { get; init; } = "";
-        public string Words { get; set; } = "";
-    }
+        new("General", "General", ""),
+        new("Palette", "Palette", ""),
+        new("Clipboard", "Clipboard History", ""),
+        new("Quicklinks", "Quicklinks", ""),
+        new("Keywords", "Keywords & Aliases", ""),
+        new("Ai", "AI", ""),
+        new("About", "About", ""),
+    };
 
-    /// <summary>One Auto Quit rule: the exe, and how long it may sit unused ("30 min").</summary>
-    public sealed class AutoQuitRow
-    {
-        public string Path { get; init; } = "";
-        public string Name { get; init; } = "";
-        public string After { get; set; } = "30 min";
-    }
-
-    private static readonly (string Label, double Minutes)[] AutoQuitChoices = { ("5 min", 5), ("15 min", 15), ("30 min", 30), ("1 h", 60), ("2 h", 120), ("4 h", 240) };
-
-    private static string AfterLabel(double minutes) =>
-        AutoQuitChoices.OrderBy(c => Math.Abs(c.Minutes - minutes)).First().Label;
-
-    public sealed class AliasRow
-    {
-        public string Title { get; init; } = "";
-        public string Kind { get; init; } = "";
-        public string Action { get; init; } = "";
-        public string Alias { get; set; } = "";
-    }
+    /// <summary>The page shown last, so reopening Settings goes back there (for this run of the app).</summary>
+    private static string lastPage = "General";
 
     private readonly Func<IReadOnlyDictionary<string, int>> summary;
     private readonly Func<IReadOnlyList<Hit>> catalog;
-    private readonly ObservableCollection<Quicklink> quicklinks = new();
-    private readonly List<KeywordRow> keywordRows = new();
-    private List<AliasRow> aliasRows = new();
     private readonly ObservableCollection<AutoQuitRow> autoQuitRows = new();
+    private List<Quicklink> quicklinks = new();
+    private List<AliasRow> aliasRows = new();
+    private readonly Dictionary<string, TextBox> keywordBoxes = new();
     private bool loading;
 
     /// <summary>Releases the global hotkeys while a shortcut box records, so the current one can be pressed.</summary>
@@ -57,10 +87,142 @@ public partial class SettingsWindow : Window
         this.summary = summary;
         this.catalog = catalog;
         InitializeComponent();
+        Nav.ItemsSource = Pages;
+        Nav.SelectionChanged += (_, _) => { if (Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };
+        SourceInitialized += (_, _) => ApplyBackdrop();
         Load();
         Wire();
-        Closing += (_, _) => Commit();
+        Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
+
+    // ---- Window chrome: Mica, light/dark caption buttons that follow Windows ------------------------
+
+    private void ApplyBackdrop()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        bool mica = Dwm.ApplyMica(hwnd, Dwm.AppsUseDarkTheme());
+        if (HwndSource.FromHwnd(hwnd) is { } source)
+        {
+            if (source.CompositionTarget is { } target) target.BackgroundColor = mica ? Colors.Transparent : SystemColors.WindowColor;
+            source.AddHook(WndProc);
+        }
+        // Without Mica (Windows 10, or 21H2), a solid base colour from the theme.
+        if (!mica) SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_SETTINGCHANGE = 0x001A;
+        // "ImmersiveColorSet": the app mode (light/dark) changed; the Fluent theme restyles itself, the caption buttons don't.
+        if (msg == WM_SETTINGCHANGE && lParam != IntPtr.Zero && System.Runtime.InteropServices.Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
+        {
+            Dwm.ApplyMica(hwnd, Dwm.AppsUseDarkTheme());
+        }
+        return IntPtr.Zero;
+    }
+
+    // ---- Pages and search ---------------------------------------------------------------------------
+
+    private IEnumerable<StackPanel> PagePanels() =>
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageKeywords, PageAi, PageAbout };
+
+    private StackPanel PanelFor(string id) => id switch
+    {
+        "Palette" => PagePalette,
+        "Clipboard" => PageClipboard,
+        "Quicklinks" => PageQuicklinks,
+        "Keywords" => PageKeywords,
+        "Ai" => PageAi,
+        "About" => PageAbout,
+        _ => PageGeneral,
+    };
+
+    public void ShowPage(string id)
+    {
+        var panel = PanelFor(id);
+        foreach (var p in PagePanels()) p.Visibility = p == panel ? Visibility.Visible : Visibility.Collapsed;
+        lastPage = id;
+        ContentScroll.ScrollToTop();
+        var entry = Pages.FirstOrDefault(p => p.Id == id);
+        if (entry != null && !Equals(Nav.SelectedItem, entry)) Nav.SelectedItem = entry;
+    }
+
+    /// <summary>Every card, with the page it's on (for "Find a setting" and the self-test).</summary>
+    internal List<(NavEntry Page, SettingsCard Card)> AllCards()
+    {
+        var output = new List<(NavEntry, SettingsCard)>();
+        foreach (var page in Pages)
+        {
+            foreach (var card in Descendants<SettingsCard>(PanelFor(page.Id))) output.Add((page, card));
+        }
+        return output;
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T t) yield return t;
+            foreach (var d in Descendants<T>(child)) yield return d;
+        }
+    }
+
+    private void OnSearchChanged()
+    {
+        var text = SearchBox.Text.Trim();
+        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchGlyph.Visibility = SearchPlaceholder.Visibility; // the Fluent box shows its own clear button once there's text
+        if (text.Length == 0) { SearchPopup.IsOpen = false; return; }
+        var hits = Search(text);
+        SearchResults.ItemsSource = hits.Count > 0 ? hits : new List<SettingsSearchHit>();
+        SearchPopup.IsOpen = hits.Count > 0;
+        if (hits.Count > 0) SearchResults.SelectedIndex = 0;
+    }
+
+    internal List<SettingsSearchHit> Search(string text)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return AllCards()
+            .Select(c => (c.Page, c.Card, Score: Score(c.Card, words)))
+            .Where(c => c.Score > 0)
+            .OrderByDescending(c => c.Score)
+            .Take(12)
+            .Select(c => new SettingsSearchHit(c.Card.Header, c.Page.Title, c.Card.Icon.Length > 0 ? c.Card.Icon : c.Page.Glyph, c.Card))
+            .ToList();
+    }
+
+    /// <summary>Every word must appear in the header, description or keywords; header matches count most.</summary>
+    private static int Score(SettingsCard card, string[] words)
+    {
+        string header = card.Header, rest = $"{card.Description as string} {card.Keywords}";
+        int score = 0;
+        foreach (var w in words)
+        {
+            if (header.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += header.StartsWith(w, StringComparison.CurrentCultureIgnoreCase) ? 4 : 3;
+            else if (rest.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += 1;
+            else return 0;
+        }
+        return score;
+    }
+
+    private void OpenSearchHit(SettingsSearchHit? hit)
+    {
+        if (hit == null) return;
+        SearchPopup.IsOpen = false;
+        var page = AllCards().FirstOrDefault(c => c.Card == hit.Card).Page;
+        if (page != null) ShowPage(page.Id);
+        // Bring the card into view and outline it in the accent colour for a moment.
+        Dispatcher.BeginInvoke(() =>
+        {
+            hit.Card.BringIntoView();
+            hit.Card.Tag = "highlight";
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+            timer.Tick += (_, _) => { timer.Stop(); hit.Card.Tag = null; };
+            timer.Start();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    // ---- Load ---------------------------------------------------------------------------------------
 
     private void Load()
     {
@@ -69,78 +231,146 @@ public partial class SettingsWindow : Window
         HotkeyBox.Text = s.Hotkey;
         ClipHotkeyBox.Text = s.ClipboardHotkey ?? "";
         CurrencyBox.Text = s.DefaultCurrency;
-        EngineBox.SelectedItem = EngineBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.SearchEngine) ?? EngineBox.Items[0];
+        Pick(EngineBox, s.SearchEngine);
         BangsBox.IsChecked = s.Bangs;
         SettingsPagesBox.IsChecked = s.SystemSettings;
         SystemCommandsBox.IsChecked = s.SystemCommands;
-        ScaleBox.SelectedItem = ScaleBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - s.PaletteScale)).First();
+        PickNearest(ScaleBox, s.PaletteScale);
         HideOnBlurBox.IsChecked = s.HideOnBlur;
         EscapeClosesBox.IsChecked = s.EscapeCloses;
         KeepQueryBox.IsChecked = s.KeepQuery;
-        KeepQueryForBox.SelectedItem = KeepQueryForBox.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - s.KeepQueryFor)).First();
+        PickNearest(KeepQueryForBox, s.KeepQueryFor);
         UpdatePaletteHints(s);
         TranslucencyBox.IsChecked = s.Translucency;
-        TranslucencyBox.IsEnabled = Dwm.SupportsBackdrop;
+        TranslucencyCard.IsEnabled = Dwm.SupportsBackdrop;
+        GpuBox.IsChecked = s.GpuRendering;
         TrayBox.IsChecked = s.ShowTrayIcon;
-        DoubleTapBox.SelectedItem = DoubleTapBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.DoubleTap) ?? DoubleTapBox.Items[0];
-        AutoQuitAfterColumn.ItemsSource = AutoQuitChoices.Select(c => c.Label).ToList();
+        Pick(DoubleTapBox, s.DoubleTap);
         autoQuitRows.Clear();
-        foreach (var (path, minutes) in AutoQuit.Rules(s).OrderBy(r => System.IO.Path.GetFileName(r.Key), StringComparer.CurrentCultureIgnoreCase))
+        foreach (var (path, minutes) in AutoQuit.Rules(s).OrderBy(r => Path.GetFileName(r.Key), StringComparer.CurrentCultureIgnoreCase))
         {
-            autoQuitRows.Add(new AutoQuitRow { Path = path, Name = AppName(path), After = AfterLabel(minutes) });
+            autoQuitRows.Add(new AutoQuitRow { Path = path, Name = AppName(path), After = AutoQuitRow.LabelFor(minutes) });
         }
-        AutoQuitGrid.ItemsSource = autoQuitRows;
-        AiProviderBox.SelectedItem = AiProviderBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == AiProviders.Normalize(s.AiProvider)) ?? AiProviderBox.Items[0];
+        AutoQuitList.ItemsSource = autoQuitRows;
+        Pick(AiProviderBox, AiProviders.Normalize(s.AiProvider));
         AiBaseUrlBox.Text = s.AiBaseUrl;
         AiModelBox.Text = s.AiModel;
         UpdateAiHints(s);
         LoginBox.IsChecked = App.LaunchAtLogin;
         ClipboardBox.IsChecked = s.ClipboardHistory;
-        RetentionBox.Text = s.ClipboardRetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        PickNearest(RetentionBox, s.ClipboardRetentionDays);
         IgnoredBox.Text = string.Join(Environment.NewLine, s.ClipboardIgnoredApps);
 
-        quicklinks.Clear();
-        foreach (var q in s.Quicklinks) quicklinks.Add(new Quicklink { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url, OpenWith = q.OpenWith, Tags = q.Tags.ToList() });
-        QuicklinkGrid.ItemsSource = quicklinks;
+        quicklinks = s.Quicklinks.Select(Copy).ToList();
+        QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
 
-        keywordRows.Clear();
-        foreach (var (mode, words) in s.Keywords.Where(k => k.Key is "clipboard" or "emoji" or "ai" or "calc-history" or "fonts")) keywordRows.Add(new KeywordRow { Mode = mode, Words = string.Join(", ", words) });
-        KeywordGrid.ItemsSource = keywordRows;
-
+        BuildKeywordCards(s);
         aliasRows = catalog()
             .GroupBy(h => h.Action).Select(g => g.First())
             .OrderBy(h => h.Kind).ThenBy(h => h.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Select(h => new AliasRow { Title = h.Title, Kind = h.Kind.ToString(), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, "") })
+            .Select(h => new AliasRow { Title = h.Title, Kind = KindLabel(h.Kind), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, "") })
             .ToList();
-        AliasGrid.ItemsSource = aliasRows;
+        AliasList.ItemsSource = aliasRows;
 
         var counts = summary();
-        VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version} · .NET {Environment.Version} · Windows build {Environment.OSVersion.Version.Build}";
-        CountsText.Text = $"{counts.GetValueOrDefault("apps")} apps · {counts.GetValueOrDefault("settings")} settings pages · {counts.GetValueOrDefault("bangs")} bangs · " +
-                          $"{counts.GetValueOrDefault("emoji")} emoji · {ClipboardHistory.Shared.Count} clipboard items · indexed in {counts.GetValueOrDefault("ms")} ms";
-        FoldersText.Text = $"Settings  {Settings.Directory}\nData      {Settings.LocalDirectory}\nApp       {AppContext.BaseDirectory}";
+        VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version?.ToString(3)} · .NET {Environment.Version} · Windows build {Environment.OSVersion.Version.Build}";
+        CountsText.Text = $"{counts.GetValueOrDefault("apps")} apps · {counts.GetValueOrDefault("settings")} settings pages · {counts.GetValueOrDefault("bangs"):N0} bangs · " +
+                          $"{counts.GetValueOrDefault("emoji"):N0} emoji · {ClipboardHistory.Shared.Count} clipboard items · indexed in {counts.GetValueOrDefault("ms")} ms";
+        SettingsFolderCard.Description = Settings.Directory;
+        DataFolderCard.Description = Settings.LocalDirectory;
         ClipboardInfo.Text = $"Stored encrypted in {Path.Combine(Settings.LocalDirectory, "clipboard.db")}.";
         loading = false;
     }
 
+    private static string KindLabel(Kind k) => k switch
+    {
+        Kind.App => "App",
+        Kind.Setting => "Settings page",
+        Kind.Command => "Command",
+        Kind.System => "System",
+        Kind.Quicklink => "Quicklink",
+        _ => k.ToString(),
+    };
+
+    private static void Pick(ComboBox box, string tag) =>
+        box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
+
+    private static void PickNearest(ComboBox box, double value) =>
+        box.SelectedItem = box.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(TagNumber(i) - value)).First();
+
+    private static double TagNumber(object item) => double.Parse((string)((ComboBoxItem)item).Tag, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Quicklink Copy(Quicklink q) => new() { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url, OpenWith = q.OpenWith, Tags = q.Tags.ToList() };
+
+    private static readonly (string Mode, string Title, string Glyph, string Hint)[] KeywordModes =
+    {
+        ("clipboard", "Clipboard History", "", "\"cb cats\" searches what you copied"),
+        ("emoji", "Emoji", "", "\"e heart\" finds ❤️"),
+        ("ai", "Ask AI", "", "\"ai what is 2+2\" asks your AI provider"),
+        ("calc-history", "Calculator History", "", "past answers you copied or pasted"),
+        ("fonts", "Search Fonts", "", "every installed font family"),
+    };
+
+    private void BuildKeywordCards(SettingsData s)
+    {
+        KeywordCards.Children.Clear();
+        keywordBoxes.Clear();
+        foreach (var (mode, title, glyph, hint) in KeywordModes)
+        {
+            var box = new TextBox { Width = 240, Text = string.Join(", ", s.Keywords.GetValueOrDefault(mode) ?? new()) };
+            box.LostFocus += (_, _) => Change(next =>
+            {
+                next.Keywords[mode] = box.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(w => w.ToLowerInvariant()).Where(w => !w.Contains(' ')).Distinct().ToList();
+            });
+            keywordBoxes[mode] = box;
+            KeywordCards.Children.Add(new SettingsCard { Header = title, Icon = glyph, Description = hint, Keywords = "keyword " + mode, Content = box });
+        }
+    }
+
+    // ---- Wire ---------------------------------------------------------------------------------------
+
     private void Wire()
     {
+        SearchBox.TextChanged += (_, _) => OnSearchChanged();
+        // Ctrl+F / Ctrl+E: "Find a setting", as in Windows Settings and Explorer.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.F or Key.E) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
+        };
+        SearchBox.PreviewKeyDown += (_, e) =>
+        {
+            if (!SearchPopup.IsOpen) return;
+            switch (e.Key)
+            {
+                case Key.Down: SearchResults.SelectedIndex = Math.Min(SearchResults.SelectedIndex + 1, SearchResults.Items.Count - 1); e.Handled = true; break;
+                case Key.Up: SearchResults.SelectedIndex = Math.Max(SearchResults.SelectedIndex - 1, 0); e.Handled = true; break;
+                case Key.Enter: OpenSearchHit(SearchResults.SelectedItem as SettingsSearchHit); e.Handled = true; break;
+                case Key.Escape: SearchPopup.IsOpen = false; e.Handled = true; break;
+            }
+        };
+        SearchResults.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (ItemsControl.ContainerFromElement(SearchResults, (DependencyObject)e.OriginalSource) is ListBoxItem item) OpenSearchHit(item.DataContext as SettingsSearchHit);
+        };
+
         Recorder(HotkeyBox, text => Change(s => s.Hotkey = text));
         Recorder(ClipHotkeyBox, text => Change(s => s.ClipboardHotkey = text));
         HotkeyReset.Click += (_, _) => { HotkeyBox.Text = "Ctrl+Space"; Change(s => s.Hotkey = "Ctrl+Space"); };
         ClipHotkeyClear.Click += (_, _) => { ClipHotkeyBox.Text = ""; Change(s => s.ClipboardHotkey = null); };
         CurrencyBox.LostFocus += (_, _) => { if (CurrencyBox.Text.Trim().Length == 3) Change(s => s.DefaultCurrency = CurrencyBox.Text.Trim().ToUpperInvariant()); };
         EngineBox.SelectionChanged += (_, _) => Change(s => s.SearchEngine = (string)((ComboBoxItem)EngineBox.SelectedItem).Tag);
-        BangsBox.Click += (_, _) => Change(s => s.Bangs = BangsBox.IsChecked == true);
-        SettingsPagesBox.Click += (_, _) => Change(s => s.SystemSettings = SettingsPagesBox.IsChecked == true);
-        SystemCommandsBox.Click += (_, _) => Change(s => s.SystemCommands = SystemCommandsBox.IsChecked == true);
-        ScaleBox.SelectionChanged += (_, _) => Change(s => s.PaletteScale = double.Parse((string)((ComboBoxItem)ScaleBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
-        HideOnBlurBox.Click += (_, _) => Change(s => s.HideOnBlur = HideOnBlurBox.IsChecked == true);
-        EscapeClosesBox.Click += (_, _) => { Change(s => s.EscapeCloses = EscapeClosesBox.IsChecked == true); UpdatePaletteHints(Settings.Data); };
-        KeepQueryBox.Click += (_, _) => { Change(s => s.KeepQuery = KeepQueryBox.IsChecked == true); UpdatePaletteHints(Settings.Data); };
-        KeepQueryForBox.SelectionChanged += (_, _) => Change(s => s.KeepQueryFor = double.Parse((string)((ComboBoxItem)KeepQueryForBox.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture));
-        TranslucencyBox.Click += (_, _) => Change(s => s.Translucency = TranslucencyBox.IsChecked == true);
-        TrayBox.Click += (_, _) => Change(s => s.ShowTrayIcon = TrayBox.IsChecked == true);
+        Toggle(BangsBox, (s, on) => s.Bangs = on);
+        Toggle(SettingsPagesBox, (s, on) => s.SystemSettings = on);
+        Toggle(SystemCommandsBox, (s, on) => s.SystemCommands = on);
+        ScaleBox.SelectionChanged += (_, _) => Change(s => s.PaletteScale = TagNumber(ScaleBox.SelectedItem));
+        Toggle(HideOnBlurBox, (s, on) => s.HideOnBlur = on);
+        Toggle(EscapeClosesBox, (s, on) => s.EscapeCloses = on, () => UpdatePaletteHints(Settings.Data));
+        Toggle(KeepQueryBox, (s, on) => s.KeepQuery = on, () => UpdatePaletteHints(Settings.Data));
+        KeepQueryForBox.SelectionChanged += (_, _) => Change(s => s.KeepQueryFor = TagNumber(KeepQueryForBox.SelectedItem));
+        Toggle(TranslucencyBox, (s, on) => s.Translucency = on);
+        Toggle(GpuBox, (s, on) => s.GpuRendering = on);
+        Toggle(TrayBox, (s, on) => s.ShowTrayIcon = on);
         DoubleTapBox.SelectionChanged += (_, _) => Change(s => s.DoubleTap = (string)((ComboBoxItem)DoubleTapBox.SelectedItem).Tag);
         AddAutoQuit.Click += (_, _) =>
         {
@@ -156,8 +386,6 @@ public partial class SettingsWindow : Window
             }
             CommitAutoQuit();
         };
-        RemoveAutoQuit.Click += (_, _) => { if (AutoQuitGrid.SelectedItem is AutoQuitRow r) { autoQuitRows.Remove(r); CommitAutoQuit(); } };
-        AutoQuitGrid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(CommitAutoQuit);
         AiProviderBox.SelectionChanged += (_, _) =>
         {
             Change(s => s.AiProvider = (string)((ComboBoxItem)AiProviderBox.SelectedItem).Tag);
@@ -180,11 +408,8 @@ public partial class SettingsWindow : Window
         };
         LoginBox.Click += (_, _) => App.LaunchAtLogin = LoginBox.IsChecked == true;
         ResetPosition.Click += (_, _) => Change(s => s.PalettePosition = null);
-        ClipboardBox.Click += (_, _) => Change(s => s.ClipboardHistory = ClipboardBox.IsChecked == true);
-        RetentionBox.LostFocus += (_, _) =>
-        {
-            if (int.TryParse(RetentionBox.Text, out var days) && days is > 0 and <= 3650) Change(s => s.ClipboardRetentionDays = days);
-        };
+        Toggle(ClipboardBox, (s, on) => s.ClipboardHistory = on);
+        RetentionBox.SelectionChanged += (_, _) => Change(s => s.ClipboardRetentionDays = (int)TagNumber(RetentionBox.SelectedItem));
         IgnoredBox.LostFocus += (_, _) => Change(s => s.ClipboardIgnoredApps = IgnoredBox.Text
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         ClearClipboard.Click += (_, _) =>
@@ -196,43 +421,96 @@ public partial class SettingsWindow : Window
         };
         AddQuicklink.Click += (_, _) =>
         {
-            var q = new Quicklink { Name = "New Quicklink", Keyword = "", Url = "https://example.com/search?q={argument}" };
-            quicklinks.Add(q);
-            QuicklinkGrid.SelectedItem = q;
-            QuicklinkGrid.ScrollIntoView(q);
+            var q = new Quicklink { Name = "", Keyword = "", Url = "" };
+            if (QuicklinkDialog.Edit(this, q, isNew: true)) { quicklinks.Add(q); CommitQuicklinks(); }
         };
-        RemoveQuicklink.Click += (_, _) => { if (QuicklinkGrid.SelectedItem is Quicklink q) { quicklinks.Remove(q); Commit(); } };
-        ChooseFileLink.Click += (_, _) => PickForQuicklink(folder: false);
-        ChooseFolderLink.Click += (_, _) => PickForQuicklink(folder: true);
-        ChooseOpenWith.Click += (_, _) =>
-        {
-            if (QuicklinkGrid.SelectedItem is not Quicklink q) { MessageBox.Show(this, "Select a quicklink first.", "BetterPalette"); return; }
-            var dialog = new Microsoft.Win32.OpenFileDialog { Title = $"Open “{q.Name}” with", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true };
-            if (dialog.ShowDialog(this) != true) return;
-            q.OpenWith = dialog.FileName;
-            QuicklinkGrid.Items.Refresh();
-            Commit();
-        };
-        QuicklinkGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
-        KeywordGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
-        AliasGrid.RowEditEnding += (_, _) => Dispatcher.BeginInvoke(Commit);
         AliasFilter.TextChanged += (_, _) =>
         {
+            AliasPlaceholder.Visibility = AliasFilter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             var f = AliasFilter.Text.Trim();
-            AliasGrid.ItemsSource = f.Length == 0 ? aliasRows : aliasRows.Where(r => r.Title.Contains(f, StringComparison.CurrentCultureIgnoreCase) || r.Alias.Contains(f, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            AliasList.ItemsSource = f.Length == 0 ? aliasRows : aliasRows.Where(r => r.Title.Contains(f, StringComparison.CurrentCultureIgnoreCase) || r.Alias.Contains(f, StringComparison.CurrentCultureIgnoreCase)).ToList();
         };
         OpenSettingsFolder.Click += (_, _) => OpenFolder(Settings.Directory);
         OpenDataFolder.Click += (_, _) => OpenFolder(Settings.LocalDirectory);
     }
 
+    private void Toggle(CheckBox box, Action<SettingsData, bool> set, Action? after = null) =>
+        box.Click += (_, _) => { Change(s => set(s, box.IsChecked == true)); after?.Invoke(); };
+
+    // ---- Lists (handlers named in the XAML templates) -----------------------------------------------
+
+    private void OnRemoveAutoQuit(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is AutoQuitRow row) { autoQuitRows.Remove(row); CommitAutoQuit(); }
+    }
+
+    private void OnAutoQuitChanged(object sender, SelectionChangedEventArgs e) => Dispatcher.BeginInvoke(CommitAutoQuit);
+
+    private void OnEditQuicklink(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not QuicklinkRow row) return;
+        var copy = Copy(row.Link);
+        if (!QuicklinkDialog.Edit(this, copy, isNew: false)) return;
+        int i = quicklinks.FindIndex(q => q.Id == row.Link.Id);
+        if (i >= 0) quicklinks[i] = copy;
+        CommitQuicklinks();
+    }
+
+    private void OnDeleteQuicklink(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not QuicklinkRow row) return;
+        if (MessageBox.Show(this, $"Delete the quicklink “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        quicklinks.RemoveAll(q => q.Id == row.Link.Id);
+        CommitQuicklinks();
+    }
+
+    private void OnAliasEdited(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AliasRow row) return;
+        Change(s =>
+        {
+            var alias = row.Alias.Trim();
+            if (alias.Length == 0) s.Aliases.Remove(row.Action); else s.Aliases[row.Action] = alias;
+        });
+    }
+
+    private void CommitQuicklinks()
+    {
+        Change(s => s.Quicklinks = quicklinks.Where(q => q.Name.Trim().Length > 0 && q.Url.Trim().Length > 0).Select(Copy).ToList());
+        QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
+    }
+
+    /// <summary>Writes the Auto Quit rules back, keeping keys this build can't use (a Mac file's bundle ids).</summary>
+    private void CommitAutoQuit()
+    {
+        if (loading) return;
+        Change(s =>
+        {
+            var kept = s.AutoQuit.Where(r => !(Path.IsPathFullyQualified(r.Key) && r.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                .ToDictionary(r => r.Key, r => r.Value);
+            foreach (var row in autoQuitRows) kept[row.Path] = row.Minutes;
+            s.AutoQuit = kept;
+        });
+    }
+
+    // ---- Hints --------------------------------------------------------------------------------------
+
     private void UpdateAiHints(SettingsData s)
     {
         var provider = AiProviders.Normalize(s.AiProvider);
         AiDetails.IsEnabled = provider != "none";
-        AiDefaultsHint.Text = provider == "none" ? "" : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
+        AiDetails.Opacity = provider == "none" ? 0.55 : 1;
+        AiBaseUrlCard.Description = provider == "none" ? "Pick a provider first." : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
         AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
-        AiKeyStatus.Visibility = AiKeyRow.Visibility;
-        AiKeyStatus.Text = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+        AiKeyRow.Description = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+    }
+
+    private void UpdatePaletteHints(SettingsData s)
+    {
+        KeepQueryForRow.IsEnabled = s.KeepQuery;
+        EscapeCard.Description = s.EscapeCloses
+            ? "Esc closes the palette; your text and mode stay for next time."
+            : "Off: Esc clears the search and leaves any mode (cb, e…) in one press; Esc on an empty search closes.";
     }
 
     /// <summary>The exe's description ("Notepad"), else its file name.</summary>
@@ -245,60 +523,6 @@ public partial class SettingsWindow : Window
         }
         catch (FileNotFoundException) { }
         return Path.GetFileNameWithoutExtension(path);
-    }
-
-    /// <summary>Writes the Auto Quit grid back, keeping keys this build can't use (a Mac file's bundle ids).</summary>
-    private void CommitAutoQuit()
-    {
-        if (loading) return;
-        AutoQuitGrid.CommitEdit(DataGridEditingUnit.Row, true);
-        Change(s =>
-        {
-            var kept = s.AutoQuit.Where(r => !(Path.IsPathFullyQualified(r.Key) && r.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
-                .ToDictionary(r => r.Key, r => r.Value);
-            foreach (var row in autoQuitRows)
-            {
-                kept[row.Path] = AutoQuitChoices.FirstOrDefault(c => c.Label == row.After) is { Label: not null } c ? c.Minutes : 30;
-            }
-            s.AutoQuit = kept;
-        });
-    }
-
-    private void UpdatePaletteHints(SettingsData s)
-    {
-        KeepQueryForRow.IsEnabled = s.KeepQuery;
-        EscapeHint.Text = s.EscapeCloses
-            ? "Esc closes the palette; your text and mode stay for next time."
-            : "Esc clears the search and leaves any mode (cb, e…) in one press; Esc on an empty search closes."
-              + (s.KeepQuery ? " The last search comes back selected, so typing replaces it." : "");
-    }
-
-    /// <summary>Fills the selected quicklink (or a new one) with a file or folder path, written with ~ for the home folder.</summary>
-    private void PickForQuicklink(bool folder)
-    {
-        string? path;
-        if (folder)
-        {
-            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Quicklink to a folder" };
-            path = dialog.ShowDialog(this) == true ? dialog.FolderName : null;
-        }
-        else
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Quicklink to a file", CheckFileExists = true };
-            path = dialog.ShowDialog(this) == true ? dialog.FileName : null;
-        }
-        if (string.IsNullOrEmpty(path)) return;
-        if (QuicklinkGrid.SelectedItem is not Quicklink q)
-        {
-            q = new Quicklink { Name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path, Keyword = "" };
-            quicklinks.Add(q);
-            QuicklinkGrid.SelectedItem = q;
-        }
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        q.Url = home.Length > 0 && path.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..] : path;
-        if (q.Name == "New Quicklink") q.Name = Path.GetFileName(path.TrimEnd('\\'));
-        QuicklinkGrid.Items.Refresh();
-        Commit();
     }
 
     /// <summary>A read-only box that turns the next key combination into "Ctrl+Alt+V".</summary>
@@ -336,32 +560,6 @@ public partial class SettingsWindow : Window
         Settings.Update(next);
     }
 
-    /// <summary>Writes the grids (quicklinks, keywords, aliases) back.</summary>
-    private void Commit()
-    {
-        if (loading) return;
-        QuicklinkGrid.CommitEdit(DataGridEditingUnit.Row, true);
-        KeywordGrid.CommitEdit(DataGridEditingUnit.Row, true);
-        AliasGrid.CommitEdit(DataGridEditingUnit.Row, true);
-        Change(s =>
-        {
-            s.Quicklinks = quicklinks.Where(q => q.Name.Trim().Length > 0 && q.Url.Trim().Length > 0)
-                .Select(q => new Quicklink
-                {
-                    Id = q.Id, Name = q.Name.Trim(), Keyword = q.Keyword.Trim(), Url = q.Url.Trim(),
-                    OpenWith = string.IsNullOrWhiteSpace(q.OpenWith) ? null : q.OpenWith.Trim().Trim('"'), Tags = q.Tags.ToList(),
-                }).ToList();
-            foreach (var row in keywordRows)
-            {
-                s.Keywords[row.Mode] = row.Words.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(w => w.ToLowerInvariant()).Where(w => !w.Contains(' ')).Distinct().ToList();
-            }
-            var aliases = new Dictionary<string, string>(s.Aliases.Where(a => !aliasRows.Any(r => r.Action == a.Key))); // keep aliases for things not indexed now
-            foreach (var r in aliasRows.Where(r => r.Alias.Trim().Length > 0)) aliases[r.Action] = r.Alias.Trim();
-            s.Aliases = aliases;
-        });
-    }
-
     private static void OpenFolder(string path)
     {
         Directory.CreateDirectory(path);
@@ -370,7 +568,38 @@ public partial class SettingsWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        // A text box being edited (keywords, ignored apps, AI fields) commits on LostFocus: move focus first.
+        FocusManager.SetFocusedElement(this, this);
+        Keyboard.ClearFocus();
         SuspendHotkeys?.Invoke(false);
         base.OnClosing(e);
+    }
+
+    // ---- Snapshots (--snapshot-settings dir): every page as a PNG, for checking the layout ---------
+
+    /// <summary>Renders each page to dir\settings-<page>.png on the theme's solid base colour.</summary>
+    internal void Snapshot(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        foreach (var page in Pages)
+        {
+            ShowPage(page.Id);
+            UpdateLayout();
+            var root = (FrameworkElement)Content;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var bitmap = new RenderTargetBitmap((int)(root.ActualWidth * dpi.DpiScaleX), (int)(root.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(Background, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+            }
+            bitmap.Render(visual);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant()}.png"));
+            encoder.Save(file);
+        }
     }
 }

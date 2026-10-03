@@ -1,242 +1,402 @@
+<!-- BetterPalette Settings, laid out like PowerToys Settings / Windows 11 Settings: Mica under a custom title
+     bar, a navigation pane with "Find a setting" on the left, and pages of setting cards on the right.
+     WPF's Fluent theme (ThemeMode="System") styles the standard controls; SettingsTheme.xaml adds the cards,
+     toggle switches and navigation items. The palette keeps its own look: ThemeMode is set on this window only. -->
 <Window x:Class="BetterPalette.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BetterPalette Settings" Width="680" Height="560" MinWidth="560" MinHeight="420"
-        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
-        Icon="pack://application:,,,/Assets/BetterPalette.ico">
+        xmlns:local="clr-namespace:BetterPalette"
+        Title="BetterPalette Settings" Width="1080" Height="760" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        Icon="pack://application:,,,/Assets/BetterPalette.ico" ThemeMode="System" Background="Transparent">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="48" GlassFrameThickness="-1" ResizeBorderThickness="6" UseAeroCaptionButtons="True" CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
     <Window.Resources>
-        <Style TargetType="CheckBox">
-            <Setter Property="Margin" Value="0,4" />
-        </Style>
-        <Style x:Key="Label" TargetType="TextBlock">
-            <Setter Property="Width" Value="170" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#6E6E73" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,2,0,8" />
-        </Style>
-        <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,14,0,6" />
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <TabControl x:Name="Tabs" Margin="10">
-        <!-- General -->
-        <TabItem Header="General">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="16">
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Open BetterPalette" Style="{StaticResource Label}" />
-                        <TextBox x:Name="HotkeyBox" Width="180" IsReadOnly="True" IsReadOnlyCaretVisible="False" />
-                        <Button x:Name="HotkeyReset" Content="Reset" Margin="8,0,0,0" Padding="10,2" />
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Click the box and press the new shortcut. Pressed twice on an empty search, it opens Clipboard History. Ctrl+Space may clash with an input-method switch on CJK keyboards." />
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Or double-tap" Style="{StaticResource Label}" />
-                        <ComboBox x:Name="DoubleTapBox" Width="180">
-                            <ComboBoxItem Content="Off" Tag="" />
-                            <ComboBoxItem Content="Ctrl  Ctrl" Tag="control" />
-                            <ComboBoxItem Content="Alt  Alt" Tag="option" />
-                            <ComboBoxItem Content="Shift  Shift" Tag="shift" />
-                        </ComboBox>
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Tap the key twice, quickly, on its own. This watches key presses with a low-level keyboard hook (only which modifier went down or up; nothing is recorded), so it's off unless you pick one. Alt Alt also flicks the menu bar of the app you're in." />
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" x:Name="NavColumn" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Default currency" Style="{StaticResource Label}" />
-                        <TextBox x:Name="CurrencyBox" Width="80" MaxLength="3" CharacterCasing="Upper" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Web search" Style="{StaticResource Label}" />
-                        <ComboBox x:Name="EngineBox" Width="180">
-                            <ComboBoxItem Content="DuckDuckGo" Tag="duckduckgo" />
-                            <ComboBoxItem Content="Google" Tag="google" />
-                            <ComboBoxItem Content="ReBang" Tag="rebang" />
-                        </ComboBox>
-                    </StackPanel>
+        <!-- Title bar (the caption buttons are the system's own, drawn by DWM on the right). -->
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+            <Image Source="pack://application:,,,/Assets/BetterPalette.ico" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality" />
+            <TextBlock Text="BetterPalette Settings" FontSize="12" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </StackPanel>
 
-                    <TextBlock Text="Features" Style="{StaticResource Heading}" />
-                    <CheckBox x:Name="BangsBox" Content="!bangs (offline DuckDuckGo + Kagi database)" />
-                    <CheckBox x:Name="SettingsPagesBox" Content="Windows Settings and Control Panel pages" />
-                    <CheckBox x:Name="SystemCommandsBox" Content="System commands (lock, sleep, restart, shut down, empty recycle bin)" />
-
-                    <TextBlock Text="Palette" Style="{StaticResource Heading}" />
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Size" Style="{StaticResource Label}" />
-                        <ComboBox x:Name="ScaleBox" Width="180">
-                            <ComboBoxItem Content="Compact" Tag="1.0" />
-                            <ComboBoxItem Content="Comfortable" Tag="1.15" />
-                            <ComboBoxItem Content="Large" Tag="1.3" />
-                        </ComboBox>
-                    </StackPanel>
-                    <CheckBox x:Name="HideOnBlurBox" Content="Close when clicking outside it" />
-                    <CheckBox x:Name="EscapeClosesBox" Content="Esc closes it at once (keeps what you typed)" />
-                    <CheckBox x:Name="KeepQueryBox" Content="Reopen with what you last typed" />
-                    <StackPanel x:Name="KeepQueryForRow" Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Start fresh after" Style="{StaticResource Label}" />
-                        <ComboBox x:Name="KeepQueryForBox" Width="180">
-                            <ComboBoxItem Content="Never" Tag="0" />
-                            <ComboBoxItem Content="1 minute" Tag="60" />
-                            <ComboBoxItem Content="5 minutes" Tag="300" />
-                            <ComboBoxItem Content="15 minutes" Tag="900" />
-                        </ComboBox>
-                    </StackPanel>
-                    <TextBlock x:Name="EscapeHint" Style="{StaticResource Hint}" />
-
-                    <TextBlock Text="Window" Style="{StaticResource Heading}" />
-                    <CheckBox x:Name="TranslucencyBox" Content="Translucent background (acrylic, Windows 11 22H2 and later)" />
-                    <CheckBox x:Name="TrayBox" Content="Show the tray icon" />
-                    <CheckBox x:Name="LoginBox" Content="Launch at login" />
-                    <Button x:Name="ResetPosition" Content="Reset palette position" HorizontalAlignment="Left" Padding="10,3" Margin="0,8,0,0" />
-
-                    <TextBlock Text="Auto Quit apps you're not using" Style="{StaticResource Heading}" />
-                    <DataGrid x:Name="AutoQuitGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              Height="120" SelectionMode="Single">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="App" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
-                            <DataGridTextColumn Header="Program" Binding="{Binding Path}" IsReadOnly="True" Width="2*" />
-                            <DataGridComboBoxColumn x:Name="AutoQuitAfterColumn" Header="After" SelectedItemBinding="{Binding After, UpdateSourceTrigger=PropertyChanged}" Width="90" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button x:Name="AddAutoQuit" Content="Add App…" Padding="10,3" />
-                        <Button x:Name="RemoveAutoQuit" Content="Remove" Padding="10,3" Margin="8,0,0,0" />
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="They close after that long without being the app in front: BetterPalette sends their windows the same close message as the X button, so unsaved work still asks first. Also from Ctrl+K on an app. Keyed by the program's path (the Mac uses bundle ids); Store apps aren't supported." />
-                </StackPanel>
-            </ScrollViewer>
-        </TabItem>
-
-        <!-- Clipboard -->
-        <TabItem Header="Clipboard">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="16">
-                    <CheckBox x:Name="ClipboardBox" Content="Keep clipboard history" />
-                    <StackPanel Orientation="Horizontal" Margin="0,6">
-                        <TextBlock Text="Clipboard hotkey" Style="{StaticResource Label}" />
-                        <TextBox x:Name="ClipHotkeyBox" Width="180" IsReadOnly="True" IsReadOnlyCaretVisible="False" />
-                        <Button x:Name="ClipHotkeyClear" Content="None" Margin="8,0,0,0" Padding="10,2" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Keep items for (days)" Style="{StaticResource Label}" />
-                        <TextBox x:Name="RetentionBox" Width="80" />
-                    </StackPanel>
-                    <TextBlock Text="Never record copies from these apps (process names, one per line)" Style="{StaticResource Heading}" />
-                    <TextBox x:Name="IgnoredBox" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Copies that apps mark as excluded from clipboard monitoring or history (password managers do) are never read, whatever this list says." />
-                    <TextBlock x:Name="ClipboardInfo" Style="{StaticResource Hint}" />
-                    <Button x:Name="ClearClipboard" Content="Delete all unpinned items" HorizontalAlignment="Left" Padding="10,3" />
-                </StackPanel>
-            </ScrollViewer>
-        </TabItem>
-
-        <!-- Quicklinks -->
-        <TabItem Header="Quicklinks">
-            <DockPanel Margin="16">
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="Web links, app deep links (notion://, slack://, vscode://, ms-settings:…) and files or folders (C:\Projects, ~\Documents, %USERPROFILE%\Downloads) all work. Type the keyword, a space and your text: {argument} is replaced by it. Open with: an .exe to open it in (empty: the default app). Tags are searchable as #tag." />
-                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="AddQuicklink" Content="Add" Padding="12,3" />
-                    <Button x:Name="RemoveQuicklink" Content="Remove" Padding="12,3" Margin="8,0,0,0" />
-                    <Button x:Name="ChooseFileLink" Content="Choose File…" Padding="12,3" Margin="16,0,0,0" />
-                    <Button x:Name="ChooseFolderLink" Content="Choose Folder…" Padding="12,3" Margin="8,0,0,0" />
-                    <Button x:Name="ChooseOpenWith" Content="Open With…" Padding="12,3" Margin="8,0,0,0" />
-                </StackPanel>
-                <DataGrid x:Name="QuicklinkGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="2*" />
-                        <DataGridTextColumn Header="Keyword" Binding="{Binding Keyword, UpdateSourceTrigger=PropertyChanged}" Width="*" />
-                        <DataGridTextColumn Header="Link" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="4*" />
-                        <DataGridTextColumn Header="Open with" Binding="{Binding OpenWith, UpdateSourceTrigger=PropertyChanged, TargetNullValue=''}" Width="2*" />
-                        <DataGridTextColumn Header="Tags" Binding="{Binding TagsText, UpdateSourceTrigger=LostFocus}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </DockPanel>
-        </TabItem>
-
-        <!-- Keywords and aliases -->
-        <TabItem Header="Keywords">
-            <DockPanel Margin="16">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource Hint}" Text="Mode keywords: type one and a space (or Tab) to jump in, e.g. &quot;cb cats&quot;. Comma-separated." />
-                    <DataGrid x:Name="KeywordGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" Height="90" GridLinesVisibility="Horizontal">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" IsReadOnly="True" Width="*" />
-                            <DataGridTextColumn Header="Keywords" Binding="{Binding Words, UpdateSourceTrigger=PropertyChanged}" Width="2*" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <TextBlock Text="Aliases" Style="{StaticResource Heading}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Typing an alias exactly ranks its command first." />
-                    <TextBox x:Name="AliasFilter" Margin="0,0,0,6" />
-                </StackPanel>
-                <DataGrid x:Name="AliasGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                          EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Command" Binding="{Binding Title}" IsReadOnly="True" Width="2*" />
-                        <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" IsReadOnly="True" Width="*" />
-                        <DataGridTextColumn Header="Alias" Binding="{Binding Alias, UpdateSourceTrigger=PropertyChanged}" Width="*" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </DockPanel>
-        </TabItem>
-
-        <!-- AI -->
-        <TabItem x:Name="AiTab" Header="AI">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="16">
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Provider" Style="{StaticResource Label}" />
-                        <ComboBox x:Name="AiProviderBox" Width="220">
-                            <ComboBoxItem Content="Off" Tag="none" />
-                            <ComboBoxItem Content="Ollama (local)" Tag="ollama" />
-                            <ComboBoxItem Content="OpenAI-compatible" Tag="openai" />
-                            <ComboBoxItem Content="Anthropic" Tag="anthropic" />
-                        </ComboBox>
-                    </StackPanel>
-                    <StackPanel x:Name="AiDetails">
-                        <StackPanel Orientation="Horizontal" Margin="0,4">
-                            <TextBlock Text="Base URL" Style="{StaticResource Label}" />
-                            <TextBox x:Name="AiBaseUrlBox" Width="320" />
+        <!-- Navigation pane -->
+        <DockPanel Grid.Row="1" Grid.Column="0" Margin="8,0,8,8">
+            <Grid DockPanel.Dock="Top" Margin="4,4,4,12">
+                <TextBox x:Name="SearchBox" Height="34" Padding="10,6,34,6" VerticalContentAlignment="Center" />
+                <TextBlock x:Name="SearchPlaceholder" Text="Find a setting" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="SearchGlyph" Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13" IsHitTestVisible="False" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=SearchBox}" Placement="Bottom" StaysOpen="False"
+                       AllowsTransparency="True" Width="{Binding ActualWidth, ElementName=SearchBox}" VerticalOffset="4">
+                    <Border CornerRadius="8" BorderThickness="1" Padding="4" Background="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}"
+                            BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}">
+                        <ListBox x:Name="SearchResults" MaxHeight="360" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:SettingsSearchHit}">
+                                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Header}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="{Binding Page}" Style="{StaticResource Caption}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Popup>
+            </Grid>
+            <ListBox x:Name="Nav" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type local:NavEntry}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" VerticalAlignment="Center" Margin="2,0,16,0"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4">
-                            <TextBlock Text="Model" Style="{StaticResource Label}" />
-                            <TextBox x:Name="AiModelBox" Width="320" />
-                        </StackPanel>
-                        <TextBlock x:Name="AiDefaultsHint" Style="{StaticResource Hint}" Margin="170,0,0,8" />
-                        <StackPanel x:Name="AiKeyRow" Orientation="Horizontal" Margin="0,4">
-                            <TextBlock Text="API key" Style="{StaticResource Label}" />
-                            <PasswordBox x:Name="AiKeyBox" Width="220" />
-                            <Button x:Name="AiKeySave" Content="Save" Margin="8,0,0,0" Padding="10,2" />
-                            <Button x:Name="AiKeyRemove" Content="Remove" Margin="8,0,0,0" Padding="10,2" />
-                        </StackPanel>
-                        <TextBlock x:Name="AiKeyStatus" Style="{StaticResource Hint}" Margin="170,0,0,8" />
-                    </StackPanel>
-                    <TextBlock Text="Using it" Style="{StaticResource Heading}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Type ai (or ask) and a space, or type anything and press Tab (&quot;Ask AI ⇥&quot;). ↵ sends, Ctrl+↵ copies the answer, Shift+↵ pastes it, Ctrl+N starts a new chat. Esc goes back; the chat stays until Ctrl+N." />
-                    <TextBlock Text="Privacy" Style="{StaticResource Heading}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Ollama runs on this PC, so nothing leaves it. OpenAI-compatible and Anthropic send what you ask (and the chat so far) to that provider, only when you send it. The key is stored in secrets.dat in the data folder, sealed with Windows DPAPI for your account; it is never written to settings.json." />
-                </StackPanel>
-            </ScrollViewer>
-        </TabItem>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
 
-        <!-- About -->
-        <TabItem Header="About">
-            <StackPanel Margin="16">
-                <TextBlock Text="BetterPalette" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" />
-                <TextBlock x:Name="CountsText" Margin="0,8,0,0" TextWrapping="Wrap" />
-                <TextBlock Text="Folders" Style="{StaticResource Heading}" />
-                <TextBlock x:Name="FoldersText" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="OpenSettingsFolder" Content="Open settings folder" Padding="10,3" />
-                    <Button x:Name="OpenDataFolder" Content="Open data folder" Padding="10,3" Margin="8,0,0,0" />
-                </StackPanel>
-                <TextBlock Text="Privacy" Style="{StaticResource Heading}" />
-                <TextBlock Style="{StaticResource Hint}" Text="No telemetry and no updater. The only request BetterPalette makes on its own is the daily ECB exchange-rate file; Ask AI talks to the provider you chose, only when you send a question. Clipboard history is encrypted at rest (AES-256-GCM, key protected by Windows DPAPI for your account)." />
-            </StackPanel>
-        </TabItem>
-    </TabControl>
+        <!-- Content: a slightly raised layer with a rounded top-left corner, as in Windows 11 Settings. -->
+        <Border Grid.Row="1" Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0"
+                Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <ScrollViewer x:Name="ContentScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <Grid Margin="40,28,40,40" MaxWidth="1000" HorizontalAlignment="Stretch">
+
+                    <!-- ================= General ================= -->
+                    <StackPanel x:Name="PageGeneral" Tag="General">
+                        <TextBlock Text="General" Style="{StaticResource PageTitle}" />
+
+                        <TextBlock Text="Activation" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
+                        <local:SettingsCard Header="Open BetterPalette" Icon="&#xE765;" Keywords="hotkey shortcut keyboard activation"
+                                            Description="Click the box and press a new shortcut. Pressed twice on an empty search, it opens Clipboard History.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="HotkeyBox" Width="190" IsReadOnly="True" IsReadOnlyCaretVisible="False" TextAlignment="Center" />
+                                <Button x:Name="HotkeyReset" Content="Reset" Margin="8,0,0,0" MinWidth="72" />
+                            </StackPanel>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Double-tap to open" Icon="&#xE7C9;" Keywords="double tap modifier ctrl alt shift"
+                                            Description="Tap the key twice, quickly, on its own. Uses a low-level keyboard hook (only which modifier went down or up), so it's off unless you pick one.">
+                            <ComboBox x:Name="DoubleTapBox" Width="190">
+                                <ComboBoxItem Content="Off" Tag="" />
+                                <ComboBoxItem Content="Ctrl  Ctrl" Tag="control" />
+                                <ComboBoxItem Content="Alt  Alt" Tag="option" />
+                                <ComboBoxItem Content="Shift  Shift" Tag="shift" />
+                            </ComboBox>
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Startup" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Launch at login" Icon="&#xE7E8;" Keywords="startup autostart boot sign in"
+                                            Description="Start BetterPalette when you sign in to Windows.">
+                            <CheckBox x:Name="LoginBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Show the tray icon" Icon="&#xE75B;" Keywords="tray notification area taskbar menu bar"
+                                            Description="Open, Clipboard History, Caffeinate, Reload, Settings and Quit, from the notification area.">
+                            <CheckBox x:Name="TrayBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Search" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Web search" Icon="&#xE774;" Keywords="engine fallback google duckduckgo rebang"
+                                            Description="Where the last row, &quot;Search the web for…&quot;, goes.">
+                            <ComboBox x:Name="EngineBox" Width="190">
+                                <ComboBoxItem Content="DuckDuckGo" Tag="duckduckgo" />
+                                <ComboBoxItem Content="Google" Tag="google" />
+                                <ComboBoxItem Content="ReBang" Tag="rebang" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Default currency" Icon="&#xE8C7;" Keywords="money exchange rates convert ecb"
+                                            Description="What &quot;100 usd&quot; converts to. Rates are the European Central Bank's, fetched once a day.">
+                            <TextBox x:Name="CurrencyBox" Width="90" MaxLength="3" CharacterCasing="Upper" TextAlignment="Center" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="!bangs" Icon="&#xE8F1;" Keywords="bang duckduckgo kagi offline"
+                                            Description="Offline DuckDuckGo and Kagi bangs: &quot;!yt lofi&quot; or &quot;lofi yt!&quot;.">
+                            <CheckBox x:Name="BangsBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Windows Settings and Control Panel pages" Icon="&#xE713;" Keywords="ms-settings control panel pages"
+                                            Description="&quot;bluetooth&quot;, &quot;display&quot;, &quot;default apps&quot; open the right page.">
+                            <CheckBox x:Name="SettingsPagesBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="System commands" Icon="&#xE7E8;" Keywords="lock sleep restart shut down sign out recycle bin"
+                                            Description="Lock, sleep, sign out, restart, shut down, Quit All, Open Recycle Bin.">
+                            <CheckBox x:Name="SystemCommandsBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Apps" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Auto Quit apps you're not using" Icon="&#xE916;" Keywords="auto quit close idle unused"
+                                            Description="They close after that long without being the app in front, with the X button's message, so unsaved work still asks. Also from Ctrl+K on an app.">
+                            <Button x:Name="AddAutoQuit" Content="Add app…" MinWidth="96" />
+                            <local:SettingsCard.Body>
+                                <ItemsControl x:Name="AutoQuitList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:AutoQuitRow}">
+                                            <Border Style="{StaticResource ListRow}">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove" Tag="{Binding}" Click="OnRemoveAutoQuit" />
+                                                    <ComboBox DockPanel.Dock="Right" Width="110" Margin="12,0,8,0" ItemsSource="{Binding Choices}" SelectedItem="{Binding After, Mode=TwoWay}"
+                                                              SelectionChanged="OnAutoQuitChanged" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" />
+                                                        <TextBlock Text="{Binding Path}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+                    </StackPanel>
+
+                    <!-- ================= Palette ================= -->
+                    <StackPanel x:Name="PagePalette" Tag="Palette" Visibility="Collapsed">
+                        <TextBlock Text="Palette" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="Appearance" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
+                        <local:SettingsCard Header="Size" Icon="&#xE740;" Keywords="scale compact comfortable large zoom"
+                                            Description="Text, rows, icons and the footer scale together. Compact is Raycast's own size.">
+                            <ComboBox x:Name="ScaleBox" Width="190">
+                                <ComboBoxItem Content="Compact" Tag="1.0" />
+                                <ComboBoxItem Content="Comfortable" Tag="1.15" />
+                                <ComboBoxItem Content="Large" Tag="1.3" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard x:Name="TranslucencyCard" Header="Translucent background" Icon="&#xE790;" Keywords="acrylic blur transparency mica"
+                                            Description="Acrylic behind the palette (Windows 11 22H2 and later).">
+                            <CheckBox x:Name="TranslucencyBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Behaviour" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Close when clicking outside it" Icon="&#xE8BB;" Keywords="blur focus hide click outside"
+                                            Description="Off: it stays until Esc, and the hotkey brings it back to the front.">
+                            <CheckBox x:Name="HideOnBlurBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard x:Name="EscapeCard" Header="Esc closes it at once" Icon="&#xE711;" Keywords="escape close">
+                            <CheckBox x:Name="EscapeClosesBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Reopen with what you last typed" Icon="&#xE81C;" Keywords="keep query last search reopen"
+                                            Description="The last search comes back selected, so typing replaces it.">
+                            <CheckBox x:Name="KeepQueryBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard x:Name="KeepQueryForRow" Header="Start fresh after" Icon="&#xE916;" Keywords="reset timeout keep query"
+                                            Description="How long the last search is kept.">
+                            <ComboBox x:Name="KeepQueryForBox" Width="190">
+                                <ComboBoxItem Content="Never" Tag="0" />
+                                <ComboBoxItem Content="1 minute" Tag="60" />
+                                <ComboBoxItem Content="5 minutes" Tag="300" />
+                                <ComboBoxItem Content="15 minutes" Tag="900" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Position" Icon="&#xE7B5;" Keywords="position move drag centre"
+                                            Description="Drag the palette by its search row or footer to move it; it opens there on every monitor.">
+                            <Button x:Name="ResetPosition" Content="Reset position" MinWidth="120" />
+                        </local:SettingsCard>
+
+                        <TextBlock Text="Advanced" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Draw with the GPU" Icon="&#xE950;" Keywords="gpu hardware acceleration rendering memory"
+                                            Description="Off by default: drawing in software is as fast for the palette and keeps about 40 MB less in memory while hidden. Applies after a restart.">
+                            <CheckBox x:Name="GpuBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                    </StackPanel>
+
+                    <!-- ================= Clipboard ================= -->
+                    <StackPanel x:Name="PageClipboard" Tag="Clipboard" Visibility="Collapsed">
+                        <TextBlock Text="Clipboard History" Style="{StaticResource PageTitle}" />
+                        <local:SettingsCard Header="Keep clipboard history" Icon="&#xE77F;" Keywords="clipboard history record"
+                                            Description="Text, links, colours, images and files you copy, encrypted on this PC. Open it with &quot;cb&quot; or the clipboard hotkey.">
+                            <CheckBox x:Name="ClipboardBox" Style="{StaticResource ToggleSwitch}" />
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Clipboard hotkey" Icon="&#xE765;" Keywords="clipboard shortcut hotkey"
+                                            Description="Opens Clipboard History straight away. The main hotkey pressed twice gets there too.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClipHotkeyBox" Width="190" IsReadOnly="True" IsReadOnlyCaretVisible="False" TextAlignment="Center" />
+                                <Button x:Name="ClipHotkeyClear" Content="None" Margin="8,0,0,0" MinWidth="72" />
+                            </StackPanel>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Keep items for" Icon="&#xE787;" Keywords="retention days delete old"
+                                            Description="Older items are deleted (pinned ones stay). At most 1,000 items.">
+                            <ComboBox x:Name="RetentionBox" Width="190">
+                                <ComboBoxItem Content="1 day" Tag="1" />
+                                <ComboBoxItem Content="7 days" Tag="7" />
+                                <ComboBoxItem Content="30 days" Tag="30" />
+                                <ComboBoxItem Content="90 days" Tag="90" />
+                                <ComboBoxItem Content="1 year" Tag="365" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Never record copies from these apps" Icon="&#xE72E;" Keywords="ignore exclude password manager privacy apps"
+                                            Description="Process names, one per line. Password managers (1Password, Bitwarden, KeePass, KeePassXC, Dashlane, LastPass…) are always left out, and so is anything an app marks as excluded from clipboard history.">
+                            <local:SettingsCard.Body>
+                                <TextBox x:Name="IgnoredBox" AcceptsReturn="True" Height="110" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="13" />
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Delete all unpinned items" Icon="&#xE74D;" Keywords="clear delete wipe history">
+                            <Button x:Name="ClearClipboard" Content="Delete…" MinWidth="96" />
+                        </local:SettingsCard>
+                        <TextBlock x:Name="ClipboardInfo" Style="{StaticResource Caption}" Margin="2,8,0,0" />
+                    </StackPanel>
+
+                    <!-- ================= Quicklinks ================= -->
+                    <StackPanel x:Name="PageQuicklinks" Tag="Quicklinks" Visibility="Collapsed">
+                        <TextBlock Text="Quicklinks" Style="{StaticResource PageTitle}" />
+                        <local:SettingsCard Header="Quicklinks" Icon="&#xE71B;" Keywords="quicklink link url bookmark keyword folder file deep link"
+                                            Description="Web links, app deep links (notion://, vscode://, ms-settings:…), files and folders. Type the keyword, a space and your text: {argument} is replaced by it. Tags search as #tag.">
+                            <Button x:Name="AddQuicklink" Content="Add quicklink" Style="{StaticResource AccentButton}" MinWidth="120" />
+                            <local:SettingsCard.Body>
+                                <ItemsControl x:Name="QuicklinkList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:QuicklinkRow}">
+                                            <Border Style="{StaticResource ListRow}">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Delete" Tag="{Binding}" Click="OnDeleteQuicklink" />
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE70F;" ToolTip="Edit" Tag="{Binding}" Click="OnEditQuicklink" />
+                                                    <Border DockPanel.Dock="Right" Style="{StaticResource Keycap}" Margin="12,0,12,0" VerticalAlignment="Center" Visibility="{Binding KeywordVisibility}">
+                                                        <TextBlock Text="{Binding Keyword}" FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    </Border>
+                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" VerticalAlignment="Center" Margin="0,0,14,0"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+                    </StackPanel>
+
+                    <!-- ================= Keywords & aliases ================= -->
+                    <StackPanel x:Name="PageKeywords" Tag="Keywords &amp; Aliases" Visibility="Collapsed">
+                        <TextBlock Text="Keywords &amp; Aliases" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="Mode keywords" Style="{StaticResource GroupHeader}" Margin="1,0,0,4" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="1,0,0,10" Text="Type one and a space (or Tab) to jump in: &quot;cb cats&quot; searches the clipboard. Comma-separated." />
+                        <StackPanel x:Name="KeywordCards" />
+                        <TextBlock Text="Aliases" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Aliases" Icon="&#xE8AC;" Keywords="alias shortcut abbreviation rename command"
+                                            Description="Typing an alias exactly ranks its command first.">
+                            <Grid Width="240">
+                                <TextBox x:Name="AliasFilter" />
+                                <TextBlock x:Name="AliasPlaceholder" Text="Filter commands" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            </Grid>
+                            <local:SettingsCard.Body>
+                                <ListBox x:Name="AliasList" Height="440" BorderThickness="0" Background="Transparent"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:AliasRow}">
+                                            <Border Style="{StaticResource ListRow}" MinHeight="44" Padding="0,4">
+                                                <DockPanel>
+                                                    <TextBox DockPanel.Dock="Right" Width="160" Margin="12,0,4,0" Text="{Binding Alias, UpdateSourceTrigger=LostFocus}" LostFocus="OnAliasEdited" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Style="{StaticResource Caption}" VerticalAlignment="Center" Width="90" />
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
+                    </StackPanel>
+
+                    <!-- ================= AI ================= -->
+                    <StackPanel x:Name="PageAi" Tag="AI" Visibility="Collapsed">
+                        <TextBlock Text="AI" Style="{StaticResource PageTitle}" />
+                        <local:SettingsCard Header="Provider" Icon="&#xE99A;" Keywords="ai provider ollama openai anthropic claude model chat"
+                                            Description="Ollama runs on this PC, so nothing leaves it. OpenAI-compatible and Anthropic get what you ask, only when you send it.">
+                            <ComboBox x:Name="AiProviderBox" Width="220">
+                                <ComboBoxItem Content="Off" Tag="none" />
+                                <ComboBoxItem Content="Ollama (local)" Tag="ollama" />
+                                <ComboBoxItem Content="OpenAI-compatible" Tag="openai" />
+                                <ComboBoxItem Content="Anthropic" Tag="anthropic" />
+                            </ComboBox>
+                        </local:SettingsCard>
+                        <StackPanel x:Name="AiDetails">
+                            <local:SettingsCard x:Name="AiBaseUrlCard" Header="Base URL" Icon="&#xE774;" Keywords="ai url endpoint server">
+                                <TextBox x:Name="AiBaseUrlBox" Width="320" />
+                            </local:SettingsCard>
+                            <local:SettingsCard Header="Model" Icon="&#xE945;" Keywords="ai model llama gpt claude">
+                                <TextBox x:Name="AiModelBox" Width="320" />
+                            </local:SettingsCard>
+                            <local:SettingsCard x:Name="AiKeyRow" Header="API key" Icon="&#xE8D7;" Keywords="ai api key secret token">
+                                <StackPanel Orientation="Horizontal">
+                                    <PasswordBox x:Name="AiKeyBox" Width="220" />
+                                    <Button x:Name="AiKeySave" Content="Save" Margin="8,0,0,0" MinWidth="72" Style="{StaticResource AccentButton}" />
+                                    <Button x:Name="AiKeyRemove" Content="Remove" Margin="8,0,0,0" MinWidth="72" />
+                                </StackPanel>
+                            </local:SettingsCard>
+                        </StackPanel>
+                        <TextBlock Text="Using it" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="Ask AI" Icon="&#xE8BD;" Keywords="ask ai chat tab"
+                                            Description="Type ai (or ask) and a space, or type anything and press Tab. ↵ sends, Ctrl+↵ copies the answer, Shift+↵ pastes it, Ctrl+N starts a new chat." />
+                        <local:SettingsCard Header="Where the key is kept" Icon="&#xE72E;" Keywords="privacy dpapi secrets key"
+                                            Description="In secrets.dat in the data folder, sealed with Windows DPAPI for your account. Never in settings.json." />
+                    </StackPanel>
+
+                    <!-- ================= About ================= -->
+                    <StackPanel x:Name="PageAbout" Tag="About" Visibility="Collapsed">
+                        <TextBlock Text="About" Style="{StaticResource PageTitle}" />
+                        <Border CornerRadius="4" BorderThickness="1" Padding="20" Margin="0,0,0,4"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <DockPanel>
+                                <Image DockPanel.Dock="Left" Source="pack://application:,,,/Assets/BetterPalette.ico" Width="56" Height="56" Margin="0,0,20,0"
+                                       RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Top" />
+                                <StackPanel>
+                                    <TextBlock Text="BetterPalette" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="CountsText" Style="{StaticResource Body}" Margin="0,12,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <local:SettingsCard x:Name="SettingsFolderCard" Header="Settings folder" Icon="&#xE8B7;" Keywords="folder settings json path">
+                            <Button x:Name="OpenSettingsFolder" Content="Open" MinWidth="80" />
+                        </local:SettingsCard>
+                        <local:SettingsCard x:Name="DataFolderCard" Header="Data folder" Icon="&#xE8B7;" Keywords="folder data clipboard frecency path">
+                            <Button x:Name="OpenDataFolder" Content="Open" MinWidth="80" />
+                        </local:SettingsCard>
+                        <TextBlock Text="Privacy" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard Header="No telemetry, no updater" Icon="&#xE72E;" Keywords="privacy telemetry network"
+                                            Description="The only request BetterPalette makes on its own is the daily ECB exchange-rate file. Ask AI talks to the provider you chose, only when you send a question." />
+                        <local:SettingsCard Header="Clipboard history is encrypted" Icon="&#xE72E;" Keywords="encryption aes dpapi clipboard"
+                                            Description="AES-256-GCM, with the key protected by Windows DPAPI for your account." />
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Border>
+    </Grid>
 </Window>

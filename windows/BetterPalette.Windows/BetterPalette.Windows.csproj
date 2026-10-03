@@ -18,6 +18,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- WPF0001: ThemeMode (WPF's Fluent theme, used by the Settings window) is still marked "for evaluation" in
+         .NET 10. It ships in the framework, so this is a no-package way to get the Windows 11 look. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <AssemblyName>BetterPalette</AssemblyName>
     <RootNamespace>BetterPalette</RootNamespace>
     <Version>0.1.0</Version>
