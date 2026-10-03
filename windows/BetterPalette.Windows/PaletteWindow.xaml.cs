@@ -27,7 +27,7 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos }
 
 internal static class ModeInfo
 {
@@ -40,6 +40,7 @@ internal static class ModeInfo
         Mode.Fonts => "fonts",
         Mode.Ai => "ai",
         Mode.Files => "files",
+        Mode.Logos => "logos",
         _ => "root",
     };
 
@@ -53,6 +54,7 @@ internal static class ModeInfo
         "cmd:fonts" => Mode.Fonts,
         "cmd:ai" => Mode.Ai,
         "cmd:files" => Mode.Files,
+        "cmd:logos" => Mode.Logos,
         _ => null,
     };
 
@@ -63,6 +65,7 @@ internal static class ModeInfo
         Mode.CalcHistory => "Search past calculations…",
         Mode.Fonts => "Search fonts…",
         Mode.Ai => "Ask anything…",
+        Mode.Logos => "Search SVG logos…",
         Mode.Files => "Search files by name… or browse ~\\ C:\\",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -75,6 +78,7 @@ internal static class ModeInfo
         Mode.Fonts => "Fonts",
         Mode.Ai => "AI",
         Mode.Files => "Files",
+        Mode.Logos => "Brand Icons",
         _ => "BetterPalette",
     };
 }
@@ -468,12 +472,15 @@ public partial class PaletteWindow : Window
         clipFilter = null;
         CloseActions();
         // Clipboard and Fonts split into list | preview; Ask AI swaps the list for the conversation.
-        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files;
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         ClipFilterBar.Visibility = next == Mode.Clipboard ? Visibility.Visible : Visibility.Collapsed;
         FontPreview.Visibility = next == Mode.Fonts ? Visibility.Visible : Visibility.Collapsed;
+        // Pictures (clipboard, file thumbnails) only shrink to fit; a logo is a 24-unit vector, drawn large.
+        DetailImage.StretchDirection = next == Mode.Logos ? StretchDirection.Both : StretchDirection.DownOnly;
+        DetailImage.Margin = new Thickness(next == Mode.Logos ? 56 : 10);
         if (next == Mode.Fonts) { PreviewFrame.Visibility = Visibility.Collapsed; InfoPanel.Visibility = Visibility.Collapsed; }
         bool isChat = next == Mode.Ai;
         Results.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
@@ -522,7 +529,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -543,6 +550,7 @@ public partial class PaletteWindow : Window
             case Mode.CalcHistory: RefreshCalcHistory(); break;
             case Mode.Fonts: RefreshFonts(); break;
             case Mode.Files: RefreshFiles(); break;
+            case Mode.Logos: RefreshLogos(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
         }
         long t1 = Stopwatch.GetTimestamp();
@@ -803,6 +811,7 @@ public partial class PaletteWindow : Window
             "cmd:caffeinate" => GlyphAwake,
             "cmd:ocr-clipboard" => GlyphText,
             "cmd:files" => GlyphFile,
+            "cmd:logos" => GlyphImage,
             _ when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => GlyphFile,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
@@ -999,6 +1008,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Clipboard) ShowClipDetail(SelectedClip);
         if (Mode == Mode.Fonts) ShowFontPreview();
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
+        if (Mode == Mode.Logos) ShowLogoDetail(SelectedHit is { Kind: Kind.Logo } l ? l : null);
         UpdateFooter();
     }
 
@@ -1177,6 +1187,8 @@ public partial class PaletteWindow : Window
                 };
             case Kind.File:
                 return FileActions(hit);
+            case Kind.Logo:
+                return LogoActions(hit);
             case Kind.Calc or Kind.Convert or Kind.Glance:
                 var value = hit.Action.StartsWith("copy:", StringComparison.Ordinal) ? hit.Action[5..] : hit.Title;
                 return new() { new($"Copy {value}", "↵", () => Copy(value)), new($"Paste {value}", "Ctrl+↵", () => PasteText(value)) };

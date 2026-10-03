@@ -4,9 +4,10 @@
 
 .DESCRIPTION
   1. The Rust core as bp_core.dll (cargo rustc --crate-type cdylib, Rust MSVC toolchain).
-  2. The WPF shell (dotnet publish, .NET 8, win-x64, framework-dependent).
-  3. Bundled data: WindowsSettings.json + strings, emoji.tsv (already in windows\data) and the
-     ReBang bang database (copied from -Bangs at build time).
+  2. The WPF shell (dotnet publish, .NET 10, win-x64, framework-dependent).
+  3. Bundled data: WindowsSettings.json + strings, emoji.tsv (already in windows\data), the
+     ReBang bang database (copied from -Bangs at build time) and the simple-icons brand logos
+     (packed from -SimpleIcons into logos.json + logos.svgpack, as scripts/build-macos.sh does).
 
   Run from PowerShell:
       .\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
@@ -15,6 +16,8 @@
 
 .PARAMETER Bangs
   A bangs JSON file, or a folder holding ReBang's public\bangs.*.json (the newest is used).
+.PARAMETER SimpleIcons
+  A simple-icons checkout (default .examples\simple-icons, from scripts/fetch-examples.sh).
 .PARAMETER Install
   Copy dist\ to %LOCALAPPDATA%\Programs\BetterPalette (stopping a running copy first) and start it.
 .PARAMETER SkipCore
@@ -25,6 +28,7 @@
 [CmdletBinding()]
 param(
     [string]$Bangs = (Join-Path $HOME 'Coding\bang\public'),
+    [string]$SimpleIcons = '',
     [switch]$Install,
     [switch]$SkipCore,
     [switch]$NoReadyToRun
@@ -92,6 +96,39 @@ if ($bangFile) {
     Write-Host "Bangs: $($bangFile.FullName)"
 } else {
     Write-Warning "No bangs JSON at '$Bangs': !bangs will be empty. Pass -Bangs <ReBang>\public."
+}
+
+# Brand logos: every simple-icons SVG back to back in one file (memory-mapped at run time), and an index of
+# slug, title, hex, aliases, offset and length (the same files the Mac build makes).
+if (-not $SimpleIcons) { $SimpleIcons = Join-Path $Root '.examples\simple-icons' }
+$iconsDir = Join-Path $SimpleIcons 'icons'
+$metaFile = Join-Path $SimpleIcons 'data\simple-icons.json'
+if ((Test-Path $iconsDir) -and (Test-Path $metaFile)) {
+    $meta = @{}
+    foreach ($i in (Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json)) { $meta[$i.title] = $i }
+    $pack = [IO.File]::Create((Join-Path $data 'logos.svgpack'))
+    $logos = New-Object System.Collections.Generic.List[object]
+    try {
+        foreach ($svg in (Get-ChildItem $iconsDir -Filter '*.svg' | Sort-Object Name)) {
+            $raw = [IO.File]::ReadAllBytes($svg.FullName)
+            $m = [regex]::Match([Text.Encoding]::UTF8.GetString($raw), '<title>(.*?)</title>')
+            if (-not $m.Success) { continue }
+            $title = [Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
+            $info = $meta[$title]
+            $aliases = @()
+            if ($info -and $info.PSObject.Properties['aliases']) {
+                if ($info.aliases.PSObject.Properties['aka']) { $aliases += $info.aliases.aka }
+                if ($info.aliases.PSObject.Properties['dup']) { $aliases += @($info.aliases.dup | ForEach-Object { $_.title }) }
+            }
+            $hex = if ($info -and $info.PSObject.Properties['hex']) { $info.hex } else { '888888' }
+            $logos.Add([ordered]@{ slug = $svg.BaseName; title = $title; hex = $hex; aliases = @($aliases | Where-Object { $_ }); o = $pack.Position; n = $raw.Length })
+            $pack.Write($raw, 0, $raw.Length)
+        }
+    } finally { $pack.Dispose() }
+    [IO.File]::WriteAllText((Join-Path $data 'logos.json'), (ConvertTo-Json -InputObject $logos.ToArray() -Compress -Depth 4), (New-Object Text.UTF8Encoding $false))
+    Write-Host "Logos: $($logos.Count) from $SimpleIcons"
+} else {
+    Write-Warning "No simple-icons at '$SimpleIcons' (run scripts/fetch-examples.sh): Brand Icons will be empty."
 }
 
 $exe = Join-Path $Dist 'BetterPalette.exe'

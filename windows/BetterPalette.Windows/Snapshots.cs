@@ -26,6 +26,7 @@ internal static class Snapshots
         ("clipboard", "cb ", false, 400),
         ("emoji", "e heart", false, 300),
         ("fonts", "Search Fonts", false, 300),
+        ("logos", "logo git", false, 700),
     };
 
     public static async Task Run(PaletteWindow palette, Dispatcher dispatcher, string dir, string? only)

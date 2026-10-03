@@ -107,6 +107,24 @@ internal static class SelfTestChecks
             return null;
         });
 
+        // ---- Brand Icons ---------------------------------------------------------------------------
+        Check("logos", () =>
+        {
+            var index = new Core.CoreIndex();
+            int count = LogoCatalog.Load(index);
+            index.FinishLoading();
+            if (count < 3000) return $"only {count} logos (build.ps1 packs .examples\\simple-icons)";
+            var failed = LogoCatalog.All.Keys.Where(slug => LogoCatalog.Outline(slug) == null).ToList();
+            if (failed.Count > 0) return $"{failed.Count} paths didn't parse: {string.Join(", ", failed.Take(5))}";
+            var top = index.Query("github", 3).FirstOrDefault();
+            if (top?.Action != "logo:github") return "\"github\" → " + top?.Action;
+            if (LogoCatalog.Svg("github")?.Contains("<svg", StringComparison.Ordinal) != true) return "svg slice";
+            if (LogoCatalog.Png("github", 64, "181717") is not { Length: > 100 }) return "png";
+            if (LogoCatalog.DisplayColor("000000") == System.Windows.Media.Colors.Black) return "black logos would vanish on the dark palette";
+            report["logos"] = count;
+            return null;
+        });
+
         // ---- Settings window -----------------------------------------------------------------------
         Check("settings window", () =>
         {

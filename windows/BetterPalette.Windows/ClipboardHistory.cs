@@ -541,6 +541,16 @@ internal sealed partial class ClipboardHistory
     /// <summary>Text from the palette (calculator results, emoji). Recorded like any other copy.</summary>
     public static void CopyText(string text) => SetClipboard(new DataObject(DataFormats.UnicodeText, text), own: false);
 
+    /// <summary>A picture from the palette (Brand Icons → Copy PNG), as PNG and as a bitmap. Recorded like any other copy.</summary>
+    public static void CopyPng(byte[] png)
+    {
+        var data = new DataObject();
+        var frame = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        data.SetImage(frame);
+        data.SetData("PNG", new MemoryStream(png));
+        SetClipboard(data, own: false);
+    }
+
     /// <summary>Files from the palette (Files → Copy File), to paste in Explorer. Recorded like any other copy.</summary>
     public static void CopyFiles(IEnumerable<string> paths)
     {

@@ -154,6 +154,10 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 
 **Files** (`f report`, `find …`, "Search Files", or the "Search Files for “q”" row under "Use “q” with…"): Windows Search, the index Explorer uses, queried through the in-box ADO provider (no package). Names match by word start, then anywhere in the name when that finds few; Tab switches to searching inside files. Typing `~\`, `C:\` or `\server\share\` (also in root search) browses that folder, folders first; Tab steps into the selected one. The preview shows Explorer's thumbnail, Kind, Size, Modified and Where. ↵ opens, Ctrl+↵ shows in Explorer, Shift+↵ copies the path; Ctrl+K also has Copy Name, Copy File (paste it in Explorer) and Open With…. AppData, node_modules, dot folders and build output are left out.
 
+**Brand Icons** (`logo github`, `brand …`, `icons …`, "Search Brand Icons"): the 3,464 simple-icons logos (CC0; logos are their owners' trademarks), packed by `build.ps1` from `.examples\simple-icons` into `data\logos.json` + `logos.svgpack` and memory-mapped on first use. ↵ copies the SVG, Ctrl+↵ a 512 px PNG, Shift+↵ pastes the SVG; Ctrl+K also copies the brand colour. Very dark logos are drawn light so they show on the dark palette.
+
+**Colour emoji:** see "Known limitations" for how they're drawn.
+
 **Commands and modes added in round 3:**
 - **Calculator History:** answers you copied or pasted (calculator, conversions, date and time-zone cards), last 100, searchable; ↵ copies one.
 - **Search Fonts:** every installed family, each name drawn in its own font, with a preview of its styles on the right. ↵ copies the name; Ctrl+Shift+C copies `font-family: "…";`; "Open Fonts Settings".

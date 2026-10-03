@@ -186,6 +186,7 @@ public sealed class SettingsData
         ["emoji"] = new() { "e", "emoji" },
         ["ai"] = new() { "ai", "ask" },
         ["files"] = new() { "f", "find" },
+        ["logos"] = new() { "logo", "brand", "icons" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

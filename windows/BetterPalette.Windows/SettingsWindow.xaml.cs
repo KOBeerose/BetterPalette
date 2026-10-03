@@ -309,6 +309,7 @@ public partial class SettingsWindow : Window
         ("ai", "Ask AI", "", "\"ai what is 2+2\" asks your AI provider"),
         ("calc-history", "Calculator History", "", "past answers you copied or pasted"),
         ("fonts", "Search Fonts", "", "every installed font family"),
+        ("logos", "Brand Icons", "\uE91B", "\"logo github\" finds simple-icons logos"),
         ("files", "Search Files", "", "\"f report\" searches file names with Windows Search"),
     };
 

@@ -47,7 +47,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 18 | Screenshot search | Screens.swift | Screenshots folder + Ocr.cs | ☐ |
 | 19 | Uninstall | Uninstaller.swift | `UninstallString`; leftovers to the Recycle Bin | ☐ |
 | 20 | Display resolution and presets | Screens.swift | `ChangeDisplaySettingsEx` | ☐ |
-| 21 | Brand Icons (simple-icons) | Providers.swift, Icons.swift | Single-path SVGs → `Geometry.Parse` | ☐ |
+| 21 | Brand Icons (simple-icons) | Providers.swift, Icons.swift | build.ps1 packs logos.json + logos.svgpack (as the Mac build); WPF parses the paths; Copy SVG / PNG / Paste SVG / colour | ✅ 2026-10-03 (list with thumbnails; the Mac's grid view is still to do) |
 | 22 | Tray: Recent Copies | main.swift | | ☐ |
 | 23 | Script commands | ScriptCommands.swift | `@raycast.*` headers in .ps1/.py/.cmd | ☐ |
 | 24 | Deep links (`betterpalette://`) | DeepLinks.swift | HKCU protocol handler → single-instance message | ☐ |
