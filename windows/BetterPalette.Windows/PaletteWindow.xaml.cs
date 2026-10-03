@@ -575,7 +575,7 @@ public partial class PaletteWindow : Window
         foreach (var h in hits)
         {
             var section = Query.Trim().Length == 0 ? (h.Detail ?? "All Emoji") : null;
-            rows.Add(new Row { Title = Capitalized(h.Subtitle), Glyph = h.Title, GlyphIsEmoji = true, Section = section != last ? section : null });
+            rows.Add(new Row { Title = Capitalized(h.Subtitle), Glyph = h.Title, GlyphIsEmoji = true, Section = section != last ? section : null, LazyIcon = EmojiIcon(h.Title) });
             last = section;
         }
     }
@@ -734,7 +734,7 @@ public partial class PaletteWindow : Window
         }
         if (hit.Kind == Kind.Emoji)
         {
-            return new Row { Title = Capitalized(hit.Subtitle), Accessory = "Emoji", Glyph = hit.Title, GlyphIsEmoji = true, Section = section };
+            return new Row { Title = Capitalized(hit.Subtitle), Accessory = "Emoji", Glyph = hit.Title, GlyphIsEmoji = true, Section = section, LazyIcon = EmojiIcon(hit.Title) };
         }
         string accessory = hit.Kind switch
         {
@@ -774,6 +774,9 @@ public partial class PaletteWindow : Window
         if (hit.Detail is { } d && d.StartsWith("swatch:", StringComparison.Ordinal) && ColorFormats.Parse(d[7..]) is { } rgb) row.Icon = Swatch(ToColor(rgb), 22);
         return row;
     }
+
+    /// <summary>The emoji in colour (EmojiArt), drawn once it's on screen; the monochrome glyph until then.</summary>
+    private Action<Row> EmojiIcon(string emoji) => r => EmojiArt.Request(emoji, Dispatcher, image => r.Icon = image);
 
     private static string GlyphFor(Hit hit) => hit.Kind switch
     {

@@ -236,7 +236,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **HEIC output:** Windows has no in-box HEIC encoder. HEIC and WebP files can still be *read* when the Store codecs are installed.
 
 **Known limitations:**
-- **Emoji in the list are monochrome.** WPF can't draw colour fonts. They paste in colour.
+- **Emoji are drawn in colour by hand** (`EmojiArt.cs`): WPF can't draw colour fonts, so the palette reads Segoe UI Emoji's COLR/CPAL layers (the flat, version-0 ones) and fills each layer's outline in its colour. Emoji the font has no colour layers for (flags) stay monochrome.
 - **Ctrl+Space** is the input-method switch on Chinese and Japanese keyboards. Pick another hotkey if you use one.
 - **Ctrl+Alt+V** is AltGr+V on some layouts.
 - **Pasting into elevated windows is blocked by Windows (UIPI).** The item is still copied.
