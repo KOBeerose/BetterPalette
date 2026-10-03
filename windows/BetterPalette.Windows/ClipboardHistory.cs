@@ -3,7 +3,8 @@
 //
 // Privacy: copies marked ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory=0
 // or "Clipboard Viewer Ignore" (password managers set these), and copies made while an ignored app
-// owns the clipboard, are never read.
+// owns the clipboard, are never read. Snippet expansions and the {selection} round trip (Snippets.cs) carry the same
+// markers or pause recording, and put the previous clipboard back.
 //
 // At rest (%LOCALAPPDATA%\BetterPalette): clipboard.db is an append-only log of AES-256-GCM sealed
 // records; images are sealed files in clipboard-images\. The AES key lives in clipboard.key,
@@ -304,9 +305,15 @@ internal sealed partial class ClipboardHistory
 
     // ---- Monitoring --------------------------------------------------------------------------
 
+    /// <summary>While above zero, nothing is recorded: the Ctrl+C that reads {selection} and the clipboard's restore after it.</summary>
+    private int quiet;
+
+    public void Ignore(bool on) => quiet = Math.Max(0, quiet + (on ? 1 : -1));
+
     private void OnClipboardChanged()
     {
         uint seq = Win32.GetClipboardSequenceNumber();
+        if (quiet > 0) { ownSequence = seq; return; }
         if (seq == ownSequence) return;
         if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return;
         if (Win32.IsClipboardFormatAvailable(FormatCanInclude) && ReadDword(FormatCanInclude) == 0) return;
@@ -541,7 +548,37 @@ internal sealed partial class ClipboardHistory
     /// <summary>Text from the palette (calculator results, emoji). Recorded like any other copy.</summary>
     public static void CopyText(string text) => SetClipboard(new DataObject(DataFormats.UnicodeText, text), own: false);
 
-    private static void SetClipboard(DataObject data, bool own = true)
+    /// <summary>A snippet expansion on its way into an app: not recorded here, and marked so that Windows' clipboard
+    /// history (Win+V), cloud clipboard and other clipboard managers skip it too (the Mac's TransientType).</summary>
+    public static void CopyTransient(string text)
+    {
+        var data = new DataObject(DataFormats.UnicodeText, text);
+        MarkTransient(data);
+        SetClipboard(data);
+    }
+
+    /// <summary>The formats password managers set: ExcludeClipboardContentFromMonitorProcessing, and
+    /// CanIncludeInClipboardHistory / CanUploadToCloudClipboard as a DWORD 0.</summary>
+    public static void MarkTransient(DataObject data)
+    {
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
+        data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
+        data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
+    }
+
+    /// <summary>The clipboard's text, or "" ({clipboard}). UI thread (the clipboard is STA).</summary>
+    public static string ReadText()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            try { return Clipboard.ContainsText(TextDataFormat.UnicodeText) ? Clipboard.GetText(TextDataFormat.UnicodeText) : ""; }
+            catch (Exception e) when (e is COMException or ExternalException) { Thread.Sleep(20); }
+        }
+        return "";
+    }
+
+    /// <summary>Puts `data` on the clipboard; `own`: this change isn't recorded.</summary>
+    internal static void SetClipboard(DataObject data, bool own = true)
     {
         for (int i = 0; i < 5; i++)
         {
@@ -553,5 +590,67 @@ internal sealed partial class ClipboardHistory
             }
             catch (COMException) { Thread.Sleep(30); }
         }
+    }
+
+    /// <summary>Empties the clipboard without recording anything.</summary>
+    internal static void ClearOwn()
+    {
+        try
+        {
+            Clipboard.Clear();
+            Shared.ownSequence = Win32.GetClipboardSequenceNumber();
+        }
+        catch (COMException) { }
+    }
+}
+
+/// <summary>The clipboard as it was, put back after a snippet expansion or a {selection} read. Kept: text, rich text,
+/// HTML, files, and an image when there's nothing else (what people paste; Excel's dozen delay-rendered formats
+/// would make the snapshot slow). The restore is marked transient, so no clipboard history records it twice.</summary>
+internal sealed class ClipboardSnapshot
+{
+    private readonly DataObject? data;
+    private readonly bool readable;
+
+    private ClipboardSnapshot(DataObject? data, bool readable)
+    {
+        this.data = data;
+        this.readable = readable;
+    }
+
+    public static ClipboardSnapshot Take()
+    {
+        try
+        {
+            if (Clipboard.GetDataObject() is not { } source) return new(null, true);
+            var formats = source.GetFormats(autoConvert: false);
+            bool textOrFiles = formats.Contains(DataFormats.UnicodeText) || formats.Contains(DataFormats.FileDrop);
+            var copy = new DataObject();
+            bool any = false;
+            foreach (var f in formats)
+            {
+                bool wanted = f == DataFormats.UnicodeText || f == DataFormats.Rtf || f == DataFormats.Html || f == DataFormats.FileDrop || f == "Preferred DropEffect"
+                              || (!textOrFiles && (f == "PNG" || f == DataFormats.Bitmap));
+                if (!wanted) continue;
+                try
+                {
+                    if (source.GetData(f, autoConvert: false) is { } value) { copy.SetData(f, value, autoConvert: false); any = true; }
+                }
+                catch (Exception e) when (e is COMException or ExternalException or OutOfMemoryException or InvalidOperationException) { }
+            }
+            return new(any ? copy : null, true);
+        }
+        catch (Exception e) when (e is COMException or ExternalException)
+        {
+            return new(null, false); // couldn't read it: leave whatever is there afterwards rather than wipe it
+        }
+    }
+
+    public void Restore()
+    {
+        if (!readable) return;
+        if (data == null) { ClipboardHistory.ClearOwn(); return; }
+        ClipboardHistory.MarkTransient(data);
+        ClipboardHistory.SetClipboard(data);
     }
 }

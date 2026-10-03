@@ -374,4 +374,66 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
+
+    // ---- Snippet expansion: typed characters, clicks, the focused control --------------------------
+    public const int WH_MOUSE_LL = 14;
+    public const int WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204, WM_MBUTTONDOWN = 0x0207;
+    public const ushort VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_CAPITAL = 0x14,
+        VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23, VK_HOME = 0x24, VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28,
+        VK_C = 0x43, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+    /// <summary>ToUnicodeEx flag (Windows 10 1607+): don't change the keyboard state, so a dead key the user typed
+    /// still combines with the next key in their app.</summary>
+    public const uint TOUNICODE_NO_STATE_CHANGE = 0x4;
+    public const int GWL_STYLE = -16;
+    public const long ES_PASSWORD = 0x0020;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ToUnicodeEx(uint wVirtKey, uint wScanCode, byte[] lpKeyState, [Out] char[] pwszBuff, int cchBuff, uint wFlags, IntPtr dwhkl);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetKeyboardLayout(uint threadId);
+
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int vKey);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
+
+    /// <summary>The control with the keyboard focus in the foreground app, or zero.</summary>
+    public static IntPtr FocusedControl()
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return IntPtr.Zero;
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(fg, out _), ref info) ? info.hwndFocus : IntPtr.Zero;
+    }
+
+    /// <summary>A classic password box (an Edit or RichEdit control with ES_PASSWORD) has the focus. Browsers and
+    /// XAML apps draw their own fields, which this can't see.</summary>
+    public static bool FocusIsPasswordBox()
+    {
+        var focus = FocusedControl();
+        if (focus == IntPtr.Zero) return false;
+        var name = new char[64];
+        int n = GetClassName(focus, name, name.Length);
+        if (n <= 0 || !new string(name, 0, n).Contains("edit", StringComparison.OrdinalIgnoreCase)) return false;
+        return (GetWindowLongPtr(focus, GWL_STYLE).ToInt64() & ES_PASSWORD) != 0;
+    }
+
+    /// <summary>A key press for SendInput; arrows and Home/End need the extended flag, or some apps read the numeric keypad.</summary>
+    public static INPUT Key(ushort vk, bool up, bool extended) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0) } },
+    };
 }

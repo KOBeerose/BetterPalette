@@ -26,7 +26,9 @@ public sealed class Quicklink
     [JsonIgnore] public string Action => "quicklink:" + Id.ToString().ToUpperInvariant();
     public string Name { get; set; } = "";
     /// <summary>A web URL, an app deep link (notion://…, slack://…, ms-settings:…) or a file or folder path
-    /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///…). "{argument}" is replaced by the typed text.</summary>
+    /// (C:\Projects, ~\Documents, %USERPROFILE%\Downloads, file:///…). "{argument}" is replaced by the typed text;
+    /// any other placeholder works too ({date format=…}, {clipboard}, {selection}…, see Placeholders.cs), and
+    /// values are percent-encoded in links unless `| raw`.</summary>
     public string Url { get; set; } = "";
     public string Keyword { get; set; } = "";
     /// <summary>The program to open it with (an .exe path); null = the default app. Same key as the Mac's.</summary>
@@ -43,7 +45,7 @@ public sealed class Quicklink
             .Select(t => t.TrimStart('#').ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToList();
     }
 
-    [JsonIgnore] public bool TakesArgument => Url.Contains("{argument}", StringComparison.Ordinal);
+    [JsonIgnore] public bool TakesArgument => Url.Contains("{argument", StringComparison.Ordinal);
 
     /// <summary>A path rather than a URL: a drive letter, a UNC share, ~, an %ENV% variable or file://.</summary>
     [JsonIgnore]
@@ -58,18 +60,22 @@ public sealed class Quicklink
         }
     }
 
-    /// <summary>What to open, with the argument filled in (percent-encoded for links, as typed for paths).</summary>
-    public string Target(string argument = "")
+    /// <summary>What to open, with the argument and placeholders filled in (percent-encoded for links, as typed for
+    /// paths), as the Mac's target(argument:context:). The default context reads nothing (icons, Copy Link); Open passes the live one.</summary>
+    internal string Target(string argument = "", Placeholders.Context? context = null)
     {
+        var ctx = (context ?? new Placeholders.Context()) with { FallbackArgument = argument };
         var u = Url.Trim();
         if (IsFile)
         {
             if (u.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(u, UriKind.Absolute, out var file)) u = file.LocalPath;
             if (u.StartsWith('~')) u = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + u[1..];
-            return Environment.ExpandEnvironmentVariables(u).Replace("{argument}", argument, StringComparison.Ordinal);
+            return Placeholders.Expand(Environment.ExpandEnvironmentVariables(u), ctx).Text;
         }
-        return u.Replace("{argument}", Uri.EscapeDataString(argument), StringComparison.Ordinal);
+        return Placeholders.Expand(u, ctx with { Encode = Placeholders.UrlQueryEncode }).Text;
     }
+
+    [JsonIgnore] public bool UsesSelection => Placeholders.Uses("selection", Url);
 
     /// <summary>Where it points, for the row subtitle: the folder (with ~), the site's host, or the scheme.</summary>
     [JsonIgnore]
@@ -83,17 +89,18 @@ public sealed class Quicklink
                 var t = Target();
                 return home.Length > 0 && t.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + t[home.Length..] : t;
             }
-            if (Uri.TryCreate(Url.Replace("{argument}", "x", StringComparison.Ordinal), UriKind.Absolute, out var uri) && uri.Host.Length > 0) return uri.Host;
+            if (Uri.TryCreate(Target("x"), UriKind.Absolute, out var uri) && uri.Host.Length > 0) return uri.Host;
             var colon = Url.IndexOf(':');
             return colon > 0 ? Url[..colon] : Url;
         }
     }
 
     /// <summary>Opens it (with OpenWith when that program exists). The user wrote this link, so any
-    /// scheme or path is allowed here, unlike bang URLs (http and https only).</summary>
-    public void Open(string argument = "")
+    /// scheme or path is allowed here, unlike bang URLs (http and https only). `selection`: read by the caller when
+    /// the link uses {selection} (UsesSelection), since that needs the app the palette was opened over.</summary>
+    public void Open(string argument = "", string selection = "")
     {
-        var target = Target(argument);
+        var target = Target(argument, SnippetContext.Live(selection));
         if (target.Length == 0) return;
         System.Diagnostics.ProcessStartInfo start;
         if (!string.IsNullOrWhiteSpace(OpenWith) && File.Exists(OpenWith))
@@ -176,6 +183,11 @@ public sealed class SettingsData
     public string AiProvider { get; set; } = "none";
     [JsonPropertyName("aiBaseURL")] public string AiBaseUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
+    /// <summary>Snippet keywords expand as you type in any app (a low-level keyboard hook while on). Off by default, as on the Mac.</summary>
+    public bool SnippetExpansion { get; set; }
+    /// <summary>When and where keywords expand: the Mac's {mode, withinWords, disabledApps, delay}.</summary>
+    public SnippetOptions SnippetOptions { get => snippetOptions; set => snippetOptions = value ?? new(); }
+    private SnippetOptions snippetOptions = new();
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -185,6 +197,7 @@ public sealed class SettingsData
         ["clipboard"] = new() { "cb", "clip" },
         ["emoji"] = new() { "e", "emoji" },
         ["ai"] = new() { "ai", "ask" },
+        ["snippets"] = new() { "sn", "snip" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

@@ -1,5 +1,5 @@
 // The Settings window (layout in SettingsWindow.xaml, look in SettingsTheme.xaml). Every change is written
-// to settings.json straight away, as on the Mac. Pages: General, Palette, Clipboard, Quicklinks, Keywords &
+// to settings.json straight away, as on the Mac. Pages: General, Palette, Clipboard, Quicklinks, Snippets, Keywords &
 // Aliases, AI, About; "Find a setting" searches every card's header, description and keywords.
 
 using System.Collections.ObjectModel;
@@ -47,6 +47,26 @@ public sealed class QuicklinkRow
     public string Detail { get; }
 }
 
+/// <summary>A snippet as listed: pin or quote glyph, name, the start of its text and its tags, keyword.</summary>
+public sealed class SnippetRow
+{
+    internal SnippetRow(Snippet s)
+    {
+        Id = s.Id;
+        Name = s.Name;
+        Keyword = s.Keyword;
+        Glyph = s.Pinned ? "" : "";
+        var firstLine = s.Text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+        Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "");
+    }
+    public Guid Id { get; }
+    public string Glyph { get; }
+    public string Name { get; }
+    public string Keyword { get; }
+    public Visibility KeywordVisibility => Keyword.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string Detail { get; }
+}
+
 public sealed class AliasRow
 {
     public string Title { get; init; } = "";
@@ -63,6 +83,7 @@ public partial class SettingsWindow : Window
         new("Palette", "Palette", ""),
         new("Clipboard", "Clipboard History", ""),
         new("Quicklinks", "Quicklinks", ""),
+        new("Snippets", "Snippets", ""),
         new("Keywords", "Keywords & Aliases", ""),
         new("Ai", "AI", ""),
         new("About", "About", ""),
@@ -124,13 +145,14 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageKeywords, PageAi, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageKeywords, PageAi, PageAbout };
 
     private StackPanel PanelFor(string id) => id switch
     {
         "Palette" => PagePalette,
         "Clipboard" => PageClipboard,
         "Quicklinks" => PageQuicklinks,
+        "Snippets" => PageSnippets,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
         "About" => PageAbout,
@@ -264,6 +286,13 @@ public partial class SettingsWindow : Window
         quicklinks = s.Quicklinks.Select(Copy).ToList();
         QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
 
+        LoadSnippets();
+        SnippetExpansionBox.IsChecked = s.SnippetExpansion;
+        Pick(SnippetModeBox, s.SnippetOptions.Mode);
+        SnippetWithinWordsBox.IsChecked = s.SnippetOptions.WithinWords;
+        PickNearest(SnippetDelayBox, s.SnippetOptions.DelaySeconds);
+        SnippetDisabledBox.Text = string.Join(Environment.NewLine, s.SnippetOptions.DisabledApps.Where(SnippetOptions.IsWindowsApp));
+
         BuildKeywordCards(s);
         aliasRows = catalog()
             .GroupBy(h => h.Action).Select(g => g.First())
@@ -309,6 +338,7 @@ public partial class SettingsWindow : Window
         ("ai", "Ask AI", "", "\"ai what is 2+2\" asks your AI provider"),
         ("calc-history", "Calculator History", "", "past answers you copied or pasted"),
         ("fonts", "Search Fonts", "", "every installed font family"),
+        ("snippets", "Search Snippets", "", "\"sn sig\" finds your signature"),
     };
 
     private void BuildKeywordCards(SettingsData s)
@@ -424,6 +454,22 @@ public partial class SettingsWindow : Window
             var q = new Quicklink { Name = "", Keyword = "", Url = "" };
             if (QuicklinkDialog.Edit(this, q, isNew: true)) { quicklinks.Add(q); CommitQuicklinks(); }
         };
+        AddSnippet.Click += (_, _) =>
+        {
+            if (SnippetDialog.Edit(this, new Snippet { Name = "New Snippet" }, isNew: true) is { } added) SnippetStore.Shared.Put(added);
+        };
+        Toggle(SnippetExpansionBox, (s, on) => s.SnippetExpansion = on);
+        SnippetModeBox.SelectionChanged += (_, _) => Change(s => s.SnippetOptions.Mode = (string)((ComboBoxItem)SnippetModeBox.SelectedItem).Tag);
+        Toggle(SnippetWithinWordsBox, (s, on) => s.SnippetOptions.WithinWords = on);
+        SnippetDelayBox.SelectionChanged += (_, _) => Change(s => s.SnippetOptions.Delay = TagNumber(SnippetDelayBox.SelectedItem));
+        // Windows entries from the box, the Mac's bundle ids kept as they were.
+        SnippetDisabledBox.LostFocus += (_, _) => Change(s => s.SnippetOptions.DisabledApps = s.SnippetOptions.DisabledApps.Where(a => !SnippetOptions.IsWindowsApp(a))
+            .Concat(SnippetDisabledBox.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        // The palette (pin, duplicate, delete, Create Snippet) changes snippets while this window is open.
+        Action reload = () => Dispatcher.BeginInvoke(LoadSnippets);
+        SnippetStore.Shared.Changed += reload;
+        Closed += (_, _) => SnippetStore.Shared.Changed -= reload;
         AliasFilter.TextChanged += (_, _) =>
         {
             AliasPlaceholder.Visibility = AliasFilter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -462,6 +508,32 @@ public partial class SettingsWindow : Window
         if (MessageBox.Show(this, $"Delete the quicklink “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         quicklinks.RemoveAll(q => q.Id == row.Link.Id);
         CommitQuicklinks();
+    }
+
+    internal int SnippetRowCount => (SnippetList.ItemsSource as System.Collections.ICollection)?.Count ?? 0;
+
+    private void LoadSnippets() => SnippetList.ItemsSource = SnippetStore.Shared.All.Select(s => new SnippetRow(s)).ToList();
+
+    private void OnEditSnippet(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is SnippetRow row) EditSnippet(row.Id);
+    }
+
+    private void OnDeleteSnippet(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not SnippetRow row) return;
+        if (MessageBox.Show(this, $"Delete the snippet “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        SnippetStore.Shared.Remove(row.Id);
+    }
+
+    /// <summary>Settings → Snippets with that snippet's editor open (the palette's "Edit Snippet…").</summary>
+    internal void EditSnippet(Guid id)
+    {
+        ShowPage("Snippets");
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (SnippetStore.Shared.Find(id) is { } s && SnippetDialog.Edit(this, s, isNew: false) is { } edited) SnippetStore.Shared.Put(edited);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnAliasEdited(object sender, RoutedEventArgs e)
