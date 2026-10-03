@@ -1828,7 +1828,8 @@ public partial class PaletteWindow : Window
     }
 
     /// <summary>Text-editing chords stay with the search field even if an action claims the key.</summary>
-    private static bool IsEditingChord(Key key, ModifierKeys mods) =>
+    /// <summary>Keys the search field keeps (caret moves, select all, copy, paste, undo): never an action's shortcut.</summary>
+    internal static bool IsEditingChord(Key key, ModifierKeys mods) =>
         key is Key.Left or Key.Right or Key.Home or Key.End or Key.Back or Key.Delete or Key.Insert
         || (mods == ModifierKeys.Control && key is Key.A or Key.C or Key.V or Key.X or Key.Z or Key.Y)
         || (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.Z);

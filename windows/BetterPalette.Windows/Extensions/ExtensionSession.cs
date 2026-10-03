@@ -320,13 +320,18 @@ internal sealed class ExtensionSession
         if (OverlayActions(index) is { } overlay) return overlay;
         var own = ExtActions(index);
         var itemId = Item(index)?.Id;
+        // A Mac ⌘V or ⌘C maps to Ctrl+V or Ctrl+C, which the search field keeps for editing: those actions are
+        // reached through Ctrl+K only, so the panel doesn't show a shortcut that won't fire.
+        static string Label(ExtShortcut? s) => s == null || PaletteWindow.IsEditingChord(s.Key, s.Modifiers) ? "" : s.Label;
         var list = own.Select((a, i) => new PaletteAction(a.Submenu == null ? a.Title : a.Title + " ›",
-            i == 0 ? "↵" : i == 1 ? "Ctrl+↵" : a.Shortcut?.Label ?? "", () => Run(a, itemId))).ToList();
+            i == 0 ? "↵" : i == 1 ? "Ctrl+↵" : Label(a.Shortcut), () => Run(a, itemId))).ToList();
         // The current toast's actions (Toast.primaryAction / secondaryAction), after the item's own.
         list.AddRange(Host.ToastActions.Select(t => new PaletteAction(t.Title, t.Shortcut?.Label ?? "", () => Host.RunToastAction(t))));
         if (Item(index) is { } item && Current?.Kind is "list" or "grid" && stack.Count == 1)
         {
-            list.Add(new PaletteAction(IsPinned(item) ? "Unpin" : "Pin to Top", "Ctrl+Shift+P", () => TogglePin(item)));
+            // The extension's own Ctrl+Shift+P wins (ActionMatching), so then Pin to Top has no shortcut.
+            bool taken = own.Any(a => a.Shortcut?.Matches(Key.P, ModifierKeys.Control | ModifierKeys.Shift) == true);
+            list.Add(new PaletteAction(IsPinned(item) ? "Unpin" : "Pin to Top", taken ? "" : "Ctrl+Shift+P", () => TogglePin(item)));
         }
         if (!own.Any(a => a.Title == "Configure Extension")) list.Add(ConfigureAction);
         return list;
