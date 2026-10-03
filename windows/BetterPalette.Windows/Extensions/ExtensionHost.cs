@@ -177,6 +177,7 @@ internal sealed class ExtensionHost : IDisposable
             // scan found child_process runs at low integrity in its Job instead: it may write only its own folders, but it
             // can read what you can. Settings says such an extension is fully trusted, as the Mac does.
             AppContainer = Settings.Data.SandboxExtensions && !childProcesses,
+            LowIntegrity = Settings.Data.SandboxExtensions,
             Network = caps.Contains("network"),
             ChildProcesses = childProcesses,
             SharedReadDirs = new[] { Path.GetDirectoryName(node)!, NodeRuntime.RuntimeDirectory },

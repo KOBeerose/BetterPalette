@@ -324,14 +324,18 @@ public partial class PaletteWindow
 
     // ---- Keys --------------------------------------------------------------------------------------------------------
 
-    private bool HandleExtensionKey(Key key, ModifierKeys mods)
+    /// <summary>true: handled here; false: not handled, and the focused control gets the key (the password box);
+    /// null: not ours, the palette's usual keys apply.</summary>
+    private bool? HandleExtensionKey(Key key, ModifierKeys mods)
     {
-        if (extension is not { } session) return false;
+        if (extension is not { } session) return null;
         if (extensionSecret != null)
         {
             if (key == Key.Enter && mods == ModifierKeys.None) { var secret = extensionSecret.Password; EndSecretEdit(); session.CommitEdit(secret); return true; }
             if (key == Key.Escape) { EndSecretEdit(); session.CancelEdit(); return true; }
             if (key == Key.Tab) { session.SetSecretDraft(extensionSecret.Password); EndSecretEdit(); session.CycleDropdown(mods == ModifierKeys.Shift ? -1 : 1); return true; }
+            // Typing, Backspace, arrows, Ctrl+V: the password box's (the search field behind it is empty).
+            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 || IsEditingChord(key, mods)) return false;
         }
         switch (key)
         {
@@ -358,7 +362,7 @@ public partial class PaletteWindow
             action.Run();
             return true;
         }
-        return false;
+        return null;
     }
 
     private void BeginSecretEdit()
@@ -415,7 +419,15 @@ public partial class PaletteWindow
     internal IReadOnlyList<Row> TestRows => rows;
     internal List<PaletteAction> TestExtensionActions() => Actions();
     internal void TestType(string text) { SearchBox.Text = text; }
-    internal void TestKey(Key key, ModifierKeys mods = ModifierKeys.None) => HandleKey(key, mods, false);
+    internal bool TestKey(Key key, ModifierKeys mods = ModifierKeys.None) => HandleKey(key, mods, false);
+
+    /// <summary>The password box laid over the field, if one is up, and a way to type into it.</summary>
+    internal bool TestSecretBox(out Action<string> type)
+    {
+        var box = extensionSecret;
+        type = text => { if (box != null) box.Password = text; };
+        return box != null;
+    }
     internal void TestSelect(int index) { Select(index); SelectionChanged(); }
     internal string TestFooter => FooterLeftPillText.Text;
     internal string TestDetailText => extensionDetail?.Document is { } doc && extensionDetail.Visibility == Visibility.Visible ? ExtensionMarkdown.PlainText(doc) : "";

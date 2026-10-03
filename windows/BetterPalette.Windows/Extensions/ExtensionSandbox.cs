@@ -32,7 +32,9 @@ internal sealed class SandboxPolicy
 {
     /// <summary>The AppContainer profile name (letters, digits, '.', '-'; at most 64 characters).</summary>
     public required string ContainerName { get; init; }
+    /// <summary>In an AppContainer (the default); off: at low integrity, unless LowIntegrity is off too (Job only).</summary>
     public bool AppContainer { get; init; } = true;
+    public bool LowIntegrity { get; init; } = true;
     public bool Network { get; init; }
     public bool ChildProcesses { get; init; }
     /// <summary>Read and execute for this container only (the extension's folder).</summary>
@@ -179,7 +181,12 @@ internal static class ExtensionSandbox
                     sidString = null;
                 }
             }
-            bool lowIntegrity = policy.AppContainer && containerSid == IntPtr.Zero;
+            // No AppContainer (not asked for, or it couldn't be made): low integrity, unless that's off too (Job only).
+            bool lowIntegrity = containerSid == IntPtr.Zero && (policy.AppContainer || policy.LowIntegrity);
+            // Windows denies a low-integrity process files whose DACL names a specific AppContainer (checked: the same file
+            // reads fine without that ACE, and with ALL APPLICATION PACKAGES). Folders granted to this extension's container
+            // earlier (before its scan found child_process, or before a failed AppContainer start) lose that ACE.
+            if (containerSid == IntPtr.Zero) RevokeContainer(policy);
             try
             {
                 return Launch(exe, args, workingDirectory, env, policy, containerSid, sidString, lowIntegrity);
@@ -207,6 +214,28 @@ internal static class ExtensionSandbox
         }
         if (hr != 0) throw new Win32Exception(hr, $"AppContainer profile {name}: 0x{hr:X8}");
         return sid;
+    }
+
+    /// <summary>Takes this policy's container's ACEs off its folders, if it has a profile.</summary>
+    private static void RevokeContainer(SandboxPolicy policy)
+    {
+        if (DeriveAppContainerSidFromAppContainerName(policy.ContainerName, out var raw) != 0 || raw == IntPtr.Zero) return;
+        SecurityIdentifier sid;
+        try { sid = new SecurityIdentifier(raw); }
+        finally { FreeSid(raw); }
+        foreach (var dir in policy.ReadDirs.Concat(policy.WriteDirs).Where(Directory.Exists))
+        {
+            try
+            {
+                var info = new DirectoryInfo(dir);
+                var security = info.GetAccessControl(AccessControlSections.Access);
+                bool named = security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Equals(sid));
+                if (!named) continue;
+                security.PurgeAccessRules(sid);
+                info.SetAccessControl(security);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidOperationException) { }
+        }
     }
 
     /// <summary>Removes an AppContainer profile and its folder (uninstall, tests).</summary>

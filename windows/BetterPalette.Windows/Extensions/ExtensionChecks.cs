@@ -133,6 +133,17 @@ internal static class ExtensionChecks
                 ?? Want("writeOwnFolder", "EPERM") ?? Want("writeSupport", "ok") ?? Want("writeProfile", "EPERM") ?? Want("tempDir", "ok") ?? Want("childProcess", "EPERM");
         });
 
+        Check("extensions: sandbox for extensions that run programs (low integrity, own folders only)", () =>
+        {
+            var probe = ExtensionTesting.SandboxProbe(runsPrograms: true);
+            notes["sandboxProbeRunsPrograms"] = probe.DeepClone();
+            if (probe["isolation"]?.ToString() != "low integrity") return $"isolation {probe["isolation"]} ({probe["isolationNote"]})";
+            if (probe["results"] is not JsonObject r) return $"no results: {probe["stderr"] ?? probe["stdout"]}";
+            string? Want(string key, string expected) => r[key]?.ToString() == expected ? null : $"{key}: {r[key]} (want {expected})";
+            return Want("ownPackageJson", "ok") ?? Want("writeOwnFolder", "EPERM") ?? Want("writeSupport", "ok") ?? Want("writeProfile", "EPERM")
+                ?? Want("tempDir", "ok") ?? Want("childProcess", "ok");
+        });
+
         // ---- The fixture, end to end ----------------------------------------------------------------------------------
         var fixture = ExtensionTesting.InstallFixture();
         if (fixture == null)
@@ -207,6 +218,23 @@ internal static class ExtensionChecks
             return ExtensionTesting.Pump(() => !host.IsRunning, 5000) ? null : "the no-view command's process didn't stop";
         });
 
+        Check("extensions: a command of an extension that runs programs works at low integrity", () =>
+        {
+            effects.Clear();
+            ExtensionTesting.InstallFixture("bp-fixture", "child_process");
+            try
+            {
+                var found = ExtensionRegistry.Find("ext:bp-fixture/hello")!.Value;
+                string? failure = null;
+                var host = new ExtensionHost(found.Ext, found.Command, palette.Dispatcher) { SideEffectOverride = (m, p) => effects.Add((m, p)), OnFailure = f => failure = f };
+                host.Start();
+                if (!ExtensionTesting.Pump(() => effects.Any(e => e.Method == "UI/showHud") || failure != null, 20000)) return "no HUD: " + Effects();
+                if (failure != null) return failure;
+                return host.Isolation == "low integrity" ? null : $"ran as {host.Isolation} ({host.IsolationNote})";
+            }
+            finally { ExtensionTesting.InstallFixture(); }
+        });
+
         Check("extensions: detail command (markdown and metadata)", () =>
         {
             var session = palette.TestOpenExtension("ext:bp-fixture/detail", (m, p) => effects.Add((m, p)));
@@ -262,14 +290,22 @@ internal static class ExtensionChecks
             return swatch ? null : "no colour swatch on the Red tile";
         });
 
-        Check("extensions: required preference opens the preferences form", () =>
+        Check("extensions: preferences form (a password typed in a PasswordBox, Backspace edits it)", () =>
         {
-            var found = ExtensionRegistry.Find("ext:bp-fixture/list")!.Value;
-            var host = new ExtensionHost(found.Ext, found.Command, palette.Dispatcher);
-            var session = new ExtensionSession(host);
-            session.ShowPreferences(ExtensionSession.After.Close);
+            var session = palette.TestOpenExtension("ext:bp-fixture/list", (m, p) => effects.Add((m, p)));
+            if (session == null || !ExtensionTesting.Pump(() => session.HasRendered || session.Failure != null, 20000)) return "no render";
+            palette.TestKey(Key.OemComma, ModifierKeys.Control | ModifierKeys.Shift); // Configure Extension
             var fields = string.Join(", ", session.Prefs?.Fields.Select(f => $"{f.Title}:{f.Kind}") ?? Array.Empty<string>());
-            return fields == "Greeting:Text, API Token:Password" ? null : fields;
+            if (fields != "Greeting:Text, API Token:Password") return "Ctrl+Shift+, → " + fields;
+            palette.TestSelect(1);
+            palette.TestKey(Key.Enter); // edit API Token: a PasswordBox over the field
+            if (!palette.TestSecretBox(out var typed)) return "no password box";
+            typed("abc");
+            if (palette.TestKey(Key.Back) != false || session.Editing == null) return "Backspace left the password edit";
+            palette.TestKey(Key.Enter);
+            var saved = session.Prefs == null ? "-" : session.FormValue(session.Prefs.Fields[1], -1)?.ToString();
+            palette.TestLeaveExtension();
+            return saved == "abc" ? null : $"saved “{saved}”";
         });
 
         // ---- Preferences: secrets in DPAPI ----------------------------------------------------------------------------

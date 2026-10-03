@@ -17,7 +17,7 @@ A WPF app on .NET 8 over the same Rust core as the Mac app, with no NuGet packag
 - system commands and encrypted clipboard history;
 - Calculator History, past searches, pins, favourites, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, OCR and Ask AI basics (Ollama, OpenAI-compatible, Anthropic).
 
-QR codes, Apple Intelligence and Raycast extensions aren't part of it.
+QR codes and Apple Intelligence aren't part of it. Raycast extensions are a first milestone: installed with `windows\install-extension.ps1`, run sandboxed in an AppContainer, without the Store, sign-in, AI or menu-bar commands yet (see [Raycast Extensions](../extensions/extensions.md)).
 
 ## Keys
 

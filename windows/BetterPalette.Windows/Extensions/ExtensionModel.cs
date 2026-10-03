@@ -249,6 +249,8 @@ internal sealed class ExtScreen
     public string? LoadMore { get; }
     public bool HasMore { get; }
     public int GridColumns { get; }
+    /// <summary>List/Grid throttle: onSearchTextChange waits for a pause in typing instead of firing per keystroke.</summary>
+    public bool Throttle { get; }
 
     public ExtScreen() { }
 
@@ -268,6 +270,7 @@ internal sealed class ExtScreen
         HasMore = root.Bool("paginationHasMore") ?? false;
         Markdown = root.Str("markdown");
         GridColumns = (int)(root.Num("columns") ?? 5);
+        Throttle = root.Bool("throttle") ?? false;
         foreach (var child in root.Children)
         {
             switch (child.Type)

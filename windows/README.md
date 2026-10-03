@@ -111,6 +111,7 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 |---|---|
 | `BetterPalette.Windows/App.xaml.cs` | Entry point: single instance, settings, hotkeys, tray, clipboard monitor, ECB rates, Start Menu watcher, `--selftest`. Mirrors `macos/Sources/main.swift`. |
 | `PaletteWindow.xaml(.cs)` | The palette: the pre-created cloaked window, modes (root, clipboard, emoji), keyword jumps, glance, actions, keys. Mirrors `Palette.swift`. |
+| `Extensions/`, `PaletteWindow.Extensions.cs`, `SettingsWindow.Extensions.cs`, `install-extension.ps1` | Raycast extensions: the Node host and its AppContainer sandbox, the view model, icons and markdown, the palette's Extension mode, Settings → Raycast Extensions, and the installer. See [Raycast extensions](#raycast-extensions). Mirrors `macos/Sources/Extensions/`. |
 | `PaletteWindow.Modes.cs` | The same class: Calculator History, query history, pins, favourites, Reset Ranking, Search Fonts, the Ask AI chat, Auto Quit from Ctrl+K, image and OCR actions, clipboard Edit/Rename/paste stack/Copy Text, Pick Color, and their self-test hooks. |
 | `History.cs` | `calc-history.json` (last 100) and `query-history.json` (last 50), written off the UI thread. |
 | `FontCatalog.cs` | The installed families (scanned once, in the background) and their styles. |
@@ -285,6 +286,130 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - The Snipping Tool's area for Copy Text from Screen (its recognised text is recorded, as on the Mac).
 - Snippet expansions, the Ctrl+C that reads `{selection}`, and the clipboard put back after either.
 
+## Raycast extensions
+
+**Status (2026-10-03): first milestone (PARITY item 28).** The Mac's extension host, ported: Raycast extensions built from source at a pinned commit run in the palette, each command in its own Node process inside an AppContainer and a Job object. Verified end to end on this PC with a hand-written fixture extension (`windows/fixtures/extensions/bp-fixture`) through the real runtime and sandbox. No real Raycast extension has been installed yet, because that needs the pinned Node download (see [Installing an extension](#installing-an-extension)).
+
+### How it works
+
+- **Runtime:** Vicinae's `extension-manager.js` (`vendor/vicinae-runtime`, unmodified) and the Mac's own `bp-overlay.js` (read from `macos/Sources/Extensions/`, unmodified) are copied next to the exe into `vicinae-runtime\` by the build, plus one Windows-only preload, `Extensions/bp-overlay-win.js`.
+- **Node:** the pinned v22.23.1 at `%LOCALAPPDATA%\BetterPalette\runtime\node-v22.23.1\node.exe`. It's the same version as the Mac, checked against the same source of truth (Vicinae's CMakeLists pins the win-x64 zip's sha256). The app never downloads it and never uses your own node; `install-extension.ps1` fetches it. Until it exists, test runs (`--selftest`, `--ext-test`) use an installed Node in Program Files (or `BP_TEST_NODE`) instead, and the report says so.
+- **Protocol:** the Mac's, byte for byte (`Extensions/RpcFraming.cs`, `ExtensionHost.cs`): a 4-byte big-endian length and JSON-RPC 2.0 over the process's stdin and stdout. `Manager/load|ready|unload|messageExtension` go out; `Manager/extensionMessage|extensionCrash` come in; the events are `EventCore/handlerActivated` and `UI/viewPoped`.
+- **Lifecycle:** one process per running command, started on demand. It ends when you leave the command, 8 s after the palette hides, or (no-view commands) when the command finishes. The Job object kills it if BetterPalette exits or crashes.
+- **Host services:**
+  - LocalStorage in `extensions\<name>\storage.json`, written by the host.
+  - Preferences: plain values in `preferences.json`; **password preferences in the DPAPI SecretStore** as `ext:<name>:<pref>`, never in the file.
+  - Clipboard copy, paste, read and clear. Concealed copies are marked the way password managers mark theirs, so neither our history nor Win+V keeps them.
+  - Toasts (in the footer pill while the palette is open, a HUD after it closes), toast actions in Ctrl+K, HUD, `confirmAlert` (a message box).
+  - `open`: URLs and documents. Program files and `javascript:`-style links are refused, because open() runs outside the sandbox.
+  - `showInFinder` (Explorer with the file selected); `trash` (to the Recycle Bin, only inside the extension's own folders).
+  - `getApplications` and `getFrontmostApplication`; `getSelectedText` (a Ctrl+C round trip on the app you came from; the palette steps aside for it).
+  - `launchCommand` (user-initiated, and background for no-view commands), `popToRoot`, `closeMainWindow`, push and pop, `setSearchText`, `openExtensionPreferences`.
+  - `environment.supportPath` is `%LOCALAPPDATA%\BetterPalette\support\<name>` and `assetsPath` is `…\extensions\<name>\assets`: the Mac's layout.
+  - Anything not implemented answers with a clear error or `undefined`, never a hang.
+
+### In the palette
+
+- **Root search:** every installed command is a root entry with the Mac's id (`ext:<name>/<command>`), its own icon from the extension's assets, the extension's title as subtitle and "Extension" on the right. Its manifest keywords are searchable.
+  - Aliases, per-command hotkeys (Settings → Keywords & Aliases), favourites, recents and `betterpalette://run` work as for any command.
+  - A settings.json `keywords` entry for an `ext:` id ("svg" → `ext:svgl/index`, as on the Mac) jumps into the command when you type the word and a space.
+  - Ctrl+K on a command has **Configure Extension** (Ctrl+Shift+,).
+- **List and Grid:** custom-drawn ResultsList rows, no per-row elements.
+  - Sections with subtitles; accessories (text, tags, relative dates).
+  - Icons: asset files (with Raycast's `@dark` variant), `data:` URIs, http(s) icons (fetched only for rows on screen, cached, never for `privateDomains`), emoji, Raycast `Icon` names as Segoe Fluent glyphs, and SVG through `SvgLite.cs`.
+  - Raycast-style local filtering, or `onSearchTextChange` when the extension filters itself (with `throttle`).
+  - The search bar's dropdown on Tab / Shift+Tab (`storeValue` kept in `state.json`), `onSelectionChange`, pagination, `isLoading` in the footer, empty views.
+  - Pin to Top (Ctrl+Shift+P, the Mac's `extensionPins`), and item details in the side pane (`isShowingDetail`).
+  - **Grids are drawn as lists**, with each tile's image or colour as the row's icon: the palette has no grid surface yet.
+- **Actions:** ↵ and Ctrl+↵ run the first two, Ctrl+K lists them all, and each action's own shortcut works from the list. Submenus open as filterable lists.
+  - Raycast's ⌘ is Ctrl. `Keyboard.Shortcut.Common` uses Windows keys: Copy Ctrl+Shift+C, Open Ctrl+O, Refresh Ctrl+R. Remove is Ctrl+D and Duplicate Ctrl+Shift+D, as elsewhere in BetterPalette.
+  - A shortcut written for both platforms (`{macOS, Windows}`) uses its Windows half.
+- **Detail:** the markdown as a WPF FlowDocument over the whole content area, and the metadata as a table after it. ↑↓ and PgUp PgDn scroll it.
+  - Headings, lists, quotes, code, tables, rules; bold, italic, code and strike; links (opened through `open`).
+  - Images from assets, files, `data:` and http(s), with Raycast's size hints.
+- **Form:** one row per field, as on the Mac: text, password, text area, checkbox, dropdown, date (typed, e.g. 2026-10-01 14:00), tag picker and description.
+  - ↵ edits the field in the search field. A password is typed in a PasswordBox laid over it, so it never reaches the field or its undo history.
+  - Space toggles a checkbox, ↵ on a dropdown lists its options, Tab / Shift+Tab move between fields, and Ctrl+↵ submits (Action.SubmitForm gets every value).
+  - The same form asks for required preferences and command arguments before a command starts.
+- **No-view commands** run headless: the palette closes, and their HUD or toast shows.
+
+### The sandbox
+
+Every command's Node process (`Extensions/ExtensionSandbox.cs`, P/Invoke only) runs with:
+
+- **An AppContainer**, one profile per extension (`BetterPalette.Ext.<name>`, `CreateAppContainerProfile` and `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`). It can read only what grants its SID:
+  - the Node runtime and `vicinae-runtime\` (granted to ALL APPLICATION PACKAGES, read-only);
+  - its own extension folder (read and execute);
+  - its `support\<name>` and `assets\` folders (modify; the ACLs are added once).
+  - Its temp folder is the container's own. Windows and Program Files stay readable, as for any Store app.
+- **Network** only through the `internetClient` and `privateNetworkClientServer` capabilities, granted when the install-time scan found network use. Loopback stays blocked.
+- **A Job object:** killed with BetterPalette (`KILL_ON_JOB_CLOSE`), 2 GB of committed memory per process, `DIE_ON_UNHANDLED_EXCEPTION`, and no child processes (one process in the job, plus the child-process creation policy) unless the scan found `child_process`. UI limits: no clipboard (the host brokers it), no global atoms, no desktop switching, no system parameters, no ExitWindows.
+- **A scrubbed environment:** no tokens, no user PATH, none of your NODE_OPTIONS. Windows' own variables, and `PATH` = System32.
+
+**Checked:** `--sandbox-probe` (and the `extensions: sandbox` self-test) starts Node in the container, and confirms from outside that its token is an AppContainer token. Inside, it gets `EPERM` for `Documents`, the profile folder, BetterPalette's data folder, writing its own folder and writing the profile. Its own `package.json`, its support folder and its temp folder work, and starting a program fails at once.
+
+Three Windows specifics, found by running it:
+- **No console.** Node starts with `DETACHED_PROCESS`. With `CREATE_NO_WINDOW`, Windows still starts a hidden `conhost.exe`; the no-child-processes policy refuses it, and Node hangs in loader initialisation.
+- **No realpath walk.** Node's JavaScript `realpath` `lstat`s every path component from the drive root, and an AppContainer may not read `C:\` itself. The host passes `--preserve-symlinks(-main)` on the command line **and** in `NODE_OPTIONS`: the manager starts its workers with `env: {...process.env}`, and such a worker takes its options from that env's `NODE_OPTIONS`, not the parent's flags. `bp-overlay-win.js` also falls back to the native realpath for extension code.
+- **No programs from an AppContainer.** libuv's `spawn` creates its pipes as `\\.\pipe\uv\…`, which an AppContainer is denied, and retries forever (a 100 % CPU spin). So `bp-overlay-win.js` makes `child_process` throw `EPERM` at once for extensions whose scan didn't find it. **Extensions that do run programs start at low integrity in their Job instead of an AppContainer**: they can't write outside their own folders (low-integrity labels on the support and assets folders), but they can read what you can. Settings says such an extension is fully trusted, as SCOPE §4 does for the Mac. One more surprise there: Windows denies a low-integrity process any file whose DACL names a *specific* AppContainer (the same file reads fine without that ACE, or with ALL APPLICATION PACKAGES), so the host takes the extension's container ACEs off its folders before starting it at low integrity.
+
+If an AppContainer can't be created (blocked by policy), the process falls back to low integrity and the log says why. Settings → Raycast Extensions → **Run extensions in an AppContainer** (`sandboxExtensions`, the Mac's key) turns the AppContainer off for debugging; the Job always applies.
+
+### Installing an extension
+
+```powershell
+.\windows\install-extension.ps1 svgl -Plan     # what it would do: source, commit, commands, capability scan; no network
+.\windows\install-extension.ps1 svgl           # first run: downloads Node v22.23.1 (sha256-checked) and esbuild 0.25.9
+.\windows\install-extension.ps1 my-ext -From C:\src\extensions-fork\extensions
+```
+
+It's the PowerShell port of `scripts/install-extension.sh`:
+- the same pins; `npm ci --ignore-scripts --no-audit --no-fund` in a scrubbed environment;
+- esbuild with the same externals and the swift:/rust: rewrite;
+- files a sparse checkout lacks are read from the pinned commit; storage and preferences are kept;
+- `extensions.lock.json` records the commit, bundle sha256s, lockfile sha256 and capability scan (`scripts/extension-scan.py`, so Python 3 is needed);
+- Windows warnings: AppleScript or Swift modules, macOS-only manifests, Raycast's OAuth proxy.
+
+The commands then show in search after **Reload BetterPalette**. **Needs a human:** the first real run downloads Node from nodejs.org and esbuild from npm. `-Plan` was run against svgl; the full run hasn't been.
+
+**Settings → Raycast Extensions** (PowerToys card style):
+- one card per extension, with a switch for all its commands, a checkbox per command (the Mac's `disabledCommands`), its preferences (saved at once; passwords to DPAPI), and what its scan found and how it's sandboxed;
+- the sandbox switch, the Node runtime's state, and the extensions folder.
+
+Logs go to `%LOCALAPPDATA%\BetterPalette\Logs\extensions.log`.
+
+### Testing
+
+- **`--selftest`** runs 18 named extension checks (`Extensions/ExtensionChecks.cs`):
+  - the framing round trip;
+  - the view model of list, detail, form and grid render trees captured from the runtime (`windows/fixtures/renders`);
+  - the sandbox probe, in an AppContainer and at low integrity (for extensions that run programs), and a fixture command run at low integrity;
+  - the fixture end to end: list rows and sections, filtering, the dropdown, ↵ / Ctrl+↵ / an action's own shortcut, a no-view command's HUD + clipboard + LocalStorage, Detail markdown and metadata, a Form edited and submitted, the Grid, and the preferences form;
+  - preferences with secrets in DPAPI; root search entries and Configure Extension; disabled commands leaving search; the Settings page.
+  - The fixture list renders first in 0.35–1.2 s with Node 19 as the stand-in.
+- **`BetterPalette.exe --ext-test <name/cmd|@fixture> [out.json]`** runs one command through the real host and sandbox, and reports rows, actions, requests, unimplemented calls and the isolation. An installed extension is copied into the test run's own folder first.
+- **`BetterPalette.exe --ext-snapshot <dir>`** renders the fixture's list, Ctrl+K, detail, form, grid and preferences form, plus Settings → Raycast Extensions, as PNGs from the cloaked window.
+- **`BetterPalette.exe --sandbox-probe [out.json]`** reports what an extension process can and can't reach, in an AppContainer and at low integrity.
+
+### Gaps against the Mac
+
+- **No real extension tried yet**, because the pinned Node download needs approval. Node 19 ran the vendored runtime fine as a test stand-in; the pinned 22 is expected to behave the same.
+- **Grid** is a list: no tile surface, and `columns`, `aspectRatio`, `fit` and `inset` are ignored. No render cache (the Mac shows last session's rows at once).
+- **Not implemented on Windows** (the extension gets a clear error):
+  - OAuth sign-in (`OAuth.PKCEClient`, `authorize`): use a personal access token where the extension takes one;
+  - AI (`AI.ask`);
+  - menu-bar commands (hidden from search);
+  - WindowManagement, BrowserExtension, native `swift:` / `rust:` modules, `runInTerminal`;
+  - `getSelectedFinderItems` (Explorer's selection), FileSearch; `Application/getDefault` answers nothing.
+- **No Store:** no Browse Store, update checks or uninstall in Settings. Install with the script; delete the folder to uninstall (its AppContainer profile stays until removed).
+- **Sandbox:**
+  - extensions that run programs get low integrity (they can read your files), not an AppContainer;
+  - no corporate proxy or CA handling (the Mac's CorporateNetwork); loopback is blocked;
+  - `trash()` works only inside the extension's own folders (the Mac asks for anything else).
+- `getSelectedText` hides and re-shows the palette for its Ctrl+C round trip (no UI Automation path yet). `confirmAlert` is a plain message box. Date fields are typed; there's no date or file picker.
+- Toast actions show in Ctrl+K while the toast is current. A no-view command's toast actions aren't reachable once the palette has closed (as on the Mac).
+- An action's own shortcut runs from the list and from Ctrl+K for letters, digits, ↵ and ","; other keys (arrows, punctuation) work from the list only.
+
 ## What's implemented, and what isn't
 
 **Implemented:**
@@ -313,7 +438,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 - **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet** (tracked in `PARITY.md`): Raycast extensions, menu-item search, favicons (on links and quicklinks), onboarding, import, and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+**Not ported yet** (tracked in `PARITY.md`): the rest of Raycast extensions (see [Raycast extensions](#raycast-extensions) for the first milestone and its gaps), menu-item search, favicons (on links and quicklinks), onboarding, import, and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
 
 **Skipped on purpose:**
 - **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.

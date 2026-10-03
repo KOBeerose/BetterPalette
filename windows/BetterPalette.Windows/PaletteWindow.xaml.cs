@@ -1733,7 +1733,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
-        if (Mode == Mode.Extension && HandleExtensionKey(key, mods)) return true;
+        if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
 
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }

@@ -96,7 +96,7 @@ internal static class ExtensionTesting
         {
             try
             {
-                if (probe >= 0) File.WriteAllText(Arg(probe, "sandbox-probe.json"), Indented(SandboxProbe()));
+                if (probe >= 0) File.WriteAllText(Arg(probe, "sandbox-probe.json"), Indented(new JsonObject { ["appContainer"] = SandboxProbe(), ["runsPrograms"] = SandboxProbe(runsPrograms: true) }));
                 if (test >= 0)
                 {
                     var target = Arg(test, "@fixture");
@@ -226,7 +226,7 @@ internal static class ExtensionTesting
 
     /// <summary>Starts node in an extension's sandbox with a script that tries to read and write various places, and
     /// reports what happened, plus whether its token really is an AppContainer token (asked from outside).</summary>
-    public static JsonObject SandboxProbe(bool network = false)
+    public static JsonObject SandboxProbe(bool network = false, bool runsPrograms = false)
     {
         var report = new JsonObject();
         var (node, pinned, why) = NodeRuntime.Resolve();
@@ -268,13 +268,13 @@ internal static class ExtensionTesting
             """;
         var policy = new SandboxPolicy
         {
-            ContainerName = SandboxPolicy.ContainerFor("bp-probe"), Network = network,
+            ContainerName = SandboxPolicy.ContainerFor("bp-probe"), Network = network, AppContainer = !runsPrograms, ChildProcesses = runsPrograms,
             SharedReadDirs = new[] { Path.GetDirectoryName(node)!, NodeRuntime.RuntimeDirectory }, ReadDirs = new[] { ext }, WriteDirs = new[] { support },
         };
         var sw = Stopwatch.StartNew();
         var custom = Environment.GetEnvironmentVariable("BP_PROBE_SCRIPT"); // debugging a launch: any other script
         using var p = ExtensionSandbox.Start(node, new[] { "--preserve-symlinks", "--preserve-symlinks-main", "-r", NodeRuntime.WindowsOverlayScript, "-e", string.IsNullOrEmpty(custom) ? script : custom, targets.ToJsonString() }, ext,
-            ExtensionHost.ChildEnvironment(false), policy, out var note);
+            ExtensionHost.ChildEnvironment(runsPrograms), policy, out var note);
         p.Input.Dispose();
         var readOut = Task.Run(() => new StreamReader(p.Output, Encoding.UTF8).ReadToEnd());
         var readErr = Task.Run(() => new StreamReader(p.Error, Encoding.UTF8).ReadToEnd());
@@ -289,6 +289,8 @@ internal static class ExtensionTesting
         try { report["results"] = JsonNode.Parse(stdout); }
         catch (JsonException) { report["stdout"] = stdout; }
         if (stderr.Length > 0) report["stderr"] = stderr.Length > 2000 ? stderr[..2000] : stderr;
+        // A sandbox that let the write through mustn't leave the file behind in the profile.
+        try { File.Delete(targets["writeProfile"]!.ToString()); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return report;
     }
 

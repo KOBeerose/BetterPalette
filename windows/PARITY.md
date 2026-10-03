@@ -57,7 +57,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 26 | Onboarding | Onboarding.swift | | ☐ |
 | 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ☐ |
 | 29 | Favicons on links (clipboard, quicklinks) with `privateDomains` | Favicons.swift | The site's own origin only (`/favicon.ico`, `<link rel=icon>`), never for private domains; cached on disk | ☐ |
-| 28 | Raycast extensions and store | Extensions/* | Node host + AppContainer sandbox | ☐ (largest item) |
+| 28 | Raycast extensions and store | Extensions/* | Node host + AppContainer sandbox | 🟡 2026-10-03, first milestone (README → Raycast extensions): the Mac's host and protocol over the vendored runtime, one Node per command in an AppContainer + Job object (low integrity for extensions that run programs), List / Detail / Form in the palette (Grid as a list), root entries with icons, aliases and hotkeys, preferences with passwords in DPAPI, Settings → Raycast Extensions, `install-extension.ps1` (`-Plan` checked; the real run needs the pinned Node download). 18 self-test checks against a fixture extension. Still to do: a real extension on the pinned Node, the grid surface, OAuth, AI, menu-bar commands (tray), WindowManagement, BrowserExtension, getSelectedFinderItems, the Store and uninstall |
 
 ## Mac-only (⛔)
 - Apple Intelligence and the Translation framework.

@@ -183,10 +183,32 @@ internal sealed class ExtensionSession
         if (Current?.OnSearchTextChange is { } h)
         {
             searchEvents++;
-            Host.Activate(h, text, searchEvents);
+            if (Current.Throttle) Throttled(h, text);
+            else Host.Activate(h, text, searchEvents);
             if (!LocalFiltering) pendingReset = true;
         }
         ApplyFilter();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? throttle;
+    private (string Handler, string Text) throttled;
+
+    /// <summary>throttle={true}: the latest text goes to the extension once typing pauses (300 ms), as Raycast does for
+    /// searches that hit the network.</summary>
+    private void Throttled(string handler, string text)
+    {
+        throttled = (handler, text);
+        if (throttle == null)
+        {
+            throttle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            throttle.Tick += (_, _) =>
+            {
+                throttle.Stop();
+                Host.Activate(throttled.Handler, throttled.Text, searchEvents);
+            };
+        }
+        throttle.Stop();
+        throttle.Start();
     }
 
     private string PinKey => ExtensionRegistry.Action(Host.Ext, Host.Command);
