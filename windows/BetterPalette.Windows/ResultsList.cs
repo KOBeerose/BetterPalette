@@ -346,11 +346,20 @@ public sealed class ResultsList : FrameworkElement
             right = DrawCap(dc, hint, right, midY, dip, 20);
             right = DrawCap(dc, "Ctrl", right - 3, midY, dip, 20);
         }
-        else if (row.Accessory.Length > 0)
+        else
         {
-            var accessory = Cached(row.Accessory, Regular, 13, Secondary, dip, AccessoryMax);
-            right -= accessory.WidthIncludingTrailingWhitespace;
-            dc.DrawText(accessory, new Point(right, midY - accessory.Height / 2));
+            if (row.Accessory.Length > 0)
+            {
+                var accessory = Cached(row.Accessory, Regular, 13, Secondary, dip, AccessoryMax);
+                right -= accessory.WidthIncludingTrailingWhitespace;
+                dc.DrawText(accessory, new Point(right, midY - accessory.Height / 2));
+                right -= 8;
+            }
+            // CPU and memory pills (AppStats), right to left, as the Mac draws Wox-style tails.
+            if (row.Badges is { Count: > 0 } badges)
+            {
+                for (int b = badges.Count - 1; b >= 0; b--) right = DrawPill(dc, badges[b], right, midY, dip) - 5;
+            }
         }
 
         double titleX = x + IconColumn;
@@ -405,6 +414,24 @@ public sealed class ResultsList : FrameworkElement
         dc.DrawRoundedRectangle(CapFill, CapBorder, Inflate(cap), 4.5, 4.5);
         dc.DrawText(t, new Point(cap.X + (w - t.WidthIncludingTrailingWhitespace) / 2, midY - t.Height / 2));
         return cap.X;
+    }
+
+    /// <summary>A grey pill ("CPU 1.2%") whose right edge is at `right`; returns its left edge.</summary>
+    private static double DrawPill(DrawingContext dc, string text, double right, double midY, double dip)
+    {
+        var t = Cached(text, Medium, 11, Secondary, dip, 120);
+        double w = t.WidthIncludingTrailingWhitespace + 14;
+        var pill = new Rect(right - w, midY - 9, w, 18);
+        dc.DrawRoundedRectangle(CapFill, CapBorder, Inflate(pill), 9, 9);
+        dc.DrawText(t, new Point(pill.X + 7, midY - t.Height / 2));
+        return pill.X;
+    }
+
+    /// <summary>Where row `index` is drawn, in this element's coordinates (it may be off screen), or null.</summary>
+    public Rect? RowBounds(int index)
+    {
+        if (index < 0 || index >= items.Count) return null;
+        return new Rect(Inset, BodyTop(index) - offset, Math.Max(0, ActualWidth - 2 * Inset), BodyHeight(index));
     }
 
     /// <summary>Half a pixel in, so a 1 px border is drawn inside the rectangle (like a WPF Border).</summary>

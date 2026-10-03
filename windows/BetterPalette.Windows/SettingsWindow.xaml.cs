@@ -148,6 +148,7 @@ public partial class SettingsWindow : Window
         BuildParityPages(); // Import, Privacy, Script commands, Welcome Tour, managed settings (SettingsWindow.Parity.cs)
         Load();
         Wire();
+        BuildDesktopCards();
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -401,6 +402,7 @@ public partial class SettingsWindow : Window
         ("windows", "Switch Windows", "", "\"win code\" finds your editor's windows"),
         ("running", "Running Applications", "", "\"ra\" lists the apps with windows, to switch or quit"),
         ("snippets", "Search Snippets", "", "\"sn sig\" finds your signature"),
+        ("menu", "Search Menu Items", "", "\"m save\" runs File › Save in the app you were in"),
     };
 
     private void BuildKeywordCards(SettingsData s)

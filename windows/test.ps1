@@ -86,7 +86,7 @@ if (-not $SkipPerf) {
     foreach ($m in $p.modeOpen.PSObject.Properties) { Check "open $($m.Name) <= 40 ms" ($m.Value -le 40) "($($m.Value))" }
     # Hidden after searching (the typical session); after visiting every mode (Search Fonts loads all fonts) is reported.
     Write-Host ("  hidden after searching {0} MB · after every mode {1} MB" -f $p.hiddenAfterTypingMB, $p.hiddenPrivateWorkingSetMB)
-    Check 'hidden private working set <= 80 MB' ($p.hiddenAfterTypingMB -le 80) "($($p.hiddenAfterTypingMB))"
+    Check 'hidden private working set <= 60 MB' ($p.hiddenAfterTypingMB -le 60) "($($p.hiddenAfterTypingMB))"
 }
 
 if ($failures.Count -gt 0) { Write-Host "`n$($failures.Count) failed" -ForegroundColor Red; exit 1 }

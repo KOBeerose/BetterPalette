@@ -39,6 +39,7 @@ public partial class PaletteWindow
 
     private void RefreshFiles()
     {
+        if (RefreshDropped()) return;
         var text = Query;
         ModeChipText.Text = FileSearch.IsPath(text) ? "Files" : fileByContent ? "Files · Contents" : "Files · Name";
         if (FileSearch.IsPath(text))
@@ -135,7 +136,7 @@ public partial class PaletteWindow
         var thread = new Thread(() =>
         {
             var image = Shell.Thumbnail(path, px);
-            Dispatcher.BeginInvoke(() => { if (g == thumbGeneration && Mode == Mode.Files) DetailImage.Source = image; });
+            Dispatcher.BeginInvoke(() => { if (g == thumbGeneration && Mode is Mode.Files or Mode.Screenshots) DetailImage.Source = image; });
         })
         { IsBackground = true, Name = "BetterPalette thumbnail" };
         thread.SetApartmentState(ApartmentState.STA);

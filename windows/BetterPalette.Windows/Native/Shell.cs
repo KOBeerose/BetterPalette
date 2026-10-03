@@ -228,20 +228,28 @@ internal static class Shell
         SHOpenWithDialog(IntPtr.Zero, ref info);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFO32
+    {
+        public Win32.BITMAPINFOHEADER bmiHeader;
+        public uint bmiColors;
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint lines, [Out] byte[] bits, ref BITMAPINFO32 info, uint usage);
+
     /// <summary>Copies a 32-bpp DIB section keeping its (premultiplied) alpha, which
-    /// Imaging.CreateBitmapSourceFromHBitmap drops.</summary>
+    /// Imaging.CreateBitmapSourceFromHBitmap drops. GetDIBits writes the rows top-down whichever way the section
+    /// holds them: icons come bottom-up, pictures' thumbnails top-down, and BITMAP's height doesn't say which.</summary>
     private static BitmapSource? FromHBitmap(IntPtr hbm)
     {
         if (Win32.GetObject(hbm, Marshal.SizeOf<Win32.BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
-        int w = bm.bmWidth, h = Math.Abs(bm.bmHeight), stride = bm.bmWidthBytes;
+        int w = bm.bmWidth, h = Math.Abs(bm.bmHeight), stride = w * 4;
         var pixels = new byte[stride * h];
-        Marshal.Copy(bm.bmBits, pixels, 0, pixels.Length);
-        if (bm.bmHeight > 0) // bottom-up rows
-        {
-            var flipped = new byte[pixels.Length];
-            for (int y = 0; y < h; y++) Buffer.BlockCopy(pixels, y * stride, flipped, (h - 1 - y) * stride, stride);
-            pixels = flipped;
-        }
+        var info = new BITMAPINFO32 { bmiHeader = new Win32.BITMAPINFOHEADER { biSize = Marshal.SizeOf<Win32.BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 } };
+        var dc = Win32.GetDC(IntPtr.Zero);
+        try { if (GetDIBits(dc, hbm, 0, (uint)h, pixels, ref info, 0) != h) return null; }
+        finally { Win32.ReleaseDC(IntPtr.Zero, dc); }
         var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
         bmp.Freeze();
         return bmp;
