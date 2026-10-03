@@ -26,8 +26,13 @@ public partial class SettingsWindow
 
     private Style? SettingsStyle(string key) => TryFindResource(key) as Style;
 
-    private TextBlock MakeText(string text, string style, Thickness? margin = null) =>
-        new() { Text = text, Style = SettingsStyle(style), Margin = margin ?? new Thickness(0), TextWrapping = TextWrapping.Wrap };
+    // The style's own margin (a page title's space below, a group header's space above) unless one is given.
+    private TextBlock MakeText(string text, string style, Thickness? margin = null)
+    {
+        var t = new TextBlock { Text = text, Style = SettingsStyle(style), TextWrapping = TextWrapping.Wrap };
+        if (margin is { } m) t.Margin = m;
+        return t;
+    }
 
     /// <summary>(Re)builds the page from what's installed now.</summary>
     internal void FillExtensionsPage()
