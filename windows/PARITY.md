@@ -1,0 +1,66 @@
+# Windows ↔ macOS parity
+
+The working list for bringing the WPF shell to the Mac's feature set. Ranked by daily use (ROADMAP order). Started 2026-10-03 from a full inventory of `macos/Sources` against `windows/BetterPalette.Windows`.
+
+Rules for every item:
+- It lands with a check in `SelfTestChecks.cs`, and `windows/test.ps1` passes.
+- Mac keys, ids and JSON shapes are reused wherever they mean the same thing. Windows-only keys start with `windows`.
+- No NuGet packages: Win32 by P/Invoke, COM by hand-declared `[ComImport]`, WinRT via the SDK target framework.
+- The Mac app is never changed to suit Windows.
+
+Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equivalent, or not wanted).
+
+## Done
+
+| Item | Notes |
+|---|---|
+| ✅ Launcher, ranking, frecency, aliases, pins, favourites, recents, query history | Shared Rust core |
+| ✅ Clipboard history (filter bar, Information, Paste to <app>, pin, delete, encrypted) | |
+| ✅ Emoji, calculator, units, currency, colours, time zones, date maths, discounts | Emoji is a monochrome list (WPF can't draw colour fonts) |
+| ✅ Quicklinks: web, deep links, files, folders, Open With, tags | Placeholders beyond `{argument}`: see below |
+| ✅ Calculator History, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, OCR of clipboard images, double-tap, Ask AI basics | |
+| ✅ Settings window | 2026-10-03: native Windows 11 look (Fluent theme, Mica, navigation pane, setting cards, "Find a setting"). The Mac keeps its own design |
+| ✅ settings.json shared with the Mac | 2026-10-03: `windowsHotkey`/`windowsClipboardHotkey`, upper-case quicklink ids, `showMenuBarIcon`, Mac bundle ids ignored, built-in password managers always on, `sys:logout` and `sys:opentrash` ids |
+| ✅ Performance | 2026-10-03: custom-drawn results list, software rendering by default, `--perf` and `windows/test.ps1` budgets |
+
+## To do (ranked)
+
+| # | Item | Mac source | Windows approach | Status |
+|---|---|---|---|---|
+| 1 | Copy Text from Screen (area OCR) | ImageText.swift | `ms-screenclip:` (Snipping Tool) → the clipboard listener → Ocr.cs | ☐ |
+| 2 | Quicklink and snippet placeholders | Placeholders.swift | C# port, same syntax | ☐ |
+| 3 | Pick Color from the screen | ColorFormats.swift | Full-screen overlay on a `BitBlt` capture with a loupe | ☐ |
+| 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ☐ |
+| 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
+| 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records; Ocr.cs on an idle queue | ☐ |
+| 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ☐ |
+| 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
+| 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
+| 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
+| 11 | File search and path browsing | FileSearch.swift | Windows Search (`search-ms:` shell items) + directory listing | ☐ |
+| 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ☐ |
+| 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ☐ |
+| 14 | Translation card via AI | Translator.swift | AI provider only | ☐ |
+| 15 | MCP tools, skills, agents, AI profile and memory | MCP.swift, Skills.swift, Memory+AI.swift | stdio JSON-RPC | ☐ |
+| 16 | Hide from Search, CPU/memory pills, Alt+↑/↓ section jumps, Shift+Tab, drag and drop, shortcut sheet, `showOnActiveScreen` | Palette.swift | | ☐ |
+| 17 | Menu-item search and pins | MenuItems.swift | Win32 menus + UI Automation | ☐ |
+| 18 | Screenshot search | Screens.swift | Screenshots folder + Ocr.cs | ☐ |
+| 19 | Uninstall | Uninstaller.swift | `UninstallString`; leftovers to the Recycle Bin | ☐ |
+| 20 | Display resolution and presets | Screens.swift | `ChangeDisplaySettingsEx` | ☐ |
+| 21 | Brand Icons (simple-icons) | Providers.swift, Icons.swift | Single-path SVGs → `Geometry.Parse` | ☐ |
+| 22 | Tray: Recent Copies | main.swift | | ☐ |
+| 23 | Script commands | ScriptCommands.swift | `@raycast.*` headers in .ps1/.py/.cmd | ☐ |
+| 24 | Deep links (`betterpalette://`) | DeepLinks.swift | HKCU protocol handler → single-instance message | ☐ |
+| 25 | Managed settings | Managed.swift | `HKLM\SOFTWARE\Policies\…` with the Mac's 13 keys | ☐ |
+| 26 | Onboarding | Onboarding.swift | | ☐ |
+| 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ☐ |
+| 28 | Raycast extensions and store | Extensions/* | Node host + AppContainer sandbox | ☐ (largest item) |
+
+## Mac-only (⛔)
+- Apple Intelligence and the Translation framework.
+- AppleScript/loginwindow commands (Windows equivalents are in item 10).
+- Show Package Contents, Font Book, FaceTime, Quick Look.
+- HEIC output and QR decoding: no in-box encoder or decoder on Windows.
+- Spaces (approximated by virtual desktops).
+- The Permissions page, `swift:` extension shims, the Hyper key (BetterModifiers owns it).
+- Calendar and Contacts: WinRT `AppointmentManager`/`ContactManager` need package identity, which an unpackaged app lacks.
