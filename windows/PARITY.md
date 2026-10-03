@@ -56,6 +56,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 25 | Managed settings | Managed.swift | `HKLM\SOFTWARE\Policies\…` with the Mac's 13 keys | ☐ |
 | 26 | Onboarding | Onboarding.swift | | ☐ |
 | 27 | Import (Raycast, PowerToys Run, Flow) | ImportSources.swift | | ☐ |
+| 29 | Favicons on links (clipboard, quicklinks) with `privateDomains` | Favicons.swift | The site's own origin only (`/favicon.ico`, `<link rel=icon>`), never for private domains; cached on disk | ☐ |
 | 28 | Raycast extensions and store | Extensions/* | Node host + AppContainer sandbox | ☐ (largest item) |
 
 ## Mac-only (⛔)

@@ -384,6 +384,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Settings.RemoveTestFolder();
         doubleTap.Dispose();
         inhibit?.Dispose();
         expander.Dispose();

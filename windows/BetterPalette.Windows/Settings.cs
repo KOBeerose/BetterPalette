@@ -283,7 +283,8 @@ public static class Settings
     {
         var home = Environment.GetEnvironmentVariable("BP_HOME");
         if (!string.IsNullOrEmpty(home)) return home;
-        if (IsTestRun) return Path.Combine(Path.GetTempPath(), "BetterPalette-test");
+        // One folder per test run, so runs side by side (worktrees, test.ps1 while the app is open) never share data.
+        if (IsTestRun) return Path.Combine(Path.GetTempPath(), $"BetterPalette-test-{Environment.ProcessId}");
         return Path.Combine(Environment.GetFolderPath(folder), "BetterPalette");
     }
 
@@ -301,10 +302,18 @@ public static class Settings
 
     public static void Load()
     {
-        // A headless test run (no BP_HOME) starts from an empty folder every time, so runs never see each other's data.
-        if (IsTestRun && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BP_HOME")) && System.IO.Directory.Exists(Directory))
+        // A headless test run (no BP_HOME) starts from an empty folder of its own, and clears what earlier runs left.
+        if (IsTestRun && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BP_HOME")))
         {
-            try { System.IO.Directory.Delete(Directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            foreach (var stale in System.IO.Directory.EnumerateDirectories(Path.GetTempPath(), "BetterPalette-test-*"))
+            {
+                if (stale == Directory || System.IO.Directory.GetLastWriteTimeUtc(stale) > DateTime.UtcNow.AddHours(-1)) continue;
+                try { System.IO.Directory.Delete(stale, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            if (System.IO.Directory.Exists(Directory))
+            {
+                try { System.IO.Directory.Delete(Directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
         System.IO.Directory.CreateDirectory(Directory);
         System.IO.Directory.CreateDirectory(LocalDirectory);
@@ -396,6 +405,13 @@ public static class Settings
         var tmp = File + ".tmp";
         System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(Data, Json));
         System.IO.File.Move(tmp, File, overwrite: true);
+    }
+
+    /// <summary>A test run's folder goes with it (App.OnExit).</summary>
+    public static void RemoveTestFolder()
+    {
+        if (!IsTestRun || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BP_HOME"))) return;
+        try { System.IO.Directory.Delete(Directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     /// <summary>For the selftest: the settings as JSON.</summary>
