@@ -158,6 +158,8 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 
 **Colour emoji:** see "Known limitations" for how they're drawn.
 
+**Commands, aliases and hotkeys:** Ctrl+K on a result → **Set Alias…** asks in the search field (↵ saves, empty removes); **Set Hotkey…** opens Settings → Keywords & Aliases on that command, where every command has an alias box and a hotkey recorder (Backspace clears). A command's hotkey runs it from anywhere (modes open the palette in that mode). They're saved as `windowsCommandHotkeys` (the Mac's `commandHotkeys` are Carbon key codes). **Hide from Search** on an app leaves it out (`hiddenApps`, the Mac's key; Settings → General → Hidden apps brings it back). **Keyboard Shortcuts** lists the palette's keys. Alt+↑/↓ jump between sections; Shift+Tab puts the selected title in the search. "Open on the screen you're working on" (`showOnActiveScreen`) uses the monitor of the window in front.
+
 **Commands and modes added in round 3:**
 - **Calculator History:** answers you copied or pasted (calculator, conversions, date and time-zone cards), last 100, searchable; ↵ copies one.
 - **Search Fonts:** every installed family, each name drawn in its own font, with a preview of its styles on the right. ↵ copies the name; Ctrl+Shift+C copies `font-family: "…";`; "Open Fonts Settings".

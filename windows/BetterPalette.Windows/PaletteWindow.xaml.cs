@@ -27,7 +27,7 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts }
 
 internal static class ModeInfo
 {
@@ -41,6 +41,8 @@ internal static class ModeInfo
         Mode.Ai => "ai",
         Mode.Files => "files",
         Mode.Logos => "logos",
+        Mode.Prompt => "prompt",
+        Mode.Shortcuts => "shortcuts",
         _ => "root",
     };
 
@@ -55,6 +57,7 @@ internal static class ModeInfo
         "cmd:ai" => Mode.Ai,
         "cmd:files" => Mode.Files,
         "cmd:logos" => Mode.Logos,
+        "cmd:shortcuts" => Mode.Shortcuts,
         _ => null,
     };
 
@@ -66,6 +69,8 @@ internal static class ModeInfo
         Mode.Fonts => "Search fonts…",
         Mode.Ai => "Ask anything…",
         Mode.Logos => "Search SVG logos…",
+        Mode.Prompt => "Type, then ↵",
+        Mode.Shortcuts => "Search keyboard shortcuts…",
         Mode.Files => "Search files by name… or browse ~\\ C:\\",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -79,6 +84,8 @@ internal static class ModeInfo
         Mode.Ai => "AI",
         Mode.Files => "Files",
         Mode.Logos => "Brand Icons",
+        Mode.Prompt => "",
+        Mode.Shortcuts => "Keyboard Shortcuts",
         _ => "BetterPalette",
     };
 }
@@ -329,7 +336,11 @@ public partial class PaletteWindow : Window
     {
         Win32.GetCursorPos(out var pt);
         var info = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
-        Win32.GetMonitorInfo(Win32.MonitorFromPoint(pt, Win32.MONITOR_DEFAULTTONEAREST), ref info);
+        // The monitor under the mouse, or (showOnActiveScreen, as on the Mac) the one with the window in front.
+        var monitor = Settings.Data.ShowOnActiveScreen && previousForeground != IntPtr.Zero
+            ? Win32.MonitorFromWindow(previousForeground, Win32.MONITOR_DEFAULTTONEAREST)
+            : Win32.MonitorFromPoint(pt, Win32.MONITOR_DEFAULTTONEAREST);
+        Win32.GetMonitorInfo(monitor, ref info);
         var work = info.rcWork;
         // Move onto that monitor first so WPF adopts its DPI (and resizes), then measure in pixels.
         Win32.SetWindowPos(hwnd, Win32.HWND_TOPMOST, work.Left, work.Top, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
@@ -392,7 +403,7 @@ public partial class PaletteWindow : Window
             var index = new CoreIndex();
             var sw = Stopwatch.StartNew();
             var linkTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            counts["apps"] = Providers.Apps(index, linkTargets);
+            counts["apps"] = Providers.Apps(index, linkTargets, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase));
             if (s.SystemSettings) counts["settings"] = Providers.WindowsSettings(index);
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
             Providers.Commands(index, s);
@@ -551,6 +562,8 @@ public partial class PaletteWindow : Window
             case Mode.Fonts: RefreshFonts(); break;
             case Mode.Files: RefreshFiles(); break;
             case Mode.Logos: RefreshLogos(); break;
+            case Mode.Prompt: RefreshPrompt(); break;
+            case Mode.Shortcuts: RefreshShortcuts(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
         }
         long t1 = Stopwatch.GetTimestamp();
@@ -812,6 +825,7 @@ public partial class PaletteWindow : Window
             "cmd:ocr-clipboard" => GlyphText,
             "cmd:files" => GlyphFile,
             "cmd:logos" => GlyphImage,
+            "cmd:shortcuts" => "\uE765",
             _ when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => GlyphFile,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
@@ -1586,6 +1600,14 @@ public partial class PaletteWindow : Window
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
+
+        if (Mode == Mode.Prompt)
+        {
+            if (key == Key.Enter) { AnswerPrompt(); return true; }
+            if (key == Key.Escape) { promptDone = null; Enter(Mode.Root); return true; }
+        }
+        if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }
+        if (mods == ModifierKeys.Shift && key == Key.Tab && Mode is Mode.Root or Mode.Files) { TitleIntoSearch(); return true; }
 
         switch (key)
         {

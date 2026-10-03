@@ -125,6 +125,40 @@ internal static class SelfTestChecks
             return null;
         });
 
+        // ---- Commands: alias prompt, hotkey entry, hide from search, shortcut sheet, section jumps ----
+        Check("commands: ctrl+k", () =>
+        {
+            var actions = palette.TestActions("notepad");
+            foreach (var want in new[] { "Set Alias…", "Set Hotkey…", "Hide from Search" })
+                if (!actions.Contains(want)) return $"no {want} in {string.Join(", ", actions)}";
+            return null;
+        });
+        Check("commands: alias prompt", () =>
+        {
+            var (mode, top) = palette.TestAliasPrompt("notepad", "zqnp");
+            return mode == "prompt" && top == "Notepad" ? null : $"mode {mode}, \"zqnp\" → {top}";
+        });
+        Check("commands: hidden apps", () =>
+        {
+            var all = new Core.CoreIndex();
+            int before = Providers.Apps(all);
+            all.FinishLoading();
+            var first = all.Query("notepad", 1).FirstOrDefault(h => h.Kind == Core.Kind.App);
+            if (first == null) return "no notepad to hide";
+            var hiddenIndex = new Core.CoreIndex();
+            int after = Providers.Apps(hiddenIndex, hidden: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first.Action });
+            hiddenIndex.FinishLoading();
+            if (after != before - 1) return $"{before} → {after}";
+            return hiddenIndex.Query("notepad", 5).Any(h => h.Action == first.Action) ? "still found" : null;
+        });
+        Check("commands: sheet and jumps", () =>
+        {
+            var (sheet, jump) = palette.TestSheetAndJump("section", "notepad");
+            if (sheet != "Alt+↑ Alt+↓") return "sheet " + sheet;
+            // "notepad": Results (Notepad, Computer Management), then "Use “notepad” with…" at row 2.
+            return jump == 2 ? null : $"Alt+↓ landed on {jump}";
+        });
+
         // ---- Settings window -----------------------------------------------------------------------
         Check("settings window", () =>
         {
@@ -134,7 +168,7 @@ internal static class SelfTestChecks
                 var cards = w.AllCards();
                 if (cards.Count < 30) return $"only {cards.Count} cards";
                 if (cards.FirstOrDefault(c => c.Card.Header.Length == 0) is { Card: not null } blank) return $"a card without a header on {blank.Page.Title}";
-                var hotkeys = w.Search("hotkey").Take(2).Select(h => h.Header).ToList();
+                var hotkeys = w.Search("hotkey").Take(3).Select(h => h.Header).ToList();
                 if (!hotkeys.Contains("Open BetterPalette") || !hotkeys.Contains("Clipboard hotkey")) return "search \"hotkey\" → " + string.Join(", ", hotkeys);
                 foreach (var (query, header) in new[] { ("activation", "Open BetterPalette"), ("password", "Never record copies from these apps"), ("gpu", "Draw with the GPU"), ("ollama", "Provider") })
                 {

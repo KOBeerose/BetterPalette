@@ -20,7 +20,7 @@ internal static class Providers
 
     /// <summary>Start Menu shortcuts (all users + this user), App Paths, then Store apps from the AppsFolder.
     /// Deduped by target and by name, so a .lnk and its App Paths entry show once.</summary>
-    public static int Apps(CoreIndex index, Dictionary<string, string>? linkTargets = null)
+    public static int Apps(CoreIndex index, Dictionary<string, string>? linkTargets = null, ISet<string>? hidden = null)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +28,7 @@ internal static class Providers
 
         void Add(string title, string subtitle, string action, string keywords)
         {
+            if (hidden != null && hidden.Contains(action)) return; // Hide from Search
             if (!names.Add(title)) return;
             index.Add(Kind.App, title, subtitle, action, keywords);
             count++;
@@ -216,6 +217,7 @@ internal static class Providers
         index.Add(Kind.Command, "Search Fonts", "BetterPalette", "cmd:fonts", "font typeface family typography");
         index.Add(Kind.Command, "Search Files", "BetterPalette · Windows Search", "cmd:files", "find file folder document explorer everything");
         index.Add(Kind.Command, "Search Brand Icons", "BetterPalette · simple-icons", "cmd:logos", "svg logo icon brand svgl");
+        index.Add(Kind.Command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", "keys help cheat sheet hotkeys");
         index.Add(Kind.Command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", "awake sleep prevent amphetamine coffee display");
         index.Add(Kind.Command, "Copy Text from Clipboard Image", "BetterPalette · OCR", "cmd:ocr-clipboard", "ocr read recognize text image extract");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");

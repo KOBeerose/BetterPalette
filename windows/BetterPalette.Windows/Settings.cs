@@ -137,6 +137,13 @@ public sealed class SettingsData
     /// <summary>Windows only: draw with the GPU. Off by default: software rendering keeps up with the palette and
     /// saves the driver's ~40 MB while hidden (App.OnStartup). Read at launch.</summary>
     [JsonPropertyName("windowsGpuRendering")] public bool GpuRendering { get; set; }
+    /// <summary>action → "Ctrl+Alt+N": a global hotkey per command (Settings → Keywords & Aliases). The Mac's
+    /// commandHotkeys holds Carbon key codes, so Windows keeps its own.</summary>
+    [JsonPropertyName("windowsCommandHotkeys")] public Dictionary<string, string> CommandHotkeys { get; set; } = new();
+    /// <summary>Apps left out of search (their action: a .lnk path, an exe or shell:AppsFolder\AUMID). Same key as the Mac's.</summary>
+    public List<string> HiddenApps { get; set; } = new();
+    /// <summary>Open on the monitor of the window in front instead of the one under the mouse. Same key as the Mac's.</summary>
+    public bool ShowOnActiveScreen { get; set; }
     /// <summary>action → alias: typing the alias ranks that command first.</summary>
     public Dictionary<string, string> Aliases { get; set; } = new();
     public int ClipboardRetentionDays { get; set; } = 30;

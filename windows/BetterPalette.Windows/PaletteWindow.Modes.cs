@@ -248,6 +248,7 @@ public partial class PaletteWindow
                     Refresh();
                 }));
             }
+            AddCommandActions(list, hit);
             if (root.Find(hit.Action) != null) list.Add(new("Reset Ranking", "", () => ResetRanking(hit)));
             if (Query.Length == 0 && recents.Any(r => r.Action == hit.Action))
             {

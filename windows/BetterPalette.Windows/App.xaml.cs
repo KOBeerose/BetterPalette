@@ -13,7 +13,8 @@ namespace BetterPalette;
 
 public partial class App : Application
 {
-    private const int HotkeyMain = 1, HotkeyClipboard = 2;
+    private const int HotkeyMain = 1, HotkeyClipboard = 2, HotkeyCommandBase = 100;
+    private int registeredCommandHotkeys;
 
     private Mutex? single;
     private MessageWindow? messages;
@@ -117,6 +118,7 @@ public partial class App : Application
         messages = new MessageWindow();
         messages.ShowRequested += () => palette.ShowPalette(Mode.Root);
         palette.OpenSettingsRequested += OpenSettings;
+        palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
         palette.QuitRequested += Quit;
         palette.Prewarm();
         palette.ReloadIndexes(_ => WarmAnswers());
@@ -139,7 +141,9 @@ public partial class App : Application
     private void Apply(SettingsData old, SettingsData now)
     {
         if (palette == null || messages == null) return;
-        if (now.Hotkey != old.Hotkey || now.ClipboardHotkey != old.ClipboardHotkey || now.ClipboardHistory != old.ClipboardHistory) RegisterHotkeys();
+        if (now.Hotkey != old.Hotkey || now.ClipboardHotkey != old.ClipboardHotkey || now.ClipboardHistory != old.ClipboardHistory
+            || !now.CommandHotkeys.OrderBy(k => k.Key).SequenceEqual(old.CommandHotkeys.OrderBy(k => k.Key))) RegisterHotkeys();
+        if (!now.HiddenApps.SequenceEqual(old.HiddenApps)) palette.ReloadIndexes();
         if (!now.Aliases.OrderBy(k => k.Key).SequenceEqual(old.Aliases.OrderBy(k => k.Key))) palette.ApplyAliases();
         if (now.ShowTrayIcon != old.ShowTrayIcon) UpdateTray();
         if (now.DefaultCurrency != old.DefaultCurrency) palette.SetDefaultCurrency(now.DefaultCurrency);
@@ -172,6 +176,17 @@ public partial class App : Application
         {
             Hud.Show($"{clip} is taken by another app. Pick another in Settings");
         }
+        // Per-command hotkeys: ids from 100 up, in a stable order.
+        for (int id = HotkeyCommandBase; id < HotkeyCommandBase + registeredCommandHotkeys; id++) messages.UnregisterHotkey(id);
+        registeredCommandHotkeys = 0;
+        var taken = new List<string>();
+        foreach (var (action, text) in s.CommandHotkeys.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            if (Hotkey.Parse(text) is not { } hk) continue;
+            var a = action;
+            if (!messages.RegisterHotkey(HotkeyCommandBase + registeredCommandHotkeys++, hk, () => palette!.RunCommand(a))) taken.Add(text);
+        }
+        if (taken.Count > 0) Hud.Show($"{string.Join(", ", taken)} {(taken.Count == 1 ? "is" : "are")} taken by another app");
         UpdateTray();
     }
 

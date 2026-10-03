@@ -53,6 +53,7 @@ public sealed class AliasRow
     public string Kind { get; init; } = "";
     public string Action { get; init; } = "";
     public string Alias { get; set; } = "";
+    public string Hotkey { get; set; } = "";
 }
 
 public partial class SettingsWindow : Window
@@ -136,6 +137,13 @@ public partial class SettingsWindow : Window
         "About" => PageAbout,
         _ => PageGeneral,
     };
+
+    /// <summary>A page, with the commands list filtered (Ctrl+K → Set Hotkey… lands on the command's row).</summary>
+    public void ShowPage(string id, string? filter)
+    {
+        ShowPage(id);
+        if (filter != null && id == "Keywords") { AliasFilter.Text = filter; AliasList.ScrollIntoView(AliasList.Items.Count > 0 ? AliasList.Items[0] : null); }
+    }
 
     public void ShowPage(string id)
     {
@@ -244,6 +252,9 @@ public partial class SettingsWindow : Window
         TranslucencyBox.IsChecked = s.Translucency;
         TranslucencyCard.IsEnabled = Dwm.SupportsBackdrop;
         GpuBox.IsChecked = s.GpuRendering;
+        ActiveScreenBox.IsChecked = s.ShowOnActiveScreen;
+        HiddenAppsList.ItemsSource = s.HiddenApps.ToList();
+        HiddenAppsCard.Visibility = s.HiddenApps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TrayBox.IsChecked = s.ShowTrayIcon;
         Pick(DoubleTapBox, s.DoubleTap);
         autoQuitRows.Clear();
@@ -268,7 +279,7 @@ public partial class SettingsWindow : Window
         aliasRows = catalog()
             .GroupBy(h => h.Action).Select(g => g.First())
             .OrderBy(h => h.Kind).ThenBy(h => h.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Select(h => new AliasRow { Title = h.Title, Kind = KindLabel(h.Kind), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, "") })
+            .Select(h => new AliasRow { Title = h.Title, Kind = KindLabel(h.Kind), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, ""), Hotkey = s.CommandHotkeys.GetValueOrDefault(h.Action, "") })
             .ToList();
         AliasList.ItemsSource = aliasRows;
 
@@ -372,6 +383,8 @@ public partial class SettingsWindow : Window
         KeepQueryForBox.SelectionChanged += (_, _) => Change(s => s.KeepQueryFor = TagNumber(KeepQueryForBox.SelectedItem));
         Toggle(TranslucencyBox, (s, on) => s.Translucency = on);
         Toggle(GpuBox, (s, on) => s.GpuRendering = on);
+        Toggle(ActiveScreenBox, (s, on) => s.ShowOnActiveScreen = on);
+        UnhideAll.Click += (_, _) => { Change(s => s.HiddenApps = new()); RefreshHiddenApps(); };
         Toggle(TrayBox, (s, on) => s.ShowTrayIcon = on);
         DoubleTapBox.SelectionChanged += (_, _) => Change(s => s.DoubleTap = (string)((ComboBoxItem)DoubleTapBox.SelectedItem).Tag);
         AddAutoQuit.Click += (_, _) =>
@@ -464,6 +477,57 @@ public partial class SettingsWindow : Window
         if (MessageBox.Show(this, $"Delete the quicklink “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         quicklinks.RemoveAll(q => q.Id == row.Link.Id);
         CommitQuicklinks();
+    }
+
+    private void OnUnhideApp(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string action) return;
+        Change(s => s.HiddenApps.RemoveAll(a => string.Equals(a, action, StringComparison.OrdinalIgnoreCase)));
+        RefreshHiddenApps();
+    }
+
+    private void RefreshHiddenApps()
+    {
+        HiddenAppsList.ItemsSource = Settings.Data.HiddenApps.ToList();
+        HiddenAppsCard.Visibility = Settings.Data.HiddenApps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>A command's hotkey box (recycled by the list): records like the main hotkey; Backspace or Delete clears.</summary>
+    private void OnHotkeyBoxLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox box || box.Tag is "wired") return;
+        box.Tag = "wired";
+        box.GotKeyboardFocus += (_, _) => { box.Text = "Press keys…"; SuspendHotkeys?.Invoke(true); };
+        box.LostKeyboardFocus += (_, _) => { box.Text = (box.DataContext as AliasRow)?.Hotkey ?? ""; SuspendHotkeys?.Invoke(false); };
+        box.PreviewKeyDown += (_, ev) =>
+        {
+            ev.Handled = true;
+            if (box.DataContext is not AliasRow row) return;
+            var key = ev.Key == Key.System ? ev.SystemKey : ev.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            if (key == Key.Escape) { Keyboard.ClearFocus(); return; }
+            string text = "";
+            if (Keyboard.Modifiers == ModifierKeys.None && key is Key.Back or Key.Delete) text = "";
+            else
+            {
+                uint mods = 0;
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) mods |= Win32.MOD_CONTROL;
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) mods |= Win32.MOD_ALT;
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) mods |= Win32.MOD_SHIFT;
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)) mods |= Win32.MOD_WIN;
+                if (mods == 0) return; // a global hotkey needs a modifier
+                text = Hotkey.Format(mods, key);
+                if (Hotkey.Parse(text) == null) return;
+                // One hotkey, one command: the main and clipboard hotkeys and other commands keep theirs.
+                var s = Settings.Data;
+                var owner = text == s.Hotkey ? "Open BetterPalette" : text == s.ClipboardHotkey ? "Clipboard History"
+                    : s.CommandHotkeys.FirstOrDefault(k => k.Value == text && k.Key != row.Action) is { Key: not null } other ? aliasRows.FirstOrDefault(r => r.Action == other.Key)?.Title ?? other.Key : null;
+                if (owner != null) { box.Text = $"Used by {owner}"; return; }
+            }
+            row.Hotkey = text;
+            Change(s => { if (text.Length == 0) s.CommandHotkeys.Remove(row.Action); else s.CommandHotkeys[row.Action] = text; });
+            Keyboard.ClearFocus();
+        };
     }
 
     private void OnAliasEdited(object sender, RoutedEventArgs e)

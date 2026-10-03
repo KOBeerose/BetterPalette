@@ -33,7 +33,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 4 | Snippets: `snippets.json`, Search Snippets, create/edit/pin/delete, `#tag`, root entries, Settings page | Snippets.swift | Same JSON schema as the Mac | ☐ |
 | 5 | Snippet expansion as you type, `snippetOptions` | Snippets.swift | `WH_KEYBOARD_LL` keyword buffer, SendInput backspaces + paste | ☐ |
 | 6 | Clipboard: Edit, Rename, paste stack, searchable image text (background OCR), Copy Text | ClipboardHistory.swift | New log records; Ocr.cs on an idle queue | ☐ |
-| 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | ☐ |
+| 7 | Per-command hotkeys, Set Alias…/Set Hotkey… in Ctrl+K, `inhibitApps` | Hotkeys.swift | More `RegisterHotKey` ids; `windowsCommandHotkeys` | 🟡 2026-10-03: hotkeys per command (Settings → Keywords & Aliases), Set Alias… in the field, Set Hotkey…; `inhibitApps` still to do |
 | 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
 | 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
 | 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
@@ -42,7 +42,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ☐ |
 | 14 | Translation card via AI | Translator.swift | AI provider only | ☐ |
 | 15 | MCP tools, skills, agents, AI profile and memory | MCP.swift, Skills.swift, Memory+AI.swift | stdio JSON-RPC | ☐ |
-| 16 | Hide from Search, CPU/memory pills, Alt+↑/↓ section jumps, Shift+Tab, drag and drop, shortcut sheet, `showOnActiveScreen` | Palette.swift | | ☐ |
+| 16 | Hide from Search, CPU/memory pills, Alt+↑/↓ section jumps, Shift+Tab, drag and drop, shortcut sheet, `showOnActiveScreen` | Palette.swift | | 🟡 2026-10-03: Hide from Search (+ Settings list), Alt+↑/↓, Shift+Tab, Keyboard Shortcuts sheet, `showOnActiveScreen`; CPU pills and drag and drop still to do |
 | 17 | Menu-item search and pins | MenuItems.swift | Win32 menus + UI Automation | ☐ |
 | 18 | Screenshot search | Screens.swift | Screenshots folder + Ocr.cs | ☐ |
 | 19 | Uninstall | Uninstaller.swift | `UninstallString`; leftovers to the Recycle Bin | ☐ |

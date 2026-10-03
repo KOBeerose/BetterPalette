@@ -147,6 +147,24 @@
                         </local:SettingsCard>
 
                         <TextBlock Text="Apps" Style="{StaticResource GroupHeader}" />
+                        <local:SettingsCard x:Name="HiddenAppsCard" Header="Hidden apps" Icon="&#xED1A;" Keywords="hide hidden unhide apps search"
+                                            Description="Apps you hid with Ctrl+K → Hide from Search.">
+                            <Button x:Name="UnhideAll" Content="Unhide all" MinWidth="96" />
+                            <local:SettingsCard.Body>
+                                <ItemsControl x:Name="HiddenAppsList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource ListRow}">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="Unhide" MinWidth="80" Tag="{Binding}" Click="OnUnhideApp" />
+                                                    <TextBlock Text="{Binding}" Style="{StaticResource Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </local:SettingsCard.Body>
+                        </local:SettingsCard>
                         <local:SettingsCard Header="Auto Quit apps you're not using" Icon="&#xE916;" Keywords="auto quit close idle unused"
                                             Description="They close after that long without being the app in front, with the X button's message, so unsaved work still asks. Also from Ctrl+K on an app.">
                             <Button x:Name="AddAutoQuit" Content="Add app…" MinWidth="96" />
@@ -209,6 +227,10 @@
                                 <ComboBoxItem Content="5 minutes" Tag="300" />
                                 <ComboBoxItem Content="15 minutes" Tag="900" />
                             </ComboBox>
+                        </local:SettingsCard>
+                        <local:SettingsCard Header="Open on the screen you're working on" Icon="&#xE7F4;" Keywords="monitor screen display active window mouse"
+                                            Description="The monitor of the window in front, instead of the one under the mouse.">
+                            <CheckBox x:Name="ActiveScreenBox" Style="{StaticResource ToggleSwitch}" />
                         </local:SettingsCard>
                         <local:SettingsCard Header="Position" Icon="&#xE7B5;" Keywords="position move drag centre"
                                             Description="Drag the palette by its search row or footer to move it; it opens there on every monitor.">
@@ -298,8 +320,8 @@
                         <TextBlock Style="{StaticResource Caption}" Margin="1,0,0,10" Text="Type one and a space (or Tab) to jump in: &quot;cb cats&quot; searches the clipboard. Comma-separated." />
                         <StackPanel x:Name="KeywordCards" />
                         <TextBlock Text="Aliases" Style="{StaticResource GroupHeader}" />
-                        <local:SettingsCard Header="Aliases" Icon="&#xE8AC;" Keywords="alias shortcut abbreviation rename command"
-                                            Description="Typing an alias exactly ranks its command first.">
+                        <local:SettingsCard Header="Aliases and hotkeys" Icon="&#xE8AC;" Keywords="alias shortcut abbreviation rename command hotkey global"
+                                            Description="Typing an alias exactly ranks its command first. A hotkey runs the command from anywhere: click its box and press the keys; Backspace clears it.">
                             <Grid Width="240">
                                 <TextBox x:Name="AliasFilter" />
                                 <TextBlock x:Name="AliasPlaceholder" Text="Filter commands" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
@@ -322,7 +344,9 @@
                                         <DataTemplate DataType="{x:Type local:AliasRow}">
                                             <Border Style="{StaticResource ListRow}" MinHeight="44" Padding="0,4">
                                                 <DockPanel>
-                                                    <TextBox DockPanel.Dock="Right" Width="160" Margin="12,0,4,0" Text="{Binding Alias, UpdateSourceTrigger=LostFocus}" LostFocus="OnAliasEdited" />
+                                                    <TextBox DockPanel.Dock="Right" Width="150" Margin="8,0,4,0" Text="{Binding Hotkey, Mode=OneWay}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                                             TextAlignment="Center" Loaded="OnHotkeyBoxLoaded" ToolTip="Hotkey: click, then press the keys" />
+                                                    <TextBox DockPanel.Dock="Right" Width="130" Margin="12,0,0,0" Text="{Binding Alias, UpdateSourceTrigger=LostFocus}" LostFocus="OnAliasEdited" ToolTip="Alias" />
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Style="{StaticResource Caption}" VerticalAlignment="Center" Width="90" />
                                                     <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                                 </DockPanel>
