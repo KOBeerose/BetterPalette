@@ -1,15 +1,15 @@
 # BetterPalette for Windows (M2)
 
-The Windows shell: **WPF on .NET 8 LTS**, x64, over the same Rust core as the Mac app (`core/`, C ABI in `core/include/bp_core.h`, loaded as `bp_core.dll`). WPF rather than WinUI 3 follows SCOPE.md §10.4: it's what Raycast's Windows app and Flow Launcher use, and it's mature on .NET.
+The Windows shell: **WPF on .NET 10 LTS**, x64, over the same Rust core as the Mac app (`core/`, C ABI in `core/include/bp_core.h`, loaded as `bp_core.dll`). WPF rather than WinUI 3 follows SCOPE.md §10.4: it's what Raycast's Windows app and Flow Launcher use, and it's mature on .NET.
 
-**Status (2026-10-01): written and compiled on macOS only.** It has never run. The 2026-10-01 pass brought it up to the Mac's current UX where it ports: the Raycast 2 look, palette size, Esc and "reopen with the last search" behaviour, the clipboard filter bar and Information table, and colour, time-zone, date-maths and quicklink answers. A third pass the same day ported Calculator History, query history, query pins, favourites, Reset Ranking, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, double-tap to open, OCR and Ask AI (basics). Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
+**Status (2026-10-03): runs on the PC.** First run, fixes and measurements on 2026-10-03: see [Testing on the PC](#testing-on-the-pc) and `PARITY.md` for what's left to port. Earlier notes: written and compiled on macOS only on 2026-10-01. The 2026-10-01 pass brought it up to the Mac's current UX where it ports: the Raycast 2 look, palette size, Esc and "reopen with the last search" behaviour, the clipboard filter bar and Information table, and colour, time-zone, date-maths and quicklink answers. A third pass the same day ported Calculator History, query history, query pins, favourites, Reset Ranking, Search Fonts, Caffeinate, Quit All, Auto Quit, image conversion, double-tap to open, OCR and Ask AI (basics). Everything that needs Windows (the window, hotkeys, clipboard, paste, icons, the look) is unverified until it's tried on the PC: see [the checklist](#pc-test-checklist).
 
 ## Build on the PC
 
 You need:
-- Windows 10 version 2004 (build 19041) or later: the project targets `net8.0-windows10.0.19041.0` for the WinRT OCR API.
+- Windows 10 version 2004 (build 19041) or later: the project targets `net10.0-windows10.0.19041.0` for the WinRT OCR API.
 - Rust, MSVC toolchain (the same as wintools' kanata: `rustup default 1.94.1-x86_64-pc-windows-msvc`). This also needs the Visual Studio Build Tools' C++ workload, for `link.exe`.
-- The .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8`.
+- The .NET 10 SDK: `winget install Microsoft.DotNet.SDK.10` (.NET 8 LTS ends in November 2026).
 - ReBang checked out at `%USERPROFILE%\Coding\bang`, or pass `-Bangs`.
 
 From PowerShell, in the repo:
@@ -42,6 +42,34 @@ The task said to add `cdylib` there. I didn't, because it breaks the Mac build. 
 
 `build.ps1` chooses the crate type on the command line instead. That gives the same DLL with no change to `core/`.
 
+## Testing on the PC
+
+```powershell
+.\windows	est.ps1              # core tests, build (warnings are errors), self-test assertions, perf budgets
+.\windows	est.ps1 -SkipPerf    # without the on-screen perf run
+```
+
+- `--selftest out.json` checks everything headless; new features add named checks in `SelfTestChecks.cs`, reported under `checks`.
+- `--perf out.json` opens the real palette (its own temp data folder), types queries through the search field and measures the UI thread: show, keystroke work (p50/p95/max, per phase), mode opening, and the private working set while hidden. Budgets in `test.ps1`: show p50 ≤ 30 ms, keystroke p95 ≤ 16 ms, mode open ≤ 40 ms, hidden ≤ 80 MB.
+- `--snapshot-settings <dir>` renders every Settings page to a PNG off-screen.
+- `--settings` opens Settings at startup.
+
+**First PC measurements (2026-10-03, Intel iGPU, 150% scaling):** the original ListBox rebuilt a ~25-element template per row on every keystroke: 34 ms p50 / 100 ms p95. The custom-drawn `ResultsList` (as on the Mac) brought that to 6 ms / 11 ms, and showing the palette from 69 to 20 ms. Software rendering (`windowsGpuRendering` off, the default) cut the hidden private working set from about 106 MB to 63–76 MB: the GPU driver's private allocations go away, and the palette is drawn as fast.
+
+## Settings window
+
+A native Windows 11 window, in the style of PowerToys Settings: Mica under a custom title bar with the system's caption buttons, a navigation pane with "Find a setting" (Ctrl+F), and pages of setting cards with toggle switches. It uses WPF's own Fluent theme (`ThemeMode="System"`, .NET 9+; no packages), so light and dark mode and the accent colour follow Windows. The palette keeps its own dark look. Files: `SettingsWindow.xaml(.cs)`, `SettingsTheme.xaml` (cards, toggle switch, navigation items), `SettingsControls.cs`, `QuicklinkDialog.cs`.
+
+## One settings.json for both OSes
+
+The Mac resets a settings file it can't decode, so Windows never writes a key in a shape the Mac doesn't expect:
+- Hotkeys are Carbon `{keyCode, modifiers}` objects on the Mac and strings here, so Windows keeps its own in `windowsHotkey` and `windowsClipboardHotkey` and leaves `hotkey`/`clipboardHotkey` alone.
+- Windows-only keys start with `windows` (`windowsTranslucency`, `windowsGpuRendering`). The tray icon uses the Mac's `showMenuBarIcon`.
+- Quicklink ids are upper-case UUIDs, as Swift writes them, so aliases and favourites match across OSes.
+- `clipboardIgnoredApps` may hold Mac bundle ids: they're ignored here, and the built-in password managers always apply.
+- System command ids are the Mac's (`sys:logout`, `sys:opentrash`). Files from older Windows builds are migrated on load.
+- Still open: the Mac drops keys it doesn't know when it saves, so Windows-only keys don't survive a Mac save.
+
 ## Compile check on macOS
 
 ```bash
@@ -52,7 +80,7 @@ DOTNET_CLI_TELEMETRY_OPTOUT=1 ~/.dotnet/dotnet build windows/BetterPalette.Windo
 
 The project sets `EnableWindowsTargeting`, so the Windows Desktop reference pack restores on macOS. `TreatWarningsAsErrors` is on, and the build has 0 warnings.
 
-The target framework is `net8.0-windows10.0.19041.0`, a Windows SDK TFM: it brings the WinRT projections (`Windows.Media.Ocr`, `Windows.Graphics.Imaging`) with no NuGet package, and puts `Microsoft.Windows.SDK.NET.dll` (about 25 MB) and `WinRT.Runtime.dll` next to the exe. Only `Ocr.cs` names a WinRT type, so that assembly loads the first time OCR runs, never at startup; it's left out of ReadyToRun (`PublishReadyToRunExclude`).
+The target framework is `net10.0-windows10.0.19041.0`, a Windows SDK TFM: it brings the WinRT projections (`Windows.Media.Ocr`, `Windows.Graphics.Imaging`) with no NuGet package, and puts `Microsoft.Windows.SDK.NET.dll` (about 25 MB) and `WinRT.Runtime.dll` next to the exe. Only `Ocr.cs` names a WinRT type, so that assembly loads the first time OCR runs, never at startup; it's left out of ReadyToRun (`PublishReadyToRunExclude`).
 
 ## Dependencies
 
@@ -147,14 +175,14 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - `BP_HOME` overrides both folders.
 
 **Settings keys** are the Mac's, wherever they mean something here:
-- The same: `clipboardHotkey`, `defaultCurrency`, `searchEngine`, `bangs`, `systemSettings`, `systemCommands`, `clipboardHistory`, `clipboardRetentionDays`, `clipboardIgnoredApps`, `quicklinks` (with `openWith` and `tags`), `keywords`, `aliases` and `palettePosition`.
+- The same: `showMenuBarIcon` (the tray icon), `defaultCurrency`, `searchEngine`, `bangs`, `systemSettings`, `systemCommands`, `clipboardHistory`, `clipboardRetentionDays`, `clipboardIgnoredApps`, `quicklinks` (with `openWith` and `tags`), `keywords`, `aliases` and `palettePosition`.
 - Palette behaviour, with the Mac's defaults: `paletteScale` (1.0 Compact, 1.15 Comfortable, 1.3 Large), `hideOnBlur` (true), `escapeCloses` (false), `keepQuery` (true) and `keepQueryFor` (seconds, 0 = never reset). They're in Settings → General → Palette.
 - `quicklinks[].openWith` is an `.exe` path here (an `.app` path from the Mac is ignored and the default app is used).
-- `hotkey` is the same key, but its value is a string such as `"Ctrl+Space"`, because the Mac's Carbon key codes don't apply here.
+- The hotkeys are `windowsHotkey` and `windowsClipboardHotkey`, strings such as `"Ctrl+Space"`: the Mac's `hotkey`/`clipboardHotkey` are Carbon key codes (see "One settings.json for both OSes").
 - Round 3, the Mac's keys: `queryPins` (search → action), `favorites` (`kind`/`title`/`subtitle`/`action`, as the Mac's RecentItem), `doubleTap` (`"control"`, `"option"` = Alt, `"shift"`; the Mac's `"command"` counts as off), `aiProvider` (`none`/`ollama`/`openai`/`anthropic`; the Mac's `apple` counts as off), `aiBaseURL`, `aiModel`, and `keywords.ai` (`ai`, `ask`).
 - `autoQuit` is app → minutes, as on the Mac, but **the app is the exe's full path** (`C:\Program Files\…\app.exe`, compared case-insensitively) instead of a bundle id. Bundle ids from a Mac file are kept but ignored. Store apps can't have a rule: they all run in one `ApplicationFrameHost` process.
 - The AI key is **not** a settings key: it's in `secrets.dat`, sealed with DPAPI (the Mac keeps it in `secrets.json`).
-- Windows only: `showTrayIcon` and `translucency`.
+- Windows only: `windowsTranslucency` and `windowsGpuRendering`.
 - `clipboardIgnoredApps` lists process names such as `KeePassXC`.
 - Keys this build doesn't know are kept when the file is saved.
 
@@ -198,7 +226,7 @@ Answers drawn as two-half cards (input → answer), as on the Mac:
 - **App:** tray icon (Open / Clipboard / Caffeinate ✓ / Reload / Settings / Quit, and it survives an Explorer restart); launch at login (HKCU `Run`); single instance (a second launch shows the palette); `--selftest`.
 - **Round 3:** Calculator History, query history (↑), query pins, favourites, Reset Ranking, Remove from Recents, Search Fonts, Caffeinate, Quit All Applications / Except Frontmost, Auto Quit, image conversion, double-tap to open, OCR (`Windows.Media.Ocr`) and Ask AI basics (Ollama, OpenAI-compatible, Anthropic; streamed; the key under DPAPI).
 
-**Not ported yet:** brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
+**Not ported yet** (tracked in `PARITY.md`): brand logos, file search, snippets, window commands, Raycast extensions, menu-item search, running apps, per-command hotkeys, favicons (on links and quicklinks), Pick Color from the screen, onboarding, "Copy Text from Screen" (area capture), and in Ask AI: MCP tools, skills, agents, AI commands on selected text, memory and screenshots. The core, and therefore ranking, is the same on both machines.
 
 **Skipped on purpose:**
 - **QR codes** ("Scan QR Code…"): Windows has no in-box QR decoder (`Windows.Devices.PointOfService` needs a barcode-scanner device), and the rule is no packages.
