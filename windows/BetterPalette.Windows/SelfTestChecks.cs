@@ -8,7 +8,7 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-internal static class SelfTestChecks
+internal static partial class SelfTestChecks
 {
     /// <summary>What a check saw that's worth reading but isn't pass/fail (a skipped OCR, the current volume): "checkNotes".</summary>
     public static JsonObject Notes { get; } = new();
@@ -227,6 +227,7 @@ internal static class SelfTestChecks
         SystemChecks(Check, palette);
         ClipboardChecks(Check, palette);
         PickColorChecks(Check, palette);
+        AiChecks(Check, palette); // SelfTestChecks.Ai.cs
         // ---- Placeholders: the Mac's placeholderReport (macos/Sources/SelfTest.swift), expected values from scripts/test.sh
         var p = PlaceholderReport();
         string? Expect(params (string Key, string Want)[] pairs) =>

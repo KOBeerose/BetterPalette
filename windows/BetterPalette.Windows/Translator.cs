@@ -1,0 +1,127 @@
+// "hello in french", "translate merci to english", "tr bonjour into spanish": a translation card in root search
+// (port of macos/Sources/Translator.swift). Windows has no in-box translation API, so it's your AI provider's
+// (Settings → AI), and the card shows only when one is set: nothing is sent until you've picked one. Results are
+// cached per (text, language) for the run; the card fills in when the translation arrives.
+
+using System.Globalization;
+using BetterPalette.Core;
+
+namespace BetterPalette;
+
+internal static class Translator
+{
+    public sealed record Request(string Text, string Target); // target: a language code ("fr")
+
+    private static readonly Dictionary<Request, string> Cache = new();
+    private static readonly HashSet<Request> Pending = new();
+    private static volatile Dictionary<string, string>? languages;
+    private static int warming;
+
+    /// <summary>Language names in English, in your language and in their own → codes ("french", "français" → "fr").</summary>
+    private static Dictionary<string, string> Languages
+    {
+        get
+        {
+            if (languages != null) return languages;
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in CultureInfo.GetCultures(CultureTypes.NeutralCultures))
+            {
+                var code = c.TwoLetterISOLanguageName;
+                if (code.Length != 2 || c.Name != code) continue; // "fr", not "fr-CA", "zh-Hant" or the invariant culture
+                foreach (var name in new[] { c.EnglishName, c.NativeName, c.DisplayName })
+                {
+                    var n = Plain(name);
+                    if (n.Length > 0) map.TryAdd(n, code);
+                }
+            }
+            map["chinese"] = "zh"; map["mandarin"] = "zh"; map["brazilian"] = "pt"; map["darija"] = "ar";
+            return languages = map;
+        }
+    }
+
+    /// <summary>"Chinese (Simplified)" → "chinese".</summary>
+    private static string Plain(string name)
+    {
+        int paren = name.IndexOf('(');
+        return (paren > 0 ? name[..paren] : name).Trim().ToLowerInvariant();
+    }
+
+    public static string? Code(string name) => Languages.GetValueOrDefault(name.Trim().ToLowerInvariant());
+
+    /// <summary>"hello world in french" → ("hello world", "fr"): the last " in ", " to " or " into " followed by a language name.</summary>
+    public static Request? Parse(string query)
+    {
+        var q = query.Trim();
+        foreach (var prefix in new[] { "translate ", "tr " })
+        {
+            if (q.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) q = q[prefix.Length..];
+        }
+        var lower = q.ToLowerInvariant();
+        foreach (var sep in new[] { " in ", " to ", " into " })
+        {
+            int at = lower.LastIndexOf(sep, StringComparison.Ordinal);
+            if (at < 0) continue;
+            var text = q[..at];
+            if (Code(lower[(at + sep.Length)..]) is { } code && text.Trim().Length > 0) return new Request(text, code);
+        }
+        return null;
+    }
+
+    public static string LanguageName(string code)
+    {
+        try
+        {
+            var name = Plain(CultureInfo.GetCultureInfo(code).DisplayName);
+            return name.Length == 0 ? code : CultureInfo.CurrentCulture.TextInfo.ToTitleCase(name);
+        }
+        catch (CultureNotFoundException) { return code; }
+    }
+
+    /// <summary>The cached translation, or null after starting one (`done` runs on the UI thread when it lands).</summary>
+    public static string? Translation(Request r, Action done)
+    {
+        if (Cache.TryGetValue(r, out var hit)) return hit;
+        if (!Pending.Add(r)) return null;
+        var ui = TaskScheduler.FromCurrentSynchronizationContext();
+        Translate(r).ContinueWith(t =>
+        {
+            Cache[r] = t.Result;
+            Pending.Remove(r);
+            done();
+        }, ui);
+        return null;
+    }
+
+    /// <summary>For the self-test and snapshots: a translation as if it had come back.</summary>
+    internal static void Seed(Request r, string text) => Cache[r] = text;
+
+    /// <summary>The prompt the provider gets (the Mac's, word for word).</summary>
+    public static string Prompt(Request r) => $"Translate into {LanguageName(r.Target)}. Reply with the translation only, no quotes or notes.\n\n{r.Text}";
+
+    private static async Task<string> Translate(Request r)
+    {
+        if (!AiProviders.IsOn(Settings.Data)) return "⚠ Pick an AI provider in Settings → AI to translate";
+        try { return await AiChat.Quick(Prompt(r)).ConfigureAwait(false); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return "⚠ Translation failed"; }
+    }
+
+    /// <summary>The root-search row for a query, or null: "Translating…" until the answer is in (then `refresh`).
+    /// Its card reads Original → language, as on the Mac.</summary>
+    public static Hit? RootHit(string query, Action refresh)
+    {
+        if (!AiProviders.IsOn(Settings.Data)) return null;
+        // The language table (every culture's names) is built off the UI thread, so no keystroke waits for it.
+        if (languages == null)
+        {
+            if (Interlocked.Exchange(ref warming, 1) == 0) Task.Run(() => _ = Languages);
+            return null;
+        }
+        if (Parse(query) is not { } r) return null;
+        var text = Translation(r, refresh) ?? "Translating…";
+        var language = LanguageName(r.Target);
+        return new Hit(Kind.Glance, text, $"Translation · {language}", "copy:" + text)
+        {
+            Detail = Answers.WorldClock.Card(r.Text, "Original", text, language),
+        };
+    }
+}

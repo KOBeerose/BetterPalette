@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace BetterPalette;
 
-internal static class Snapshots
+internal static partial class Snapshots
 {
     private static readonly (string Name, string Text, bool Actions, int WaitMs)[] States =
     {
@@ -41,6 +41,7 @@ internal static class Snapshots
             await dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));
         }
+        await RunAi(palette, dispatcher, dir, only); // Snapshots.Ai.cs
     }
 
     private static void Save(PaletteWindow palette, string file)
