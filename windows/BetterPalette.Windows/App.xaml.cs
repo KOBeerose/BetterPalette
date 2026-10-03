@@ -186,7 +186,8 @@ public partial class App : Application
         AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
-            || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts))
+            || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts)
+            || SettingsData.AiIndexChanged(old, now))
         {
             palette.ReloadIndexes();
         }
@@ -389,6 +390,7 @@ public partial class App : Application
         inhibit?.Dispose();
         expander.Dispose();
         AutoQuit.Shared.Dispose();
+        McpHub.Shared.StopAll(); // the MCP servers Ask AI started end with us
         if (Caffeinate.IsOn) Caffeinate.Toggle(); // the state ends with the thread anyway; be explicit
         foreach (var w in watchers) w.Dispose();
         tray?.Dispose();

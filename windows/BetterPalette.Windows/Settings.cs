@@ -132,7 +132,7 @@ public sealed class WindowLayout
     [JsonIgnore] public string Action => "window:custom:" + Id.ToString().ToUpperInvariant();
 }
 
-public sealed class SettingsData
+public sealed partial class SettingsData
 {
     /// <summary>"Ctrl+Space" style; see Native/Hotkey.Parse. Not the Mac's "hotkey" key (a Carbon key code there).</summary>
     [JsonPropertyName("windowsHotkey")] public string Hotkey { get; set; } = "Ctrl+Space";

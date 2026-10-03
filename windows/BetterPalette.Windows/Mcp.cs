@@ -1,0 +1,374 @@
+// MCP client (port of macos/Sources/MCP.swift): tools from Model Context Protocol servers for Ask AI (Anthropic,
+// OpenAI-compatible, Ollama). Stdio transport only: each enabled server is a process you configured (like Claude
+// Desktop's mcpServers), started the first time Ask AI needs it and kept until BetterPalette quits. Messages are
+// newline-delimited JSON-RPC 2.0: initialize, notifications/initialized, tools/list, tools/call. Servers run as
+// you, unsandboxed, since they're your own commands; no console window shows. The model's tool calls ask first
+// (↵ allow · Ctrl+↵ always · Esc deny) unless turned off in Settings → AI. Environment values (often tokens) live
+// in secrets.dat (DPAPI), never in settings.json.
+//
+// Windows specifics: a bare command ("npx", "uvx") is looked up on PATH with PATHEXT, and a .cmd/.bat (npx is
+// npx.cmd) runs through cmd.exe, since CreateProcess can't start a batch file. The whole process tree is ended on stop.
+
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace BetterPalette;
+
+internal sealed class McpException : Exception
+{
+    public McpException(string message) : base(message) { }
+}
+
+/// <summary>One tool: its server, name, description and JSON schema. ServerId tells MCP tools from the built-in ones.</summary>
+internal sealed record McpTool(Guid ServerId, string Server, string Name, string Description, JsonObject Schema)
+{
+    /// <summary>Provider-safe unique name, ^[a-zA-Z0-9_-]{1,64}$: "server__tool", as on the Mac.</summary>
+    public string Qualified
+    {
+        get
+        {
+            static string Clean(string s) => new(s.Select(c => char.IsAsciiLetter(c) || char.IsDigit(c) || c is '_' or '-' ? c : '_').ToArray());
+            var q = Clean(Server) + "__" + Clean(Name);
+            return q.Length > 64 ? q[..64] : q;
+        }
+    }
+}
+
+/// <summary>One server process.</summary>
+internal sealed class McpClient : IDisposable
+{
+    private readonly object gate = new();
+    private readonly Dictionary<int, TaskCompletionSource<JsonObject>> pending = new();
+    private Process? process;
+    private StreamWriter? input;
+    private int nextId = 1;
+
+    public McpClient(McpServerConfig config) { Config = config; }
+
+    public McpServerConfig Config { get; }
+    public List<McpTool> Tools { get; private set; } = new();
+
+    public bool IsRunning
+    {
+        get
+        {
+            try { return process is { HasExited: false }; }
+            catch (InvalidOperationException) { return false; }
+        }
+    }
+
+    /// <summary>The program and argument string to start: PATH and PATHEXT for bare names, cmd.exe for batch files.</summary>
+    internal static (string File, string Arguments) Resolve(string command, IReadOnlyList<string> args, string? pathVariable = null)
+    {
+        var located = Locate(command.Trim(), pathVariable ?? Environment.GetEnvironmentVariable("PATH") ?? "");
+        var file = located ?? command.Trim();
+        if (file.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
+        {
+            // /s with the whole line in one more pair of quotes: cmd strips just those, the rest stays as quoted.
+            var line = string.Join(' ', new[] { file }.Concat(args).Select(QuoteForCmd));
+            return (Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /s /c \"{line}\"");
+        }
+        return (file, string.Join(' ', args.Select(Quote)));
+    }
+
+    private static string? Locate(string command, string pathVariable)
+    {
+        if (command.Length == 0) return null;
+        var extensions = Path.HasExtension(command) ? new[] { "" }
+            : (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries).Prepend("").ToArray();
+        IEnumerable<string> dirs = Path.IsPathRooted(command) || command.Contains('\\') || command.Contains('/')
+            ? new[] { "" }
+            : pathVariable.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var dir in dirs)
+        {
+            foreach (var ext in extensions)
+            {
+                var candidate = dir.Length == 0 ? command + ext : Path.Combine(dir, command + ext);
+                // A name with no extension found as such is a Unix script (npm ships "npx" next to "npx.cmd"): skip it.
+                if (ext.Length == 0 && !Path.HasExtension(candidate)) continue;
+                try { if (File.Exists(candidate)) return Path.GetFullPath(candidate); }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>One argument as CommandLineToArgvW reads it back.</summary>
+    internal static string Quote(string arg)
+    {
+        if (arg.Length > 0 && !arg.Any(c => char.IsWhiteSpace(c) || c == '"')) return arg;
+        var sb = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (var c in arg)
+        {
+            if (c == '\\') { slashes++; continue; }
+            sb.Append('\\', c == '"' ? slashes * 2 + 1 : slashes);
+            slashes = 0;
+            sb.Append(c);
+        }
+        sb.Append('\\', slashes * 2).Append('"');
+        return sb.ToString();
+    }
+
+    private static string QuoteForCmd(string arg) => arg.Length > 0 && !arg.Any(c => char.IsWhiteSpace(c) || "\"&|<>^()%!".Contains(c)) ? arg : "\"" + arg.Replace("\"", "\"\"") + "\"";
+
+    public async Task StartAsync()
+    {
+        if (IsRunning) return;
+        if (Config.Command.Trim().Length == 0) throw new McpException($"{Config.Name} has no command");
+        var (file, arguments) = Resolve(Config.Command, Config.Args);
+        var start = new ProcessStartInfo(file, arguments)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        };
+        foreach (var (k, v) in Config.Env()) start.Environment[k] = v;
+        Process p;
+        try { p = Process.Start(start) ?? throw new McpException($"{Config.Name} didn't start"); }
+        catch (System.ComponentModel.Win32Exception e) { throw new McpException($"{Config.Name}: couldn't run {Config.Command} ({e.Message})"); }
+        process = p;
+        input = p.StandardInput;
+        input.AutoFlush = true;
+        p.ErrorDataReceived += (_, _) => { }; // drained, so a chatty server never blocks on a full stderr pipe
+        p.BeginErrorReadLine();
+        var reader = p.StandardOutput;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                while (reader.ReadLine() is { } line) Received(line);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            FailAll($"{Config.Name} exited");
+        })
+        { IsBackground = true, Name = "MCP " + Config.Name };
+        thread.Start();
+        await Request("initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "BetterPalette", ["version"] = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0" },
+        });
+        Notify("notifications/initialized");
+        var list = await Request("tools/list", new JsonObject());
+        Tools = (list["tools"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(t => t["name"] is JsonValue)
+            .Select(t => new McpTool(Config.Id, Config.Name, t["name"]!.GetValue<string>(),
+                t["description"] is JsonValue d && d.TryGetValue<string>(out var desc) ? desc : "",
+                t["inputSchema"] is JsonObject schema ? (JsonObject)schema.DeepClone() : new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }))
+            .ToList();
+    }
+
+    /// <summary>Calls a tool; returns its text content (other content types are summarised), at most 40,000 characters.</summary>
+    public async Task<(string Text, bool IsError)> CallAsync(string name, JsonObject arguments)
+    {
+        var result = await Request("tools/call", new JsonObject { ["name"] = name, ["arguments"] = arguments.DeepClone() }, TimeSpan.FromSeconds(120));
+        var parts = (result["content"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(c => (c["type"] as JsonValue)?.GetValue<string>() switch
+        {
+            "text" => (c["text"] as JsonValue)?.GetValue<string>() ?? "",
+            "resource" => (c["resource"]?["text"] as JsonValue)?.GetValue<string>() ?? "[resource]",
+            { } type => $"[{type} content]",
+            null => "",
+        });
+        var text = string.Join("\n", parts);
+        if (text.Length == 0 && result["structuredContent"] is { } structured) text = structured.ToJsonString();
+        bool isError = result["isError"] is JsonValue e && e.TryGetValue<bool>(out var b) && b;
+        return (text.Length > 40_000 ? text[..40_000] : text, isError);
+    }
+
+    public void Stop()
+    {
+        var p = process;
+        process = null;
+        try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        p?.Dispose();
+        FailAll("stopped");
+    }
+
+    public void Dispose() => Stop();
+
+    // ---- JSON-RPC ---------------------------------------------------------------------------------
+
+    private async Task<JsonObject> Request(string method, JsonObject parameters, TimeSpan? timeout = null)
+    {
+        var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int id;
+        lock (gate)
+        {
+            id = nextId++;
+            pending[id] = done;
+        }
+        Write(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters });
+        try
+        {
+            return await done.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException)
+        {
+            lock (gate) pending.Remove(id);
+            throw new McpException($"{Config.Name} timed out on {method}");
+        }
+    }
+
+    private void Notify(string method) => Write(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method });
+
+    private void Write(JsonObject message)
+    {
+        var line = message.ToJsonString();
+        lock (gate)
+        {
+            try { input?.Write(line + "\n"); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        }
+    }
+
+    private void Received(string line)
+    {
+        JsonObject? json;
+        try { json = JsonNode.Parse(line) as JsonObject; }
+        catch (JsonException) { return; } // a log line on stdout: not ours
+        if (json == null) return;
+        if (json["id"] is JsonValue idValue && json["method"] == null)
+        {
+            if (!idValue.TryGetValue<int>(out var id)) return;
+            TaskCompletionSource<JsonObject>? waiter;
+            lock (gate) { if (pending.Remove(id, out waiter) == false) return; }
+            if (json["error"] is JsonObject error) waiter!.TrySetException(new McpException((error["message"] as JsonValue)?.GetValue<string>() ?? "MCP error"));
+            else waiter!.TrySetResult(json["result"] as JsonObject ?? new JsonObject());
+        }
+        else if (json["id"] is { } rid && json["method"] is JsonValue m)
+        {
+            // Server → client requests (sampling, roots…) aren't supported: say so instead of leaving it hanging.
+            Write(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = rid.DeepClone(), ["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"{m} not supported by BetterPalette" } });
+        }
+    }
+
+    private void FailAll(string reason)
+    {
+        List<TaskCompletionSource<JsonObject>> all;
+        lock (gate)
+        {
+            all = pending.Values.ToList();
+            pending.Clear();
+        }
+        foreach (var w in all) w.TrySetException(new McpException(reason));
+    }
+}
+
+/// <summary>All configured servers.</summary>
+internal sealed class McpHub
+{
+    public static McpHub Shared { get; } = new();
+
+    private readonly object gate = new();
+    private readonly Dictionary<Guid, McpClient> clients = new();
+    private readonly Dictionary<string, string> lastErrors = new();
+
+    /// <summary>Enabled servers with a command; the others never start.</summary>
+    public static List<McpServerConfig> Runnable(SettingsData s) => s.McpServers.Where(c => c.Enabled && c.Command.Trim().Length > 0).ToList();
+
+    public string? LastError(string name) { lock (gate) return lastErrors.GetValueOrDefault(name); }
+
+    /// <summary>A server's state for Settings: running with its tools, its last error, or not started.</summary>
+    public (bool Running, List<McpTool> Tools, string? Error) Status(McpServerConfig config)
+    {
+        lock (gate)
+        {
+            var client = clients.GetValueOrDefault(config.Id);
+            bool running = client != null && client.IsRunning && client.Config.SameAs(config);
+            return (running, running ? client!.Tools.ToList() : new(), lastErrors.GetValueOrDefault(config.Name));
+        }
+    }
+
+    /// <summary>Starts enabled servers that aren't running (in parallel) and returns every tool. `only`: just that one (Settings' Connect).</summary>
+    public async Task<List<McpTool>> ToolsAsync(McpServerConfig? only = null)
+    {
+        var configs = only != null ? new List<McpServerConfig> { only } : Runnable(Settings.Data);
+        var starting = new List<(McpServerConfig Config, McpClient Client)>();
+        lock (gate)
+        {
+            // Servers removed or changed since: stopped (a changed one starts again below).
+            if (only == null)
+            {
+                foreach (var (id, client) in clients.ToList())
+                {
+                    if (configs.Any(c => c.SameAs(client.Config))) continue;
+                    client.Stop();
+                    clients.Remove(id);
+                }
+            }
+            foreach (var config in configs)
+            {
+                if (clients.TryGetValue(config.Id, out var existing) && !existing.Config.SameAs(config)) { existing.Stop(); clients.Remove(config.Id); }
+                if (!clients.TryGetValue(config.Id, out var client)) clients[config.Id] = client = new McpClient(config.Copy());
+                if (!client.IsRunning) starting.Add((config, client));
+            }
+        }
+        await Task.WhenAll(starting.Select(async s =>
+        {
+            try
+            {
+                await s.Client.StartAsync();
+                lock (gate) lastErrors.Remove(s.Config.Name);
+            }
+            catch (Exception e) when (e is McpException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                s.Client.Stop();
+                lock (gate) lastErrors[s.Config.Name] = e.Message;
+            }
+        }));
+        lock (gate)
+        {
+            return configs.Select(c => clients.GetValueOrDefault(c.Id)).Where(c => c != null && c.IsRunning).SelectMany(c => c!.Tools).ToList();
+        }
+    }
+
+    public Task<(string Text, bool IsError)> CallAsync(McpTool tool, JsonObject arguments)
+    {
+        McpClient? client;
+        lock (gate) client = clients.GetValueOrDefault(tool.ServerId);
+        if (client == null || !client.IsRunning) throw new McpException($"{tool.Server} isn't running");
+        return client.CallAsync(tool.Name, arguments);
+    }
+
+    public void StopAll()
+    {
+        List<McpClient> all;
+        lock (gate)
+        {
+            all = clients.Values.ToList();
+            clients.Clear();
+        }
+        foreach (var c in all) c.Stop();
+    }
+
+    /// <summary>%APPDATA%\Claude\claude_desktop_config.json's mcpServers (read only), so servers you already use come
+    /// over in one click: (config, env) pairs. Remote (url) servers aren't supported and are left out.</summary>
+    public static List<(McpServerConfig Config, Dictionary<string, string> Env)> ImportFromClaudeDesktop(string? file = null)
+    {
+        file ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Claude", "claude_desktop_config.json");
+        var output = new List<(McpServerConfig, Dictionary<string, string>)>();
+        try
+        {
+            if (!File.Exists(file)) return output;
+            if (JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })?["mcpServers"] is not JsonObject servers) return output;
+            foreach (var (name, value) in servers.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (value is not JsonObject s || s["command"] is not JsonValue c || !c.TryGetValue<string>(out var command)) continue;
+                var args = (s["args"] as JsonArray ?? new JsonArray()).Select(a => a is JsonValue v && v.TryGetValue<string>(out var t) ? t : null).OfType<string>().ToList();
+                var env = new Dictionary<string, string>();
+                if (s["env"] is JsonObject e)
+                {
+                    foreach (var (k, v) in e) if (v is JsonValue ev && ev.TryGetValue<string>(out var t)) env[k] = t;
+                }
+                output.Add((new McpServerConfig { Name = name, Command = command, Args = args }, env));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return output;
+    }
+}

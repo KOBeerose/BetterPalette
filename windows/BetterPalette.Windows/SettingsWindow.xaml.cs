@@ -322,6 +322,7 @@ public partial class SettingsWindow : Window
         AiBaseUrlBox.Text = s.AiBaseUrl;
         AiModelBox.Text = s.AiModel;
         UpdateAiHints(s);
+        BuildAiSections(); // AI Commands, Agents, Personalization, Skills, MCP servers (SettingsWindow.Ai.cs)
         LoginBox.IsChecked = App.LaunchAtLogin;
         ClipboardBox.IsChecked = s.ClipboardHistory;
         PickNearest(RetentionBox, s.ClipboardRetentionDays);
@@ -816,6 +817,7 @@ public partial class SettingsWindow : Window
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant()}.png"));
             encoder.Save(file);
+            if (page.Id == "Ai") SnapshotAiSections(dir); // the sections below the fold, at full height
         }
     }
 }

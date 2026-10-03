@@ -213,6 +213,7 @@ internal static class Providers
         if (settings.ClipboardHistory) index.Add(Kind.Command, "Clipboard History", "BetterPalette", "cmd:clipboard", "paste history copy");
         index.Add(Kind.Command, "Search Emoji", "BetterPalette", "cmd:emoji", "emoji symbols smiley");
         index.Add(Kind.Command, "Ask AI", "BetterPalette", "cmd:ai", "chat gpt llm claude ollama assistant");
+        AiCatalog.Add(index, settings); // agents, AI commands, Search Selection, Ask AI About Screen…
         index.Add(Kind.Command, "Calculator History", "BetterPalette", "cmd:calc-history", "calc math results past conversions history");
         index.Add(Kind.Command, "Search Fonts", "BetterPalette", "cmd:fonts", "font typeface family typography");
         index.Add(Kind.Command, "Search Files", "BetterPalette · Windows Search", "cmd:files", "find file folder document explorer everything");

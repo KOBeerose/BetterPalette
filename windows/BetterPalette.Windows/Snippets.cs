@@ -326,64 +326,6 @@ internal static class SnippetPaste
     }
 }
 
-/// <summary>{selection} on Windows: a Ctrl+C round trip into the app the palette was opened over, with the clipboard
-/// put back afterwards and nothing recorded. Terminals are skipped (Ctrl+C there interrupts the running program),
-/// and so is everything when nothing is selected (Ctrl+C then leaves the clipboard alone, and the wait times out).
-/// UI Automation's TextPattern would avoid the round trip; that's PARITY item 12.</summary>
-internal static class SelectionReader
-{
-    private static readonly HashSet<string> Terminals = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "WindowsTerminal", "OpenConsole", "conhost", "cmd", "powershell", "pwsh", "wt", "mintty", "alacritty", "wezterm-gui",
-        "kitty", "Hyper", "Tabby", "putty", "MobaXterm", "ConEmu", "ConEmu64", "FluentTerminal.App", "WarpTerminal", "Warp",
-    };
-
-    public static bool IsTerminal(IntPtr hwnd)
-    {
-        Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-        var path = Processes.ImagePath(pid);
-        return path != null && Terminals.Contains(Path.GetFileNameWithoutExtension(path));
-    }
-
-    /// <summary>Calls `done` with the selected text in `target`, or "" (UI thread; the palette is hidden first).</summary>
-    public static void Read(IntPtr target, Dispatcher ui, Action<string> done)
-    {
-        if (target == IntPtr.Zero || !Win32.IsWindow(target) || IsTerminal(target)) { done(""); return; }
-        var previous = ClipboardSnapshot.Take();
-        ClipboardHistory.Shared.Ignore(true);
-        uint before = Win32.GetClipboardSequenceNumber();
-        Native.Paste.Focus(target);
-        SnippetPaste.After(ui, 60, () =>
-        {
-            Native.Paste.SendCtrlC();
-            var started = DateTime.UtcNow;
-            var poll = new DispatcherTimer(DispatcherPriority.Input, ui) { Interval = TimeSpan.FromMilliseconds(25) };
-            poll.Tick += (_, _) =>
-            {
-                bool copied = Win32.GetClipboardSequenceNumber() != before;
-                if (!copied && (DateTime.UtcNow - started).TotalMilliseconds < 400) return;
-                poll.Stop();
-                // A moment for the app to finish writing its formats.
-                SnippetPaste.After(ui, copied ? 30 : 1, () =>
-                {
-                    string text = "";
-                    try
-                    {
-                        if (copied)
-                        {
-                            text = ClipboardHistory.ReadText();
-                            previous.Restore();
-                        }
-                    }
-                    finally { ClipboardHistory.Shared.Ignore(false); }
-                    done(text);
-                });
-            };
-            poll.Start();
-        });
-    }
-}
-
 /// <summary>Watches typed characters (Native/TypingHook.cs) and replaces a snippet keyword with its text (UI thread).</summary>
 internal sealed class SnippetExpander : IDisposable
 {

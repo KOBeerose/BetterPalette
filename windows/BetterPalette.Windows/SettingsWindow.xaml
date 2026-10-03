@@ -525,6 +525,8 @@
                                             Description="Type ai (or ask) and a space, or type anything and press Tab. ↵ sends, Ctrl+↵ copies the answer, Shift+↵ pastes it, Ctrl+N starts a new chat." />
                         <local:SettingsCard Header="Where the key is kept" Icon="&#xE72E;" Keywords="privacy dpapi secrets key"
                                             Description="In secrets.dat in the data folder, sealed with Windows DPAPI for your account. Never in settings.json." />
+                        <!-- AI Commands, Agents, Personalization, Skills, MCP servers: built in SettingsWindow.Ai.cs. -->
+                        <StackPanel x:Name="AiSections" />
                     </StackPanel>
 
                     <!-- ================= About ================= -->
@@ -550,7 +552,7 @@
                         </local:SettingsCard>
                         <TextBlock Text="Privacy" Style="{StaticResource GroupHeader}" />
                         <local:SettingsCard Header="No telemetry, no updater" Icon="&#xE72E;" Keywords="privacy telemetry network"
-                                            Description="The only request BetterPalette makes on its own is the daily ECB exchange-rate file. Ask AI talks to the provider you chose, only when you send a question." />
+                                            Description="The only request BetterPalette makes on its own is the daily ECB exchange-rate file. Ask AI talks to the provider you chose, only when you send a question (or type &quot;… in french&quot; for the translation card)." />
                         <local:SettingsCard Header="Clipboard history is encrypted" Icon="&#xE72E;" Keywords="encryption aes dpapi clipboard"
                                             Description="AES-256-GCM, with the key protected by Windows DPAPI for your account." />
                     </StackPanel>

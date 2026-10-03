@@ -40,10 +40,10 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ✅ |
 | 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE`; the Mac's ids, `volume 40`, `quitExcludedApps`. Hide = minimize; no Eject | ✅ 2026-10-03 |
 | 11 | File search and path browsing | FileSearch.swift | Windows Search over in-box ADO (Search.CollatorDSO), name or contents (Tab), `~\` / `C:\` browsing, thumbnail preview | ✅ 2026-10-03 |
-| 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ☐ |
-| 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ☐ |
-| 14 | Translation card via AI | Translator.swift | AI provider only | ☐ |
-| 15 | MCP tools, skills, agents, AI profile and memory | MCP.swift, Skills.swift, Memory+AI.swift | stdio JSON-RPC | ☐ |
+| 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ✅ 2026-10-03: `Selection.cs` (also behind `{selection}`); never Ctrl+C in terminals or password fields; Explorer's selected files become file rows; `aiCommands`/`aicmd:` with the Mac's defaults, Replace Selection on Shift+↵ |
+| 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ✅ 2026-10-03: `ScreenCapture.cs`; the area through the Snipping Tool; "screen" is the monitor of the window you were in (the Mac: the main display) |
+| 14 | Translation card via AI | Translator.swift | AI provider only | ✅ 2026-10-03: no card while AI is off (the Mac shows a hint there) |
+| 15 | MCP tools, skills, agents, AI profile and memory | MCP.swift, Skills.swift, Memory+AI.swift | stdio JSON-RPC | ✅ 2026-10-03: `Mcp.cs`, `Skills.cs`; Claude Desktop import from `%APPDATA%\Claude`; env in `secrets.dat`; `ai-memory.json` in the local data folder with a protected ACL; Settings → AI sections. No managed-settings policy yet (item 25) |
 | 16 | Hide from Search, CPU/memory pills, Alt+↑/↓ section jumps, Shift+Tab, drag and drop, shortcut sheet, `showOnActiveScreen` | Palette.swift | | 🟡 2026-10-03: Hide from Search (+ Settings list), Alt+↑/↓, Shift+Tab, Keyboard Shortcuts sheet, `showOnActiveScreen`; CPU pills and drag and drop still to do |
 | 17 | Menu-item search and pins | MenuItems.swift | Win32 menus + UI Automation | ☐ |
 | 18 | Screenshot search | Screens.swift | Screenshots folder + Ocr.cs | ☐ |

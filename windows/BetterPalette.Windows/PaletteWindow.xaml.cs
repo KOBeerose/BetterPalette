@@ -506,6 +506,7 @@ public partial class PaletteWindow : Window
         ModeChip.Visibility = next == Mode.Root ? Visibility.Collapsed : Visibility.Visible;
         clipFilter = null;
         snippetTag = null;
+        if (next != Mode.Ai) aiReplacesSelection = false;
         CloseActions();
         // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
         bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets;
@@ -672,6 +673,7 @@ public partial class PaletteWindow : Window
         if ((WorldClock.Hit(Query) ?? WorldClock.Conversion(Query) ?? DateMath.Hit(Query)) is { } answer) found.Insert(0, answer);
         found.InsertRange(0, ColorFormats.Hits(Query));
         if (s.SystemCommands && SystemCommands.VolumeHit(Query) is { } volume) found.Insert(0, volume); // "volume 40"
+        if (TranslationHit(Query) is { } translation) found.Insert(0, translation); // "hello in french"
         // A result pinned to exactly this search goes first (Ctrl+K → Pin to “q”).
         if (s.QueryPins.TryGetValue(trimmed.ToLowerInvariant(), out var pinnedAction))
         {
@@ -871,6 +873,7 @@ public partial class PaletteWindow : Window
             "cmd:windows" => GlyphWindows,
             "cmd:running" => GlyphRunning,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
+            _ when AiGlyph(hit.Action) is { } aiGlyph => aiGlyph,
             _ => GlyphCommand,
         },
         _ => GlyphCommand,
@@ -1160,7 +1163,7 @@ public partial class PaletteWindow : Window
                 left = FontCatalog.Families == null ? "Loading fonts…" : $"{hits.Count} font{(hits.Count == 1 ? "" : "s")}";
                 break;
             case Mode.Ai:
-                left = chat.IsStreaming ? "AI · answering…" : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
+                left = ChatFooter();
                 break;
             case Mode.Windows or Mode.Running:
                 left = WindowsFooter();
@@ -1365,7 +1368,7 @@ public partial class PaletteWindow : Window
             return;
         }
         if (action == "cmd:snippet-create") { CreateSnippet(); return; }
-        if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { Enter(Mode.Ai); SendAi(action[7..]); return; }
+        if (OpenAi(action)) return; // Ask AI, AI commands, agents, Search Selection, screen awareness
         if (action.StartsWith("cmd:files:", StringComparison.Ordinal))
         {
             Enter(Mode.Files);
@@ -1746,7 +1749,7 @@ public partial class PaletteWindow : Window
                     if (hit.Action.StartsWith("bang:", StringComparison.Ordinal) || hit.Action == "hint:quicklink") { Open(hit); return true; }
                 }
                 // Otherwise Tab asks AI about what you typed ("Ask AI ⇥").
-                if (Query.Trim() is { Length: > 0 } question && AiProviders.IsOn(Settings.Data)) { Enter(Mode.Ai); SendAi(question); }
+                if (Query.Trim() is { Length: > 0 } question && AiProviders.IsOn(Settings.Data)) { LeaveAgent(); Enter(Mode.Ai); SendAi(question); }
                 return true;
             case Key.Tab when Mode == Mode.Files && mods == ModifierKeys.None:
                 FilesTab();

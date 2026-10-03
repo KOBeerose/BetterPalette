@@ -142,7 +142,7 @@ public partial class PaletteWindow
         {
             new("Send", "↵", () => SendAi(Query)),
             new("Copy Answer", "Ctrl+↵", () => { if (answer.Length > 0) Copy(answer); }),
-            new("Paste Answer", "Shift+↵", () => { if (answer.Length > 0) PasteText(answer); }),
+            new(aiReplacesSelection ? "Replace Selection" : "Paste Answer", "Shift+↵", () => { if (answer.Length > 0) PasteText(answer); }),
             new("New Chat", "Ctrl+N", NewChat),
         };
     }
@@ -150,12 +150,15 @@ public partial class PaletteWindow
     private void NewChat()
     {
         chat.Reset();
+        aiReplacesSelection = false;
         RenderChat();
     }
 
-    /// <summary>In the chat, ↑↓ and PgUp/PgDn scroll the conversation; Ctrl+N starts over. The rest is the usual keys.</summary>
+    /// <summary>In the chat, ↑↓ and PgUp/PgDn scroll the conversation; Ctrl+N starts over; a tool call waiting for
+    /// approval takes ↵, Ctrl+↵ and Esc. The rest is the usual keys.</summary>
     private bool HandleChatKey(Key key, ModifierKeys mods)
     {
+        if (HandleApprovalKey(key, mods)) return true;
         switch (key)
         {
             case Key.Up when mods == ModifierKeys.None: ChatScroll.ScrollToVerticalOffset(ChatScroll.VerticalOffset - 48); return true;
@@ -180,7 +183,7 @@ public partial class PaletteWindow
         }
         if (Mode != Mode.Ai) Enter(Mode.Ai);
         SetQuery("");
-        chat.Send(prompt, () => { if (Mode == Mode.Ai) RenderChat(); else UpdateFooter(); });
+        chat.Send(prompt, ChatUpdate);
         RenderChat();
     }
 
@@ -196,15 +199,30 @@ public partial class PaletteWindow
             var hint = AiProviders.IsOn(Settings.Data)
                 ? $"Ask anything with {AiProviders.Label(provider)}. ↵ sends · Ctrl+↵ copies the answer · Shift+↵ pastes it · Ctrl+N starts over."
                 : "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this PC).";
+            if (chat.Agent is { } agent)
+            {
+                var about = agent.Instructions.Length > 300 ? agent.Instructions[..300] : agent.Instructions;
+                hint = $"{agent.Name}{(agent.Model.Length == 0 ? "" : " · " + agent.Model)}\n{about}\n\n" + hint;
+            }
+            if (chat.Attachments.Count > 0) hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint;
             inlines.Add(new Run(hint) { Foreground = secondary });
         }
         foreach (var m in chat.Messages)
         {
-            inlines.Add(new Run(m.Role == "user" ? "You" : "AI") { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
+            inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + (m.Images.Count == 0 ? "" : " · 📎 screenshot")) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
             inlines.Add(new LineBreak());
             AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content);
             inlines.Add(new LineBreak());
             inlines.Add(new LineBreak());
+        }
+        if (chat.PendingApproval is { } ask)
+        {
+            // The Mac's approval prompt: what would run, its arguments, and the keys.
+            inlines.Add(new Run($"Allow {ask.Title}?") { FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A)) });
+            inlines.Add(new LineBreak());
+            inlines.Add(new Run(ask.Detail) { FontFamily = CodeFont, FontSize = 11.5, Foreground = secondary });
+            inlines.Add(new LineBreak());
+            inlines.Add(new Run("↵ Allow · Ctrl+↵ Always allow this tool · Esc Deny"));
         }
         ChatScroll.ScrollToEnd();
         UpdateFooter();
