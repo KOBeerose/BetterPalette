@@ -275,7 +275,8 @@ internal sealed class OnboardingWindow : Window
             ("anthropic", "Anthropic", "Claude. Add your API key in Settings → AI; questions go to Anthropic.", ""),
         })
         {
-            var radio = new RadioButton { GroupName = "ai", IsChecked = current == id, IsEnabled = policy.AllowsProvider(id) && !policy.LocksAiProvider, VerticalAlignment = VerticalAlignment.Center };
+            var radio = new RadioButton { GroupName = "ai", IsChecked = current == id, IsEnabled = policy.AllowsProvider(id) && !policy.LocksAiProvider, VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 0, Padding = new Thickness(0) }; // Fluent's 120 px minimum would leave the dot short of the card's edge
             radio.Checked += (_, _) =>
             {
                 var next = Settings.Data.Clone();
@@ -308,7 +309,8 @@ internal sealed class OnboardingWindow : Window
         var caps = Keycaps(Settings.Data.Hotkey, 76, lit: true);
         caps.Margin = new Thickness(0, 8, 0, 40);
         page.Children.Add(caps);
-        var tips = new WrapPanel();
+        // Three to a row, so six tips make two even rows at any width.
+        var tips = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var (keys, what) in new[] { ("cb", "clipboard"), ("!yt lofi", "13k bangs"), ("100 usd", "convert"), ("Ctrl+K", "every action"), ("Tab", "ask AI"), ("sn", "snippets") })
         {
             var chip = new StackPanel { Orientation = Orientation.Horizontal };
@@ -317,7 +319,7 @@ internal sealed class OnboardingWindow : Window
             chip.Children.Add(cap);
             chip.Children.Add(Text(what, "Caption", 13, new Thickness(4, 0, 0, 0)));
             ((TextBlock)chip.Children[1]).VerticalAlignment = VerticalAlignment.Center;
-            chip.Margin = new Thickness(0, 0, 20, 10);
+            chip.Margin = new Thickness(0, 0, 32, 12);
             tips.Children.Add(chip);
         }
         page.Children.Add(tips);

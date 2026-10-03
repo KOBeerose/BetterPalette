@@ -33,6 +33,7 @@ internal sealed class Screenshots
     /// <summary>path → recognised text ("" when there's none). Written on the UI thread only.</summary>
     private readonly Dictionary<string, string> text = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> todo = new();
+    private readonly HashSet<string> inFlight = new();
     private bool reading;
     /// <summary>No OCR language: the rest is searchable by name and date only.</summary>
     public bool OcrUnavailable { get; private set; }
@@ -55,8 +56,8 @@ internal sealed class Screenshots
             Scanned = true;
             changed();
             if (OcrUnavailable) return;
-            foreach (var s in Shots) if (!text.ContainsKey(s.Path) && !todo.Contains(s.Path)) todo.Enqueue(s.Path);
-            if (!reading && todo.Count > 0) ReadNext(ui, changed, 0);
+            foreach (var s in Shots) if (!text.ContainsKey(s.Path) && !inFlight.Contains(s.Path) && !todo.Contains(s.Path)) todo.Enqueue(s.Path);
+            ReadAll(ui, changed);
         }), TaskScheduler.Default);
     }
 
@@ -75,29 +76,45 @@ internal sealed class Screenshots
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return new(); }
     }
 
-    /// <summary>One picture at a time on a lowest-priority thread; the UI hears about it every 8 pictures and at the end.</summary>
-    private void ReadNext(Dispatcher ui, Action changed, int done)
+    /// <summary>What's queued, one picture at a time on one lowest-priority thread with one OCR engine (loading the
+    /// language model once, not per picture); the UI hears about it every 8 pictures and at the end.</summary>
+    private void ReadAll(Dispatcher ui, Action changed)
     {
-        if (todo.Count == 0) { reading = false; changed(); return; }
+        if (reading || todo.Count == 0) return;
         reading = true;
-        var path = todo.Dequeue();
+        var batch = todo.ToList();
+        todo.Clear();
+        inFlight.UnionWith(batch);
         var thread = new Thread(() =>
         {
-            string found = "";
+            global::Windows.Media.Ocr.OcrEngine? engine = null;
             bool unavailable = false;
-            try
+            int done = 0;
+            foreach (var path in batch)
             {
-                var bytes = File.ReadAllBytes(path);
-                found = Ocr.RecognizeAsync(bytes).GetAwaiter().GetResult();
+                string found = "";
+                try
+                {
+                    engine ??= Ocr.CreateEngine();
+                    found = Ocr.RecognizeAsync(engine, File.ReadAllBytes(path)).GetAwaiter().GetResult();
+                }
+                catch (Ocr.UnavailableException) { unavailable = true; break; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+                bool tell = ++done % 8 == 0;
+                ui.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    text[path] = found;
+                    inFlight.Remove(path);
+                    if (tell) changed();
+                });
             }
-            catch (Ocr.UnavailableException) { unavailable = true; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
             ui.BeginInvoke(DispatcherPriority.Background, () =>
             {
-                if (unavailable) { OcrUnavailable = true; todo.Clear(); reading = false; changed(); return; }
-                text[path] = found;
-                if (done % 8 == 7) changed();
-                ReadNext(ui, changed, done + 1);
+                reading = false;
+                inFlight.Clear();
+                if (unavailable) { OcrUnavailable = true; todo.Clear(); }
+                changed();
+                ReadAll(ui, changed); // pictures that arrived meanwhile
             });
         })
         { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "BetterPalette screenshot OCR" };

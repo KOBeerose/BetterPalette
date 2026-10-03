@@ -22,11 +22,14 @@ internal static class Ocr
 
     /// <summary>The recognised text, one line per line, or "" when there's none. Throws UnavailableException
     /// when no installed language supports OCR. Call from a background thread.</summary>
-    public static async Task<string> RecognizeAsync(byte[] encodedImage)
-    {
-        // The user's profile languages, in order (e.g. English, then French), as Windows' Snipping Tool does.
-        var engine = OcrEngine.TryCreateFromUserProfileLanguages() ?? throw new UnavailableException();
+    public static Task<string> RecognizeAsync(byte[] encodedImage) => RecognizeAsync(CreateEngine(), encodedImage);
 
+    /// <summary>The engine for the user's profile languages, in order (e.g. English, then French), as Windows' Snipping
+    /// Tool does. Reuse it for a batch: creating one loads the language model.</summary>
+    public static OcrEngine CreateEngine() => OcrEngine.TryCreateFromUserProfileLanguages() ?? throw new UnavailableException();
+
+    public static async Task<string> RecognizeAsync(OcrEngine engine, byte[] encodedImage)
+    {
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream))
         {
