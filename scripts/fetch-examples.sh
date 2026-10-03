@@ -21,7 +21,15 @@ grep -v '^\s*#' "$ROOT/scripts/examples.txt" | grep -v '^\s*$' | while read -r n
       git clone -q --depth 1 --filter=blob:none --sparse "https://github.com/$repo.git" "$dir"
       git -C "$dir" sparse-checkout set $(tr ',' ' ' <<<"$sparse")
     else
-      git clone -q --depth 1 "https://github.com/$repo.git" "$dir"
+      git clone -q --depth 1 --no-checkout "https://github.com/$repo.git" "$dir"
+      # Windows can't create names with * ? : < > | " (Quicksilver has Resources/wildcard.*): leave those out.
+      bad="$(git -C "$dir" ls-tree -r --name-only HEAD | grep -E '[*?:<>|"]' || true)"
+      if [[ -n "$bad" ]]; then
+        echo "  skipping paths Windows can't hold: $(tr '\n' ' ' <<<"$bad")"
+        { echo '/*'; sed -e 's/[*?]/\\&/g' -e 's|^|!/|' <<<"$bad"; } | git -C "$dir" sparse-checkout set --no-cone --stdin
+      fi
+      # protectNTFS off only lets the index hold those names; sparse-checkout keeps them off disk.
+      git -C "$dir" -c core.protectNTFS=false checkout -q
     fi
   elif [[ "$UPDATE" == --update ]]; then
     echo "updating $name"
