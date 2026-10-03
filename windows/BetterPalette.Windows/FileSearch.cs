@@ -1,0 +1,194 @@
+// File search through Windows Search, and path browsing (mirrors macos/Sources/FileSearch.swift).
+//
+// The index is queried with its SQL dialect through ADO (ADODB.Connection, the in-box COM object, late
+// bound): the Search.CollatorDSO provider PowerToys Run reaches through the System.Data.OleDb package
+// (.examples/powertoys/src/modules/launcher/Plugins/Microsoft.Plugin.Indexer/SearchHelper/WindowsSearchAPI.cs:127), with no package here.
+// Names: CONTAINS(System.FileName, '"word*"'), the full-text index on file names (about 40-90 ms warm),
+// then a LIKE '%word%' pass when that finds few (slower, but it catches the middle of words). Contents:
+// CONTAINS(*, …). Noise paths (AppData, node_modules, dot folders, build output) are dropped here: the same
+// filters in SQL took 1-5 s. One worker thread (STA, for COM) keeps the connection warm; the newest query
+// wins and older ones are dropped.
+
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Windows.Threading;
+
+namespace BetterPalette;
+
+internal sealed class FileSearch : IDisposable
+{
+    private static readonly string[] Noise =
+    {
+        @"\AppData\", @"\node_modules\", @"\.git\", @"\target\release\", @"\target\debug\", @"\build\intermediates\",
+        @"\obj\Debug\", @"\obj\Release\", @"\bin\Debug\", @"\bin\Release\", @"\__pycache__\", @"\$Recycle.Bin\",
+    };
+
+    private readonly BlockingCollection<(int Generation, string Text, bool ByContent)> queue = new();
+    private readonly Dispatcher ui;
+    private int generation;
+    private dynamic? connection;
+
+    /// <summary>Results for the newest query, on the UI thread: (generation, paths, error or null).</summary>
+    public event Action<int, List<string>, string?>? Results;
+
+    public FileSearch(Dispatcher ui)
+    {
+        this.ui = ui;
+        var thread = new Thread(Work) { IsBackground = true, Name = "BetterPalette file search", Priority = ThreadPriority.BelowNormal };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>Starts a search; returns its generation (Results reports the same number).</summary>
+    public int Search(string text, bool byContent)
+    {
+        int g = Interlocked.Increment(ref generation);
+        if (!queue.IsAddingCompleted) queue.Add((g, text, byContent));
+        return g;
+    }
+
+    /// <summary>Opens the connection ahead of the first search (the provider takes a few seconds cold).</summary>
+    public void Warm()
+    {
+        if (!queue.IsAddingCompleted) queue.Add((0, "", false));
+    }
+
+    public void Dispose() => queue.CompleteAdding();
+
+    private void Work()
+    {
+        foreach (var (g, text, byContent) in queue.GetConsumingEnumerable())
+        {
+            if (g != Volatile.Read(ref generation) && g != 0) continue; // superseded while waiting
+            List<string> found = new();
+            string? error = null;
+            try
+            {
+                connection ??= Open();
+                if (g != 0) found = Query(text, byContent, g);
+            }
+            catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException)
+            {
+                connection = null;
+                error = "Windows Search isn't available (the Windows Search service is off, or this folder isn't indexed)";
+            }
+            if (g == 0 || g != Volatile.Read(ref generation)) continue;
+            ui.BeginInvoke(() => Results?.Invoke(g, found, error));
+        }
+        try { connection?.Close(); } catch (COMException) { }
+    }
+
+    /// <summary>For --selftest: one query on the calling thread (STA), the same code path as the worker.</summary>
+    internal List<string> QueryNow(string text, bool byContent)
+    {
+        connection ??= Open();
+        return Query(text, byContent, Volatile.Read(ref generation));
+    }
+
+    private static dynamic Open()
+    {
+        var type = Type.GetTypeFromProgID("ADODB.Connection") ?? throw new COMException("ADO is not registered");
+        dynamic c = Activator.CreateInstance(type)!;
+        c.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
+        return c;
+    }
+
+    private List<string> Query(string text, bool byContent, int g)
+    {
+        var words = Words(text);
+        var output = new List<string>();
+        if (words.Count == 0) return output;
+        Read(Sql(words, byContent ? "content" : "name"), output, g);
+        // Few by word prefix: also look inside names ("adme" finds README.md), as Spotlight's *word* does.
+        if (!byContent && output.Count < 10 && words.Any(w => w.Length >= 3) && g == Volatile.Read(ref generation))
+        {
+            Read(Sql(words, "like"), output, g);
+        }
+        return output;
+    }
+
+    private void Read(string sql, List<string> output, int g)
+    {
+        var type = Type.GetTypeFromProgID("ADODB.Recordset") ?? throw new COMException("ADO is not registered");
+        dynamic rs = Activator.CreateInstance(type)!;
+        rs.Open(sql, connection);
+        try
+        {
+            while (!(bool)rs.EOF && output.Count < 60)
+            {
+                if (g != Volatile.Read(ref generation)) break;
+                if (rs.Fields.Item(0).Value is string path && Useful(path) && !output.Contains(path, StringComparer.OrdinalIgnoreCase)) output.Add(path);
+                rs.MoveNext();
+            }
+        }
+        finally { rs.Close(); }
+    }
+
+    /// <summary>The words of a query, stripped of what the SQL dialect would read as syntax.</summary>
+    internal static List<string> Words(string text) =>
+        text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => new string(w.Where(c => c is not ('\'' or '"' or '*' or '%' or '[' or ']' or '(' or ')')).ToArray()))
+            .Where(w => w.Length > 0).Take(6).ToList();
+
+    /// <summary>The SQL for a query: "name" (word prefixes in file names), "like" (anywhere in the name) or "content".</summary>
+    internal static string Sql(IReadOnlyList<string> words, string kind)
+    {
+        var scope = "file:" + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).Replace('\\', '/');
+        string where = kind switch
+        {
+            "content" => $"CONTAINS(*, '{string.Join(" AND ", words.Select(w => $"\"{w}*\""))}')",
+            "like" => string.Join(" AND ", words.Select(w => $"System.FileName LIKE '%{w}%'")),
+            _ => $"CONTAINS(System.FileName, '{string.Join(" AND ", words.Select(w => $"\"{w}*\""))}')",
+        };
+        return $"SELECT TOP 200 System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='{scope}' AND {where} ORDER BY System.DateModified DESC";
+    }
+
+    /// <summary>Not caches, app data, dependency folders, build output or anything under a dot folder.</summary>
+    internal static bool Useful(string path) =>
+        !Noise.Any(n => path.Contains(n, StringComparison.OrdinalIgnoreCase)) && !path.Contains(@"\.", StringComparison.Ordinal);
+
+    // ---- Paths ----------------------------------------------------------------------------------
+
+    /// <summary>A path to browse rather than words to search: ~, ~\…, C:\…, \\server\share\….</summary>
+    public static bool IsPath(string text) =>
+        text == "~" || text.StartsWith(@"~\", StringComparison.Ordinal) || text.StartsWith("~/", StringComparison.Ordinal)
+        || text.StartsWith(@"\\", StringComparison.Ordinal)
+        || (text.Length >= 3 && char.IsAsciiLetter(text[0]) && text[1] == ':' && text[2] is '\\' or '/');
+
+    public static string Expand(string text)
+    {
+        var t = text.Replace('/', '\\');
+        if (t.StartsWith('~')) t = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + t[1..];
+        return t;
+    }
+
+    /// <summary>The folder's entries starting with the last part, folders first, hidden and system ones left out.</summary>
+    public static List<string> Browse(string text)
+    {
+        var expanded = Expand(text);
+        bool endsWithSlash = expanded.EndsWith('\\') || text == "~";
+        string dir = endsWithSlash ? expanded : Path.GetDirectoryName(expanded) ?? expanded;
+        string partial = endsWithSlash ? "" : Path.GetFileName(expanded);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return new();
+        try
+        {
+            var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            return new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options)
+                .Where(e => partial.Length == 0 || e.Name.StartsWith(partial, StringComparison.OrdinalIgnoreCase))
+                .Where(e => !e.Name.StartsWith('.') || partial.StartsWith('.')) // dot folders, as the Mac hides them
+                .OrderBy(e => e is DirectoryInfo ? 0 : 1)
+                .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Take(200)
+                .Select(e => e.FullName)
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return new(); }
+    }
+
+    /// <summary>A path written with ~ for the home folder, as the palette shows it.</summary>
+    public static string Tilde(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length > 0 && path.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..] : path;
+    }
+}

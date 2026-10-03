@@ -52,6 +52,7 @@ The task said to add `cdylib` there. I didn't, because it breaks the Mac build. 
 - `--selftest out.json` checks everything headless; new features add named checks in `SelfTestChecks.cs`, reported under `checks`.
 - `--perf out.json` opens the real palette (its own temp data folder), types queries through the search field and measures the UI thread: show, keystroke work (p50/p95/max, per phase), mode opening, and the private working set while hidden. Budgets in `test.ps1`: show p50 ≤ 30 ms, keystroke p95 ≤ 16 ms, mode open ≤ 40 ms, hidden ≤ 80 MB.
 - `--snapshot-settings <dir>` renders every Settings page to a PNG off-screen.
+- `--snapshot <dir> [names]` renders the palette in a set of states (root, answers, Ctrl+K, Files, clipboard, emoji…) to PNGs from the cloaked window: nothing shows, nothing takes the focus.
 - `--settings` opens Settings at startup.
 
 **First PC measurements (2026-10-03, Intel iGPU, 150% scaling):** the original ListBox rebuilt a ~25-element template per row on every keystroke: 34 ms p50 / 100 ms p95. The custom-drawn `ResultsList` (as on the Mac) brought that to 6 ms / 11 ms, and showing the palette from 69 to 20 ms. Software rendering (`windowsGpuRendering` off, the default) cut the hidden private working set from about 106 MB to 63–76 MB: the GPU driver's private allocations go away, and the palette is drawn as fast.
@@ -150,6 +151,8 @@ The SDK still downloads its own Microsoft packs from nuget.org. These are part o
 | Double-tap Ctrl, Alt or Shift | Opens the palette, like the hotkey (Settings → General; off by default) |
 
 **What you can type:** the same as on the Mac (README.md): app names, Settings pages (`bluetooth`, `display`, `control panel`), `!yt lofi`, `2*(3+4)`, `100 usd`, `5 km to mi`, `google.com`, `ddg cats`, `cb …`, `e …`, `ai …`/`ask …`. An empty search shows the date and time, favourites, recents and commands.
+
+**Files** (`f report`, `find …`, "Search Files", or the "Search Files for “q”" row under "Use “q” with…"): Windows Search, the index Explorer uses, queried through the in-box ADO provider (no package). Names match by word start, then anywhere in the name when that finds few; Tab switches to searching inside files. Typing `~\`, `C:\` or `\server\share\` (also in root search) browses that folder, folders first; Tab steps into the selected one. The preview shows Explorer's thumbnail, Kind, Size, Modified and Where. ↵ opens, Ctrl+↵ shows in Explorer, Shift+↵ copies the path; Ctrl+K also has Copy Name, Copy File (paste it in Explorer) and Open With…. AppData, node_modules, dot folders and build output are left out.
 
 **Commands and modes added in round 3:**
 - **Calculator History:** answers you copied or pasted (calculator, conversions, date and time-zone cards), last 100, searchable; ↵ copies one.

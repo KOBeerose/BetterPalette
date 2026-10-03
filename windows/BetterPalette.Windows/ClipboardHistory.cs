@@ -541,6 +541,16 @@ internal sealed partial class ClipboardHistory
     /// <summary>Text from the palette (calculator results, emoji). Recorded like any other copy.</summary>
     public static void CopyText(string text) => SetClipboard(new DataObject(DataFormats.UnicodeText, text), own: false);
 
+    /// <summary>Files from the palette (Files → Copy File), to paste in Explorer. Recorded like any other copy.</summary>
+    public static void CopyFiles(IEnumerable<string> paths)
+    {
+        var data = new DataObject();
+        var files = new StringCollection();
+        files.AddRange(paths.ToArray());
+        data.SetFileDropList(files);
+        SetClipboard(data, own: false);
+    }
+
     private static void SetClipboard(DataObject data, bool own = true)
     {
         for (int i = 0; i < 5; i++)

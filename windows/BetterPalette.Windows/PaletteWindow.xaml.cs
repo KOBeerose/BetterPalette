@@ -27,7 +27,7 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files }
 
 internal static class ModeInfo
 {
@@ -39,6 +39,7 @@ internal static class ModeInfo
         Mode.CalcHistory => "calc-history",
         Mode.Fonts => "fonts",
         Mode.Ai => "ai",
+        Mode.Files => "files",
         _ => "root",
     };
 
@@ -51,6 +52,7 @@ internal static class ModeInfo
         "cmd:calc-history" => Mode.CalcHistory,
         "cmd:fonts" => Mode.Fonts,
         "cmd:ai" => Mode.Ai,
+        "cmd:files" => Mode.Files,
         _ => null,
     };
 
@@ -61,6 +63,7 @@ internal static class ModeInfo
         Mode.CalcHistory => "Search past calculations…",
         Mode.Fonts => "Search fonts…",
         Mode.Ai => "Ask anything…",
+        Mode.Files => "Search files by name… or browse ~\\ C:\\",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
@@ -71,6 +74,7 @@ internal static class ModeInfo
         Mode.CalcHistory => "Calculator History",
         Mode.Fonts => "Fonts",
         Mode.Ai => "AI",
+        Mode.Files => "Files",
         _ => "BetterPalette",
     };
 }
@@ -464,7 +468,7 @@ public partial class PaletteWindow : Window
         clipFilter = null;
         CloseActions();
         // Clipboard and Fonts split into list | preview; Ask AI swaps the list for the conversation.
-        bool split = next is Mode.Clipboard or Mode.Fonts;
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
@@ -474,6 +478,7 @@ public partial class PaletteWindow : Window
         bool isChat = next == Mode.Ai;
         Results.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
         ChatScroll.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
+        if (next == Mode.Files) Files.Warm();
         if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
         Refresh();
         if (isChat) RenderChat();
@@ -486,6 +491,15 @@ public partial class PaletteWindow : Window
         if (suppressText) return;
         historyCursor = null;
         UpdateAskHint();
+        if (Mode == Mode.Root && Query.Length >= 2 && FileSearch.IsPath(Query))
+        {
+            var text = Query;
+            Enter(Mode.Files);
+            SetQuery(text);
+            SearchBox.CaretIndex = text.Length;
+            Refresh();
+            return;
+        }
         if (Mode == Mode.Root && KeywordJump(Query) is { } jump)
         {
             Enter(jump.Mode);
@@ -508,7 +522,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -528,6 +542,7 @@ public partial class PaletteWindow : Window
             case Mode.Emoji: RefreshEmoji(); break;
             case Mode.CalcHistory: RefreshCalcHistory(); break;
             case Mode.Fonts: RefreshFonts(); break;
+            case Mode.Files: RefreshFiles(); break;
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
         }
         long t1 = Stopwatch.GetTimestamp();
@@ -613,11 +628,14 @@ public partial class PaletteWindow : Window
             if (at >= 0) { var pinned = found[at]; found.RemoveAt(at); found.Insert(0, pinned); }
             else if (root.Find(pinnedAction) is { } entry) found.Insert(0, entry);
         }
-        // "Ask AI “q”" just before the web search, when a provider is set up (the Mac's fallback row).
-        if (trimmed.Length >= 2 && AiProviders.IsOn(s))
+        // "Ask AI “q”" just before the web search, when a provider is set up, and "Search Files for “q”" before
+        // that (the Mac's fallback rows).
+        if (trimmed.Length >= 2)
         {
             int fallbackAt = found.FindIndex(h => h.Kind == Kind.Web);
-            found.Insert(fallbackAt < 0 ? found.Count : fallbackAt, new Hit(Kind.Command, $"Ask AI “{trimmed}”", AiProviders.Label(s.AiProvider), "cmd:ai:" + trimmed));
+            if (fallbackAt < 0) fallbackAt = found.Count;
+            if (AiProviders.IsOn(s)) found.Insert(fallbackAt, new Hit(Kind.Command, $"Ask AI “{trimmed}”", AiProviders.Label(s.AiProvider), "cmd:ai:" + trimmed));
+            found.Insert(fallbackAt, new Hit(Kind.Command, $"Search Files for “{trimmed}”", "Windows Search", "cmd:files:" + trimmed));
         }
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
         rows = new List<Row>(hits.Count);
@@ -642,7 +660,7 @@ public partial class PaletteWindow : Window
     }
 
     /// <summary>Searching the web is the fallback, shown last under "Use “q” with…".</summary>
-    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal);
+    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal);
 
     /// <summary>Typing a keyword alone ("cb", "clip", "e") previews that feature: an entry row saying how
     /// to jump in, plus its first few options, so the sub-options are one ↓ away.</summary>
@@ -724,6 +742,7 @@ public partial class PaletteWindow : Window
             Kind.Setting => "Settings",
             Kind.Command when hit.Action == "cmd:caffeinate" => Caffeinate.IsOn ? "On" : "Command",
             Kind.Command when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => "Ask AI",
+            Kind.Command when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => "Files",
             Kind.Command => ModeInfo.ForCommand(hit.Action) != null ? "Tab to open" : "Command",
             Kind.Bang => "Bang",
             Kind.Quicklink => "Quicklink",
@@ -732,10 +751,11 @@ public partial class PaletteWindow : Window
             Kind.Url => "Open URL",
             Kind.Web => "Web Search",
             Kind.System => "System",
+            Kind.File => "File",
             _ => "",
         };
         Action<Row>? lazy = null;
-        if (hit.Kind == Kind.App) lazy = r => icons?.Request(hit.Action, r);
+        if (hit.Kind is Kind.App or Kind.File) lazy = r => icons?.Request(hit.Action, r);
         if (QuicklinkFor(hit.Action) is { } link)
         {
             // A folder or file shows its own icon; a link with "Open with" shows that program's.
@@ -765,6 +785,7 @@ public partial class PaletteWindow : Window
         Kind.Convert => GlyphConvert,
         Kind.Quicklink => GlyphLink,
         Kind.Glance => GlyphClock,
+        Kind.File => GlyphFile,
         Kind.System => SystemCommands.All.FirstOrDefault(c => "sys:" + c.Id == hit.Action)?.Glyph ?? GlyphCommand,
         Kind.Command => hit.Action switch
         {
@@ -778,6 +799,8 @@ public partial class PaletteWindow : Window
             "cmd:fonts" => GlyphFont,
             "cmd:caffeinate" => GlyphAwake,
             "cmd:ocr-clipboard" => GlyphText,
+            "cmd:files" => GlyphFile,
+            _ when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => GlyphFile,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
         },
@@ -972,6 +995,7 @@ public partial class PaletteWindow : Window
     {
         if (Mode == Mode.Clipboard) ShowClipDetail(SelectedClip);
         if (Mode == Mode.Fonts) ShowFontPreview();
+        if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
         UpdateFooter();
     }
 
@@ -1148,6 +1172,8 @@ public partial class PaletteWindow : Window
                     new("Copy Name", "Ctrl+Shift+C", () => Copy(hit.Title)),
                     new("Run as Administrator", "Ctrl+Shift+↵", () => Open(hit, admin: true)),
                 };
+            case Kind.File:
+                return FileActions(hit);
             case Kind.Calc or Kind.Convert or Kind.Glance:
                 var value = hit.Action.StartsWith("copy:", StringComparison.Ordinal) ? hit.Action[5..] : hit.Title;
                 return new() { new($"Copy {value}", "↵", () => Copy(value)), new($"Paste {value}", "Ctrl+↵", () => PasteText(value)) };
@@ -1223,6 +1249,14 @@ public partial class PaletteWindow : Window
             return;
         }
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { Enter(Mode.Ai); SendAi(action[7..]); return; }
+        if (action.StartsWith("cmd:files:", StringComparison.Ordinal))
+        {
+            Enter(Mode.Files);
+            SetQuery(action[10..]);
+            SearchBox.CaretIndex = Query.Length;
+            Refresh();
+            return;
+        }
         if (ModeInfo.ForCommand(action) is { } target) { Enter(target); return; }
         if (action.StartsWith("copy:", StringComparison.Ordinal)) { Copy(action[5..]); return; }
         if (action.StartsWith("cmd:", StringComparison.Ordinal))
@@ -1564,6 +1598,9 @@ public partial class PaletteWindow : Window
                 // Otherwise Tab asks AI about what you typed ("Ask AI ⇥").
                 if (Query.Trim() is { Length: > 0 } question && AiProviders.IsOn(Settings.Data)) { Enter(Mode.Ai); SendAi(question); }
                 return true;
+            case Key.Tab when Mode == Mode.Files && mods == ModifierKeys.None:
+                FilesTab();
+                return true;
             case Key.Tab when Mode == Mode.Clipboard:
                 CycleClipFilter(mods == ModifierKeys.Shift ? -1 : 1);
                 return true;
@@ -1698,6 +1735,17 @@ public partial class PaletteWindow : Window
     {
         TestQuery(text);
         return rows.Where(r => r.Section != null).Select(r => r.Section!).ToList();
+    }
+
+    /// <summary>For --snapshot: the palette as if `text` had been typed into an empty root search (keyword
+    /// jumps and paths included), optionally with Ctrl+K open.</summary>
+    internal void SnapshotState(string text, bool actions)
+    {
+        CloseActions();
+        Enter(Mode.Root);
+        SearchBox.Text = text;
+        SearchBox.CaretIndex = SearchBox.Text.Length;
+        if (actions) OpenActions();
     }
 
     /// <summary>The Ctrl+K list for the first result of a query: "Title [Ctrl+↵]".</summary>

@@ -185,6 +185,7 @@ public sealed class SettingsData
         ["clipboard"] = new() { "cb", "clip" },
         ["emoji"] = new() { "e", "emoji" },
         ["ai"] = new() { "ai", "ask" },
+        ["files"] = new() { "f", "find" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

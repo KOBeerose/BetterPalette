@@ -9,7 +9,7 @@ namespace BetterPalette;
 
 internal static class SelfTestChecks
 {
-    public static JsonObject Run(PaletteWindow palette)
+    public static JsonObject Run(PaletteWindow palette, JsonObject report)
     {
         var checks = new JsonObject();
         void Check(string name, Func<string?> body)
@@ -67,6 +67,43 @@ internal static class SelfTestChecks
             if (d.Favorites[0].Action != "sys:logout") return d.Favorites[0].Action;
             var back = JsonSerializer.SerializeToNode(d, Settings.Json)!.AsObject();
             if (back.ContainsKey("hotkey")) return "wrote a string hotkey the Mac can't decode";
+            return null;
+        });
+
+        // ---- Files ----------------------------------------------------------------------------------
+        Check("files: paths", () =>
+        {
+            foreach (var p in new[] { "~", @"~\Docs", "~/Docs", @"C:\", "d:/x", @"\\server\share" }) if (!FileSearch.IsPath(p)) return $"{p} not a path";
+            foreach (var p in new[] { "notepad", "c:", "~x", "2*(3+4)" }) if (FileSearch.IsPath(p)) return $"{p} taken for a path";
+            var dir = Path.Combine(Settings.LocalDirectory, "browse-test");
+            Directory.CreateDirectory(Path.Combine(dir, "beta"));
+            Directory.CreateDirectory(Path.Combine(dir, "zeta"));
+            File.WriteAllText(Path.Combine(dir, "alpha.txt"), "x");
+            File.WriteAllText(Path.Combine(dir, "bravo.txt"), "x");
+            var hidden = Path.Combine(dir, "hidden.txt");
+            File.WriteAllText(hidden, "x");
+            File.SetAttributes(hidden, FileAttributes.Hidden);
+            var all = string.Join(",", FileSearch.Browse(dir + @"\").Select(Path.GetFileName));
+            if (all != "beta,zeta,alpha.txt,bravo.txt") return "browse " + all;
+            var b = string.Join(",", FileSearch.Browse(Path.Combine(dir, "b")).Select(Path.GetFileName));
+            if (b != "beta,bravo.txt") return "prefix " + b;
+            if (FileSearch.Useful(@"C:\Users\me\AppData\Local\x.txt") || FileSearch.Useful(@"C:\Users\me\.cargo\x.txt") || !FileSearch.Useful(@"C:\Users\me\Documents\report.pdf")) return "noise filter";
+            var sql = FileSearch.Sql(FileSearch.Words("it's \"q1\" re*port"), "name");
+            if (!sql.Contains("CONTAINS(System.FileName, '\"its*\" AND \"q1*\" AND \"report*\"')", StringComparison.Ordinal)) return sql;
+            return null;
+        });
+        Check("files: root fallback", () =>
+        {
+            var hits = palette.TestQuery("quarterly report zz");
+            int files = hits.FindIndex(h => h.Action == "cmd:files:quarterly report zz");
+            int web = hits.FindIndex(h => h.Kind == Core.Kind.Web);
+            return files >= 0 && web > files ? null : $"files at {files}, web at {web}";
+        });
+        Check("files: windows search", () =>
+        {
+            using var search = new FileSearch(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            var found = search.QueryNow("desktop", byContent: false); // it answers, even when nothing matches
+            report["filesWindowsSearch"] = $"{found.Count} results for \"desktop\"";
             return null;
         });
 

@@ -37,7 +37,7 @@ Status: ✅ done · 🟡 partial · ☐ to do · ⛔ Mac-only (no Windows equiva
 | 8 | Switch Windows, Running Apps | SwitchWindows.swift, MenuItems.swift | `EnumWindows` + `IVirtualDesktopManager` | ☐ |
 | 9 | Window commands (halves, thirds, quarters, centre, displays, restore, fullscreen), layouts, gap | WindowCommands.swift | `SetWindowPos` on the work area, minus `DWMWA_EXTENDED_FRAME_BOUNDS` | ☐ |
 | 10 | System commands: media keys, volume, mic mute, Show Desktop, hide others, display sleep, screen saver, dark mode, hidden files | SystemCommands.swift | SendInput media keys, `IAudioEndpointVolume`, registry + `WM_SETTINGCHANGE` | ☐ |
-| 11 | File search and path browsing | FileSearch.swift | Windows Search (`search-ms:` shell items) + directory listing | ☐ |
+| 11 | File search and path browsing | FileSearch.swift | Windows Search over in-box ADO (Search.CollatorDSO), name or contents (Tab), `~\` / `C:\` browsing, thumbnail preview | ✅ 2026-10-03 |
 | 12 | AI commands on the selection, Search Selection | Selection.swift | UI Automation `TextPattern`, else a Ctrl+C round trip | ☐ |
 | 13 | AI screen awareness (window, area, screen) | ImageText.swift, AI.swift | `PrintWindow`/`BitBlt`; image parts | ☐ |
 | 14 | Translation card via AI | Translator.swift | AI provider only | ☐ |

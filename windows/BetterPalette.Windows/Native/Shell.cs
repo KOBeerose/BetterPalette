@@ -167,6 +167,67 @@ internal static class Shell
         }
     }
 
+    /// <summary>The thumbnail Explorer shows for a file (a picture, a PDF's first page…), else its icon. STA thread.</summary>
+    public static BitmapSource? Thumbnail(string path, int px)
+    {
+        Guid iid = IID_IShellItemImageFactory;
+        if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out IntPtr pFactory) != 0 || pFactory == IntPtr.Zero) return null;
+        var factory = (IShellItemImageFactory)Marshal.GetObjectForIUnknown(pFactory);
+        Marshal.Release(pFactory);
+        IntPtr hbm = IntPtr.Zero;
+        try
+        {
+            if (factory.GetImage(new SIZE { cx = px, cy = px }, SIIGBF_BIGGERSIZEOK, out hbm) != 0 || hbm == IntPtr.Zero) return null;
+            return FromHBitmap(hbm);
+        }
+        catch (COMException) { return null; }
+        finally
+        {
+            if (hbm != IntPtr.Zero) Win32.DeleteObject(hbm);
+            Marshal.ReleaseComObject(factory);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEINFOW
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfoW(string pszPath, uint dwFileAttributes, ref SHFILEINFOW psfi, uint cbFileInfo, uint uFlags);
+
+    /// <summary>Explorer's "Type" column for a file ("PDF Document", "Text Document").</summary>
+    public static string? TypeName(string path)
+    {
+        const uint SHGFI_TYPENAME = 0x400;
+        var info = new SHFILEINFOW();
+        return SHGetFileInfoW(path, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFOW>(), SHGFI_TYPENAME) != IntPtr.Zero && !string.IsNullOrEmpty(info.szTypeName) ? info.szTypeName : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct OPENASINFO
+    {
+        public string pcszFile;
+        public string? pcszClass;
+        public uint oaifInFlags;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHOpenWithDialog(IntPtr hwndParent, ref OPENASINFO poainfo);
+
+    /// <summary>Windows' own "How do you want to open this file?" dialog, which then opens it.</summary>
+    public static void OpenWith(string path)
+    {
+        const uint OAIF_ALLOW_REGISTRATION = 0x1, OAIF_EXEC = 0x4;
+        var info = new OPENASINFO { pcszFile = path, oaifInFlags = OAIF_ALLOW_REGISTRATION | OAIF_EXEC };
+        SHOpenWithDialog(IntPtr.Zero, ref info);
+    }
+
     /// <summary>Copies a 32-bpp DIB section keeping its (premultiplied) alpha, which
     /// Imaging.CreateBitmapSourceFromHBitmap drops.</summary>
     private static BitmapSource? FromHBitmap(IntPtr hbm)

@@ -29,7 +29,8 @@ public partial class App : Application
         int test = Array.IndexOf(e.Args, "--selftest");
         int perf = Array.IndexOf(e.Args, "--perf");
         int snapshot = Array.IndexOf(e.Args, "--snapshot-settings");
-        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0;
+        int paletteSnapshot = Array.IndexOf(e.Args, "--snapshot");
+        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0;
 
         if (!Settings.IsTestRun)
         {
@@ -60,6 +61,20 @@ public partial class App : Application
             return;
         }
 
+        if (paletteSnapshot >= 0)
+        {
+            // --snapshot <dir> [names,…]: the palette's states as PNGs, from the cloaked window.
+            string dir = paletteSnapshot + 1 < e.Args.Length ? e.Args[paletteSnapshot + 1] : "snapshots";
+            string? only = paletteSnapshot + 2 < e.Args.Length && !e.Args[paletteSnapshot + 2].StartsWith("--", StringComparison.Ordinal) ? e.Args[paletteSnapshot + 2] : null;
+            palette.Prewarm();
+            palette.ReloadIndexes(_ => Dispatcher.InvokeAsync(async () =>
+            {
+                try { await Snapshots.Run(palette, Dispatcher, dir, only); }
+                catch (Exception ex) { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); }
+                Shutdown();
+            }));
+            return;
+        }
         if (snapshot >= 0)
         {
             // Every Settings page as a PNG, rendered off-screen (nothing shows, nothing takes the focus).
@@ -556,7 +571,7 @@ public partial class App : Application
                     ["isFile"] = $"{new Quicklink { Url = @"C:\Projects" }.IsFile} {new Quicklink { Url = @"%USERPROFILE%\Downloads" }.IsFile} {new Quicklink { Url = "notion://x" }.IsFile}",
                 };
                 RoundThreeSelfTest(report);
-                report["checks"] = SelfTestChecks.Run(palette);
+                report["checks"] = SelfTestChecks.Run(palette, report);
                 report["backdrop"] = Dwm.SupportsBackdrop;
                 report["os"] = Environment.OSVersion.VersionString;
                 File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
