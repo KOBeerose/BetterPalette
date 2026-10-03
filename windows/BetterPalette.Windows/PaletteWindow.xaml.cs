@@ -810,7 +810,7 @@ public partial class PaletteWindow : Window
     }
 
     /// <summary>The emoji in colour (EmojiArt), drawn once it's on screen; the monochrome glyph until then.</summary>
-    private Action<Row> EmojiIcon(string emoji) => r => EmojiArt.Request(emoji, Dispatcher, image => r.Icon = image);
+    private Action<Row> EmojiIcon(string emoji) => r => { if (Environment.GetEnvironmentVariable("BP_DIAG_NOEMOJI") == "1") return; EmojiArt.Request(emoji, Dispatcher, image => r.Icon = image); }; // TEMP diag
 
     private static string GlyphFor(Hit hit) => hit.Kind switch
     {

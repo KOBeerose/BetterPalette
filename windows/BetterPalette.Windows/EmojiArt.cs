@@ -12,6 +12,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.TextFormatting;
 using System.Windows.Threading;
 
@@ -30,6 +31,9 @@ internal static class EmojiArt
     private static Tables? tables;
     private static bool loadFailed;
     private static readonly object Gate = new();
+    /// <summary>Starting the worker has its own lock: Gate is held while the font tables load (10-20 ms), and the
+    /// UI thread must never wait for that.</summary>
+    private static readonly object WorkerGate = new();
     private static readonly ConcurrentDictionary<string, ImageSource?> Cache = new();
     private static readonly BlockingCollection<(string Emoji, Action<ImageSource> Done, Dispatcher Ui)> Queue = new();
     private static Thread? worker;
@@ -39,11 +43,12 @@ internal static class EmojiArt
     public static void Request(string emoji, Dispatcher ui, Action<ImageSource> done)
     {
         if (Cache.TryGetValue(emoji, out var hit)) { if (hit != null) done(hit); return; }
-        lock (Gate)
+        lock (WorkerGate)
         {
             if (worker == null)
             {
                 worker = new Thread(Work) { IsBackground = true, Name = "BetterPalette emoji", Priority = ThreadPriority.BelowNormal };
+                worker.SetApartmentState(ApartmentState.STA); // RenderTargetBitmap
                 worker.Start();
             }
         }
@@ -56,7 +61,7 @@ internal static class EmojiArt
         {
             if (!Cache.TryGetValue(emoji, out var image))
             {
-                image = Draw(emoji);
+                image = Draw(emoji) is { } drawing ? Rasterize(drawing, Pixels) : null;
                 if (Cache.Count > 2048) Cache.Clear(); // bounded: the emoji mode shows a few hundred at most
                 Cache[emoji] = image;
             }
@@ -64,8 +69,25 @@ internal static class EmojiArt
         }
     }
 
-    /// <summary>A 1×1-unit vector image of the emoji in colour, or null (no colour layers, or no font).</summary>
-    internal static ImageSource? Draw(string emoji)
+    /// <summary>The bitmap size: the list draws emoji at 22 pt × palette scale × display scaling (≈ 38 px at
+    /// 150%, Comfortable), so 48 px stays sharp up to Large at 150%.</summary>
+    private const int Pixels = 48;
+
+    /// <summary>Rasterised once on the worker: a 48 px bitmap is about 9 KB and draws as one image, where the vector
+    /// form kept dozens of outlines per emoji in memory and filled them again on every frame (about 7 MB and 20 ms
+    /// more when opening Emoji on the first PC).</summary>
+    private static BitmapSource Rasterize(DrawingImage drawing, int px)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) dc.DrawImage(drawing, new Rect(0, 0, px, px));
+        var bitmap = new RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>A vector image of the emoji in colour, or null (no colour layers, or no font).</summary>
+    internal static DrawingImage? Draw(string emoji)
     {
         var t = Load();
         if (t == null) return null;
