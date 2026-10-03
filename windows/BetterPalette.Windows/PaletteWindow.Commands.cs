@@ -22,6 +22,7 @@ public partial class PaletteWindow
         ("Ctrl+N", "New AI chat"), ("Ctrl+,", "Settings"), ("⌫ on empty search", "Back to root search"),
         ("Esc", "Clear and leave the mode, then close"), ("Hotkey twice", "Clipboard History"), ("~\\ or C:\\", "Browse folders"),
         ("Right-click a row", "All actions"), ("Ctrl+W", "Close"),
+        ("Ctrl+M", "Context menu (Open with, Send to, Properties…)"), ("Drag a row", "Drag the app or file out"), ("Drop files", "Act on the dropped files"),
     };
 
     private void RefreshShortcuts()

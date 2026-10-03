@@ -227,6 +227,14 @@ public sealed class SettingsData
     /// <summary>When and where keywords expand: the Mac's {mode, withinWords, disabledApps, delay}.</summary>
     public SnippetOptions SnippetOptions { get => snippetOptions; set => snippetOptions = value ?? new(); }
     private SnippetOptions snippetOptions = new();
+    /// <summary>CPU and memory pills on app rows, sampled only while the palette is open. The Mac's key and default.</summary>
+    public bool AppStats { get; set; } = true;
+    /// <summary>Menu items pinned per app: app → menu paths ("File › Export › PDF…"). The Mac's key; Windows keys apps
+    /// by process name ("notepad"), the Mac by bundle id (with dots), so both live side by side in one file.</summary>
+    public Dictionary<string, List<string>> MenuPins { get; set; } = new();
+    /// <summary>Named display presets: name → display (the monitor's device path) → mode. Windows only: the Mac's
+    /// displayPresets keys CoreGraphics display UUIDs to mode ids, which mean nothing here (kept in Extra).</summary>
+    [JsonPropertyName("windowsDisplayPresets")] public Dictionary<string, Dictionary<string, DisplayModeSpec>> DisplayPresets { get; set; } = new();
 
     /// <summary>Keys this build doesn't know (Mac-only settings), written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -241,6 +249,7 @@ public sealed class SettingsData
         ["windows"] = new() { "win" },
         ["running"] = new() { "ra", "running", "quit" },
         ["snippets"] = new() { "sn", "snip" },
+        ["menu"] = new() { "m", "menu" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

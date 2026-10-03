@@ -76,6 +76,19 @@ public sealed class Row : INotifyPropertyChanged
         }
     }
 
+    private IReadOnlyList<string>? badges;
+    /// <summary>Pills left of the accessory ("CPU 1.2%", "Mem 312 MB"), updated in place while the palette is open.</summary>
+    public IReadOnlyList<string>? Badges
+    {
+        get => badges;
+        set
+        {
+            if (badges == value || (badges != null && value != null && badges.SequenceEqual(value))) return;
+            badges = value;
+            PropertyChanged?.Invoke(this, BadgesChanged);
+        }
+    }
+
     public FontFamily GlyphFont => GlyphIsEmoji ? EmojiFont : SymbolFont;
     public double GlyphSize => GlyphIsEmoji ? 19 : 16;
     public Visibility SectionVisibility => Section is null ? Visibility.Collapsed : Visibility.Visible;
@@ -94,6 +107,7 @@ public sealed class Row : INotifyPropertyChanged
     private static readonly PropertyChangedEventArgs NumberHintChanged = new(nameof(NumberHint));
     private static readonly PropertyChangedEventArgs HintVisibilityChanged = new(nameof(HintVisibility));
     private static readonly PropertyChangedEventArgs AccessoryVisibilityChanged = new(nameof(AccessoryVisibility));
+    private static readonly PropertyChangedEventArgs BadgesChanged = new(nameof(Badges));
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 

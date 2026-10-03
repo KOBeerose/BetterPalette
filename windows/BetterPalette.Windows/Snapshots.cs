@@ -27,6 +27,12 @@ internal static class Snapshots
         ("emoji", "e heart", false, 300),
         ("fonts", "Search Fonts", false, 300),
         ("logos", "logo git", false, 700),
+        // Opened by their command: Search Menu Items shows a made-up Notepad's menus; displays and screenshots are this PC's.
+        ("menu", "cmd:menu", false, 300),
+        ("menu-actions", "cmd:menu", true, 300),
+        ("displays", "cmd:displays", false, 1200),
+        ("screenshots", "cmd:screenshots", false, 2500),
+        ("running", "cmd:running", false, 1800), // with the CPU and memory pills
     };
 
     public static async Task Run(PaletteWindow palette, Dispatcher dispatcher, string dir, string? only)
@@ -35,7 +41,7 @@ internal static class Snapshots
         foreach (var (name, text, actions, wait) in States)
         {
             if (only != null && !only.Split(',').Contains(name)) continue;
-            palette.SnapshotState(text, actions);
+            if (text.StartsWith("cmd:", StringComparison.Ordinal)) palette.SnapshotCommand(text, actions); else palette.SnapshotState(text, actions);
             await Task.Delay(wait); // icons, thumbnails and file search arrive asynchronously
             await dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));

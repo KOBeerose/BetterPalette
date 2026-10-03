@@ -28,7 +28,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, Menu, Screenshots, Displays, Uninstall }
 
 internal static class ModeInfo
 {
@@ -47,6 +47,10 @@ internal static class ModeInfo
         Mode.Running => "running",
         Mode.Snippets => "snippets",
         Mode.Prompt => "prompt",
+        Mode.Menu => "menu",
+        Mode.Screenshots => "screenshots",
+        Mode.Displays => "displays",
+        Mode.Uninstall => "uninstall",
         _ => "root",
     };
 
@@ -65,6 +69,9 @@ internal static class ModeInfo
         "cmd:windows" => Mode.Windows,
         "cmd:running" => Mode.Running,
         "cmd:snippets" => Mode.Snippets,
+        "cmd:menu" => Mode.Menu,
+        "cmd:screenshots" => Mode.Screenshots,
+        "cmd:displays" => Mode.Displays,
         _ => null,
     };
 
@@ -81,7 +88,10 @@ internal static class ModeInfo
         Mode.Windows => "Search windows by title or app…",
         Mode.Running => "Search running apps…",
         Mode.Snippets => "Search snippets…",
-        Mode.Prompt => "",
+        Mode.Menu => "Search menu items…",
+        Mode.Screenshots => "Search screenshots by text, name or date…",
+        Mode.Displays => "Search resolutions…",
+        Mode.Prompt or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
 
@@ -98,6 +108,10 @@ internal static class ModeInfo
         Mode.Windows => "Switch Windows",
         Mode.Running => "Running Applications",
         Mode.Snippets => "Snippets",
+        Mode.Menu => "Menu Items",
+        Mode.Screenshots => "Screenshots",
+        Mode.Displays => "Display Resolution",
+        Mode.Uninstall => "Uninstall",
         Mode.Prompt => "",
         _ => "BetterPalette",
     };
@@ -195,6 +209,7 @@ public partial class PaletteWindow : Window
         Footer.MouseLeftButtonDown += OnDragArea;
         ClipboardHistory.Shared.Changed += () => { if (shown && Mode == Mode.Clipboard) Refresh(keepSelection: true); };
         BuildFilterBar();
+        WireDesktop();
         ApplyScale();
         Enter(Mode.Root);
     }
@@ -310,6 +325,7 @@ public partial class PaletteWindow : Window
         long t0 = Stopwatch.GetTimestamp();
         if (keep) { Refresh(); if (Mode is Mode.Windows or Mode.Running) LoadWindows(); }
         else if (!shown || Mode != requested) Enter(requested);
+        DesktopShown(keep);
         long t1 = Stopwatch.GetTimestamp();
         Position();
         if (cloakWorks) Dwm.Cloak(hwnd, false); else Show();
@@ -337,6 +353,7 @@ public partial class PaletteWindow : Window
         shown = false;
         hiddenAt = DateTime.UtcNow;
         EmojiArt.Release();
+        DesktopHidden();
         HideWindowCore();
     }
 
@@ -508,7 +525,7 @@ public partial class PaletteWindow : Window
         snippetTag = null;
         CloseActions();
         // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
-        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets;
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets or Mode.Screenshots;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
@@ -523,6 +540,7 @@ public partial class PaletteWindow : Window
         ChatScroll.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
         if (next == Mode.Files) Files.Warm();
         if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
+        OnEnterDesktop(next);
         Refresh();
         if (next is Mode.Windows or Mode.Running) LoadWindows(); // the last list is up already; the fresh one replaces it in place
         if (isChat) RenderChat();
@@ -566,7 +584,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running, Mode.Menu })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -594,7 +612,9 @@ public partial class PaletteWindow : Window
             case Mode.Ai: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
             case Mode.Windows: RefreshWindows(); break;
             case Mode.Running: RefreshRunning(); break;
+            case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall: RefreshDesktop(); break;
         }
+        ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
         Results.ItemsSource = rows;
         Select(keepSelection ? Math.Min(Math.Max(keep, 0), Math.Max(rows.Count - 1, 0)) : 0);
@@ -757,6 +777,7 @@ public partial class PaletteWindow : Window
         var favoriteActions = favorites.Select(f => f.Action).ToHashSet();
         var shownRecents = recents.Where(r => !favoriteActions.Contains(r.Action)).Take(6).ToList();
         foreach (var r in shownRecents) output.Add(new Hit((Kind)r.Kind, r.Title, r.Subtitle, r.Action) { Detail = "Recent" });
+        output.AddRange(DesktopGlance()); // menu items pinned for the app in front, an uninstalled app's leftovers
         var commands = new List<(string, string)> { ("Search Emoji", "cmd:emoji"), ("BetterPalette Settings", "cmd:settings") };
         if (Settings.Data.ClipboardHistory) commands.Insert(0, ("Clipboard History", "cmd:clipboard"));
         foreach (var (title, action) in commands)
@@ -798,6 +819,7 @@ public partial class PaletteWindow : Window
             Kind.Command when hit.Action == "cmd:caffeinate" => Caffeinate.IsOn ? "On" : "Command",
             Kind.Command when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => "Ask AI",
             Kind.Command when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => "Files",
+            Kind.Command when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => "Menu Item",
             Kind.Command => ModeInfo.ForCommand(hit.Action) != null ? "Tab to open" : "Command",
             Kind.Bang => "Bang",
             Kind.Quicklink => "Quicklink",
@@ -870,6 +892,10 @@ public partial class PaletteWindow : Window
             _ when hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal) => GlyphFile,
             "cmd:windows" => GlyphWindows,
             "cmd:running" => GlyphRunning,
+            "cmd:menu" => GlyphMenu,
+            "cmd:screenshots" => GlyphScreenshot,
+            "cmd:displays" => GlyphDisplay,
+            _ when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => GlyphMenu,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ => GlyphCommand,
         },
@@ -1068,6 +1094,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
         if (Mode == Mode.Logos) ShowLogoDetail(SelectedHit is { Kind: Kind.Logo } l ? l : null);
         if (Mode == Mode.Snippets) ShowSnippetDetail();
+        if (Mode == Mode.Screenshots) ShowScreenshotDetail();
         UpdateFooter();
     }
 
@@ -1171,6 +1198,9 @@ public partial class PaletteWindow : Window
             case Mode.Prompt:
                 left = "Esc to cancel";
                 break;
+            case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall:
+                left = DesktopFooter();
+                break;
             default:
                 var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
@@ -1204,6 +1234,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Ai) return ChatActions();
         var list = BaseActions();
         AddMoreActions(list);
+        AddDesktopActions(list);
         return list;
     }
 
@@ -1211,6 +1242,7 @@ public partial class PaletteWindow : Window
     {
         if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
         if (Mode == Mode.Prompt) return PromptActions();
+        if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
             if (SelectedClip is not { } c) return new();
@@ -1329,6 +1361,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
+        if (OpenDesktop(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }

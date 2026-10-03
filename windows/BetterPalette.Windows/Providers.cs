@@ -232,6 +232,9 @@ internal static class Providers
         index.Add(Kind.Command, "Running Applications", "BetterPalette", "cmd:running", "quit switch force apps task manager end task");
         index.Add(Kind.Command, "Switch Windows", "BetterPalette", "cmd:windows", "window switcher focus raise minimise minimize close tab alt virtual desktop");
         index.Add(Kind.Command, "Pick Color", "BetterPalette", "cmd:pick-color", "colour color picker eyedropper sample hex rgb");
+        index.Add(Kind.Command, "Search Menu Items", "BetterPalette", "cmd:menu", "menu bar commands actions");
+        index.Add(Kind.Command, "Change Display Resolution", "BetterPalette", "cmd:displays", "screen resolution scaled monitor refresh rate display preset");
+        index.Add(Kind.Command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", "screenshot capture find ocr image text snip");
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");
         index.Add(Kind.Command, "Quit BetterPalette", "BetterPalette", "cmd:quit", "exit close");

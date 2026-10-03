@@ -145,6 +145,7 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => ApplyBackdrop();
         Load();
         Wire();
+        BuildDesktopCards();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
 
@@ -393,6 +394,7 @@ public partial class SettingsWindow : Window
         ("windows", "Switch Windows", "", "\"win code\" finds your editor's windows"),
         ("running", "Running Applications", "", "\"ra\" lists the apps with windows, to switch or quit"),
         ("snippets", "Search Snippets", "", "\"sn sig\" finds your signature"),
+        ("menu", "Search Menu Items", "", "\"m save\" runs File › Save in the app you were in"),
     };
 
     private void BuildKeywordCards(SettingsData s)
