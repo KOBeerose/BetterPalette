@@ -186,8 +186,9 @@ internal static class Win32
 
     // ---- Input --------------------------------------------------------------------------------
     public const uint INPUT_KEYBOARD = 1;
-    public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
     public const ushort VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_V = 0x56;
+    public const ushort VK_MEDIA_NEXT_TRACK = 0xB0, VK_MEDIA_PREV_TRACK = 0xB1, VK_MEDIA_PLAY_PAUSE = 0xB3;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct KEYBDINPUT
@@ -227,11 +228,14 @@ internal static class Win32
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
-    public static INPUT Key(ushort vk, bool up) => new()
+    public static INPUT Key(ushort vk, bool up, bool extended = false) => new()
     {
         type = INPUT_KEYBOARD,
-        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0 } },
+        u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0) } },
     };
+
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
 
     // ---- Menus, icons -------------------------------------------------------------------------
     public const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800, MF_GRAYED = 0x1, MF_CHECKED = 0x8, MF_POPUP = 0x10;
@@ -289,6 +293,57 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool ExitWindowsEx(uint uFlags, uint dwReason);
+
+    /// <summary>WM_SYSCOMMAND to a window of ours: DefWindowProc turns the displays off (lParam 2).</summary>
+    public const int WM_SYSCOMMAND = 0x0112, SC_MONITORPOWER = 0xF170;
+    public const int WM_SETTINGCHANGE = 0x001A;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SendMessageTimeoutW")]
+    public static extern IntPtr SendMessageTimeout(IntPtr hWnd, int msg, IntPtr wParam, string lParam, uint flags, uint timeoutMs, out IntPtr result);
+
+    public const int SHCNE_ASSOCCHANGED = 0x08000000;
+    public const uint SHCNF_IDLIST = 0x0000;
+
+    [DllImport("shell32.dll")]
+    public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+    // Minimize others / restore (hideothers, unhideall) use ShowWindowAsync and SW_SHOW*NOACTIVE*, and Pick Color
+    // EnumDisplayMonitors, from "Switch Windows, window commands" below.
+
+    // ---- Screen capture (Pick Color) ----------------------------------------------------------
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDC(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+    public const uint SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern bool BitBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int srcX, int srcY, uint rop);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public ushort biPlanes, biBitCount;
+        public uint biCompression, biSizeImage;
+        public int biXPelsPerMeter, biYPelsPerMeter;
+        public uint biClrUsed, biClrImportant;
+    }
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
 
     // ---- Caffeinate (SetThreadExecutionState) -------------------------------------------------
     // The state belongs to the calling thread and lasts until it is reset or the thread exits, so it

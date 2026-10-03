@@ -9,6 +9,11 @@
 // records; images are sealed files in clipboard-images\. The AES key lives in clipboard.key,
 // wrapped with DPAPI for the current Windows user, so the files alone are unreadable on another
 // account or machine. The dedupe hash is an HMAC under the same key. No SQLite: no NuGet package.
+//
+// Records are JSON objects {op, id, …}: add, pin, touch, del, and since 2026-10-03 title (Rename…), edit (Edit…)
+// and ocr (text recognised in an image, so screenshots are searchable, as on the Mac). Older builds skip ops
+// they don't know and ignore unknown fields, so a newer clipboard.db still opens in them; they just lose the
+// titles, edits and OCR text the next time they compact the log.
 
 using System.Buffers.Binary;
 using System.Collections.Specialized;
@@ -30,26 +35,33 @@ public sealed class ClipItem
 {
     public long Id { get; init; }
     public ClipKind Kind { get; init; }
-    /// <summary>The text; for files, one path per line; for images, "Image W×H".</summary>
-    public string Text { get; init; } = "";
+    /// <summary>The text; for files, one path per line; for images, "Image W×H". Edit… changes it.</summary>
+    public string Text { get; set; } = "";
     public string AppName { get; set; } = "";
     public DateTime Created { get; set; }
     public bool Pinned { get; set; }
     public int Width { get; init; }
     public int Height { get; init; }
-    public string Hash { get; init; } = "";
+    public string Hash { get; set; } = "";
+    /// <summary>A name you gave it (Rename…), shown instead of the content and searched; "" for none.</summary>
+    public string Title { get; set; } = "";
+    /// <summary>Text recognised in an image (Windows.Media.Ocr, on this PC): "" when there's none, null until it has run.</summary>
+    public string? Ocr { get; set; }
 }
 
 internal sealed partial class ClipboardHistory
 {
-    public static readonly ClipboardHistory Shared = new();
+    public static readonly ClipboardHistory Shared = new(Settings.LocalDirectory);
 
     private const int MaxItems = 1000;
     private const int MaxImageBytes = 8 * 1024 * 1024;
     private const int MaxTextChars = 2 * 1024 * 1024;
     private static readonly byte[] Magic = "BPCLIP1\n"u8.ToArray();
 
-    private readonly string dir = Settings.LocalDirectory;
+    private readonly string dir;
+
+    /// <summary>The store in `directory` (the self-test opens one in its temp folder, never the user's).</summary>
+    internal ClipboardHistory(string directory) => dir = directory;
     private string LogPath => Path.Combine(dir, "clipboard.db");
     private string KeyPath => Path.Combine(dir, "clipboard.key");
     private string ImageDir => Path.Combine(dir, "clipboard-images");
@@ -62,6 +74,7 @@ internal sealed partial class ClipboardHistory
     private int records;
     private uint ownSequence;
     private bool running;
+    private MessageWindow? listening; // the window whose WM_CLIPBOARDUPDATE we get (history on, or a screen clip awaited)
     private Dispatcher? dispatcher;
     private DispatcherTimer? pruneTimer;
     public event Action? Changed;
@@ -80,22 +93,42 @@ internal sealed partial class ClipboardHistory
         dispatcher = ui;
         EnsureLoaded();
         if (running) return;
-        running = window.ListenToClipboard(true);
-        window.ClipboardChanged -= OnClipboardChanged;
-        window.ClipboardChanged += OnClipboardChanged;
+        running = Listen(window, true);
         ownSequence = Win32.GetClipboardSequenceNumber(); // whatever is on the clipboard now isn't new
         Prune();
         pruneTimer ??= new DispatcherTimer(TimeSpan.FromHours(6), DispatcherPriority.Background, (_, _) => Prune(), ui);
         pruneTimer.Start();
+        // Images from before (or copied while OCR was unavailable) get their text a little after startup, as on the Mac.
+        var ocrSoon = new DispatcherTimer(DispatcherPriority.ApplicationIdle, ui) { Interval = TimeSpan.FromSeconds(5) };
+        ocrSoon.Tick += (_, _) => { ocrSoon.Stop(); RecognizePendingImages(); };
+        ocrSoon.Start();
     }
 
     public void Stop(MessageWindow window)
     {
         if (!running) return;
-        window.ListenToClipboard(false);
-        window.ClipboardChanged -= OnClipboardChanged;
-        pruneTimer?.Stop();
         running = false;
+        pruneTimer?.Stop();
+        if (imageWaiter == null) Listen(window, false); // else CancelImageWait lets go of the listener
+    }
+
+    /// <summary>Turns WM_CLIPBOARDUPDATE on or off once (registering a window twice isn't allowed).</summary>
+    private bool Listen(MessageWindow window, bool on)
+    {
+        if (on == (listening != null)) return true;
+        if (on)
+        {
+            if (!window.ListenToClipboard(true)) return false;
+            window.ClipboardChanged += OnClipboardChanged;
+            listening = window;
+        }
+        else
+        {
+            listening!.ListenToClipboard(false);
+            listening.ClipboardChanged -= OnClipboardChanged;
+            listening = null;
+        }
+        return true;
     }
 
     private void EnsureLoaded()
@@ -162,9 +195,9 @@ internal sealed partial class ClipboardHistory
 
     // ---- Log ---------------------------------------------------------------------------------
 
-    private sealed class Record
+    internal sealed class Record
     {
-        public string Op { get; set; } = ""; // add | pin | del | touch
+        public string Op { get; set; } = ""; // add | pin | del | touch | title | edit | ocr (anything else is skipped)
         public long Id { get; set; }
         public ClipKind Kind { get; set; }
         public string? Text { get; set; }
@@ -174,6 +207,8 @@ internal sealed partial class ClipboardHistory
         public int W { get; set; }
         public int H { get; set; }
         public string? Hash { get; set; }
+        public string? Title { get; set; }
+        public string? Ocr { get; set; }
     }
 
     private static readonly JsonSerializerOptions RecordJson = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -218,7 +253,7 @@ internal sealed partial class ClipboardHistory
                 {
                     Id = r.Id, Kind = r.Kind, Text = r.Text ?? "", AppName = r.App ?? "",
                     Created = DateTimeOffset.FromUnixTimeMilliseconds(r.Created).UtcDateTime,
-                    Pinned = r.Pinned, Width = r.W, Height = r.H, Hash = r.Hash ?? "",
+                    Pinned = r.Pinned, Width = r.W, Height = r.H, Hash = r.Hash ?? "", Title = r.Title ?? "", Ocr = r.Ocr,
                 };
                 items[item.Id] = item;
                 if (item.Hash.Length > 0) byHash[item.Hash] = item.Id;
@@ -226,6 +261,23 @@ internal sealed partial class ClipboardHistory
                 break;
             case "pin":
                 if (items.TryGetValue(r.Id, out var p)) p.Pinned = r.Pinned;
+                break;
+            case "title":
+                if (items.TryGetValue(r.Id, out var named)) named.Title = r.Title ?? "";
+                break;
+            case "ocr":
+                if (items.TryGetValue(r.Id, out var read)) read.Ocr = r.Ocr ?? "";
+                break;
+            case "edit":
+                if (items.TryGetValue(r.Id, out var edited) && r.Text != null && r.Hash is { Length: > 0 } newHash)
+                {
+                    // The same text already stored as another item: that one goes (the Mac's UPDATE OR REPLACE).
+                    if (byHash.TryGetValue(newHash, out var twin) && twin != r.Id) items.Remove(twin);
+                    byHash.Remove(edited.Hash);
+                    edited.Text = r.Text;
+                    edited.Hash = newHash;
+                    byHash[newHash] = r.Id;
+                }
                 break;
             case "touch":
                 if (items.TryGetValue(r.Id, out var t))
@@ -240,18 +292,21 @@ internal sealed partial class ClipboardHistory
         }
     }
 
-    private void Append(Record r)
+    internal void Append(Record r) => Append(new[] { r });
+
+    /// <summary>Applies and writes several records with one flush and one Changed (background OCR results).</summary>
+    private void Append(IReadOnlyList<Record> batch)
     {
-        Apply(r);
-        var frame = Frame(r);
+        if (batch.Count == 0) return;
+        foreach (var r in batch) Apply(r);
         try
         {
             bool fresh = !File.Exists(LogPath);
             using var f = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.Read);
             if (fresh) f.Write(Magic);
-            f.Write(frame);
+            foreach (var r in batch) f.Write(Frame(r));
             f.Flush(flushToDisk: true);
-            records++;
+            records += batch.Count;
         }
         catch (IOException) { }
         Resort();
@@ -271,6 +326,7 @@ internal sealed partial class ClipboardHistory
     {
         Op = "add", Id = i.Id, Kind = i.Kind, Text = i.Text, App = i.AppName, Pinned = i.Pinned, W = i.Width, H = i.Height, Hash = i.Hash,
         Created = new DateTimeOffset(i.Created, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+        Title = i.Title.Length > 0 ? i.Title : null, Ocr = i.Ocr,
     };
 
     /// <summary>Rewrites the log with one record per live item (so deleted text is really gone).</summary>
@@ -308,6 +364,17 @@ internal sealed partial class ClipboardHistory
     {
         uint seq = Win32.GetClipboardSequenceNumber();
         if (seq == ownSequence) return;
+        if (imageWaiter != null)
+        {
+            dispatcher?.BeginInvoke(DispatcherPriority.Background, () => TakeAwaitedImage(seq, attempt: 0));
+            return;
+        }
+        RecordChange(seq);
+    }
+
+    private void RecordChange(uint seq)
+    {
+        if (!running) return;
         if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return;
         if (Win32.IsClipboardFormatAvailable(FormatCanInclude) && ReadDword(FormatCanInclude) == 0) return;
         var app = SourceApp();
@@ -332,7 +399,7 @@ internal sealed partial class ClipboardHistory
                 var text = Clipboard.GetText(TextDataFormat.UnicodeText);
                 if (!string.IsNullOrWhiteSpace(text) && text.Length <= MaxTextChars) Insert(Classify(text), text, null, app);
             }
-            else if (Clipboard.ContainsImage() || Clipboard.ContainsData("PNG"))
+            else if ((Clipboard.ContainsImage() || Clipboard.ContainsData("PNG")) && DateTime.UtcNow >= skipImagesUntil)
             {
                 var png = ReadPng(out int w, out int h);
                 if (png != null && png.Length <= MaxImageBytes) Insert(ClipKind.Image, $"Image {w}×{h}", png, app, w, h);
@@ -431,7 +498,7 @@ internal sealed partial class ClipboardHistory
 
     // ---- Store -------------------------------------------------------------------------------
 
-    private void Insert(ClipKind kind, string text, byte[]? image, string app, int w = 0, int h = 0)
+    internal void Insert(ClipKind kind, string text, byte[]? image, string app, int w = 0, int h = 0)
     {
         EnsureLoaded();
         var hash = HashOf(kind, text, image);
@@ -450,19 +517,102 @@ internal sealed partial class ClipboardHistory
         }
         Append(new Record { Op = "add", Id = id, Kind = kind, Text = text, App = app, Created = now, W = w, H = h, Hash = hash });
         if (items.Count > MaxItems + 50) Prune();
+        if (image != null) RecognizePendingImages();
     }
 
-    /// <summary>Newest first, pinned on top. `query` matches text and source app, case-insensitively.</summary>
+    /// <summary>Newest first, pinned on top. `query` matches the text, the name you gave it, the text in an
+    /// image and the source app, case-insensitively.</summary>
     public List<ClipItem> Items(string query = "", ClipKind? kind = null, int limit = 300)
     {
         EnsureLoaded();
         IEnumerable<ClipItem> output = sorted;
         if (kind != null) output = output.Where(i => i.Kind == kind);
-        if (query.Length > 0) output = output.Where(i => i.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase) || i.AppName.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+        if (query.Length > 0)
+        {
+            const StringComparison ci = StringComparison.CurrentCultureIgnoreCase;
+            output = output.Where(i => i.Text.Contains(query, ci) || i.Title.Contains(query, ci) || (i.Ocr?.Contains(query, ci) ?? false) || i.AppName.Contains(query, ci));
+        }
         return output.Take(limit).ToList();
     }
 
-    public ClipItem? Get(long id) => items.GetValueOrDefault(id);
+    /// <summary>Names an item (Rename…); empty clears the name. Sealed in the log like its content.</summary>
+    public void Rename(long id, string title)
+    {
+        if (!items.ContainsKey(id)) return;
+        Append(new Record { Op = "title", Id = id, Title = title.Trim() });
+    }
+
+    /// <summary>Replaces a text, link or colour item's content (Edit…). The log is compacted so the old text is gone
+    /// from disk, as with Delete; an identical older item is replaced.</summary>
+    public void UpdateText(long id, string text)
+    {
+        if (!items.TryGetValue(id, out var item) || item.Kind is ClipKind.Image or ClipKind.File || text == item.Text) return;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextChars) return;
+        Append(new Record { Op = "edit", Id = id, Text = text, Hash = HashOf(item.Kind, text, null) });
+        Compact();
+    }
+
+    // ---- Text in images (background OCR) -----------------------------------------------------------
+
+    private bool ocrRunning;
+
+    /// <summary>Images that haven't been read yet, newest first.</summary>
+    internal List<long> PendingOcr(int limit) =>
+        sorted.Where(i => i.Kind == ClipKind.Image && i.Ocr == null).OrderByDescending(i => i.Created).Take(limit).Select(i => i.Id).ToList();
+
+    /// <summary>Recognises the text in images that don't have it yet (a few at a time) on a lowest-priority thread, and
+    /// stores it sealed in the log, so screenshots are searchable (macos ClipboardHistory.recognizeTextInPendingImages).
+    /// Windows.Media.Ocr runs on this PC; nothing leaves it.</summary>
+    public void RecognizePendingImages(int limit = 25)
+    {
+        if (ocrRunning || dispatcher is not { } ui) return;
+        var pending = PendingOcr(limit);
+        if (pending.Count == 0) return;
+        ocrRunning = true;
+        var sources = pending.Select(id => (id, (Func<byte[]?>)(() => Image(id)))).ToList();
+        var thread = new Thread(() =>
+        {
+            var results = RecognizeBatch(sources, out bool unavailable);
+            ui.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+            {
+                ApplyOcr(results);
+                ocrRunning = false;
+                if (!unavailable && results.Count > 0) RecognizePendingImages(limit); // images copied meanwhile
+            });
+        })
+        { IsBackground = true, Name = "BetterPalette OCR", Priority = ThreadPriority.Lowest };
+        thread.Start();
+    }
+
+    /// <summary>Runs OCR on each image, off the UI thread. An image that fails gets "" (so it's tried once); when no
+    /// OCR language is installed it stops and leaves the rest for later (`unavailable`).</summary>
+    internal static List<(long Id, string Text)> RecognizeBatch(IReadOnlyList<(long Id, Func<byte[]?> Png)> images, out bool unavailable)
+    {
+        unavailable = false;
+        var output = new List<(long, string)>();
+        foreach (var (id, png) in images)
+        {
+            string text = "";
+            try
+            {
+                if (png() is { } bytes) text = BetterPalette.Ocr.RecognizeAsync(bytes).GetAwaiter().GetResult();
+            }
+            catch (BetterPalette.Ocr.UnavailableException) { unavailable = true; break; }
+            catch (Exception e) when (e is not OutOfMemoryException) { text = ""; }
+            output.Add((id, text));
+        }
+        return output;
+    }
+
+    /// <summary>Stores OCR results for items still waiting for them (one write, one Changed).</summary>
+    internal void ApplyOcr(IEnumerable<(long Id, string Text)> results) =>
+        Append(results.Where(r => items.TryGetValue(r.Id, out var i) && i.Ocr == null).Select(r => new Record { Op = "ocr", Id = r.Id, Ocr = r.Text }).ToList());
+
+    public ClipItem? Get(long id)
+    {
+        EnsureLoaded();
+        return items.GetValueOrDefault(id);
+    }
 
     /// <summary>Decrypts one image on demand (PNG bytes).</summary>
     public byte[]? Image(long id)
@@ -559,6 +709,68 @@ internal sealed partial class ClipboardHistory
         files.AddRange(paths.ToArray());
         data.SetFileDropList(files);
         SetClipboard(data, own: false);
+    }
+
+    /// <summary>Text put on the clipboard only to paste it (the paste stack, an image's text): not recorded, as the
+    /// Mac's ignoreUntil does.</summary>
+    public static void CopyUnrecorded(string text) => SetClipboard(new DataObject(DataFormats.UnicodeText, text), own: true);
+
+    // ---- Screen clips (Copy Text from Screen) ------------------------------------------------------
+
+    private Action<byte[]>? imageWaiter;
+    private DispatcherTimer? waiterTimer;
+    /// <summary>After a screen clip is taken, its app may still add formats (more clipboard updates): those aren't recorded either.</summary>
+    private DateTime skipImagesUntil = DateTime.MinValue;
+
+    /// <summary>Hands the next image copied to the clipboard (the Snipping Tool's area capture) to `got` instead of
+    /// recording it: the Mac's screen capture goes to a temp file and never reaches its history either. `timedOut`
+    /// runs when none comes (Esc in the Snipping Tool). Listens for WM_CLIPBOARDUPDATE for the wait even when the
+    /// history is off. UI thread.</summary>
+    public void AwaitNextImage(MessageWindow window, Dispatcher ui, TimeSpan timeout, Action<byte[]> got, Action timedOut)
+    {
+        CancelImageWait();
+        dispatcher ??= ui;
+        if (!Listen(window, true)) { timedOut(); return; }
+        imageWaiter = got;
+        waiterTimer = new DispatcherTimer(DispatcherPriority.Background, ui) { Interval = timeout };
+        waiterTimer.Tick += (_, _) => { CancelImageWait(); timedOut(); };
+        waiterTimer.Start();
+    }
+
+    /// <summary>Stops waiting (the Snipping Tool didn't start); lets go of the listener if the history is off.</summary>
+    public void CancelImageWait()
+    {
+        waiterTimer?.Stop();
+        waiterTimer = null;
+        imageWaiter = null;
+        if (!running && listening != null) Listen(listening, false);
+    }
+
+    private void TakeAwaitedImage(uint seq, int attempt)
+    {
+        if (imageWaiter is not { } got || Win32.GetClipboardSequenceNumber() != seq) return;
+        if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return; // never read those
+        try
+        {
+            if (!Clipboard.ContainsImage() && !Clipboard.ContainsData("PNG"))
+            {
+                // Something else was copied meanwhile: record it as usual (same privacy checks), and keep waiting.
+                RecordChange(seq);
+                return;
+            }
+            var png = ReadPng(out _, out _);
+            if (png == null) return;
+            CancelImageWait();
+            skipImagesUntil = DateTime.UtcNow.AddSeconds(2);
+            got(png);
+        }
+        catch (Exception e) when (e is COMException or ExternalException or InvalidOperationException)
+        {
+            if (attempt >= 4) return;
+            var retry = new DispatcherTimer(DispatcherPriority.Background, dispatcher!) { Interval = TimeSpan.FromMilliseconds(60 * (attempt + 1)) };
+            retry.Tick += (_, _) => { retry.Stop(); TakeAwaitedImage(seq, attempt + 1); };
+            retry.Start();
+        }
     }
 
     private static void SetClipboard(DataObject data, bool own = true)

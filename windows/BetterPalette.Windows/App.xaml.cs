@@ -122,6 +122,8 @@ public partial class App : Application
         messages.LinkReceived += OpenLink;
         DeepLinks.Register();
         inhibit = new Inhibit(_ => { RegisterHotkeys(); UpdateTray(); });
+        palette.Messages = messages;          // Copy Text from Screen waits for the clipboard through it
+        SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
         palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
         palette.QuitRequested += Quit;
@@ -636,6 +638,7 @@ public partial class App : Application
                 };
                 RoundThreeSelfTest(report);
                 report["checks"] = SelfTestChecks.Run(palette, report);
+                report["checkNotes"] = SelfTestChecks.Notes;
                 report["backdrop"] = Dwm.SupportsBackdrop;
                 report["os"] = Environment.OSVersion.VersionString;
                 File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
