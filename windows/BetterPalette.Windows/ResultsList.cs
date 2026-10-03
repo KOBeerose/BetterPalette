@@ -27,8 +27,9 @@ public sealed class ResultsList : FrameworkElement
     private static readonly Pen CapBorder = FrozenPen(Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF));
     private static readonly Brush CapText = Frozen(Color.FromArgb(0xD9, 0xF2, 0xF2, 0xF2));
     private static readonly Brush Hairline = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush Disc = Frozen(Color.FromRgb(0x29, 0x29, 0x29));
-    private static readonly Brush DiscSelected = Frozen(Color.FromRgb(0x38, 0x38, 0x38));
+    // The arrow disc between a card's halves: a step lighter than the card under it, selected or not.
+    private static readonly Brush Disc = Frozen(Color.FromRgb(0x30, 0x30, 0x32));
+    private static readonly Brush DiscSelected = Frozen(Color.FromRgb(0x4A, 0x4A, 0x4D));
 
     private static readonly Typeface Regular = new(Row.TextFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Typeface Medium = new(Row.TextFont, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal);

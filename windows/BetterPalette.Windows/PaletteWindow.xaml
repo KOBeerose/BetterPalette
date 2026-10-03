@@ -234,13 +234,9 @@
 
             <!-- Footer: no bar, floating pills (Raycast 2). Left: the mode or a status in a pill, or grey
                  hints on the root search. Right: primary action ↵ | Actions Ctrl K. -->
-            <Grid x:Name="Footer" Grid.Row="2" Background="Transparent">
-                <Border x:Name="FooterLeftPill" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="FooterLeftPillText" FontSize="12" Foreground="#BFF2F2F2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
-                </Border>
-                <TextBlock x:Name="FooterLeftText" Margin="16,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" FontSize="12"
-                           Foreground="{StaticResource Secondary}" TextTrimming="CharacterEllipsis" MaxWidth="400" />
-                <Border x:Name="FooterHints" Style="{StaticResource Pill}" HorizontalAlignment="Right" Margin="0,0,10,0">
+            <!-- The pill on the right is laid out first; the left pill or hint gets what's left and trims (never overlaps). -->
+            <DockPanel x:Name="Footer" Grid.Row="2" Background="Transparent" LastChildFill="True">
+                <Border x:Name="FooterHints" DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="12,0,10,0">
                     <StackPanel Orientation="Horizontal">
                         <StackPanel x:Name="FooterPrimary" Orientation="Horizontal">
                             <TextBlock x:Name="FooterPrimaryText" FontSize="12" FontWeight="Medium" Foreground="{StaticResource Label80}" VerticalAlignment="Center"
@@ -253,7 +249,14 @@
                         <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="K" Style="{StaticResource CapText}" /></Border>
                     </StackPanel>
                 </Border>
-            </Grid>
+                <Grid>
+                    <Border x:Name="FooterLeftPill" Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed">
+                        <TextBlock x:Name="FooterLeftPillText" FontSize="12" Foreground="#BFF2F2F2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Border>
+                    <TextBlock x:Name="FooterLeftText" Margin="16,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" FontSize="12"
+                               Foreground="{StaticResource Secondary}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+            </DockPanel>
         </Grid>
     </Border>
 </Window>

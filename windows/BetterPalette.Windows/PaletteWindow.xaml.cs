@@ -950,7 +950,7 @@ public partial class PaletteWindow : Window
         if (rows.Count == 0)
         {
             var empty = Query.Length == 0 && clipFilter == null
-                ? (ClipboardHistory.Shared.IsRunning ? "Nothing copied yet" : "Clipboard history is off (Settings → Clipboard)")
+                ? (ClipboardHistory.Shared.IsRunning ? "Nothing copied yet" : "Clipboard history is off")
                 : "No matches";
             rows.Add(new Row { Title = empty, Glyph = GlyphClipboard });
         }
@@ -1077,13 +1077,18 @@ public partial class PaletteWindow : Window
         UpdateFooter();
     }
 
+    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+
     private void ShowClipDetail(ClipItem? c)
     {
         DetailImage.Source = null;
         if (c == null)
         {
+            // The help is prose: the UI font, not the monospace used for copied text.
+            DetailText.FontFamily = Row.TextFont;
+            DetailText.FontSize = 13;
             DetailText.Text = clips.Count == 0
-                ? "Copy anything and it shows up here.\n\n↵ paste · Ctrl+↵ copy · Shift+↵ paste as plain text\nCtrl+P pin · Ctrl+D delete · Tab filter by type\nCtrl+E edit · Ctrl+R rename · Ctrl+Shift+↵ add to the paste stack\n\nPassword-manager and excluded copies are never recorded."
+                ? (ClipboardHistory.Shared.IsRunning ? "" : "Turn it on in Settings → Clipboard History.\n\n") + "Copy anything and it shows up here.\n\n↵ paste · Ctrl+↵ copy · Shift+↵ paste as plain text\nCtrl+P pin · Ctrl+D delete · Tab filter by type\nCtrl+E edit · Ctrl+R rename · Ctrl+Shift+↵ add to the paste stack\n\nPassword-manager and excluded copies are never recorded."
                 : "";
             DetailText.Visibility = Visibility.Visible;
             PreviewFrame.Visibility = clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1091,6 +1096,8 @@ public partial class PaletteWindow : Window
             InfoPanel.Visibility = Visibility.Collapsed;
             return;
         }
+        DetailText.FontFamily = MonoFont;
+        DetailText.FontSize = 12;
         PreviewFrame.Visibility = Visibility.Visible;
         var meta = new List<InfoRow> { new("Application", c.AppName.Length == 0 ? "Unknown" : c.AppName), new("Type", c.Kind.ToString()) };
         if (c.Title.Length > 0) meta.Insert(0, new("Name", c.Title));
@@ -1178,8 +1185,7 @@ public partial class PaletteWindow : Window
                 left = "Esc to cancel";
                 break;
             default:
-                var jumps = string.Join(" / ", Settings.Data.Keywords.Values.Select(v => v.FirstOrDefault()).Where(v => v != null));
-                left = Query.Length == 0 ? $"{Settings.Data.Hotkey} again: Clipboard  ·  {jumps} + space: jump in" : "";
+                left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
         }
         FooterLeftPill.Visibility = pill && left.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
