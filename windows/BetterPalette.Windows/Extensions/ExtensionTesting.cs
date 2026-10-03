@@ -189,6 +189,17 @@ internal static class ExtensionTesting
             Save(palette, Path.Combine(dir, $"palette-ext-{name}.png"));
             palette.TestLeaveExtension();
         }
+        // Settings → Raycast Extensions with the fixture installed (off-screen, as --snapshot-settings does).
+        var settings = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
+        };
+        settings.Show();
+        var pages = Path.Combine(dir, "settings");
+        settings.Snapshot(pages);
+        settings.Close();
+        var page = Path.Combine(pages, "settings-extensions.png");
+        if (File.Exists(page)) File.Copy(page, Path.Combine(dir, "settings-extensions.png"), true);
     }
 
     private static void Save(Window palette, string file)

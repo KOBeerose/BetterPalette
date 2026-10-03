@@ -75,6 +75,10 @@ Check 'ai wire formats' ($t.'ai:parse' -eq 'Hel|lo|null| world|null|null')
 Check 'secrets (DPAPI)' ($t.secrets -eq 'roundtrip True, sealed True, removed True')
 # Every extra check the self-test reports as "checks": { name: "ok" | "FAIL: why" } (added as features land).
 if ($t.checks) { foreach ($p in $t.checks.PSObject.Properties) { Check $p.Name ($p.Value -eq 'ok') "$($p.Value)" } }
+# The extension installer is only parsed here: running it downloads the pinned Node (see windows\README.md, Extensions).
+$parseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'install-extension.ps1'), [ref]$null, [ref]$parseErrors) | Out-Null
+Check 'install-extension.ps1 parses' ($parseErrors.Count -eq 0) "($($parseErrors -join '; '))"
 
 if (-not $SkipPerf) {
     Write-Host 'Perf (the palette opens and types on screen for ~20 s)...'

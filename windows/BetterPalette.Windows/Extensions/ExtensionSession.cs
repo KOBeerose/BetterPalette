@@ -159,7 +159,12 @@ internal sealed class ExtensionSession
                 }
             }
             else if (screen.Dropdown?.Value is { } controlled) dropdownValues[depth] = controlled;
-            if (screen.Kind == "form") SyncFormValues(screen.Fields, depth);
+            if (screen.Kind == "form")
+            {
+                SyncFormValues(screen.Fields, depth);
+                // A form that just appeared starts on its first field you can edit (not a Form.Description).
+                if (stack.Count != oldCount) preferredSelection = selectedIndex = Math.Max(0, screen.Fields.FindIndex(f => f.Kind != ExtFormField.FieldKind.Description));
+            }
         }
         loadMoreRequested = false;
         ApplyFilter();
