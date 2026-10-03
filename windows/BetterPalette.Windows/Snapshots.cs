@@ -25,6 +25,7 @@ internal static class Snapshots
         ("browse", "~\\", false, 900),
         ("clipboard", "cb ", false, 400),
         ("emoji", "e heart", false, 300),
+        ("emojigrid", "e ", false, 700),
         ("fonts", "Search Fonts", false, 300),
         ("logos", "logo git", false, 700),
     };

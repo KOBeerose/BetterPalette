@@ -163,6 +163,20 @@ internal static class SelfTestChecks
             return jump == 2 ? null : $"Alt+↓ landed on {jump}";
         });
 
+        // ---- Emoji grid ------------------------------------------------------------------------------
+        Check("emoji grid", () =>
+        {
+            var all = Providers.Emoji(new Core.CoreIndex());
+            if (all.FirstOrDefault()?.Detail != "Smileys & Emotion" || all.LastOrDefault()?.Detail != "Flags") return $"groups {all.FirstOrDefault()?.Detail} … {all.LastOrDefault()?.Detail}";
+            if (all.Count(h => h.Detail == "Other") > 0) return $"{all.Count(h => h.Detail == "Other")} emoji without a group";
+            // 3 recent, then 20 in one group: rows [0-2], [3-10], [11-18], [19-22] (a section starts a new row).
+            var rows = Enumerable.Range(0, 23).Select(i => new Row { Title = i.ToString(), Section = i == 0 ? "Recently Used" : i == 3 ? "Smileys" : null }).ToList();
+            var grid = new ResultsList { Columns = 8, ItemsSource = rows };
+            var moves = string.Join(" ", new[] { (0, true), (2, true), (3, true), (10, true), (11, true), (12, true), (13, false), (3, false), (5, false), (22, false) }
+                .Select(m => grid.Neighbor(m.Item1, m.Item2)));
+            return moves == "3 5 11 18 19 20 5 0 2 14" ? null : "moves " + moves;
+        });
+
         // ---- Deep links, inhibit ---------------------------------------------------------------------
         Check("deep links", () =>
         {

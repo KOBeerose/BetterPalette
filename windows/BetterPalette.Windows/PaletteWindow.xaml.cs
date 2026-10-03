@@ -509,6 +509,7 @@ public partial class PaletteWindow : Window
         CloseActions();
         // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
         bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets;
+        Results.Columns = next == Mode.Emoji ? 8 : 1;
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
@@ -609,12 +610,15 @@ public partial class PaletteWindow : Window
         }
     }
 
+    /// <summary>The emoji grid (the Mac's, 8 per row): Recently Used, then every emoji under its Unicode group; when
+    /// searching, the matches under "Results". The selected emoji's name is in the footer.</summary>
     private void RefreshEmoji()
     {
-        if (Query.Trim().Length == 0)
+        bool searching = Query.Trim().Length > 0;
+        if (!searching)
         {
-            var recent = recentEmoji.Select(e => new Hit(Kind.Emoji, e, emojiNames.GetValueOrDefault(e, ""), "emoji:" + e) { Detail = "Recent" });
-            hits = recent.Concat(emojiAll.Where(h => !recentEmoji.Contains(h.Title))).ToList();
+            var recent = recentEmoji.Take(16).Select(e => new Hit(Kind.Emoji, e, emojiNames.GetValueOrDefault(e, ""), "emoji:" + e) { Detail = "Recently Used" });
+            hits = recent.Concat(emojiAll).ToList();
         }
         else
         {
@@ -624,9 +628,9 @@ public partial class PaletteWindow : Window
         string? last = null;
         foreach (var h in hits)
         {
-            var section = Query.Trim().Length == 0 ? (h.Detail ?? "All Emoji") : null;
-            rows.Add(new Row { Title = Capitalized(h.Subtitle), Glyph = h.Title, GlyphIsEmoji = true, Section = section != last ? section : null, LazyIcon = EmojiIcon(h.Title) });
-            last = section;
+            var section = searching ? (rows.Count == 0 ? "Results" : null) : (h.Detail ?? "All Emoji");
+            rows.Add(new Row { Title = Capitalized(h.Subtitle), Glyph = h.Title, GlyphIsEmoji = true, Section = section != null && section != last ? section : null, LazyIcon = EmojiIcon(h.Title) });
+            if (section != null) last = section;
         }
     }
 
@@ -1151,7 +1155,7 @@ public partial class PaletteWindow : Window
                 left = $"{clips.Count} item{(clips.Count == 1 ? "" : "s")}" + (clipFilter == null ? "" : $" · {label}") + (pasteStack.Count == 0 ? "" : $" · stack {pasteStack.Count}");
                 break;
             case Mode.Emoji:
-                left = "Emoji";
+                left = SelectedHit is { Kind: Kind.Emoji } e ? Capitalized(e.Subtitle) : "Emoji";
                 break;
             case Mode.CalcHistory:
                 left = $"{hits.Count} calculation{(hits.Count == 1 ? "" : "s")}";
@@ -1727,6 +1731,14 @@ public partial class PaletteWindow : Window
                 if (Settings.Data.EscapeCloses) HidePalette();
                 else if (Mode != Mode.Root || Query.Length > 0) Enter(Mode.Root);
                 else HidePalette();
+                return true;
+            // The emoji grid: arrows move in two dimensions (the field's caret stays put, as on the Mac).
+            case Key.Left or Key.Right when Mode == Mode.Emoji && mods == ModifierKeys.None:
+                Move(key == Key.Right ? 1 : -1);
+                return true;
+            case Key.Up or Key.Down when Mode == Mode.Emoji && mods == ModifierKeys.None:
+                Select(Results.Neighbor(Results.SelectedIndex, key == Key.Down));
+                SelectionChanged();
                 return true;
             case Key.Down when mods == ModifierKeys.None: Move(1); return true;
             case Key.Up when mods == ModifierKeys.None: if (!RecallOlderQuery()) Move(-1); return true;

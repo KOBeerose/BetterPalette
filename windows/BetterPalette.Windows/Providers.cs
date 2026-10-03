@@ -190,6 +190,14 @@ internal static class Providers
 
     // ---- Emoji (Unicode emoji-test.txt, generated into data/emoji.tsv) --------------------------
 
+    /// <summary>Unicode's groups for the emoji grid's headers, found from emoji.tsv's keywords (Providers.emojiOrder on the Mac).</summary>
+    private static readonly (string Word, string Group)[] EmojiGroups =
+    {
+        ("smileys", "Smileys & Emotion"), ("people", "People & Body"), ("body", "People & Body"), ("animals", "Animals & Nature"),
+        ("nature", "Animals & Nature"), ("food", "Food & Drink"), ("drink", "Food & Drink"), ("travel", "Travel & Places"),
+        ("places", "Travel & Places"), ("activities", "Activities"), ("objects", "Objects"), ("symbols", "Symbols"), ("flags", "Flags"),
+    };
+
     public static List<Hit> Emoji(CoreIndex index)
     {
         var all = new List<Hit>();
@@ -201,7 +209,9 @@ internal static class Providers
             var f = line.Split('\t');
             if (f.Length < 2) continue;
             index.Add(Kind.Emoji, f[0], f[1], "emoji:" + f[0], f[1] + (f.Length > 2 ? " " + f[2] : ""));
-            all.Add(new Hit(Kind.Emoji, f[0], f[1], "emoji:" + f[0]));
+            var words = f.Length > 2 ? f[2].Split(' ') : Array.Empty<string>();
+            var group = EmojiGroups.FirstOrDefault(g => words.Contains(g.Word)).Group ?? "Other";
+            all.Add(new Hit(Kind.Emoji, f[0], f[1], "emoji:" + f[0]) { Detail = group });
         }
         return all;
     }

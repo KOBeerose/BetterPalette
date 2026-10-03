@@ -39,6 +39,26 @@ public sealed class ResultsList : FrameworkElement
 
     private IReadOnlyList<Row> items = Array.Empty<Row>();
     private double[] tops = Array.Empty<double>(); // tops[i] = where item i starts (its section header, if any)
+    private double[] bodyTops = Array.Empty<double>(); // where its row or tile starts
+    private double[] lefts = Array.Empty<double>();    // where its tile starts (grid); the inset (list)
+    private int columns = 1;
+    private double tile;
+    private const double GridGap = 8, GridHeader = 26;
+
+    /// <summary>1: a list of rows. More: a grid of square tiles, that many per row (the Mac's emoji grid, 8 per row),
+    /// each a row's icon (or glyph) centred, a section header starting a new row.</summary>
+    public int Columns
+    {
+        get => columns;
+        set
+        {
+            value = Math.Max(1, value);
+            if (value == columns) return;
+            columns = value;
+            Measure();
+            InvalidateVisual();
+        }
+    }
     private double extent;
     private double offset;
     private int selected = -1;
@@ -105,6 +125,14 @@ public sealed class ResultsList : FrameworkElement
     public int IndexAt(Point p)
     {
         double y = p.Y + offset;
+        if (columns > 1)
+        {
+            for (int k = Math.Max(0, UpperBound(y - tile - GridHeader) - 1); k < items.Count && tops[k] <= y; k++)
+            {
+                if (y >= bodyTops[k] && y < bodyTops[k] + tile && p.X >= lefts[k] && p.X < lefts[k] + tile) return k;
+            }
+            return -1;
+        }
         int i = UpperBound(y) - 1;
         if (i < 0 || i >= items.Count) return -1;
         return y >= BodyTop(i) - Gap && y < BodyTop(i) + BodyHeight(i) + Gap ? i : -1;
@@ -113,17 +141,70 @@ public sealed class ResultsList : FrameworkElement
     private void Measure()
     {
         tops = new double[items.Count];
+        bodyTops = new double[items.Count];
+        lefts = new double[items.Count];
+        if (columns > 1) { MeasureGrid(); return; }
         double y = 0;
         for (int i = 0; i < items.Count; i++)
         {
             tops[i] = y;
+            bodyTops[i] = y + (items[i].Section is null ? 0 : SectionHeight) + Gap;
+            lefts[i] = Inset;
             y += (items[i].Section is null ? 0 : SectionHeight) + Gap + BodyHeight(i) + Gap;
         }
         extent = y;
     }
 
-    private double BodyTop(int i) => tops[i] + (items[i].Section is null ? 0 : SectionHeight) + Gap;
-    private double BodyHeight(int i) => items[i].Card is null ? RowHeight : CardHeight;
+    /// <summary>Rows of `columns` tiles; a section header starts a new row (GlyphGrid.relayout on the Mac).</summary>
+    private void MeasureGrid()
+    {
+        double width = ActualWidth > 0 ? ActualWidth : 750;
+        tile = Math.Max(24, Math.Floor((width - GridGap * (columns + 1)) / columns));
+        double y = 4;
+        int col = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].Section != null)
+            {
+                if (col > 0) { y += tile + GridGap; col = 0; }
+                tops[i] = y;
+                y += GridHeader;
+            }
+            else tops[i] = y;
+            bodyTops[i] = y;
+            lefts[i] = GridGap + col * (tile + GridGap);
+            if (++col == columns) { col = 0; y += tile + GridGap; }
+        }
+        if (col > 0) y += tile + GridGap;
+        extent = y;
+    }
+
+    private double BodyTop(int i) => bodyTops[i];
+    private double BodyHeight(int i) => columns > 1 ? tile : items[i].Card is null ? RowHeight : CardHeight;
+
+    /// <summary>Grid: the tile above or below (same column, or the last of a shorter row); list: the next row.</summary>
+    public int Neighbor(int index, bool down)
+    {
+        if (index < 0 || index >= items.Count) return items.Count > 0 ? 0 : -1;
+        if (columns <= 1) return Math.Clamp(index + (down ? 1 : -1), 0, items.Count - 1);
+        double rowTop = bodyTops[index];
+        int col = (int)Math.Round((lefts[index] - GridGap) / (tile + GridGap));
+        if (down)
+        {
+            int start = index;
+            while (start < items.Count && bodyTops[start] == rowTop) start++;
+            if (start >= items.Count) return index;
+            int end = start;
+            while (end < items.Count && bodyTops[end] == bodyTops[start]) end++;
+            return Math.Min(start + col, end - 1);
+        }
+        int first = index;
+        while (first > 0 && bodyTops[first - 1] == rowTop) first--;
+        if (first == 0) return index;
+        int prevStart = first - 1;
+        while (prevStart > 0 && bodyTops[prevStart - 1] == bodyTops[first - 1]) prevStart--;
+        return Math.Min(prevStart + col, first - 1);
+    }
 
     /// <summary>The number of items starting at or before y (binary search on tops).</summary>
     private int UpperBound(double y)
@@ -156,8 +237,12 @@ public sealed class ResultsList : FrameworkElement
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
         base.OnRenderSizeChanged(info);
+        if (info.WidthChanged)
+        {
+            foreach (var r in items) r.DrawCache = null;
+            if (columns > 1) Measure(); // the tile size follows the width
+        }
         SetOffset(offset);
-        if (info.WidthChanged) foreach (var r in items) r.DrawCache = null;
     }
 
     private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -182,6 +267,7 @@ public sealed class ResultsList : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, width, height)); // hit-testable everywhere
         if (items.Count == 0 || width <= 0) return;
         double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (columns > 1) { DrawGrid(dc, width, height, dip); return; }
 
         for (int i = Math.Max(0, UpperBound(offset) - 1); i < items.Count && tops[i] < offset + height; i++)
         {
@@ -200,6 +286,42 @@ public sealed class ResultsList : FrameworkElement
             row.RequestIcon(); // first time it's drawn: load its icon (only on-screen rows ever ask)
             if (row.Card is { } card) DrawCard(dc, card, box, isSelected, dip);
             else DrawRow(dc, row, box, dip);
+        }
+    }
+
+    private static readonly Brush TileFill = Frozen(Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush TileSelected = Frozen(Color.FromArgb(0x17, 0xFF, 0xFF, 0xFF));
+    private static readonly Pen TileRing = FrozenPen(Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF), 1.5);
+
+    /// <summary>Tiles with the icon (or glyph) centred at 42% of the tile, headers above their rows, the selected
+    /// tile filled a little more and ringed (GlyphGrid.draw on the Mac).</summary>
+    private void DrawGrid(DrawingContext dc, double width, double height, double dip)
+    {
+        int start = Math.Max(0, UpperBound(offset - tile - GridHeader) - 1);
+        double glyph = Math.Round(tile * 0.42), radius = 10;
+        for (int i = start; i < items.Count && tops[i] < offset + height; i++)
+        {
+            if (bodyTops[i] + tile < offset) continue;
+            var row = items[i];
+            if (row.Section is { } section)
+            {
+                var header = Cached(section, SemiBold, 11.5, Secondary, dip, width - 2 * GridGap);
+                dc.DrawText(header, new Point(GridGap + 2, tops[i] - offset + 6));
+            }
+            var r = new Rect(lefts[i], bodyTops[i] - offset, tile, tile);
+            bool isSelected = i == selected;
+            dc.DrawRoundedRectangle(isSelected ? TileSelected : TileFill, null, r, radius, radius);
+            if (isSelected) dc.DrawRoundedRectangle(null, TileRing, new Rect(r.X + 0.75, r.Y + 0.75, r.Width - 1.5, r.Height - 1.5), radius, radius);
+            row.RequestIcon();
+            double side = glyph * 1.3;
+            if (row.Icon is { } icon) dc.DrawImage(icon, new Rect(r.X + (tile - side) / 2, r.Y + (tile - side) / 2, side, side));
+            // An emoji whose bitmap hasn't arrived yet stays an empty tile for a frame or two (as on the Mac): laying out
+            // a screenful of emoji as text costs ~1 ms each, which is what opening the grid would wait for.
+            else if (row.Glyph.Length > 0 && !row.GlyphIsEmoji)
+            {
+                var g = Cached(row.Glyph, Symbols, glyph, GlyphBrush, dip, tile);
+                dc.DrawText(g, new Point(r.X + (tile - g.WidthIncludingTrailingWhitespace) / 2, r.Y + (tile - g.Height) / 2));
+            }
         }
     }
 
@@ -328,9 +450,9 @@ public sealed class ResultsList : FrameworkElement
         return b;
     }
 
-    private static Pen FrozenPen(Color c)
+    private static Pen FrozenPen(Color c, double thickness = 1)
     {
-        var p = new Pen(Frozen(c), 1);
+        var p = new Pen(Frozen(c), thickness);
         p.Freeze();
         return p;
     }

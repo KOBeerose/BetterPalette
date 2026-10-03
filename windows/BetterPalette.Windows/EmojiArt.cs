@@ -74,7 +74,7 @@ internal static class EmojiArt
     //
     // Drawing from the font at run time keeps WPF's native font machinery for Segoe UI Emoji loaded (about 11 MB
     // that stayed after hiding, on the first PC). build.ps1 runs `--render-emoji-pack <data dir>` once instead:
-    // every emoji as a 48 px PNG, back to back in one file (memory-mapped), with an index. At run time an emoji
+    // every emoji as an 80 px PNG, back to back in one file (memory-mapped), with an index. At run time an emoji
     // is one small PNG decode, on the worker.
 
     private static Dictionary<string, (long Offset, int Length)>? packIndex;
@@ -142,11 +142,11 @@ internal static class EmojiArt
         lock (Gate) { tables = null; }
     }
 
-    /// <summary>The bitmap size: the list draws emoji at 22 pt × palette scale × display scaling (≈ 38 px at
-    /// 150%, Comfortable), so 48 px stays sharp up to Large at 150%.</summary>
-    private const int Pixels = 48;
+    /// <summary>The bitmap size: the emoji grid draws a tile's emoji at about 46 pt × palette scale × display scaling
+    /// (≈ 80 px at 150%, Comfortable); the list's 22 pt icons scale down from it.</summary>
+    private const int Pixels = 80;
 
-    /// <summary>Rasterised once on the worker: a 48 px bitmap is about 9 KB and draws as one image, where the vector
+    /// <summary>Rasterised once on the worker: an 80 px bitmap is about 25 KB and draws as one image, where the vector
     /// form kept dozens of outlines per emoji in memory and filled them again on every frame (about 7 MB and 20 ms
     /// more when opening Emoji on the first PC).</summary>
     private static BitmapSource Rasterize(DrawingImage drawing, int px)
