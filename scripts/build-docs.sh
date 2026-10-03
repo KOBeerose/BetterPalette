@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec python3 - "$ROOT" <<'PY'
 import html, json, os, re, shutil, struct, sys
 
-ROOT = sys.argv[1]
+ROOT = os.path.normpath(sys.argv[1])  # Git Bash on Windows passes C:/… with forward slashes
 SRC = os.path.join(ROOT, "docs", "manual")
 IMAGES = os.path.join(SRC, "images")
 THEME = os.path.join(ROOT, "docs", "theme")
