@@ -429,6 +429,7 @@ internal static partial class SelfTestChecks
             finally { w.Close(); }
         });
 
+        Phase5Checks(Check, palette); // root files, fallbacks, hotkey clashes, ergonomics, emoji, screenshots (SelfTestChecks.Phase5.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

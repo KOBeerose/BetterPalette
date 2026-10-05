@@ -71,7 +71,9 @@ internal sealed class MessageWindow : IDisposable
     {
         UnregisterHotkey(id);
         if (hotkey is null) return true;
-        if (!Win32.RegisterHotKey(Handle, id, hotkey.Value.Modifiers | Win32.MOD_NOREPEAT, hotkey.Value.VirtualKey)) return false;
+        bool ok = Win32.RegisterHotKey(Handle, id, hotkey.Value.Modifiers | Win32.MOD_NOREPEAT, hotkey.Value.VirtualKey);
+        HotkeyClashes.Report(hotkey.Value, ok); // Settings → General lists the ones another app holds
+        if (!ok) return false;
         hotkeys[id] = action;
         return true;
     }

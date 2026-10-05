@@ -133,19 +133,26 @@ internal sealed class FileSearch : IDisposable
     /// <summary>The SQL for a query: "name" (word prefixes in file names), "like" (anywhere in the name) or "content".</summary>
     internal static string Sql(IReadOnlyList<string> words, string kind)
     {
-        var scope = "file:" + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).Replace('\\', '/');
+        // The folders from Settings (windowsFileSearchScopes); the home folder when none is set.
+        var scopes = Settings.Data.FileScopes().Select(f => $"SCOPE='file:{f.Replace('\\', '/').Replace("'", "''")}'").ToList();
+        var scope = scopes.Count == 1 ? scopes[0] : "(" + string.Join(" OR ", scopes) + ")";
         string where = kind switch
         {
             "content" => $"CONTAINS(*, '{string.Join(" AND ", words.Select(w => $"\"{w}*\""))}')",
             "like" => string.Join(" AND ", words.Select(w => $"System.FileName LIKE '%{w}%'")),
             _ => $"CONTAINS(System.FileName, '{string.Join(" AND ", words.Select(w => $"\"{w}*\""))}')",
         };
-        return $"SELECT TOP 200 System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='{scope}' AND {where} ORDER BY System.DateModified DESC";
+        return $"SELECT TOP 200 System.ItemPathDisplay FROM SystemIndex WHERE {scope} AND {where} ORDER BY System.DateModified DESC";
     }
 
     /// <summary>Not caches, app data, dependency folders, build output or anything under a dot folder.</summary>
-    internal static bool Useful(string path) =>
-        !Noise.Any(n => path.Contains(n, StringComparison.OrdinalIgnoreCase)) && !path.Contains(@"\.", StringComparison.Ordinal);
+    internal static bool Useful(string path) => Useful(path, Settings.Data.FileSearchHidden);
+
+    /// <summary>`hidden` (windowsFileSearchHidden): dot folders and AppData are results too; dependency folders,
+    /// build output and .git never are.</summary>
+    internal static bool Useful(string path, bool hidden) =>
+        !Noise.Any(n => path.Contains(n, StringComparison.OrdinalIgnoreCase) && !(hidden && n == @"\AppData\"))
+        && (hidden || !path.Contains(@"\.", StringComparison.Ordinal));
 
     // ---- Paths ----------------------------------------------------------------------------------
 
@@ -172,10 +179,11 @@ internal sealed class FileSearch : IDisposable
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return new();
         try
         {
-            var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            bool hidden = Settings.Data.FileSearchHidden;
+            var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = hidden ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System };
             return new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options)
                 .Where(e => partial.Length == 0 || e.Name.StartsWith(partial, StringComparison.OrdinalIgnoreCase))
-                .Where(e => !e.Name.StartsWith('.') || partial.StartsWith('.')) // dot folders, as the Mac hides them
+                .Where(e => hidden || !e.Name.StartsWith('.') || partial.StartsWith('.')) // dot folders, as the Mac hides them
                 .OrderBy(e => e is DirectoryInfo ? 0 : 1)
                 .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Take(200)

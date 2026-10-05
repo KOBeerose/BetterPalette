@@ -41,6 +41,31 @@ The Mac's keys, with Ctrl in place of ⌘:
 
 Two differences: in Clipboard History and Snippets, delete is [[Ctrl+D]], because [[Ctrl+X]] stays Cut. Duplicate Snippet is [[Ctrl+Shift+D]].
 
+## On Windows first
+
+These work on Windows today and aren't on the Mac yet.
+
+**Files in root search.** Type three letters or more and up to five files show under **Files**, after apps and commands. The search runs in Windows Search a moment after you stop typing, so typing never waits for it. The empty search lists your five most recent files under **Recent Files**. Settings → General → Files and fallbacks switches either off, chooses the folders to search (your home folder if none) and includes hidden files.
+
+**Fallback commands.** The rows under "Use … with…" at the bottom of root search are yours to choose and order in Settings → General → Fallback commands: Search Files, Ask AI, the web search, and any quicklink that takes an `{argument}`.
+
+**Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
+
+**Root search keys:**
+
+| Keys | What it does |
+|---|---|
+| [[Ctrl+Shift+D]] | Disable the selected command (hide the selected app). Settings → Keywords & Aliases → Disabled commands enables it again |
+| [[Shift+Esc]] | Back to root search from any mode. Raycast's ⌘Esc; [[Ctrl+Esc]] is the Start menu on Windows |
+| [[Alt+J]] [[Alt+K]] | Next / previous row, like [[Ctrl+N]] [[Ctrl+P]]. Raycast's ⌃J ⌃K; [[Ctrl+K]] is the action panel here |
+| [[Ctrl+Alt+↑]] [[Ctrl+Alt+↓]] | Move a favorite up or down, on the empty search |
+
+[[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
+
+**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]).
+
+**Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both.
+
 ## Settings
 
 Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI and About.
