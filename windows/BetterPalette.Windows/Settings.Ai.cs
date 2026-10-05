@@ -17,6 +17,9 @@ public sealed class AiCommand
     /// <summary>An SF Symbol name (the Mac draws it); Windows maps the defaults to Segoe glyphs (AiGlyphs).</summary>
     public string Symbol { get; set; } = "sparkles";
     public string Prompt { get; set; } = "";
+    /// <summary>Empty: the model from Settings → AI. Otherwise a model's name, or "model@Provider name" for one of the
+    /// other providers (AiModels). Windows first: the Mac ignores the field until it ports ROADMAP 5.12.</summary>
+    public string Model { get; set; } = "";
 
     [JsonIgnore] public string Action => "aicmd:" + Id.ToString().ToUpperInvariant();
 
@@ -50,8 +53,9 @@ public sealed class AiAgent
     [JsonIgnore] public string Action => "agent:" + Id.ToString().ToUpperInvariant();
 }
 
-/// <summary>An MCP server over stdio (Claude Desktop's mcpServers entry). Environment values (often tokens) are in
-/// secrets.dat under "mcp-env-&lt;ID&gt;", as on the Mac, never in settings.json.</summary>
+/// <summary>An MCP server: over stdio (Claude Desktop's mcpServers entry), or remote when Url is set (streamable HTTP,
+/// or the older HTTP+SSE). Environment values and request headers (often tokens) are in secrets.dat under
+/// "mcp-env-&lt;ID&gt;" and "mcp-headers-&lt;ID&gt;", never in settings.json.</summary>
 public sealed class McpServerConfig
 {
     [JsonConverter(typeof(UpperGuidConverter))]
@@ -60,8 +64,14 @@ public sealed class McpServerConfig
     public string Command { get; set; } = "";
     public List<string> Args { get; set; } = new();
     public bool Enabled { get; set; } = true;
+    /// <summary>A remote server's address (http or https); empty for a stdio server. Windows first (ROADMAP 5.7).</summary>
+    public string Url { get; set; } = "";
 
     [JsonIgnore] public string EnvKey => "mcp-env-" + Id.ToString().ToUpperInvariant();
+    [JsonIgnore] public string HeadersKey => "mcp-headers-" + Id.ToString().ToUpperInvariant();
+    [JsonIgnore] public bool IsRemote => Url.Trim().Length > 0;
+    /// <summary>What a managed allow-list is matched against: the URL, or the command and its arguments.</summary>
+    [JsonIgnore] public string CommandLine => IsRemote ? Url.Trim() : string.Join(' ', new[] { Command.Trim() }.Concat(Args));
 
     public Dictionary<string, string> Env()
     {
@@ -74,11 +84,38 @@ public sealed class McpServerConfig
     public void SetEnv(IReadOnlyDictionary<string, string> env) =>
         SecretStore.Set(EnvKey, env.Count == 0 ? null : JsonSerializer.Serialize(env));
 
+    /// <summary>The headers sent with every request to a remote server (Authorization, an API key…).</summary>
+    public Dictionary<string, string> Headers()
+    {
+        var raw = SecretStore.Get(HeadersKey);
+        if (string.IsNullOrEmpty(raw)) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(raw) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    public void SetHeaders(IReadOnlyDictionary<string, string> headers) =>
+        SecretStore.Set(HeadersKey, headers.Count == 0 ? null : JsonSerializer.Serialize(headers));
+
     /// <summary>Same server as configured (a changed one is restarted).</summary>
     public bool SameAs(McpServerConfig o) =>
-        o.Id == Id && o.Name == Name && o.Command == Command && o.Enabled == Enabled && o.Args.SequenceEqual(Args);
+        o.Id == Id && o.Name == Name && o.Command == Command && o.Enabled == Enabled && o.Url == Url && o.Args.SequenceEqual(Args);
 
-    public McpServerConfig Copy() => new() { Id = Id, Name = Name, Command = Command, Args = Args.ToList(), Enabled = Enabled };
+    public McpServerConfig Copy() => new() { Id = Id, Name = Name, Command = Command, Args = Args.ToList(), Enabled = Enabled, Url = Url };
+}
+
+/// <summary>One more AI provider beside the one in Settings → AI (ROADMAP 5.6): its own endpoint, models and key
+/// (secrets.dat, "ai-api-key-&lt;ID&gt;"). A chat, command or agent picks one of its models as "model@Name".</summary>
+public sealed class AiProviderConfig
+{
+    [JsonConverter(typeof(UpperGuidConverter))]
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    /// <summary>"ollama", "openai" (any OpenAI-compatible endpoint) or "anthropic".</summary>
+    public string Provider { get; set; } = "openai";
+    [JsonPropertyName("baseURL")] public string BaseUrl { get; set; } = "";
+    public List<string> Models { get; set; } = new();
+
+    [JsonIgnore] public string KeyName => "ai-api-key-" + Id.ToString().ToUpperInvariant();
 }
 
 public sealed partial class SettingsData
@@ -98,6 +135,14 @@ public sealed partial class SettingsData
     /// <summary>"About you" for the AI, and whether it may remember facts you tell it (ai-memory.json).</summary>
     public string AiProfile { get; set; } = "";
     public bool AiMemory { get; set; }
+    /// <summary>More models of the main provider for the model picker (Ctrl+M in a chat), beside its default.</summary>
+    public List<string> AiModels { get; set; } = new();
+    /// <summary>Other providers whose models the picker, AI commands and agents can use.</summary>
+    [JsonPropertyName("aiProviders")] public List<AiProviderConfig> ExtraProviders { get; set; } = new();
+    /// <summary>Keep Ask AI conversations in %LOCALAPPDATA%\BetterPalette\ai-chats (ChatStore), for the chat list.</summary>
+    public bool AiChatHistory { get; set; } = true;
+    /// <summary>The Translator's target languages, the current one first (codes: "fr"). Empty: your language, then a few common ones.</summary>
+    public List<string> TranslatorLanguages { get; set; } = new();
 
     /// <summary>Whether root search needs rebuilding: AI commands and agents are root commands.</summary>
     internal static bool AiIndexChanged(SettingsData a, SettingsData b) =>

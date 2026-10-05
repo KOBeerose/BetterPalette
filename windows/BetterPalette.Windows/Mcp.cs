@@ -1,6 +1,7 @@
 // MCP client (port of macos/Sources/MCP.swift): tools from Model Context Protocol servers for Ask AI (Anthropic,
-// OpenAI-compatible, Ollama). Stdio transport only: each enabled server is a process you configured (like Claude
-// Desktop's mcpServers), started the first time Ask AI needs it and kept until BetterPalette quits. Messages are
+// OpenAI-compatible, Ollama). Stdio: each enabled server is a process you configured (like Claude Desktop's
+// mcpServers), started the first time Ask AI needs it and kept until BetterPalette quits. Remote servers (a URL
+// instead of a command: streamable HTTP, or the older HTTP+SSE) go through McpHttp.cs; the Mac has stdio only. Messages are
 // newline-delimited JSON-RPC 2.0: initialize, notifications/initialized, tools/list, tools/call. Servers run as
 // you, unsandboxed, since they're your own commands; no console window shows. The model's tool calls ask first
 // (↵ allow · Ctrl+↵ always · Esc deny) unless turned off in Settings → AI. Environment values (often tokens) live
@@ -36,13 +37,14 @@ internal sealed record McpTool(Guid ServerId, string Server, string Name, string
     }
 }
 
-/// <summary>One server process.</summary>
+/// <summary>One server: a process (stdio), or a remote one over HTTP (McpHttp.cs) when it has a URL.</summary>
 internal sealed class McpClient : IDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<int, TaskCompletionSource<JsonObject>> pending = new();
     private Process? process;
     private StreamWriter? input;
+    private McpHttp? remote;
     private int nextId = 1;
 
     public McpClient(McpServerConfig config) { Config = config; }
@@ -50,10 +52,14 @@ internal sealed class McpClient : IDisposable
     public McpServerConfig Config { get; }
     public List<McpTool> Tools { get; private set; } = new();
 
+    /// <summary>"stdio", "streamable HTTP" or "HTTP+SSE" (Settings shows it).</summary>
+    public string Transport => remote?.Kind ?? "stdio";
+
     public bool IsRunning
     {
         get
         {
+            if (remote is { } r) return r.IsOpen;
             try { return process is { HasExited: false }; }
             catch (InvalidOperationException) { return false; }
         }
@@ -117,6 +123,34 @@ internal sealed class McpClient : IDisposable
     public async Task StartAsync()
     {
         if (IsRunning) return;
+        if (Config.IsRemote) StartRemote(); else StartProcess();
+        var hello = await Request("initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "BetterPalette", ["version"] = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0" },
+        });
+        if (remote is { } r) r.ProtocolVersion = hello["protocolVersion"] is JsonValue v && v.TryGetValue<string>(out var version) ? version : "2025-06-18";
+        await Notify("notifications/initialized");
+        var list = await Request("tools/list", new JsonObject());
+        Tools = (list["tools"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(t => t["name"] is JsonValue)
+            .Select(t => new McpTool(Config.Id, Config.Name, t["name"]!.GetValue<string>(),
+                t["description"] is JsonValue d && d.TryGetValue<string>(out var desc) ? desc : "",
+                t["inputSchema"] is JsonObject schema ? (JsonObject)schema.DeepClone() : new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }))
+            .ToList();
+    }
+
+    /// <summary>A remote server: nothing is sent until the handshake's first request.</summary>
+    private void StartRemote()
+    {
+        if (!Uri.TryCreate(Config.Url.Trim(), UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
+            throw new McpException($"{Config.Name}: {Config.Url.Trim()} isn't an http or https address");
+        remote?.Dispose();
+        remote = new McpHttp(Config.Name, url, Config.Headers(), Received, FailAll);
+    }
+
+    private void StartProcess()
+    {
         if (Config.Command.Trim().Length == 0) throw new McpException($"{Config.Name} has no command");
         var (file, arguments) = Resolve(Config.Command, Config.Args);
         var start = new ProcessStartInfo(file, arguments)
@@ -147,19 +181,6 @@ internal sealed class McpClient : IDisposable
         })
         { IsBackground = true, Name = "MCP " + Config.Name };
         thread.Start();
-        await Request("initialize", new JsonObject
-        {
-            ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
-            ["clientInfo"] = new JsonObject { ["name"] = "BetterPalette", ["version"] = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0" },
-        });
-        Notify("notifications/initialized");
-        var list = await Request("tools/list", new JsonObject());
-        Tools = (list["tools"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
-            .Where(t => t["name"] is JsonValue)
-            .Select(t => new McpTool(Config.Id, Config.Name, t["name"]!.GetValue<string>(),
-                t["description"] is JsonValue d && d.TryGetValue<string>(out var desc) ? desc : "",
-                t["inputSchema"] is JsonObject schema ? (JsonObject)schema.DeepClone() : new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }))
-            .ToList();
     }
 
     /// <summary>Calls a tool; returns its text content (other content types are summarised), at most 40,000 characters.</summary>
@@ -181,6 +202,9 @@ internal sealed class McpClient : IDisposable
 
     public void Stop()
     {
+        var r = remote;
+        remote = null;
+        r?.Dispose();
         var p = process;
         process = null;
         try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); }
@@ -202,22 +226,52 @@ internal sealed class McpClient : IDisposable
             id = nextId++;
             pending[id] = done;
         }
-        Write(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters });
+        var message = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters };
+        var limit = timeout ?? TimeSpan.FromSeconds(30);
         try
         {
-            return await done.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(30));
+            if (remote is { } r)
+            {
+                // The POST and the wait for its reply share the time limit (the reply may be in the POST's own stream).
+                using var cts = new CancellationTokenSource(limit);
+                try
+                {
+                    await r.Send(message, cts.Token);
+                    return await done.Task.WaitAsync(cts.Token);
+                }
+                catch (OperationCanceledException) { throw new TimeoutException(); }
+                catch (Exception e) when (e is System.Net.Http.HttpRequestException or IOException) { throw new McpException($"{Config.Name}: {e.Message}"); }
+            }
+            Write(message);
+            return await done.Task.WaitAsync(limit);
         }
         catch (TimeoutException)
         {
-            lock (gate) pending.Remove(id);
             throw new McpException($"{Config.Name} timed out on {method}");
+        }
+        finally
+        {
+            lock (gate) pending.Remove(id);
         }
     }
 
-    private void Notify(string method) => Write(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method });
+    private async Task Notify(string method)
+    {
+        var message = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method };
+        if (remote is not { } r) { Write(message); return; }
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try { await r.Send(message, cts.Token); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or IOException or OperationCanceledException or McpException) { } // a notification has no reply to miss
+    }
 
     private void Write(JsonObject message)
     {
+        if (remote is { } r)
+        {
+            // Only replies to the server's own requests come this way; nothing waits for them.
+            _ = r.Send(message, CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            return;
+        }
         var line = message.ToJsonString();
         lock (gate)
         {
@@ -228,10 +282,15 @@ internal sealed class McpClient : IDisposable
 
     private void Received(string line)
     {
-        JsonObject? json;
-        try { json = JsonNode.Parse(line) as JsonObject; }
+        JsonNode? node;
+        try { node = JsonNode.Parse(line); }
         catch (JsonException) { return; } // a log line on stdout: not ours
-        if (json == null) return;
+        if (node is JsonArray batch) { foreach (var item in batch.OfType<JsonObject>()) Handle(item); }
+        else if (node is JsonObject one) Handle(one);
+    }
+
+    private void Handle(JsonObject json)
+    {
         if (json["id"] is JsonValue idValue && json["method"] == null)
         {
             if (!idValue.TryGetValue<int>(out var id)) return;
@@ -268,10 +327,24 @@ internal sealed class McpHub
     private readonly Dictionary<Guid, McpClient> clients = new();
     private readonly Dictionary<string, string> lastErrors = new();
 
-    /// <summary>Enabled servers with a command; the others never start.</summary>
-    public static List<McpServerConfig> Runnable(SettingsData s) => s.McpServers.Where(c => c.Enabled && c.Command.Trim().Length > 0).ToList();
+    /// <summary>Enabled servers with a command or a URL; the others never start.</summary>
+    public static List<McpServerConfig> Runnable(SettingsData s) => s.McpServers.Where(c => c.Enabled && (c.IsRemote || c.Command.Trim().Length > 0)).ToList();
 
     public string? LastError(string name) { lock (gate) return lastErrors.GetValueOrDefault(name); }
+
+    /// <summary>"stdio", "streamable HTTP" or "HTTP+SSE" for a connected server, else null.</summary>
+    public string? Transport(McpServerConfig config)
+    {
+        lock (gate) return clients.GetValueOrDefault(config.Id) is { IsRunning: true } client ? client.Transport : null;
+    }
+
+    /// <summary>Stops one server (its headers or environment changed, or it was removed); it starts again when next needed.</summary>
+    public void Stop(Guid id)
+    {
+        McpClient? client;
+        lock (gate) { if (!clients.Remove(id, out client)) return; }
+        client.Stop();
+    }
 
     /// <summary>A server's state for Settings: running with its tools, its last error, or not started.</summary>
     public (bool Running, List<McpTool> Tools, string? Error) Status(McpServerConfig config)
@@ -303,6 +376,13 @@ internal sealed class McpHub
             }
             foreach (var config in configs)
             {
+                // A managed policy (Managed.cs) wins: MCP switched off, or a server (its command line, or its URL) off the allow-list.
+                if (ManagedPolicy.Current.McpBlockReason(config.Name, config.CommandLine) is { } blocked)
+                {
+                    if (clients.Remove(config.Id, out var running)) running.Stop();
+                    lastErrors[config.Name] = blocked;
+                    continue;
+                }
                 if (clients.TryGetValue(config.Id, out var existing) && !existing.Config.SameAs(config)) { existing.Stop(); clients.Remove(config.Id); }
                 if (!clients.TryGetValue(config.Id, out var client)) clients[config.Id] = client = new McpClient(config.Copy());
                 if (!client.IsRunning) starting.Add((config, client));

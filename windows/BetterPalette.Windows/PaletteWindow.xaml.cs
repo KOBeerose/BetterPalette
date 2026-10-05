@@ -554,6 +554,7 @@ public partial class PaletteWindow : Window
         clipFilter = null;
         snippetTag = null;
         if (next != Mode.Ai) aiReplacesSelection = false;
+        aiView = AiView.Chat; // Ask AI opens on the conversation; its lists and the translator are views inside it (PaletteWindow.Chats.cs)
         maskedInput = null; // a password prompt's hidden text never outlives it
         CloseActions();
         // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
@@ -645,7 +646,7 @@ public partial class PaletteWindow : Window
             case Mode.Shortcuts: RefreshShortcuts(); break;
             case Mode.Snippets: RefreshSnippets(); break;
             case Mode.Prompt: RefreshPrompt(); break;
-            case Mode.Ai or Mode.ScriptOutput: hits = new(); rows = new(); break; // the conversation redraws itself (RenderChat), not per keystroke
+            case Mode.Ai or Mode.ScriptOutput: RefreshAi(); break; // the conversation redraws itself (RenderChat), not per keystroke; Ask AI's list views fill rows
             case Mode.Windows: RefreshWindows(); break;
             case Mode.Running: RefreshRunning(); break;
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall: RefreshDesktop(); break;

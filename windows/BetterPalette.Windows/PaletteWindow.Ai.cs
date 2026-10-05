@@ -22,6 +22,11 @@ internal static class AiCatalog
         index.Add(Kind.Command, "Ask AI About Screen Area", "AI · screen", "cmd:ai-area", "screenshot vision see look explain image ai capture region snip");
         index.Add(Kind.Command, "Ask AI About Front Window", "AI · screen", "cmd:ai-window", "screenshot vision see look explain window ai");
         index.Add(Kind.Command, "Ask AI About Screen", "AI · screen", "cmd:ai-screen", "screenshot vision see look explain display monitor ai");
+        // Windows first (PaletteWindow.Chats.cs, PaletteWindow.Translate.cs): saved chats, the translator, Create AI Command.
+        index.Add(Kind.Command, "AI Chats", "AI · saved conversations", "cmd:ai-chats", "chat history conversations previous past ask ai");
+        index.Add(Kind.Command, "Translate", "AI · translator", "cmd:translate", "translator translation language french english spanish german");
+        index.Add(Kind.Command, "Translate Selection", "AI · selected text", "cmd:translate-selection", "translator translation language selected text");
+        index.Add(Kind.Command, "Create AI Command", "AI · selected text", "cmd:aicmd-create", "new add ai command prompt instruction");
     }
 
     /// <summary>Segoe glyphs for the Mac's SF Symbol names (the default AI commands' and agents'); anything else gets the AI glyph.</summary>
@@ -54,6 +59,9 @@ public partial class PaletteWindow
         "cmd:ai-area" => "",
         "cmd:ai-window" => "",
         "cmd:ai-screen" => "",
+        "cmd:ai-chats" => "",
+        "cmd:translate" or "cmd:translate-selection" => "",
+        "cmd:aicmd-create" => "",
         _ when action.StartsWith("aicmd:", StringComparison.Ordinal) => AiCatalog.Glyph(AiCommandFor(action)?.Symbol ?? ""),
         _ when action.StartsWith("agent:", StringComparison.Ordinal) => AiCatalog.Glyph(AgentFor(action)?.Symbol ?? ""),
         _ => null,
@@ -64,6 +72,7 @@ public partial class PaletteWindow
     {
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { LeaveAgent(); Enter(Mode.Ai); SendAi(action[7..]); return true; }
         if (action == "cmd:ai") { LeaveAgent(); Enter(Mode.Ai); return true; }
+        if (OpenAiExtra(action)) return true; // AI Chats, Translate, Create AI Command (PaletteWindow.Chats.cs)
         if (action.StartsWith("emoji-ai:", StringComparison.Ordinal)) { FetchAiEmoji(action[9..]); return true; }
         if (action.StartsWith("aicmd:", StringComparison.Ordinal))
         {
@@ -115,36 +124,47 @@ public partial class PaletteWindow
     private void ChatUpdate()
     {
         if (Mode == Mode.Ai) RenderChat(); else UpdateFooter();
+        SaveChatIfDone(); // PaletteWindow.Chats.cs: a finished answer goes to the chat list
     }
 
     // ---- AI commands and agents ---------------------------------------------------------------------
 
-    /// <summary>Runs an AI command on the selection in the app you were in; the answer can replace it (Shift+↵).</summary>
-    private void RunAiCommand(AiCommand command)
+    /// <summary>The selection is needed unless the prompt reads the clipboard instead ("Summarize {clipboard}").</summary>
+    internal static bool AiCommandNeedsSelection(string prompt) => Placeholders.Uses("selection", prompt) || !Placeholders.Uses("clipboard", prompt);
+
+    /// <summary>Runs an AI command on the selection in the app you were in; the answer can replace it (Shift+↵).
+    /// Its {argument}s are asked first, one at a time in the field (as for snippets), while the palette is still up.</summary>
+    private void RunAiCommand(AiCommand command, Action<Task>? started = null)
     {
         if (NeedsProvider()) return;
         var target = previousForeground;
         var app = PreviousAppName() ?? "an app";
-        HidePalette();
-        SelectionReader.Read(target, Dispatcher, text =>
+        CollectArguments(Placeholders.Arguments(command.Prompt, SnippetStore.Lookup), 0, new Dictionary<string, string>(), values =>
         {
-            if (text.Trim().Length == 0) { Hud.Show($"Select some text in {app} first"); return; }
-            ShowPalette(Mode.Ai);
-            BeginAiCommand(command, text);
+            HidePalette();
+            SelectionReader.Read(target, Dispatcher, text =>
+            {
+                if (text.Trim().Length == 0 && AiCommandNeedsSelection(command.Prompt)) { Hud.Show($"Select some text in {app} first"); return; }
+                if (!Settings.IsTestRun) ShowPalette(Mode.Ai);
+                var task = BeginAiCommand(command, text, values);
+                started?.Invoke(task);
+            });
         });
     }
 
     /// <summary>The chat part of an AI command, once the selection is in (the self-test calls it with a made-up selection).</summary>
-    internal Task BeginAiCommand(AiCommand command, string selection)
+    internal Task BeginAiCommand(AiCommand command, string selection, IReadOnlyDictionary<string, string>? arguments = null)
     {
         chat.Reset();
         chat.Agent = null;
-        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        chat.Model = command.Model.Trim(); // the command's own model, if it has one (else the default)
+        EnterChat();
         aiReplacesSelection = true;
         ModeChipText.Text = command.Name;
-        // Placeholders work in prompts; {selection} puts the text there instead of after the prompt.
-        var prompt = Placeholders.Expand(command.Prompt, SnippetContext.Live(selection)).Text;
-        var task = chat.Send(Placeholders.Uses("selection", command.Prompt) ? prompt : $"{prompt}\n\n---\n{selection}", ChatUpdate);
+        // Placeholders work in prompts ({clipboard}, {argument}, {date}…); {selection} puts the text there instead of after the prompt.
+        var prompt = Placeholders.Expand(command.Prompt, SnippetContext.Live(selection, arguments)).Text;
+        bool append = !Placeholders.Uses("selection", command.Prompt) && selection.Trim().Length > 0;
+        var task = chat.Send(append ? $"{prompt}\n\n---\n{selection}" : prompt, ChatUpdate);
         RenderChat();
         return task;
     }
@@ -154,7 +174,7 @@ public partial class PaletteWindow
         chat.Reset();
         chat.Agent = agent;
         aiReplacesSelection = false;
-        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        EnterChat();
         ModeChipText.Text = agent.Name;
         RenderChat();
     }
@@ -220,7 +240,7 @@ public partial class PaletteWindow
 
     internal void AttachForNextQuestion(byte[] png)
     {
-        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        EnterChat();
         chat.Attachments.Clear();
         chat.Attachments.Add(png);
         Placeholder.Text = "Ask about this screenshot…";
@@ -230,8 +250,10 @@ public partial class PaletteWindow
     // ---- Chat: footer and tool approvals -----------------------------------------------------------------
 
     private string ChatFooter() =>
-        chat.PendingApproval != null ? "AI · waiting for your OK to run a tool"
+        aiView != AiView.Chat ? AiViewFooter()
+        : chat.PendingApproval != null ? "AI · waiting for your OK to run a tool"
         : chat.IsStreaming ? "AI · answering…"
+        : chat.Model.Trim().Length > 0 ? $"AI · {AiModels.Describe(chat.Model, Settings.Data)}" // a model picked for this chat
         : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
 
     /// <summary>A tool call waiting for approval: ↵ allows, Ctrl+↵ always allows that tool, Esc denies.</summary>

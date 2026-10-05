@@ -108,6 +108,8 @@ internal sealed class ChatMessage
     public string Content { get; set; }
     /// <summary>PNGs sent with this message (screen awareness); base64 on the wire.</summary>
     public IReadOnlyList<byte[]> Images { get; }
+    /// <summary>Screenshots this message had before the chat was saved and reopened (they aren't kept on disk).</summary>
+    public int MissingImages { get; init; }
 
     /// <summary>The Mac's ChatMessage.wire: this message in a provider's format, images included.</summary>
     public JsonObject Wire(string provider)
@@ -136,7 +138,7 @@ internal sealed class ChatMessage
 /// <summary>One conversation. In the app all state is touched on the UI thread only: the network and tool waits are
 /// awaited (like the Mac's @MainActor task), so streamed chunks and tool results land back on the UI thread in order.
 /// The self-test drives a chat from a worker thread instead, one chat per thread.</summary>
-internal sealed class AiChat
+internal sealed partial class AiChat
 {
     public const string KeyName = "ai-api-key"; // the Mac's SecretStore name
 
@@ -182,20 +184,29 @@ internal sealed class AiChat
         cts?.Cancel();
         cts = null;
         Messages.Clear();
+        Model = "";
+        Saved = null;
     }
 
     private readonly record struct Endpoint(string Provider, string BaseUrl, string Model, string Key, string? Blocked = null);
 
+    /// <summary>Where a request goes. The model is this chat's (the picker), else the agent's, else the one in Settings;
+    /// "model@Name" picks one of the other providers (AI.Models.cs). A managed policy (Managed.cs) wins over all of
+    /// them: its endpoint and model, no other provider when it pins one, and no request to a blocked provider.</summary>
     private Endpoint Resolve(SettingsData s)
     {
-        var provider = AiProviders.Normalize(s.AiProvider);
-        // A managed policy (Managed.cs) wins over settings and the agent: its endpoint and model, and no request to a blocked provider.
-        var (baseUrl, model) = ManagedPolicy.Current.AiEndpoint(s.AiBaseUrl.Trim(), Agent is { Model.Length: > 0 } a ? a.Model.Trim() : s.AiModel.Trim());
+        var policy = ManagedPolicy.Current;
+        var reference = Model.Trim().Length > 0 ? Model : Agent is { Model.Length: > 0 } a ? a.Model : "";
+        var (extra, chosen) = AiModels.Parse(reference, s);
+        if (extra != null && (policy.LocksAiProvider || policy.LocksAiBaseUrl)) (extra, chosen) = (null, ""); // the organization's endpoint only
+        var provider = AiProviders.Normalize(extra != null ? extra.Provider : s.AiProvider);
+        if (chosen.Length == 0) chosen = extra != null ? extra.Models.FirstOrDefault(m => m.Trim().Length > 0)?.Trim() ?? "" : s.AiModel.Trim();
+        var (baseUrl, model) = policy.AiEndpoint((extra != null ? extra.BaseUrl : s.AiBaseUrl).Trim(), chosen);
         return new Endpoint(provider,
             baseUrl.Length > 0 ? baseUrl : AiProviders.DefaultBaseUrl(provider),
             model.Length > 0 ? model : AiProviders.DefaultModel(provider),
-            AiProviders.NeedsKey(provider) ? SecretStore.Get(KeyName) ?? "" : "",
-            provider == "none" ? null : ManagedPolicy.Current.AiBlockReason(provider));
+            AiProviders.NeedsKey(provider) ? SecretStore.Get(extra != null ? extra.KeyName : KeyName) ?? "" : "",
+            provider == "none" ? null : policy.AiBlockReason(provider));
     }
 
     /// <summary>Sends `prompt` (with any attachments) and answers it: a stream, or the tool loop when there are MCP

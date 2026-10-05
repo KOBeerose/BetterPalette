@@ -137,19 +137,24 @@ public partial class PaletteWindow
 
     private List<PaletteAction> ChatActions()
     {
+        if (aiView != AiView.Chat) return AiViewActions(); // the chat list, the model picker, the translator (PaletteWindow.Chats.cs)
         var answer = chat.LastAnswer;
-        return new()
+        var list = new List<PaletteAction>
         {
             new("Send", "↵", () => SendAi(Query)),
             new("Copy Answer", "Ctrl+↵", () => { if (answer.Length > 0) Copy(answer); }),
             new(aiReplacesSelection ? "Replace Selection" : "Paste Answer", "Shift+↵", () => { if (answer.Length > 0) PasteText(answer); }),
             new("New Chat", "Ctrl+N", NewChat),
         };
+        AddChatActions(list); // Regenerate, Copy Code Block, Chat History, Change Model…
+        return list;
     }
 
     private void NewChat()
     {
+        var model = chat.Model; // the model you picked stays for the next chat
         chat.Reset();
+        chat.Model = model;
         aiReplacesSelection = false;
         RenderChat();
     }
@@ -159,6 +164,7 @@ public partial class PaletteWindow
     private bool HandleChatKey(Key key, ModifierKeys mods)
     {
         if (HandleApprovalKey(key, mods)) return true;
+        if (HandleAiViewKey(key, mods) is { } handled) return handled; // PaletteWindow.Chats.cs
         switch (key)
         {
             case Key.Up when mods == ModifierKeys.None: ChatScroll.ScrollToVerticalOffset(ChatScroll.VerticalOffset - 48); return true;
@@ -181,7 +187,7 @@ public partial class PaletteWindow
             Hud.Show("Pick an AI provider first (Settings → AI)");
             return;
         }
-        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        EnterChat();
         SetQuery("");
         chat.Send(prompt, ChatUpdate);
         RenderChat();
@@ -190,6 +196,7 @@ public partial class PaletteWindow
     /// <summary>Redraws the conversation (on each streamed chunk, at most ~30 times a second, never per keystroke).</summary>
     private void RenderChat()
     {
+        if (aiView != AiView.Chat) { RenderAiView(); return; } // the translator draws here; the lists don't
         var inlines = ChatText.Inlines;
         inlines.Clear();
         var secondary = (Brush)FindResource("Secondary");
@@ -197,21 +204,23 @@ public partial class PaletteWindow
         {
             var provider = Settings.Data.AiProvider;
             var hint = AiProviders.IsOn(Settings.Data)
-                ? $"Ask anything with {AiProviders.Label(provider)}. ↵ sends · Ctrl+↵ copies the answer · Shift+↵ pastes it · Ctrl+N starts over."
+                ? $"Ask anything with {AiProviders.Label(provider)}. ↵ sends · Ctrl+↵ copies the answer · Shift+↵ pastes it · Ctrl+N starts over.\nCtrl+H opens your earlier chats · Ctrl+M picks the model · Ctrl+R asks again."
                 : "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this PC).";
             if (chat.Agent is { } agent)
             {
                 var about = agent.Instructions.Length > 300 ? agent.Instructions[..300] : agent.Instructions;
-                hint = $"{agent.Name}{(agent.Model.Length == 0 ? "" : " · " + agent.Model)}\n{about}\n\n" + hint;
+                var model = chat.Model.Trim().Length > 0 ? AiModels.Describe(chat.Model, Settings.Data) : agent.Model;
+                hint = $"{agent.Name}{(model.Length == 0 ? "" : " · " + model)}\n{about}\n\n" + hint;
             }
             if (chat.Attachments.Count > 0) hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint;
             inlines.Add(new Run(hint) { Foreground = secondary });
         }
         foreach (var m in chat.Messages)
         {
-            inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + (m.Images.Count == 0 ? "" : " · 📎 screenshot")) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
+            inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + (m.Images.Count > 0 ? " · 📎 screenshot" : m.MissingImages > 0 ? " · 📎 screenshot (not kept)" : "")) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
             inlines.Add(new LineBreak());
-            AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content);
+            if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary); // fenced blocks, numbered
+            else AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content);
             inlines.Add(new LineBreak());
             inlines.Add(new LineBreak());
         }
