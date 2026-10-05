@@ -427,7 +427,7 @@ internal sealed class McpHub
     }
 
     /// <summary>%APPDATA%\Claude\claude_desktop_config.json's mcpServers (read only), so servers you already use come
-    /// over in one click: (config, env) pairs. Remote (url) servers aren't supported and are left out.</summary>
+    /// over in one click: (config, env) pairs. Its remote (url) entries aren't imported: add those with "Add remote server".</summary>
     public static List<(McpServerConfig Config, Dictionary<string, string> Env)> ImportFromClaudeDesktop(string? file = null)
     {
         file ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Claude", "claude_desktop_config.json");
