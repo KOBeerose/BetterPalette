@@ -151,6 +151,7 @@ public partial class SettingsWindow : Window
         Load();
         Wire();
         BuildDesktopCards();
+        BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -775,6 +776,7 @@ public partial class SettingsWindow : Window
             if (mods == 0) return; // a global hotkey needs a modifier
             var text = Hotkey.Format(mods, key);
             if (Hotkey.Parse(text) == null) return;
+            if (RefuseClash(box, text)) return; // another BetterPalette command has these keys (SettingsWindow.Phase5.cs)
             box.Text = text;
             before = text;
             set(text);
@@ -832,5 +834,6 @@ public partial class SettingsWindow : Window
             encoder.Save(file);
             if (page.Id == "Ai") SnapshotAiSections(dir); // the sections below the fold, at full height
         }
+        SnapshotPhase5(dir);
     }
 }

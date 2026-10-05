@@ -680,6 +680,7 @@ public partial class PaletteWindow : Window
         {
             hits = emojiIndex.Query(Query, 200).Where(h => h.Kind == Kind.Emoji).ToList();
         }
+        AddEmojiExtras(searching); // pinned emoji first; your own keywords (PaletteWindow.Emoji.cs)
         // AI picks for descriptions the names don't cover; the offer to ask when few names match.
         var q = Query.Trim();
         Hit? ask = null;
@@ -730,6 +731,7 @@ public partial class PaletteWindow : Window
             return;
         }
         var found = root.Query(Query);
+        RemoveDisabled(found); // commands switched off with Ctrl+Shift+D (PaletteWindow.Ergonomics.cs)
         var preview = KeywordPreview(Query);
         if (preview.Count > 0)
         {
@@ -761,15 +763,8 @@ public partial class PaletteWindow : Window
             if (at >= 0) { var pinned = found[at]; found.RemoveAt(at); found.Insert(0, pinned); }
             else if (root.Find(pinnedAction) is { } entry) found.Insert(0, entry);
         }
-        // "Ask AI “q”" just before the web search, when a provider is set up, and "Search Files for “q”" before
-        // that (the Mac's fallback rows).
-        if (trimmed.Length >= 2)
-        {
-            int fallbackAt = found.FindIndex(h => h.Kind == Kind.Web);
-            if (fallbackAt < 0) fallbackAt = found.Count;
-            if (AiProviders.IsOn(s)) found.Insert(fallbackAt, new Hit(Kind.Command, $"Ask AI “{trimmed}”", AiProviders.Label(s.AiProvider), "cmd:ai:" + trimmed));
-            found.Insert(fallbackAt, new Hit(Kind.Command, $"Search Files for “{trimmed}”", "Windows Search", "cmd:files:" + trimmed));
-        }
+        AddRootFiles(found, trimmed);        // "Files": what the index returned for this search, never waited for (PaletteWindow.RootFiles.cs)
+        ApplyFallbacks(found, trimmed, s);   // "Search Files for “q”", "Ask AI “q”", the web search, chosen quicklinks (PaletteWindow.Fallbacks.cs)
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
         rows = new List<Row>(hits.Count);
         bool fallbackShown = false;
@@ -790,10 +785,11 @@ public partial class PaletteWindow : Window
             }
             rows.Add(row);
         }
+        LabelRootFiles();
     }
 
     /// <summary>Searching the web is the fallback, shown last under "Use “q” with…".</summary>
-    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal);
+    private static bool IsFallback(Hit hit) => hit.Kind == Kind.Web || hit.Detail == FallbackDetail || hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) || hit.Action.StartsWith("cmd:files:", StringComparison.Ordinal);
 
     /// <summary>Typing a keyword alone ("cb", "clip", "e") previews that feature: an entry row saying how
     /// to jump in, plus its first few options, so the sub-options are one ↓ away.</summary>
@@ -841,6 +837,7 @@ public partial class PaletteWindow : Window
         var favoriteActions = favorites.Select(f => f.Action).ToHashSet();
         var shownRecents = recents.Where(r => !favoriteActions.Contains(r.Action)).Take(6).ToList();
         foreach (var r in shownRecents) output.Add(new Hit((Kind)r.Kind, r.Title, r.Subtitle, r.Action) { Detail = "Recent" });
+        output.AddRange(RecentFileGlance()); // the shell's recent files, read off the UI thread (PaletteWindow.RootFiles.cs)
         output.AddRange(DesktopGlance()); // menu items pinned for the app in front, an uninstalled app's leftovers
         var commands = new List<(string, string)> { ("Search Emoji", "cmd:emoji"), ("BetterPalette Settings", "cmd:settings") };
         if (Settings.Data.ClipboardHistory) commands.Insert(0, ("Clipboard History", "cmd:clipboard"));
@@ -848,6 +845,7 @@ public partial class PaletteWindow : Window
         {
             if (!shownRecents.Any(r => r.Action == action) && !favoriteActions.Contains(action)) output.Add(new Hit(Kind.Command, title, "", action) { Detail = "Commands" });
         }
+        RemoveDisabled(output);
         return output;
     }
 
@@ -927,7 +925,7 @@ public partial class PaletteWindow : Window
     }
 
     /// <summary>The emoji in colour (EmojiArt), drawn once it's on screen; the monochrome glyph until then.</summary>
-    private Action<Row> EmojiIcon(string emoji) => r => EmojiArt.Request(emoji, Dispatcher, image => r.Icon = image);
+    private Action<Row> EmojiIcon(string emoji) => r => EmojiArt.Request(EmojiTones.For(Settings.Data, emoji), Dispatcher, image => r.Icon = image);
 
     private static string GlyphFor(Hit hit) => hit.Kind switch
     {
@@ -1322,6 +1320,7 @@ public partial class PaletteWindow : Window
         var list = BaseActions();
         AddMoreActions(list);
         AddDesktopActions(list);
+        AddPhase5Actions(list); // disable, Copy Deeplink, favourites order (PaletteWindow.Ergonomics.cs)
         return list;
     }
 
@@ -1404,11 +1403,7 @@ public partial class PaletteWindow : Window
                     answerActions.Add(new("Copy Question and Answer", "Ctrl+Shift+C", () => Copy($"{question} = {value}")));
                 return answerActions;
             case Kind.Emoji:
-                return new()
-                {
-                    new($"Paste {hit.Title}", "↵", () => { RememberEmoji(hit.Title); PasteText(hit.Title); }),
-                    new($"Copy {hit.Title}", "Ctrl+↵", () => { RememberEmoji(hit.Title); Copy(hit.Title); }),
-                };
+                return EmojiActions(hit); // skin tones, pins, keywords, Paste and Keep Open (PaletteWindow.Emoji.cs)
             case Kind.Setting:
                 return new() { new("Open", "↵", () => Open(hit)), new("Copy Command", "Ctrl+↵", () => Copy(hit.Action["setting:".Length..])) };
             case Kind.Snippet:
@@ -1456,7 +1451,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }
@@ -1847,6 +1842,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
+        if (HandlePhase5Key(key, mods)) return true; // Shift+Esc, Alt+J/K, Ctrl+Alt+↑↓, Ctrl+Shift+D on an app
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
         if (HandleScriptKey(key, mods)) return true;

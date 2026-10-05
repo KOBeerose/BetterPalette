@@ -48,6 +48,7 @@ internal static partial class Snapshots
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));
         }
         await RunAi(palette, dispatcher, dir, only); // Snapshots.Ai.cs
+        await RunPhase5(palette, dispatcher, dir, only); // Snapshots.Phase5.cs
     }
 
     private static void Save(PaletteWindow palette, string file)

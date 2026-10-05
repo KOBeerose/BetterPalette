@@ -50,7 +50,8 @@ internal sealed class Screenshots
     public void Refresh(Dispatcher ui, Action changed)
     {
         if (frozen) return;
-        Task.Run(() => Scan(Folder)).ContinueWith(t => ui.BeginInvoke(() =>
+        var folders = Folders(Settings.Data);
+        Task.Run(() => ScanAll(folders)).ContinueWith(t => ui.BeginInvoke(() =>
         {
             Shots = t.IsCompletedSuccessfully ? t.Result : new();
             Scanned = true;
@@ -60,6 +61,29 @@ internal sealed class Screenshots
             ReadAll(ui, changed);
         }), TaskScheduler.Default);
     }
+
+    /// <summary>Windows' Screenshots folder, then the extra ones from Settings (windowsScreenshotFolders: ShareX,
+    /// Greenshot, a OneDrive folder…), with ~ and %VARS% expanded and duplicates dropped.</summary>
+    internal static List<string> Folders(SettingsData s)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var output = new List<string> { Folder };
+        foreach (var raw in s.ScreenshotFolders)
+        {
+            var f = Environment.ExpandEnvironmentVariables(raw.Trim()).Replace('/', '\\');
+            if (f.StartsWith('~')) f = home + f[1..];
+            f = f.TrimEnd('\\');
+            if (Path.IsPathFullyQualified(f) && !output.Contains(f, StringComparer.OrdinalIgnoreCase)) output.Add(f);
+        }
+        return output;
+    }
+
+    /// <summary>The pictures in every folder (each read on its own; a missing one is skipped), newest first, 400 at most.</summary>
+    internal static List<Screenshot> ScanAll(IReadOnlyList<string> folders) =>
+        folders.Count == 1 ? Scan(folders[0]) : folders.SelectMany(Scan).OrderByDescending(s => s.Modified).Take(400).ToList();
+
+    /// <summary>The newest picture in these folders, or null. One directory read each: call off the UI thread.</summary>
+    internal static Screenshot? Latest(IReadOnlyList<string> folders) => ScanAll(folders).FirstOrDefault();
 
     /// <summary>The pictures in `folder`, newest first, 400 at most.</summary>
     internal static List<Screenshot> Scan(string folder)
@@ -133,15 +157,86 @@ internal sealed class Screenshots
         foreach (var (path, t) in texts) text[path] = t;
     }
 
-    public List<Screenshot> Search(string query) => Shots.Where(s => Matches(s, TextOf(s.Path) ?? "", query, CultureInfo.CurrentCulture)).ToList();
-
-    /// <summary>The Mac's filter: every word in the name, the text or the date written out in full.</summary>
-    internal static bool Matches(Screenshot s, string recognized, string query, CultureInfo culture)
+    public List<Screenshot> Search(string query)
     {
-        var words = query.ToLower(culture).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0) return true;
-        var hay = (s.Name + " " + recognized + " " + s.Modified.ToLocalTime().ToString("D", culture)).ToLower(culture);
-        return words.All(w => hay.Contains(w, StringComparison.Ordinal));
+        var terms = Terms(query, CultureInfo.CurrentCulture);
+        if (terms.Count == 0) return Shots.ToList();
+        var now = DateTime.Now;
+        return Shots.Where(s => Matches(s, TextOf(s.Path) ?? "", terms, CultureInfo.CurrentCulture, now)).ToList();
+    }
+
+    /// <summary>The Mac's filter: every word in the name, the text or the date written out in full. And (ROADMAP 5.24)
+    /// `name:`, `text:` and `date:` in front of a word look only there: "name:invoice", "text:total",
+    /// "date:today", "date:yesterday", "date:2026-10", "date:october", "date:friday". Quotes keep words together
+    /// (text:"total due").</summary>
+    internal static bool Matches(Screenshot s, string recognized, string query, CultureInfo culture, DateTime? now = null) =>
+        Matches(s, recognized, Terms(query, culture), culture, now ?? DateTime.Now);
+
+    private static bool Matches(Screenshot s, string recognized, List<(string? Field, string Value)> terms, CultureInfo culture, DateTime now)
+    {
+        if (terms.Count == 0) return true;
+        var local = s.Modified.ToLocalTime();
+        string name = s.Name.ToLower(culture), text = recognized.ToLower(culture), date = local.ToString("D", culture).ToLower(culture);
+        foreach (var (field, value) in terms)
+        {
+            bool ok = field switch
+            {
+                "name" => name.Contains(value, StringComparison.Ordinal),
+                "text" => text.Contains(value, StringComparison.Ordinal),
+                "date" => DateMatches(local, date, value, now),
+                _ => name.Contains(value, StringComparison.Ordinal) || text.Contains(value, StringComparison.Ordinal) || date.Contains(value, StringComparison.Ordinal),
+            };
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The query as (field, lower-cased value) terms; field is "name", "text", "date" or null (anywhere). A
+    /// filter with nothing after it yet ("name:") is left out, so the list doesn't empty while it's typed.</summary>
+    internal static List<(string? Field, string Value)> Terms(string query, CultureInfo culture)
+    {
+        var output = new List<(string?, string)>();
+        int i = 0;
+        while (i < query.Length)
+        {
+            if (char.IsWhiteSpace(query[i])) { i++; continue; }
+            string? field = null;
+            foreach (var f in new[] { "name", "text", "date" })
+            {
+                if (string.Compare(query, i, f + ":", 0, f.Length + 1, StringComparison.OrdinalIgnoreCase) == 0) { field = f; i += f.Length + 1; break; }
+            }
+            int start = i;
+            string value;
+            if (i < query.Length && query[i] == '"')
+            {
+                int close = query.IndexOf('"', i + 1);
+                value = close < 0 ? query[(i + 1)..] : query[(i + 1)..close];
+                i = close < 0 ? query.Length : close + 1;
+            }
+            else
+            {
+                while (i < query.Length && !char.IsWhiteSpace(query[i])) i++;
+                value = query[start..i];
+            }
+            value = value.Trim().ToLower(culture);
+            if (value.Length > 0) output.Add((field, value));
+        }
+        return output;
+    }
+
+    /// <summary>date: today, yesterday, a year / year-month / year-month-day (2026, 2026-10, 2026-10-03), or part of
+    /// the date written out ("october", "friday", "october 3" in quotes).</summary>
+    private static bool DateMatches(DateTime local, string written, string value, DateTime now)
+    {
+        if (value == "today") return local.Date == now.Date;
+        if (value == "yesterday") return local.Date == now.Date.AddDays(-1);
+        var parts = value.Split('-');
+        if (parts.Length <= 3 && parts[0].Length == 4 && parts.All(p => p.Length is > 0 and <= 4 && p.All(char.IsAsciiDigit)))
+        {
+            var n = parts.Select(int.Parse).ToArray();
+            return n[0] == local.Year && (n.Length < 2 || n[1] == local.Month) && (n.Length < 3 || n[2] == local.Day);
+        }
+        return written.Contains(value, StringComparison.Ordinal);
     }
 
     // ---- Thumbnails --------------------------------------------------------------------------------

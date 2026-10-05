@@ -55,6 +55,13 @@ internal static class History
         WriteSoon(QueryFile, list.ToList());
     }
 
+    /// <summary>Reset Search History: forgets every past search (↑ on the empty search has nothing to recall).</summary>
+    public static void ClearQueries()
+    {
+        queries = new List<string>();
+        WriteSoon(QueryFile, new List<string>());
+    }
+
     /// <summary>For the self-test, which runs in its own data folder.</summary>
     public static void ForgetLoaded()
     {
