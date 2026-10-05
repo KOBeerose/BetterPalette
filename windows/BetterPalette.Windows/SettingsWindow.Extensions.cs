@@ -103,10 +103,16 @@ public partial class SettingsWindow
         foreach (var c in ext.Commands)
         {
             var action = ExtensionRegistry.Action(ext, c);
-            var box = new CheckBox { IsChecked = !disabled.Contains(action), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !c.IsMenuBar, ToolTip = "Show in search" };
+            var box = new CheckBox { IsChecked = !disabled.Contains(action), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Show in search" };
             boxes.Add((box, action));
             box.Click += (_, _) => SetCommandsEnabled(new[] { action }, box.IsChecked == true);
-            var mode = c.Mode switch { "no-view" => "runs without a window", "menu-bar" => "menu bar (not on Windows yet)", _ => "opens in the palette" };
+            var mode = c.Mode switch
+            {
+                "no-view" => "runs without a window",
+                "menu-bar" => "menu bar: a submenu of the tray menu" + (ExtensionMenuBar.IsActivated(ext, c) ? ", activated" : " once activated (↵ in search)")
+                              + (c.Interval is { } every ? $", refreshed every {IntervalText(every < MenuBarCommand.MinimumInterval ? MenuBarCommand.MinimumInterval : every)}" : ""),
+                _ => "opens in the palette",
+            };
             var row = new DockPanel();
             DockPanel.SetDock(box, Dock.Right);
             row.Children.Add(box);
@@ -130,6 +136,21 @@ public partial class SettingsWindow
             var stored = ExtensionRegistry.StoredPreferences(ext);
             foreach (var p in prefs) body.Children.Add(new Border { Style = SettingsStyle("ListRow"), Child = PreferenceRow(ext, p, stored.GetValueOrDefault(p.Name) ?? p.InitialValue) });
         }
+        // Sign out (the tokens of an OAuth sign-in) and Uninstall.
+        if (ExtensionOAuth.HasTokens(ext.Name))
+        {
+            var signOut = new Button { Content = "Sign Out", MinWidth = 96 };
+            signOut.Click += (_, _) => { ExtensionOAuth.RemoveAll(ext.Name); FillExtensionsPage(); };
+            body.Children.Add(new Border { Style = SettingsStyle("ListRow"), Child = ManageRow("Signed in", "Its sign-in tokens are kept encrypted with Windows DPAPI, outside its sandbox.", signOut) });
+        }
+        var uninstall = new Button { Content = "Uninstall…", MinWidth = 96 };
+        uninstall.Click += (_, _) => ConfirmUninstall(ext);
+        body.Children.Add(new Border
+        {
+            Style = SettingsStyle("ListRow"),
+            Child = ManageRow("Uninstall", "Removes its folder, its entry in extensions.lock.json, its preferences, stored data, passwords and sign-in tokens.", uninstall),
+        });
+        var blocked = ManagedPolicy.Current.ExtensionBlockReason(ext.Name);
         var scan = caps.Count == 0 ? "nothing notable" : string.Join(", ", caps.Order());
         var trust = caps.Contains("child_process") || caps.Contains("applescript")
             ? "Runs programs: fully trusted, low integrity instead of an AppContainer."
@@ -141,10 +162,50 @@ public partial class SettingsWindow
             Keywords = $"extension raycast {ext.Name} {string.Join(' ', ext.Commands.Select(c => c.Title))} {string.Join(' ', prefs.Select(p => p.Title))}",
             Description = $"{ext.Description}{(ext.Author.Length > 0 ? $" · by {ext.Author}" : "")}\nScan: {scan}. {trust}"
                           + (source != null ? $" Built from {source[..Math.Min(12, source.Length)]}." : "")
-                          + (ext.DeclaresWindows ? "" : " Its manifest lists only macOS: some commands may not work here."),
+                          + (ext.DeclaresWindows ? "" : " Its manifest lists only macOS: some commands may not work here.")
+                          + (blocked != null ? "\n" + blocked : ""),
             Content = all,
             Body = body,
         };
+    }
+
+    private static string IntervalText(TimeSpan t) =>
+        t.TotalDays >= 1 ? $"{t.TotalDays:0.#} d" : t.TotalHours >= 1 ? $"{t.TotalHours:0.#} h" : t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0.#} min" : $"{t.TotalSeconds:0} s";
+
+    private FrameworkElement ManageRow(string title, string caption, FrameworkElement control)
+    {
+        control.VerticalAlignment = VerticalAlignment.Center;
+        var row = new DockPanel();
+        DockPanel.SetDock(control, Dock.Right);
+        row.Children.Add(control);
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        label.Children.Add(MakeText(title, "Body"));
+        label.Children.Add(MakeText(caption, "Caption"));
+        row.Children.Add(label);
+        return row;
+    }
+
+    /// <summary>Tests answer the confirmation instead of a dialog: (extension, what will go) → uninstall?</summary>
+    internal Func<InstalledExtension, string, bool>? UninstallConfirmation { get; set; }
+
+    /// <summary>Uninstall…: says exactly what goes, asks, then removes it and rebuilds the page.</summary>
+    internal void ConfirmUninstall(InstalledExtension ext)
+    {
+        var (folders, secrets) = ExtensionRegistry.UninstallPlan(ext);
+        var what = $"This removes {ext.Title} and everything it stored:\n\n" + string.Join("\n", folders.Select(f => "• " + f))
+                   + "\n• its entry in extensions.lock.json"
+                   + (secrets > 0 ? $"\n• {secrets} saved secret{(secrets == 1 ? "" : "s")} (passwords, sign-in tokens)" : "")
+                   + "\n\nIt can be installed again with windows\\install-extension.ps1.";
+        bool yes = UninstallConfirmation != null
+            ? UninstallConfirmation(ext, what)
+            : MessageBox.Show(this, what, $"Uninstall {ext.Title}?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        if (!yes) return;
+        if (ExtensionRegistry.Uninstall(ext.Name) is { } problem)
+        {
+            if (UninstallConfirmation == null) MessageBox.Show(this, problem, "Uninstall", MessageBoxButton.OK, MessageBoxImage.Error);
+            else ExtensionHost.Log($"[{ext.Name}] uninstall: {problem}");
+        }
+        FillExtensionsPage();
     }
 
     private void SetCommandsEnabled(IEnumerable<string> actions, bool on)

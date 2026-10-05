@@ -178,6 +178,29 @@ internal abstract record ExtMetaEntry
     }
 }
 
+/// <summary>How a Grid (or one of its sections) lays out its tiles: Raycast's columns, aspectRatio, fit and inset
+/// (ExtGridStyle in the Mac's ExtensionView.swift).</summary>
+internal sealed record ExtGridStyle(int Columns = 5, double Aspect = 1, bool Fill = false, double Inset = 0)
+{
+    public ExtGridStyle OverriddenBy(ExtNode node)
+    {
+        var s = this;
+        if (node.Num("columns") is { } c && c >= 1) s = s with { Columns = Math.Min((int)c, 8) };
+        // aspectRatio arrives as a number, or as Raycast's strings ("3/2", "16/9").
+        if (node.Num("aspectRatio") is { } a && a > 0) s = s with { Aspect = a };
+        else if (node.Str("aspectRatio") is { } text)
+        {
+            var parts = text.Split('/');
+            if (parts.Length == 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var w)
+                && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) && w > 0 && h > 0) s = s with { Aspect = w / h };
+            else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0) s = s with { Aspect = v };
+        }
+        if (node.Str("fit") is { } fit) s = s with { Fill = fit == "fill" };
+        if (node.Str("inset") is { } inset) s = s with { Inset = inset switch { "zero" => 0, "small" => 0.08, "medium" => 0.16, "large" => 0.24, _ => s.Inset } };
+        return s;
+    }
+}
+
 internal sealed class ExtItem
 {
     public required string Id { get; init; }
@@ -192,6 +215,8 @@ internal sealed class ExtItem
     public IReadOnlyList<ExtMetaEntry> DetailMetadata { get; init; } = Array.Empty<ExtMetaEntry>();
     public bool HasDetail { get; init; }
     public string? Section { get; init; }
+    /// <summary>A grid item's layout (its section's, else its grid's); null for list items.</summary>
+    public ExtGridStyle? Grid { get; init; }
 
     // Lowercased search fields, made once when the view arrives (off the UI thread), not per keystroke.
     private string? lowTitle, lowSubtitle;
@@ -219,7 +244,7 @@ internal sealed class ExtItem
     public ExtItem With(string? section) => new()
     {
         Id = Id, Title = Title, Subtitle = Subtitle, Keywords = Keywords, Icon = Icon, Accessory = Accessory, Actions = Actions,
-        Detail = Detail, DetailMetadata = DetailMetadata, HasDetail = HasDetail, Section = section,
+        Detail = Detail, DetailMetadata = DetailMetadata, HasDetail = HasDetail, Section = section, Grid = Grid,
     };
 }
 
@@ -248,7 +273,8 @@ internal sealed class ExtScreen
     public bool IsShowingDetail { get; }
     public string? LoadMore { get; }
     public bool HasMore { get; }
-    public int GridColumns { get; }
+    public int GridColumns => GridStyle.Columns;
+    public ExtGridStyle GridStyle { get; } = new();
     /// <summary>List/Grid throttle: onSearchTextChange waits for a pause in typing instead of firing per keystroke.</summary>
     public bool Throttle { get; }
 
@@ -269,7 +295,8 @@ internal sealed class ExtScreen
         LoadMore = root.Str("paginationOnLoadMore");
         HasMore = root.Bool("paginationHasMore") ?? false;
         Markdown = root.Str("markdown");
-        GridColumns = (int)(root.Num("columns") ?? 5);
+        bool isGrid = Kind == "grid";
+        if (isGrid) GridStyle = GridStyle.OverriddenBy(root);
         Throttle = root.Bool("throttle") ?? false;
         foreach (var child in root.Children)
         {
@@ -279,11 +306,12 @@ internal sealed class ExtScreen
                 case "grid-section":
                     var header = child.Str("title") ?? "";
                     if (child.Str("subtitle") is { Length: > 0 } sub) header += header.Length == 0 ? sub : "  ·  " + sub;
-                    Items.AddRange(child.Children.Select(c => Item(c, header)).OfType<ExtItem>());
+                    var style = isGrid ? GridStyle.OverriddenBy(child) : null;
+                    Items.AddRange(child.Children.Select(c => Item(c, header, style)).OfType<ExtItem>());
                     break;
                 case "list-item":
                 case "grid-item":
-                    if (Item(child, null) is { } item) Items.Add(item);
+                    if (Item(child, null, isGrid ? GridStyle : null) is { } item) Items.Add(item);
                     break;
                 case "dropdown":
                     Dropdown = ParseDropdown(child);
@@ -306,7 +334,7 @@ internal sealed class ExtScreen
         foreach (var i in Items) i.Warm();
     }
 
-    private static ExtItem? Item(ExtNode node, string? section)
+    private static ExtItem? Item(ExtNode node, string? section, ExtGridStyle? grid)
     {
         if (node.Type is not ("list-item" or "grid-item")) return null;
         var accessories = new List<string>();
@@ -337,6 +365,7 @@ internal sealed class ExtScreen
             DetailMetadata = ExtMetaEntry.Parse(detail?.Child("metadata")),
             HasDetail = detail != null,
             Section = section,
+            Grid = grid,
         };
     }
 

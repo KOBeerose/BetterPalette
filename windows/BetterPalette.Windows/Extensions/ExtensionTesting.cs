@@ -103,7 +103,12 @@ internal static class ExtensionTesting
                     var output = test + 2 < args.Length && !args[test + 2].StartsWith("--", StringComparison.Ordinal) ? args[test + 2] : "ext-test.json";
                     File.WriteAllText(output, Indented(ExtTest(palette, target)));
                 }
-                if (snap >= 0) Snapshot(palette, Arg(snap, "ext-snapshots"));
+                if (snap >= 0)
+                {
+                    Snapshot(palette, Arg(snap, "ext-snapshots"));
+                    // --ext-snapshot <dir> <name/cmd>: an installed grid command too, with its real images (see SnapshotInstalled).
+                    if (snap + 2 < args.Length && !args[snap + 2].StartsWith("--", StringComparison.Ordinal)) SnapshotInstalled(palette, Arg(snap, "ext-snapshots"), args[snap + 2]);
+                }
             }
             catch (Exception e)
             {
@@ -122,15 +127,8 @@ internal static class ExtensionTesting
     {
         var report = new JsonObject { ["target"] = target };
         if (target == "@fixture") { InstallFixture(); target = "bp-fixture/list"; }
-        else
-        {
-            var real = Environment.GetEnvironmentVariable("BP_EXT_ROOT");
-            if (string.IsNullOrEmpty(real)) real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BetterPalette", "extensions");
-            var name = target.Split('/')[0];
-            CopyDirectory(Path.Combine(real, name), Path.Combine(ExtensionRegistry.InstallDirectory, name));
-            if (File.Exists(Path.Combine(real, "extensions.lock.json"))) File.Copy(Path.Combine(real, "extensions.lock.json"), ExtensionRegistry.LockFile, true);
-            ExtensionRegistry.Reload();
-        }
+        else if (target.StartsWith("bp-fixture/", StringComparison.Ordinal)) InstallFixture();
+        else CopyInstalled(target);
         var effects = new JsonArray();
         var session = palette.TestOpenExtension("ext:" + target, (m, p) => effects.Add(new JsonObject { ["method"] = m, ["params"] = p.DeepClone() }));
         if (session == null) { report["error"] = "not installed"; return report; }
@@ -149,8 +147,156 @@ internal static class ExtensionTesting
         report["requests"] = JsonSerializer.SerializeToNode(session.Host.RequestCounts);
         report["unimplemented"] = JsonSerializer.SerializeToNode(session.Host.Unimplemented);
         report["sideEffects"] = effects;
+        if (palette.TestTiles is { Count: > 0 } tiles)
+        {
+            palette.Prewarm();
+            report["grid"] = GridReport(palette, session, tiles);
+        }
         palette.TestLeaveExtension();
         return report;
+    }
+
+    /// <summary>A real copy of an installed extension (and the lock file) into this test run's folder.</summary>
+    private static void CopyInstalled(string target)
+    {
+        var real = Environment.GetEnvironmentVariable("BP_EXT_ROOT");
+        if (string.IsNullOrEmpty(real)) real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BetterPalette", "extensions");
+        var name = target.Split('/')[0];
+        CopyDirectory(Path.Combine(real, name), Path.Combine(ExtensionRegistry.InstallDirectory, name));
+        if (File.Exists(Path.Combine(real, "extensions.lock.json"))) File.Copy(Path.Combine(real, "extensions.lock.json"), ExtensionRegistry.LockFile, true);
+        ExtensionRegistry.Reload();
+    }
+
+    /// <summary>A grid's layout and what scrolling it costs on the UI thread: every wheel notch from top to bottom is
+    /// laid out and drawn (OnRender) and timed, then a typed filter. Images only load where the run may fetch them.</summary>
+    private static JsonObject GridReport(PaletteWindow palette, ExtensionSession session, IReadOnlyList<ResultsList.Tile> tiles)
+    {
+        var grid = new JsonObject
+        {
+            ["tiles"] = tiles.Count,
+            ["style"] = session.Current?.GridStyle.ToString(),
+            ["firstContent"] = session.Visible.Count > 0 ? ExtTileContent.From(session.Visible[0].Icon, session.Host.Ext).Kind.ToString() + " " + ExtTileContent.From(session.Visible[0].Icon, session.Host.Ext).Key : null,
+        };
+        Pump(() => false, 300);
+        palette.TestRenderList();
+        var frames = new List<double>();
+        var draws = new List<double>();
+        int drawn = 0, lastFirst = -1, still = 0, notches = 0;
+        var trace = Perf.Trace;
+        var phases = new Dictionary<string, List<double>>();
+        Perf.Trace = (name, ms) =>
+        {
+            if (name == "render:list") draws.Add(ms);
+            else if (name.StartsWith("tiles:", StringComparison.Ordinal)) { if (!phases.TryGetValue(name, out var l)) phases[name] = l = new(); l.Add(ms); }
+        };
+        try
+        {
+            for (; notches < 600 && still < 6; notches++)
+            {
+                palette.TestScrollResults(1);
+                frames.Add(Stopwatch.GetElapsedTime(0, palette.TestRenderList()).TotalMilliseconds);
+                drawn = Math.Max(drawn, palette.TestTileDraw.Drawn);
+                int first = palette.TestFirstVisibleRow;
+                still = first == lastFirst ? still + 1 : 0; // the bottom: the first tile on screen no longer changes
+                lastFirst = first;
+            }
+        }
+        finally { Perf.Trace = trace; }
+        grid["scrollNotches"] = notches;
+        grid["scrollFirstFrameMs"] = Math.Round(frames[0], 2); // includes first-use costs (JIT, fonts)
+        var warm = frames.Skip(3).Order().ToList();
+        draws.Sort();
+        if (warm.Count > 0)
+        {
+            grid["scrollFrameMsP50"] = Math.Round(warm[warm.Count / 2], 2);
+            grid["scrollFrameMsP95"] = Math.Round(warm[(int)(warm.Count * 0.95)], 2);
+            grid["scrollFrameMsMax"] = Math.Round(warm[^1], 2);
+        }
+        if (draws.Count > 0)
+        {
+            grid["drawMsP50"] = Math.Round(draws[draws.Count / 2], 2);
+            grid["drawMsP95"] = Math.Round(draws[(int)(draws.Count * 0.95)], 2);
+            grid["drawMsMax"] = Math.Round(draws[^1], 2);
+        }
+        foreach (var (name, list) in phases)
+        {
+            list.Sort();
+            grid[name + "MsP50/P95/Max"] = $"{list[list.Count / 2]:0.00} / {list[(int)(list.Count * 0.95)]:0.00} / {list[^1]:0.00}";
+        }
+        grid["tilesDrawnPerFrameMax"] = drawn;
+        // A keystroke: filter, rebuild the rows and lay the tiles out (the first one pays for first use).
+        var typing = new List<double>();
+        foreach (var text in new[] { "a", "", "s", "", "c", "co", "cod", "" })
+        {
+            var sw = Stopwatch.StartNew();
+            palette.TestType(text);
+            palette.TestRenderList();
+            typing.Add(Math.Round(sw.Elapsed.TotalMilliseconds, 2));
+            if (text == "a") grid["filterRows"] = palette.TestRows.Count;
+        }
+        grid["keystrokeMs"] = new JsonArray(typing.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray());
+        if (palette.TestTileCache is { } cache)
+        {
+            Pump(() => cache.Idle, 5000);
+            grid["imagesDecoded"] = cache.Loaded;
+            grid["imagesKept"] = cache.Count;
+            grid["imageCacheMB"] = Math.Round(cache.Bytes / 1048576.0, 1);
+        }
+        return grid;
+    }
+
+    /// <summary>--ext-snapshot &lt;dir&gt; &lt;name/cmd&gt;: an installed command's grid as PNGs (top, and a few screens down),
+    /// with its real images. This is the one test tool that lets the tiles on screen be fetched from the extension's own
+    /// image hosts (ExtensionIcons.AllowRemoteInTests); nothing else in a test run touches the network.</summary>
+    private static void SnapshotInstalled(PaletteWindow palette, string dir, string target)
+    {
+        CopyInstalled(target);
+        ExtensionIcons.AllowRemoteInTests = true;
+        try
+        {
+            var session = palette.TestOpenExtension("ext:" + target, (_, _) => { });
+            if (session == null) return;
+            Pump(() => session.HasRendered && !session.IsLoading || session.Failure != null, 30000);
+            var name = target.Replace('/', '-');
+            var report = new JsonObject { ["target"] = target, ["failure"] = session.Failure, ["rows"] = palette.TestRows.Count };
+            void Shot(string suffix)
+            {
+                var sw = Stopwatch.StartNew();
+                palette.TestRenderList();
+                // Until every tile on screen has its image, or a few seconds.
+                Pump(() => { palette.TestRenderList(); var d = palette.TestTileDraw; return d.Drawn > 0 && d.WithImage == d.Drawn && palette.TestTileCache?.Idle == true; }, 12000);
+                report["imagesMs" + suffix] = sw.ElapsedMilliseconds;
+                report["tiles" + suffix] = $"{palette.TestTileDraw.WithImage} of {palette.TestTileDraw.Drawn} drawn tiles have their image";
+                Save(palette, Path.Combine(dir, $"palette-ext-{name}{suffix}.png"));
+            }
+            Shot("");
+            if (palette.TestTiles != null)
+            {
+                var frames = new List<double>();
+                for (int i = 0; i < 12; i++)
+                {
+                    palette.TestScrollResults(1);
+                    frames.Add(Stopwatch.GetElapsedTime(0, palette.TestRenderList()).TotalMilliseconds);
+                }
+                report["scrollFrameMs"] = new JsonArray(frames.Select(f => (JsonNode?)JsonValue.Create(Math.Round(f, 2))).ToArray());
+                Shot("-scrolled");
+                if (palette.TestTileCache is { } cache)
+                {
+                    report["imageCache"] = $"{cache.Loaded} decoded, {cache.Count} kept, {cache.Bytes / 1048576.0:0.0} MB";
+                    report["failed"] = new JsonArray(cache.FailedKeys.Select(k => (JsonNode?)JsonValue.Create(k)).ToArray());
+                    // What couldn't be drawn, kept next to the PNGs (to see what SvgLite lacks).
+                    foreach (var key in cache.FailedKeys.Where(k => k.StartsWith("url:", StringComparison.Ordinal)).Take(8))
+                    {
+                        var url = key[4..key.LastIndexOf('@')];
+                        var cached = ExtensionIcons.RemoteCacheFile(url);
+                        if (File.Exists(cached)) File.Copy(cached, Path.Combine(dir, "failed-" + Path.GetFileName(new Uri(url).AbsolutePath)), true);
+                    }
+                }
+            }
+            File.WriteAllText(Path.Combine(dir, $"palette-ext-{name}.json"), Indented(report));
+            palette.TestLeaveExtension();
+        }
+        finally { ExtensionIcons.AllowRemoteInTests = false; }
     }
 
     private static void CopyDirectory(string from, string to)
@@ -177,6 +323,8 @@ internal static class ExtensionTesting
             ("detail", null),
             ("form", null),
             ("grid", null),
+            ("tiles", null),
+            ("tiles-scrolled", _ => palette.TestSelect(47)),
             ("preferences", s => s.ShowPreferences(ExtensionSession.After.Relaunch)),
         })
         {
@@ -186,6 +334,8 @@ internal static class ExtensionTesting
             Pump(() => session.HasRendered && !session.IsLoading || session.Failure != null, 15000);
             setup?.Invoke(session);
             Pump(() => false, 400); // icons and layout
+            if (palette.TestTiles != null) Pump(() => { palette.TestRenderList(); return palette.TestTileCache?.Idle == true; }, 5000); // the tiles' images
+            Pump(() => false, 100);
             Save(palette, Path.Combine(dir, $"palette-ext-{name}.png"));
             palette.TestLeaveExtension();
         }

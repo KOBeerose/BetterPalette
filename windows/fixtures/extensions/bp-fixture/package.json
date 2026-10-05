@@ -14,6 +14,11 @@
     { "name": "detail", "title": "Fixture Detail", "description": "A markdown detail with metadata", "mode": "view" },
     { "name": "grid", "title": "Fixture Grid", "description": "A grid of colour tiles", "mode": "view" },
     { "name": "form", "title": "Fixture Form", "description": "A form with every common field", "mode": "view" },
-    { "name": "hello", "title": "Fixture Hello", "description": "A no-view command that shows a HUD", "mode": "no-view" }
+    { "name": "hello", "title": "Fixture Hello", "description": "A no-view command that shows a HUD", "mode": "no-view" },
+    { "name": "tiles", "title": "Fixture Tiles", "description": "A grid of image tiles: local assets and 240 generated SVGs", "mode": "view" },
+    { "name": "ai", "title": "Fixture AI", "description": "A no-view command that asks AI.ask", "mode": "no-view" },
+    { "name": "oauth", "title": "Fixture Sign In", "description": "A PKCE sign-in against a local mock", "mode": "no-view", "arguments": [{ "name": "base", "type": "text", "placeholder": "Mock URL", "required": false }] },
+    { "name": "host", "title": "Fixture Host", "description": "Explorer's selection and the frontmost application", "mode": "no-view" },
+    { "name": "menubar", "title": "Fixture Menu", "description": "A menu-bar command", "mode": "menu-bar", "interval": "10m" }
   ]
 }

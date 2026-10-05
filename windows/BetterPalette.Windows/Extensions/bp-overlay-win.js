@@ -8,7 +8,41 @@
 // fs.realpathSync: Node's JavaScript realpath lstat()s every component from the drive root, and an AppContainer may not
 // read C:\ itself, so it fails with EPERM. ExtensionHost passes --preserve-symlinks(-main) so Node's own loaders skip
 // it; this falls back to the native realpath (GetFinalPathNameByHandle on the file alone) for everyone else.
+//
+// environment.canAccess: bp-overlay.js answers true for AI, WindowManagement and BrowserExtension (the Mac has all
+// three). Here the host says what this extension may really use: BP_CAN_AI (its scan found AI use, a provider is set
+// up and the managed policy allows it), BP_CAN_WINDOWS (its scan found WindowManagement); BrowserExtension is never
+// available on Windows. bp-overlay.js patches canAccess when the worker assigns Module.prototype.require, so this wraps
+// that same assignment and patches right after it.
 "use strict";
+
+if (!require("node:worker_threads").isMainThread) {
+	const Module = require("node:module");
+	const inner = Object.getOwnPropertyDescriptor(Module.prototype, "require");
+	const patch = () => {
+		const environ = globalThis.vicinae && globalThis.vicinae.environ;
+		if (!environ || environ.__bpWin) return;
+		Object.defineProperty(environ, "__bpWin", { value: true });
+		const canAccess = environ.canAccess;
+		environ.canAccess = (api) => {
+			if (api && typeof api.ask === "function") return process.env.BP_CAN_AI === "1";
+			if (api && typeof api.setWindowBounds === "function") return process.env.BP_CAN_WINDOWS === "1";
+			if (api && typeof api.getTabs === "function" && typeof api.getContent === "function") return false;
+			return typeof canAccess === "function" && canAccess(api);
+		};
+	};
+	if (inner && typeof inner.set === "function") {
+		Object.defineProperty(Module.prototype, "require", {
+			configurable: true,
+			enumerable: false,
+			get: inner.get,
+			set(fn) {
+				inner.set.call(this, fn);
+				patch();
+			},
+		});
+	}
+}
 
 {
 	const fs = require("node:fs");

@@ -440,7 +440,13 @@ Checks: `SelfTestChecks.Phase5.cs` (13 checks, including a timing check: the fil
   - Raycast-style local filtering, or `onSearchTextChange` when the extension filters itself (with `throttle`).
   - The search bar's dropdown on Tab / Shift+Tab (`storeValue` kept in `state.json`), `onSelectionChange`, pagination, `isLoading` in the footer, empty views.
   - Pin to Top (Ctrl+Shift+P, the Mac's `extensionPins`), and item details in the side pane (`isShowingDetail`).
-  - **Grids are drawn as lists**, with each tile's image or colour as the row's icon: the palette has no grid surface yet.
+- **Grid:** real tiles, custom-drawn in the same single pass as rows (`ResultsList.Tiles.cs`): no per-tile elements, and only the tiles on screen are drawn.
+  - Each tile holds the item's image, colour, emoji or `Icon` glyph, with its title and grey subtitle under it. Sections get a header and start a new line.
+  - Raycast's `columns` (up to 8), `aspectRatio`, `fit` (contain / fill) and `inset` apply per grid and per section.
+  - ← → ↑ ↓ move in two dimensions (the caret stays put, as in the emoji grid), PgUp / PgDn three lines; the wheel scrolls; a click selects.
+  - Images load only for tiles that are drawn, on up to four short-lived worker threads: files and `data:` URIs are read there, http(s) images fetched there (the row icons' rules: cached on disk, never for `privateDomains`), bitmaps decoded at the size drawn, SVG drawn by `SvgLite.cs` and rasterized once. The newest request goes first and the backlog is capped at 96, so flying through 1,000 tiles loads what is on screen, not everything passed.
+  - The decoded images are an LRU capped at 24 MB, emptied when the palette hides and when the command ends; the workers end after 4 idle seconds. Nothing of a grid stays in the hidden app.
+  - svgl (1,007 tiles, 6 columns): a scrolled frame costs about 2 ms of UI-thread work at p50 and 3.5 ms at p95, a keystroke that filters the grid 4-5 ms (`--ext-test svgl/index`, 2026-10-05).
 - **Actions:** ↵ and Ctrl+↵ run the first two, Ctrl+K lists them all, and each action's own shortcut works from the list. Submenus open as filterable lists.
   - Raycast's ⌘ is Ctrl. `Keyboard.Shortcut.Common` uses Windows keys: Copy Ctrl+Shift+C, Open Ctrl+O, Refresh Ctrl+R. Remove is Ctrl+D and Duplicate Ctrl+Shift+D, as elsewhere in BetterPalette.
   - A shortcut written for both platforms (`{macOS, Windows}`) uses its Windows half.
@@ -452,6 +458,22 @@ Checks: `SelfTestChecks.Phase5.cs` (13 checks, including a timing check: the fil
   - Space toggles a checkbox, ↵ on a dropdown lists its options, Tab / Shift+Tab move between fields, and Ctrl+↵ submits (Action.SubmitForm gets every value).
   - The same form asks for required preferences and command arguments before a command starts.
 - **No-view commands** run headless: the palette closes, and their HUD or toast shows.
+- **Menu-bar commands** (`MenuBarExtra`) are submenus of BetterPalette's tray menu (`Extensions/ExtensionMenuBar.cs`), since Windows has no menu bar.
+  - ↵ on one in root search activates it (again: refreshes it); Ctrl+K has Activate / Deactivate Menu Bar Command. The state is the Mac's (`state.json`, `menubar.<command>`), restored a few seconds after launch.
+  - The submenu is named after the command and the title it renders ("Fixture Menu · Fixture 3"). Items, sections, submenus and separators map to menu lines; an item without `onAction` is greyed; a subtitle sits right-aligned. Then Refresh, Configure and Deactivate.
+  - **Every run is one shot:** Node starts, the command renders, and the process ends 1.5 s after it stops loading (30 s at most). No Node process stays up for a menu. Clicking an item whose process has ended runs the command again and fires the same item (found by position and title).
+  - The manifest's `interval` is honoured, but never more often than once a minute, with one timer per activated command and none otherwise. Commands without an interval refresh when the tray menu opens (for the next opening).
+- **AI** (`AI.ask`, `useAI`): answered by the provider set in Settings → AI through `AiChat`, streamed (`Extensions/ExtensionAI.cs`).
+  - A plain chat: no MCP tools, skills, memory or profile go with an extension's prompt, and the API key never leaves the host process.
+  - The managed policy applies as it does to Ask AI: AI off, a provider that isn't allowed, a forced endpoint and model.
+  - `environment.canAccess(AI)` is true only when the extension's scan found AI use, a provider is set up and the policy allows it.
+- **OAuth** (`OAuth.PKCEClient`): `authorize` opens your browser and waits up to 10 minutes for `betterpalette://oauth?package_name=Extension` (register that redirect with the provider), which comes back through the deep-link handler (`Extensions/ExtensionOAuth.cs`).
+  - The PKCE verifier stays in the extension's process; the extension exchanges the code itself.
+  - Tokens are kept in the DPAPI SecretStore (`secrets.dat`, `ext-oauth:<name>`), never in a file the sandbox can read. Settings has Sign Out.
+  - Raycast's own OAuth proxies (`*.oauth.raycast.com`) are refused with "needs a personal access token", and the preferences form opens if the extension has a password preference.
+  - While the browser has the focus the command isn't stopped; once its tokens are saved it reopens in the palette.
+- **`getSelectedFinderItems`** returns the files selected in the File Explorer window the palette was opened over, read from Explorer itself (Shell.Application; no key is sent, the clipboard isn't touched). **`getFrontmostApplication`** is that window's app.
+- **Gated on the install-time scan:** AI (`ai`), starting a sign-in (`oauth`) and Explorer's selection (`selection`) are answered only for extensions whose `extensions.lock.json` entry lists that capability; others get an error naming the reinstall command. The managed policy's `ExtensionsEnabled` and `ExtensionAllowList` stop a blocked extension from running or showing in search.
 
 ### The sandbox
 
@@ -500,28 +522,35 @@ Logs go to `%LOCALAPPDATA%\BetterPalette\Logs\extensions.log`.
 
 ### Testing
 
-- **`--selftest`** runs 18 named extension checks (`Extensions/ExtensionChecks.cs`):
+- **`--selftest`** runs 25 named extension checks (`Extensions/ExtensionChecks.cs`, `SelfTestChecks.Extensions.cs`):
   - the framing round trip;
   - the view model of list, detail, form and grid render trees captured from the runtime (`windows/fixtures/renders`);
   - the sandbox probe, in an AppContainer and at low integrity (for extensions that run programs), and a fixture command run at low integrity;
   - the fixture end to end: list rows and sections, filtering, the dropdown, ↵ / Ctrl+↵ / an action's own shortcut, a no-view command's HUD + clipboard + LocalStorage, Detail markdown and metadata, a Form edited and submitted, the Grid, and the preferences form;
   - preferences with secrets in DPAPI; root search entries and Configure Extension; disabled commands leaving search; the Settings page.
+  - Grid tiles: per-section style, arrows in two dimensions, images decoded lazily into the bounded cache (123 decoded, 24 kept at the 24 MB cap), emptied on hide, the workers ending.
+  - AI.ask without a provider, without the capability and under a managed policy; then streamed from the local mock (`scripts/fixtures/ai_tools_mock.py`), with no tools or profile sent.
+  - A PKCE sign-in against the same mock: the redirect through `ExtensionOAuth.Handle`, the code exchanged with the verifier, tokens in the SecretStore and in no file. This one run uses the low-integrity sandbox, because an AppContainer can't reach 127.0.0.1.
+  - A menu-bar command: its tray submenu, the process ending by itself, clicks re-running it, the 10-minute timer, Deactivate.
+  - `getSelectedFinderItems` (stubbed selection) and `getFrontmostApplication`; uninstall from Settings.
+  - The mock checks are skipped (and say so in `checkNotes.extensionsMock`) when there is no python.exe.
   - The fixture list renders first in 0.35–1.2 s with Node 19 as the stand-in.
-- **`BetterPalette.exe --ext-test <name/cmd|@fixture> [out.json]`** runs one command through the real host and sandbox, and reports rows, actions, requests, unimplemented calls and the isolation. An installed extension is copied into the test run's own folder first.
-- **`BetterPalette.exe --ext-snapshot <dir>`** renders the fixture's list, Ctrl+K, detail, form, grid and preferences form, plus Settings → Raycast Extensions, as PNGs from the cloaked window.
+- **`BetterPalette.exe --ext-test <name/cmd|@fixture> [out.json]`** runs one command through the real host and sandbox, and reports rows, actions, requests, unimplemented calls and the isolation. An installed extension is copied into the test run's own folder first. For a grid it adds `grid`: the style, and the UI-thread cost of every wheel notch from top to bottom and of a few keystrokes.
+- **`BetterPalette.exe --ext-snapshot <dir> [name/cmd]`** renders the fixture's list, Ctrl+K, detail, form, grid, tiles (top and scrolled) and preferences form, plus Settings → Raycast Extensions, as PNGs from the cloaked window. With an installed command (`svgl/index`) it also renders that grid, top and scrolled, with its real images: the one test tool that fetches images (only the tiles on screen, from the extension's own image hosts).
 - **`BetterPalette.exe --sandbox-probe [out.json]`** reports what an extension process can and can't reach, in an AppContainer and at low integrity.
 
 ### Gaps against the Mac
 
 - **No real extension tried yet**, because the pinned Node download needs approval. Node 19 ran the vendored runtime fine as a test stand-in; the pinned 22 is expected to behave the same.
-- **Grid** is a list: no tile surface, and `columns`, `aspectRatio`, `fit` and `inset` are ignored. No render cache (the Mac shows last session's rows at once).
+- **Grid:** no render cache (the Mac shows last session's rows at once). A small bitmap is scaled up to its tile. SVG goes through `SvgLite.cs`, which doesn't draw everything: 4 of the first 42 svgl logos stay empty tiles (ossium, animate, docus-dark, kubernetes).
+- **Menu-bar commands** have no icon or title of their own in the notification area: they are submenus of BetterPalette's tray menu, shown as they were at their last run. `interval`s under a minute run once a minute. With the tray icon hidden they have nowhere to show.
+- **AI:** `model` and `creativity` are ignored (as on the Mac); there is no Apple Intelligence provider.
+- **OAuth:** an extension that exchanges its code with a provider on 127.0.0.1 can't from an AppContainer (loopback is blocked); real providers are reached normally with the `network` capability. Not tried against a real provider yet.
+- **Capability gates are stricter than the Mac's**, which gates only WindowManagement, BrowserExtension and native modules: here AI, sign-in and Explorer's selection need the scan to have found them too.
 - **Not implemented on Windows** (the extension gets a clear error):
-  - OAuth sign-in (`OAuth.PKCEClient`, `authorize`): use a personal access token where the extension takes one;
-  - AI (`AI.ask`);
-  - menu-bar commands (hidden from search);
   - WindowManagement, BrowserExtension, native `swift:` / `rust:` modules, `runInTerminal`;
-  - `getSelectedFinderItems` (Explorer's selection), FileSearch; `Application/getDefault` answers nothing.
-- **No Store:** no Browse Store, update checks or uninstall in Settings. Install with the script; delete the folder to uninstall (its AppContainer profile stays until removed).
+  - FileSearch; `Application/getDefault` answers nothing.
+- **No Store:** no Browse Store or update checks. Install with the script. **Uninstall** is in Settings → Raycast Extensions: after a confirmation that lists what goes, it removes the extension's folder (bundles, preferences, storage), its support folder, its `extensions.lock.json` entry, its passwords and sign-in tokens in the SecretStore, its switches and pins in settings.json, its menu-bar commands and its AppContainer profile. The switch on each card turns all its commands off without removing anything.
 - **Sandbox:**
   - extensions that run programs get low integrity (they can read your files), not an AppContainer;
   - no corporate proxy or CA handling (the Mac's CorporateNetwork); loopback is blocked;
@@ -587,7 +616,7 @@ ROADMAP 5.8, 5.9, 5.15 and the rest of 5.21, on Windows first (the Mac is to por
 - **AI:** Search Selection, AI commands, agents, screen awareness, the translation card, MCP tools, skills, About you and memory (see "AI beyond the chat").
 - **Script commands, managed settings, the welcome tour, import and favicons.**
 - **Desktop:** menu items, screenshots, displays, uninstall, CPU/memory pills, drag and drop, Ctrl+M (see "Desktop").
-- **Raycast extensions, first milestone** (see [Raycast extensions](#raycast-extensions)).
+- **Raycast extensions, first and second milestones** (see [Raycast extensions](#raycast-extensions)).
 
 **Not ported yet** (tracked in `PARITY.md`): the rest of Raycast extensions and the end-of-tour confetti (`Celebration.swift`). The core, and therefore ranking, is the same on both machines.
 
@@ -863,3 +892,11 @@ All of the following compiles; none of it has run:
     - **AI commands:** `Create AI Command` → "Tone" → `Rewrite in a {argument name=tone options="formal, casual"} tone`. Select text in Notepad, run Tone: the palette asks formal/casual, then streams the rewrite; Shift+↵ replaces the selection. Give a command a Model in Settings: its answer comes from that model.
     - **Remote MCP:** Settings → AI → Add remote server, a real streamable-HTTP server's URL, its Authorization header, Connect: "Connected · streamable HTTP · N tools" and the tools listed. Ask something that needs a tool: the approval prompt, then the result. A wrong header: "HTTP 401". A server that only speaks SSE connects as "HTTP+SSE".
     - **Translator:** `Translate` → type a sentence: its translation appears after a pause. ↵ copies; Ctrl+↵ pastes into the app behind; Tab changes the language; Ctrl+L, type "japanese", ↵: translated into Japanese, and Japanese is first next time. Copy a paragraph, open Translate, ↵ on the empty field: the paragraph is translated. Select text in a browser, `Translate Selection`.
+56. **Raycast extensions, second milestone** (svgl installed):
+    - **Grid:** `svg ` (or Search SVG Logos): tiles in 6 columns with logos and titles, "1007 items" in the footer. Logos appear within a second or two, top rows first. Hold ↓, spin the wheel to the bottom and back: no stutter, tiles fill in as they arrive. ← → ↑ ↓ move the ring; type `micro`: the grid narrows at once. Tab changes the category.
+    - **Memory:** scroll the whole svgl grid, press Esc twice, wait 10 s: Task Manager shows BetterPalette back near its usual hidden size (≤ 60 MB), and no node.exe.
+    - **Uninstall:** Settings → Raycast Extensions → an extension's card → Uninstall…: the dialog lists its folders; Cancel changes nothing; OK removes the card, the folder under `%LOCALAPPDATA%\BetterPalette\extensions` and its entry in `extensions.lock.json`. The switch on a card takes its commands out of search and back.
+    - **Menu-bar command** (needs an extension that has one): ↵ on it in search: the HUD says it's in the tray menu; right-click the tray icon: a submenu with its items; click one: it acts. Task Manager: node.exe appears for a second or two per refresh and goes. Ctrl+K → Deactivate Menu Bar Command: the submenu is gone.
+    - **AI** (needs an extension that uses `AI.ask`, and a provider in Settings → AI): its answer streams in; with AI off it says to pick a provider.
+    - **OAuth** (needs an extension with a sign-in, and `betterpalette://oauth?package_name=Extension` registered with the provider): the browser opens, and after approving, Windows asks to open BetterPalette; the command reopens signed in. Settings → its card has Sign Out.
+    - **Explorer selection** (needs an extension that uses `getSelectedFinderItems`): select two files in Explorer, open the palette over it, run the command: it gets both paths. With tabs, try the second tab too. Over another app it says File Explorer isn't the frontmost application.

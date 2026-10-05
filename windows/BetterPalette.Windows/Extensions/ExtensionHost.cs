@@ -14,8 +14,9 @@
 // Threads: one reader thread per process (frames, JSON, render trees and the view model are built there), one writer
 // thread (the UI thread never blocks on the pipe), one stderr thread (the log). Callbacks run on the UI thread.
 //
-// Not on Windows yet (answered with a clear error, never a hang): OAuth sign-in, AI, WindowManagement,
-// BrowserExtension, native swift:/rust: modules, runInTerminal, menu-bar commands, getSelectedFinderItems.
+// Second milestone: AI (ExtensionAI.cs), OAuth (ExtensionOAuth.cs), Explorer selection (ExplorerSelection.cs), menu-bar
+// commands (ExtensionMenuBar.cs). Not on Windows yet (answered with a clear error, never a hang): WindowManagement,
+// BrowserExtension, native swift:/rust: modules, runInTerminal.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -99,6 +100,11 @@ internal sealed class ExtensionHost : IDisposable
     private int generation; // bumped per launch: output from a previous process is dropped
     private List<ExtNode?> views = new(); // reader thread only
     private JsonObject? storage; // reader thread only
+    private HashSet<string> capabilities = new(); // the install-time scan, read at launch
+    private readonly Dictionary<string, ExtensionAI.Request> aiRequests = new(); // UI thread
+
+    /// <summary>The window the palette was opened over (getSelectedFinderItems, WindowManagement), or zero.</summary>
+    public Func<IntPtr> SourceWindow { get; set; } = () => IntPtr.Zero;
 
     public ExtensionHost(InstalledExtension ext, ExtensionCommand command, Dispatcher ui)
     {
@@ -113,6 +119,9 @@ internal sealed class ExtensionHost : IDisposable
     public void Start()
     {
         StartedAt = DateTime.UtcNow;
+        // Managed settings (Managed.cs): extensions off, or this one not on the allow-list. Every way of running a
+        // command comes through here (the palette, background launches, the tray).
+        if (ManagedPolicy.Current.ExtensionBlockReason(Ext.Name) is { } blocked) { Log($"[{Label}] blocked by policy"); OnFailure(blocked); return; }
         var (node, pinned, why) = NodeRuntime.Resolve();
         if (node == null) { OnFailure(why); return; }
         if (!File.Exists(NodeRuntime.ManagerScript)) { OnFailure("extension-manager.js is missing next to BetterPalette.exe: rebuild with windows\\build.ps1"); return; }
@@ -158,8 +167,13 @@ internal sealed class ExtensionHost : IDisposable
 
     private void Launch(string node)
     {
-        var caps = ExtensionRegistry.Capabilities(Ext.Name);
+        var caps = capabilities = ExtensionRegistry.Capabilities(Ext.Name);
         bool childProcesses = caps.Contains("child_process") || caps.Contains("applescript");
+        var environment = ChildEnvironment(childProcesses);
+        // environment.canAccess(…) and environment.commandMode (bp-overlay-win.js, bp-overlay.js).
+        environment["BP_CAN_AI"] = ExtensionAI.CanAccess(caps) ? "1" : "0";
+        environment["BP_CAN_WINDOWS"] = caps.Contains("windows") ? "1" : "0";
+        if (Command.IsMenuBar) environment["BP_COMMAND_MODE"] = "menu-bar";
         var support = ExtensionRegistry.SupportDirectory(Ext.Name);
         Directory.CreateDirectory(Path.Combine(support, ".vicinae"));
         Directory.CreateDirectory(Ext.Assets);
@@ -184,7 +198,7 @@ internal sealed class ExtensionHost : IDisposable
             ReadDirs = new[] { Ext.Dir },
             WriteDirs = new[] { support, Ext.Assets },
         };
-        var started = ExtensionSandbox.Start(node, args, Ext.Dir, ChildEnvironment(childProcesses), policy, out var note);
+        var started = ExtensionSandbox.Start(node, args, Ext.Dir, environment, policy, out var note);
         IsolationNote = note;
         if (note != null) Log($"[{Label}] sandbox: {note}");
         if (!Settings.Data.SandboxExtensions) Log($"[{Label}] running WITHOUT the AppContainer (sandboxExtensions is off)");
@@ -230,7 +244,7 @@ internal sealed class ExtensionHost : IDisposable
         ["preferences"] = ExtensionRegistry.Preferences(Ext, Command).Values,
         ["launch_context"] = LaunchOptions.Context.DeepClone(),
         ["launch_type"] = LaunchOptions.Type,
-        ["capabilities"] = new JsonObject { ["browserExtension"] = false, ["windowManagement"] = false, ["wallpaper"] = false, ["fileSearch"] = false },
+        ["capabilities"] = new JsonObject { ["browserExtension"] = false, ["windowManagement"] = capabilities.Contains("windows"), ["wallpaper"] = false, ["fileSearch"] = false },
     };
 
     private void LoadSession()
@@ -281,7 +295,12 @@ internal sealed class ExtensionHost : IDisposable
     public void Stop()
     {
         if (stopping) return;
+        // A sign-in is waiting for its redirect (the browser took the focus, so the palette let this command go): the
+        // process stays until the code arrives and the tokens are saved; ExtensionOAuth stops it then.
+        if (ExtensionOAuth.IsWaiting(this)) { StopDeferred = true; return; }
         stopping = true;
+        foreach (var request in aiRequests.Values) request.Cancel();
+        aiRequests.Clear();
         string? sid;
         lock (gate) sid = sessionId;
         if (sid != null) Request("Manager/unload", new JsonObject { ["session_id"] = sid }, null);
@@ -295,9 +314,13 @@ internal sealed class ExtensionHost : IDisposable
         }, TaskScheduler.Default);
     }
 
+    /// <summary>Stop() was asked for while a sign-in was waiting.</summary>
+    public bool StopDeferred { get; private set; }
+
     public void Dispose()
     {
         stopping = true;
+        ExtensionOAuth.Forget(this);
         IsRunning = false;
         outbox?.CompleteAdding();
         process?.Dispose();
@@ -638,14 +661,28 @@ internal sealed class ExtensionHost : IDisposable
                 OnUi(id, () => { OnOpenPreferences(); return null; });
                 break;
 
-            case "OAuth/getTokens":
-                Reply(id, new JsonObject { ["set"] = null });
+            case "OAuth/authorize":
+                if (!Allowed(id, "oauth", "OAuth sign-in")) break;
+                var authorization = p["payload"] as JsonObject ?? p;
+                Ui(() => ExtensionOAuth.Authorize(this, authorization, (code, error) =>
+                {
+                    if (code != null) Reply(id, new JsonObject { ["code"] = code }); else ReplyError(id, error ?? "Sign-in failed");
+                }));
                 break;
-            case "OAuth/authorize" or "OAuth/setTokens":
-                ReplyError(id, "Sign-in (OAuth) isn't available for extensions on Windows yet. If the extension takes a personal access token, set it in Configure Extension.");
-                NoteUnimplemented(method);
+            case "OAuth/getTokens":
+                Reply(id, new JsonObject { ["set"] = ExtensionOAuth.Tokens(Ext, p["id"]?.ToString()) });
+                break;
+            case "OAuth/setTokens":
+                var tokens = p["payload"] as JsonObject ?? p;
+                OnUi(id, () =>
+                {
+                    if (!ExtensionOAuth.SetTokens(Ext, tokens)) replyLater = "Couldn't save the tokens";
+                    ExtensionOAuth.TokensSaved(this);
+                    return null;
+                });
                 break;
             case "OAuth/removeTokens":
+                ExtensionOAuth.RemoveTokens(Ext, p["id"]?.ToString());
                 Reply(id, null);
                 break;
             case "BP/trash":
@@ -653,12 +690,31 @@ internal sealed class ExtensionHost : IDisposable
                 OnUi(id, () => { replyLater = Trash(paths); return null; });
                 break;
             case "BP/aiAsk":
-                ReplyError(id, "AI for extensions isn't available on Windows yet.");
-                NoteUnimplemented(method);
+                if (!Allowed(id, "ai", "AI")) break;
+                var aiKey = p["id"]?.ToString() ?? Guid.NewGuid().ToString();
+                var prompt = p["prompt"]?.ToString() ?? "";
+                Ui(() =>
+                {
+                    if (stopping) return;
+                    aiRequests[aiKey] = ExtensionAI.Ask(prompt, ui,
+                        text => Event("BP/aiChunk", new JsonObject { ["id"] = aiKey, ["text"] = text }),
+                        (answer, error) =>
+                        {
+                            aiRequests.Remove(aiKey);
+                            if (error != null) ReplyError(id, error); else Reply(id, answer ?? "");
+                        });
+                });
+                break;
+            case "BP/aiCancel":
+                var cancelled = p["id"]?.ToString() ?? "";
+                OnUi(id, () => { if (aiRequests.Remove(cancelled, out var asked)) asked.Cancel(); return null; });
                 break;
             case "BP/getSelectedFinderItems":
-                ReplyError(id, "Explorer selection isn't available on Windows yet");
-                NoteUnimplemented(method);
+                if (!Allowed(id, "selection", "getSelectedFinderItems")) break;
+                Ui(() => ExplorerSelection.Read(SourceWindow(), ui, (files, error) =>
+                {
+                    if (files != null) Reply(id, new JsonArray(files.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray())); else ReplyError(id, error ?? "No selection");
+                }));
                 break;
             case "BP/getActiveWindow" or "BP/getWindowsOnActiveDesktop" or "BP/getDesktops" or "BP/setWindowBounds"
                 or "BP/browserTabs" or "BP/browserContent" or "BP/native" or "BP/pickColor" or "Application/runInTerminal":
@@ -675,6 +731,17 @@ internal sealed class ExtensionHost : IDisposable
                 Reply(id, null);
                 break;
         }
+    }
+
+    /// <summary>APIs that act outside the sandbox on the extension's behalf (your AI provider, a sign-in in your browser,
+    /// Explorer's selection, other apps' windows) are only for extensions whose install-time scan found them: a
+    /// capability no scan saw is never granted. Answers with the reason and returns false otherwise.</summary>
+    private bool Allowed(JsonNode? id, string capability, string api)
+    {
+        if (capabilities.Contains(capability)) return true;
+        Log($"[{Label}] refused {api}: no {capability} capability in extensions.lock.json");
+        ReplyError(id, $"{api} isn't allowed for {Ext.Title}: its install-time scan didn't find it. Reinstall it with windows\\install-extension.ps1 {Ext.Name}");
+        return false;
     }
 
     /// <summary>Set by a UI-thread handler to answer with an error instead of its result.</summary>

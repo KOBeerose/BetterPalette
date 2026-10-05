@@ -32,6 +32,17 @@ internal sealed class ExtensionCommand
 
     public bool IsView => Mode == "view";
     public bool IsMenuBar => Mode == "menu-bar";
+
+    /// <summary>The manifest's background `interval` ("10s", "5m", "1h", "1d"), or null.</summary>
+    public TimeSpan? Interval
+    {
+        get
+        {
+            if (Manifest["interval"]?.ToString() is not { Length: > 1 } raw) return null;
+            if (!double.TryParse(raw[..^1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) || n <= 0) return null;
+            return raw[^1] switch { 's' => TimeSpan.FromSeconds(n), 'm' => TimeSpan.FromMinutes(n), 'h' => TimeSpan.FromHours(n), 'd' => TimeSpan.FromDays(n), _ => null };
+        }
+    }
 }
 
 internal sealed class InstalledExtension
@@ -141,14 +152,16 @@ internal static class ExtensionRegistry
     }
 
     /// <summary>Root search: one entry per command, the extension's title as subtitle (as on the Mac). Commands switched
-    /// off in Settings (the Mac's disabledCommands) stay out; menu-bar commands are skipped (not on Windows yet).</summary>
+    /// off in Settings (the Mac's disabledCommands) stay out, and so does everything of an extension the managed policy
+    /// doesn't allow. ↵ on a menu-bar command puts it in the tray menu (ExtensionMenuBar.cs).</summary>
     public static int Index(CoreIndex index, SettingsData settings)
     {
         int n = 0;
         var disabled = settings.DisabledCommands.ToHashSet(StringComparer.Ordinal);
         foreach (var ext in Reload())
         {
-            foreach (var c in ext.Commands.Where(c => !c.IsMenuBar))
+            if (ManagedPolicy.Current.ExtensionBlockReason(ext.Name) != null) continue;
+            foreach (var c in ext.Commands)
             {
                 var action = Action(ext, c);
                 if (disabled.Contains(action)) continue;
@@ -157,6 +170,77 @@ internal static class ExtensionRegistry
             }
         }
         return n;
+    }
+
+    // ---- Uninstalling -----------------------------------------------------------------------------------
+
+    /// <summary>Raised before an extension's files go, so whatever is running from them stops first (the palette).</summary>
+    public static event Action<string>? Uninstalling;
+
+    /// <summary>What Uninstall removes, for the confirmation: the folders that exist and how many secrets.</summary>
+    public static (List<string> Folders, int Secrets) UninstallPlan(InstalledExtension ext)
+    {
+        var folders = new[] { ext.Dir, SupportDirectory(ext.Name) }.Where(Directory.Exists).ToList();
+        int secrets = AllDeclared(ext).Count(p => p.Type == "password" && SecretStore.Has(SecretName(ext, p.Name))) + (ExtensionOAuth.HasTokens(ext.Name) ? 1 : 0);
+        return (folders, secrets);
+    }
+
+    /// <summary>Removes an extension for good: its folder (bundles, assets, preferences.json, storage.json, state.json),
+    /// its support folder, its entry in extensions.lock.json, its password preferences and sign-in tokens in the DPAPI
+    /// SecretStore, its switches and pins in settings.json, its menu-bar commands and its AppContainer profile. Nothing
+    /// outside BetterPalette's own extensions\ and support\ folders is touched. Returns a problem, or null.</summary>
+    public static string? Uninstall(string name)
+    {
+        // A plain folder name, directly under extensions\: never a path that could point elsewhere.
+        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return $"“{name}” isn't an extension name";
+        var dir = Path.Combine(InstallDirectory, name);
+        if (!Path.GetFullPath(dir).Equals(Path.Combine(Path.GetFullPath(InstallDirectory), name), StringComparison.OrdinalIgnoreCase)) return $"“{name}” isn't an extension name";
+        var ext = installed.FirstOrDefault(e => e.Name == name) ?? (Directory.Exists(dir) ? Load(dir) : null);
+        if (ext == null && !Directory.Exists(dir) && LockEntry(name) == null) return $"{name} isn't installed";
+        Uninstalling?.Invoke(name);
+        ExtensionMenuBar.DropExtension(name);
+        var secrets = ext == null ? new List<string>() : AllDeclared(ext).Where(p => p.Type == "password").Select(p => SecretName(ext, p.Name)).ToList();
+        string? problem = null;
+        foreach (var folder in new[] { dir, SupportDirectory(name) })
+        {
+            // A command that was just stopped may hold its files for a moment.
+            for (int attempt = 0; Directory.Exists(folder); attempt++)
+            {
+                try { Directory.Delete(folder, recursive: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt >= 4) { problem = $"Couldn't remove {folder}: {e.Message}"; break; }
+                    Thread.Sleep(250);
+                }
+            }
+        }
+        if (problem != null) { Reload(); NotifyChanged(); return problem; }
+        try
+        {
+            if (File.Exists(LockFile) && JsonNode.Parse(File.ReadAllText(LockFile)) is JsonObject lockJson && lockJson["extensions"] is JsonObject all && all.Remove(name))
+            {
+                var tmp = LockFile + ".tmp";
+                File.WriteAllText(tmp, lockJson.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, LockFile, overwrite: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { problem = $"Couldn't update {LockFile}: {e.Message}"; }
+        foreach (var secret in secrets) SecretStore.Set(secret, null);
+        ExtensionOAuth.RemoveAll(name);
+        var prefix = $"ext:{name}/";
+        var data = Settings.Data;
+        if (data.DisabledCommands.Any(a => a.StartsWith(prefix, StringComparison.Ordinal)) || data.ExtensionPins.Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            var next = data.Clone();
+            next.DisabledCommands.RemoveAll(a => a.StartsWith(prefix, StringComparison.Ordinal));
+            foreach (var key in next.ExtensionPins.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) next.ExtensionPins.Remove(key);
+            Settings.Update(next);
+        }
+        ExtensionSandbox.DeleteProfile(SandboxPolicy.ContainerFor(name));
+        ExtensionHost.Log($"[{name}] uninstalled{(problem != null ? ": " + problem : "")}");
+        Reload();
+        NotifyChanged();
+        return problem;
     }
 
     // ---- extensions.lock.json ---------------------------------------------------------------------------

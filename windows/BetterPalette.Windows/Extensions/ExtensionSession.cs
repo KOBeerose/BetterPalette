@@ -81,6 +81,8 @@ internal sealed class ExtensionSession
     public bool IsDetailView => !OverlayActive && Current?.Kind == "detail";
     public bool ShowsSideDetail => !OverlayActive && Current?.Kind == "list" && Current.IsShowingDetail;
     public bool IsGrid => Current?.Kind == "grid";
+    /// <summary>A grid with items, and nothing over it: the palette draws tiles (its empty view and overlays are rows).</summary>
+    public bool ShowsTiles => IsGrid && !OverlayActive && Failure == null && visible.Count > 0;
     /// <summary>What the search field shows: the extension's query, or the text being edited / filtered in an overlay.</summary>
     public string Query => OverlayActive ? overlayQuery : queries[^1];
     private bool LocalFiltering => Current?.Filtering ?? Current?.OnSearchTextChange == null;

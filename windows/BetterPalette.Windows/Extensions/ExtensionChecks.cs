@@ -277,14 +277,14 @@ internal static class ExtensionChecks
             return toast == "name=Grace secret=empty notes= agree=true size=l when=none" ? null : toast;
         });
 
-        Check("extensions: grid command (tiles as rows)", () =>
+        Check("extensions: grid command (colour tiles and an asset, in sections)", () =>
         {
             var session = palette.TestOpenExtension("ext:bp-fixture/grid", (m, p) => effects.Add((m, p)));
             if (session == null || !ExtensionTesting.Pump(() => session.HasRendered || session.Failure != null, 20000)) return "no render";
             if (session.Failure != null) return session.Failure;
             var rows = palette.TestRows;
             var shown = string.Join(", ", rows.Select(r => $"{(r.Section != null ? r.Section + ": " : "")}{r.Title}"));
-            bool swatch = rows.Count > 0 && rows[0].Icon != null;
+            bool swatch = palette.TestTiles is { Count: 5 } tiles && tiles[0].Color != null && tiles[0].Columns == 4 && tiles[4].Color == null;
             palette.TestLeaveExtension();
             if (shown != "Colours: Red, Green, Blue, Amber, Assets: Icon") return shown;
             return swatch ? null : "no colour swatch on the Red tile";
@@ -364,6 +364,10 @@ internal static class ExtensionChecks
             }
             finally { w.Close(); }
         });
+
+        // The second milestone: grid tiles, AI, OAuth, menu-bar commands, Explorer's selection, uninstall (it ends by
+        // uninstalling the fixture, so it runs last).
+        SelfTestChecks.ExtensionsSecondMilestone(Check, palette);
 
         ExtensionSandbox.DeleteProfile(SandboxPolicy.ContainerFor("bp-fixture"));
         ExtensionSandbox.DeleteProfile(SandboxPolicy.ContainerFor("bp-probe"));

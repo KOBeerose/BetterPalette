@@ -56,10 +56,10 @@ internal static class ExtensionIcons
         }
     }
 
-    private static string ColorString(JsonNode color) =>
+    internal static string ColorString(JsonNode color) =>
         color is JsonObject o ? (o["dark"] ?? o["raw"] ?? o["light"])?.ToString() ?? "" : color.ToString();
 
-    private static (string Light, string Dark)? Sources(JsonNode? any)
+    internal static (string Light, string Dark)? Sources(JsonNode? any)
     {
         if (any is JsonValue v && v.TryGetValue<string>(out var s)) return (s, s);
         if (any is not JsonObject src) return null;
@@ -72,7 +72,7 @@ internal static class ExtensionIcons
         return light != null && dark != null ? (light, dark) : null;
     }
 
-    private static readonly string[] ImageExtensions = { ".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tif", ".tiff" };
+    internal static readonly string[] ImageExtensions = { ".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tif", ".tiff" };
 
     private static Plan Resolve(string light, string dark, InstalledExtension ext, int px, Dispatcher ui)
     {
@@ -107,6 +107,7 @@ internal static class ExtensionIcons
     {
         var cacheKey = key + "@" + px;
         if (Cache.TryGetValue(cacheKey, out var hit)) { if (hit != null) row.Icon = hit; return; }
+        if (Cache.Count > 800) Cache.Clear(); // row icons are small, but a long session shouldn't keep every one it ever drew
         Task.Run(() =>
         {
             ImageSource? image = null;
@@ -135,7 +136,7 @@ internal static class ExtensionIcons
         return bmp;
     }
 
-    private static byte[]? DataUri(string uri)
+    internal static byte[]? DataUri(string uri)
     {
         int comma = uri.IndexOf(',');
         if (comma < 0) return null;
@@ -150,9 +151,30 @@ internal static class ExtensionIcons
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
         var file = Path.Combine(CacheDirectory, Fnv(url));
         if (File.Exists(file)) { Load("url:" + url, () => File.ReadAllBytes(file), px, ui, row); return; }
-        if (Settings.IsTestRun || IsPrivate(uri.Host)) return;
-        lock (Failed) { if (Failed.Contains(url)) return; }
-        Load("url:" + url, () =>
+        if (!MayFetch(uri)) return;
+        Load("url:" + url, () => RemoteBytes(url), px, ui, row);
+    }
+
+    /// <summary>Tests only: lets one tool (--ext-snapshot of an installed extension) fetch the images it draws.</summary>
+    internal static bool AllowRemoteInTests { get; set; }
+
+    /// <summary>Whether a remote image may be fetched: never in test runs, never from a private domain, not again after it failed.</summary>
+    internal static bool MayFetch(Uri uri)
+    {
+        if (Settings.IsTestRun && !AllowRemoteInTests || IsPrivate(uri.Host)) return false;
+        lock (Failed) return !Failed.Contains(uri.OriginalString);
+    }
+
+    internal static string RemoteCacheFile(string url) => Path.Combine(CacheDirectory, Fnv(url));
+
+    /// <summary>A remote image's bytes: the disk cache, else one GET (4 MB at most), kept on disk. Never on the UI thread.</summary>
+    internal static byte[]? RemoteBytes(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        var file = RemoteCacheFile(url);
+        try { if (File.Exists(file)) return File.ReadAllBytes(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (!MayFetch(uri)) return null;
         {
             http ??= new HttpClient(new SocketsHttpHandler { UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(10) };
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -169,12 +191,12 @@ internal static class ExtensionIcons
                 File.WriteAllBytes(file, data);
                 return data;
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
             {
                 lock (Failed) Failed.Add(url);
                 return null;
             }
-        }, px, ui, row);
+        }
     }
 
     /// <summary>settings.json's privateDomains (the Mac's key): no request ever goes to these hosts (or their subdomains).</summary>
