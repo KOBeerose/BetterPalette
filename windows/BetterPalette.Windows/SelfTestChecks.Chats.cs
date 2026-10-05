@@ -168,6 +168,35 @@ internal static partial class SelfTestChecks
             }
         });
 
+        Check("settings window: models, other providers, chat history, a remote MCP server", () =>
+        {
+            var before = Settings.Data.Clone();
+            var next = Settings.Data.Clone();
+            next.AiProvider = "openai";
+            next.ExtraProviders = new() { new AiProviderConfig { Name = "Local", Provider = "ollama", Models = new() { "llama3.2" } } };
+            next.McpServers = new() { new McpServerConfig { Name = "docs", Url = "https://mcp.example.com/mcp", Enabled = false } };
+            Settings.Update(next);
+            ChatStore.Shared.Unload();
+            var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
+            try
+            {
+                var headers = w.AllCards().Where(c => c.Page.Id == "Ai").Select(c => c.Card.Header).ToList();
+                foreach (var want in new[] { "Check the connection", "More models", "Other providers", "Keep chat history", "AI Commands", "MCP servers" })
+                    if (!headers.Contains(want)) return $"no “{want}” card in {string.Join(", ", headers)}";
+                foreach (var (query, header) in new[] { ("check connection", "Check the connection"), ("chat history", "Keep chat history"), ("other providers", "Other providers"), ("remote", "MCP servers"), ("mcp", "MCP servers"), ("agent", "Agents") })
+                {
+                    var top = w.Search(query).FirstOrDefault();
+                    if (top?.Header != header) return $"search \"{query}\" → {top?.Header ?? "nothing"}";
+                }
+                return ChatStore.Shared.IsLoaded ? "opening Settings read the chat index" : null;
+            }
+            finally
+            {
+                w.Close();
+                Settings.Update(before);
+            }
+        });
+
         Check("mcp: server-sent events parser", () =>
         {
             var seen = new List<string>();
@@ -299,7 +328,7 @@ internal static partial class SelfTestChecks
                 if (!Pump(chat.Send("What is 2 + 3?", () => { }), TimeSpan.FromSeconds(60))) return "tool loop timed out";
                 if (!chat.LastAnswer.Contains("🔧 mock · add ✓", StringComparison.Ordinal) || !chat.LastAnswer.Contains("The sum is 5", StringComparison.Ordinal)) return "tool loop: " + chat.LastAnswer;
             }
-            Notes["remoteMcp"] = $"{hub.Transport(http)}, {hub.Transport(legacy)}; {who}";
+            Notes["remoteMcp"] = $"streamable HTTP (JSON and SSE replies) and HTTP+SSE; {who}";
             return null;
         }
         finally

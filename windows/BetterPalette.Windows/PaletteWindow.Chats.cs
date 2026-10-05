@@ -66,6 +66,11 @@ public partial class PaletteWindow
         };
         SetQuery(query ?? "");
         Refresh();
+        if (view == AiView.Models && rows.FindIndex(r => r.Accessory == "Current") is > 0 and var current)
+        {
+            Select(current); // the picker opens on the model in use
+            SelectionChanged();
+        }
         if (!list) RenderChat();
     }
 

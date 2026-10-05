@@ -8,7 +8,7 @@ namespace BetterPalette;
 
 internal static partial class Snapshots
 {
-    private static readonly string[] AiStates = { "ai-commands", "translate", "ai-agent", "ai-chat" };
+    private static readonly string[] AiStates = { "ai-commands", "translate", "ai-agent", "ai-chat", "ai-code", "ai-chats", "ai-models", "translator", "translator-languages" };
 
     private static async Task RunAi(PaletteWindow palette, Dispatcher dispatcher, string dir, string? only)
     {
@@ -54,6 +54,44 @@ public partial class PaletteWindow
                 chat.Messages.Add(new ChatMessage("assistant", "\n\n🔧 files · write_file"));
                 chat.ShowApprovalForSnapshot("files · write_file", "{\"content\":\"{\\\"name\\\": \\\"draft\\\"}\",\"path\":\"C:\\\\Users\\\\me\\\\config.json\"}");
                 RenderChat();
+                break;
+            case "ai-code":
+                Enter(Mode.Ai);
+                chat.Messages.Add(new ChatMessage("user", "How do I list the ten biggest files in a folder?"));
+                chat.Messages.Add(new ChatMessage("assistant", "In **PowerShell**:\n```powershell\nGet-ChildItem -Recurse -File |\n  Sort-Object Length -Descending |\n  Select-Object -First 10 FullName, Length\n```\nOr in `cmd`, by size:\n```\ndir /s /o-s\n```\nThe first one also gives you the full paths."));
+                RenderChat();
+                OpenActions();
+                break;
+            case "ai-chats":
+                ChatStore.Shared.DeleteAll(keepPinned: false);
+                var answer = new ChatMessage("assistant", "Use `git rebase -i` and mark the commits as fixup.");
+                ChatStore.Shared.AgeForSnapshot(ChatStore.Shared.Save(new SavedChat(), new[] { new ChatMessage("user", "How do I squash my last three commits?"), answer }).Id, 3);
+                ChatStore.Shared.Save(new SavedChat { AgentName = "Editor" }, new[] { new ChatMessage("user", "Tighten this paragraph about the launch"), new ChatMessage("assistant", "The launch went well: sign-ups doubled in a week.") });
+                ChatStore.Shared.Save(new SavedChat { Pinned = true, Title = "Trip to Lisbon", Renamed = true }, new[] { new ChatMessage("user", "Plan three days in Lisbon"), new ChatMessage("assistant", "Day 1: Alfama and the castle. Day 2: Belém. Day 3: Sintra.") });
+                ChatStore.Shared.Save(new SavedChat(), new[] { new ChatMessage("user", "What's the difference between a mutex and a semaphore?"), new ChatMessage("assistant", "A mutex has one owner; a semaphore counts permits.") });
+                ShowAiView(AiView.History);
+                break;
+            case "ai-models":
+                next = Settings.Data.Clone();
+                next.AiModels = new() { "claude-opus-5", "claude-haiku-5" };
+                next.ExtraProviders = new() { new AiProviderConfig { Name = "Local", Provider = "ollama", Models = new() { "llama3.2", "qwen2.5-coder" } } };
+                Settings.Update(next);
+                Enter(Mode.Ai);
+                chat.Model = "llama3.2@Local";
+                ShowAiView(AiView.Models, AiView.Chat);
+                break;
+            case "translator":
+                next = Settings.Data.Clone();
+                next.TranslatorLanguages = new() { "fr", "es", "de" };
+                Settings.Update(next);
+                Translator.Seed(new Translator.Request("Where is the nearest train station?", "fr"), "Où se trouve la gare la plus proche ?");
+                OpenTranslator();
+                SetQuery("Where is the nearest train station?");
+                TranslateNow();
+                break;
+            case "translator-languages":
+                OpenTranslator();
+                ShowAiView(AiView.Languages, AiView.Translate);
                 break;
         }
     }

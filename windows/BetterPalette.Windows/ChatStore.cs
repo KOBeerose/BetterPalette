@@ -71,7 +71,7 @@ internal sealed class ChatStore
     /// <summary>Whether the index has been read (never at startup: the self-test checks it).</summary>
     public bool IsLoaded { get { lock (gate) return index != null; } }
 
-    /// <summary>Forgets what was read; the next use reads the folder again (the palette does this when it hides, the tests to reload).</summary>
+    /// <summary>Forgets what was read; the next use reads the folder again (the self-test's "after a restart").</summary>
     public void Unload() { lock (gate) index = null; }
 
     /// <summary>Pinned first, then the most recently used.</summary>
@@ -149,6 +149,9 @@ internal sealed class ChatStore
     public void Rename(Guid id, string title) => Edit(id, c => { c.Title = title.Trim(); c.Renamed = c.Title.Length > 0; });
 
     public void SetPinned(Guid id, bool pinned) => Edit(id, c => c.Pinned = pinned);
+
+    /// <summary>For --snapshot: a chat as if last used `days` ago.</summary>
+    internal void AgeForSnapshot(Guid id, double days) => Edit(id, c => c.Updated -= days * 86400);
 
     /// <summary>Changes a list entry, in the index and in the chat's own file (so a rebuilt index agrees).</summary>
     private void Edit(Guid id, Action<SavedChat> change)
