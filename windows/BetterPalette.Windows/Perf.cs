@@ -333,6 +333,29 @@ internal static partial class Perf
             await Frames(2);
             await Measure(keyword.Trim());
         }
+        // What the caches hold: each one emptied in turn, with the GC heap and the private bytes it gave back.
+        var census = new JsonArray();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance;
+        var iconLoader = typeof(PaletteWindow).GetField("icons", flags)?.GetValue(palette);
+        foreach (var (type, name, owner) in new (Type, string, object?)[]
+        {
+            (typeof(Perf), "nothing (a GC with finalizers)", null), (typeof(ResultsList), "Shared", null), (typeof(ResultsList), "FamilyFaces", null), (typeof(IconLoader), "cache", iconLoader),
+            (typeof(Favicons), "memory", null), (typeof(EmojiArt), "packIndex", null), (typeof(LogoCatalog), "Paths", null), (typeof(LogoCatalog), "bySlug", null),
+            (typeof(FontCatalog), "Cache", null), (typeof(FontCatalog), "families", null), (typeof(PaletteWindow), "emojiAll", palette), (typeof(PaletteWindow), "emojiNames", palette),
+        })
+        {
+            var field = type.GetField(name, flags);
+            var value = field?.GetValue(owner);
+            int count = value is System.Collections.ICollection c ? c.Count : -1;
+            long heap = GC.GetTotalMemory(true), bytes = Memory.PrivateBytes();
+            if (value is System.Collections.IDictionary d) d.Clear(); else if (value is System.Collections.IList l && !l.IsFixedSize) l.Clear(); else if (field != null && !field.IsInitOnly) field.SetValue(owner, null);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Memory.Trim();
+            await Task.Delay(300);
+            census.Add((JsonNode)JsonValue.Create($"{type.Name}.{name}: {count} entries, gc heap -{(heap - GC.GetTotalMemory(true)) / 1048576.0:F2} MB, private bytes -{(bytes - Memory.PrivateBytes()) / 1048576.0:F2} MB")!);
+        }
+        report["census"] = census;
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -401,8 +424,8 @@ internal static class Memory
 
     public static long PrivateBytes() => (long)Read().PrivateUsage;
 
-    /// <summary>The trim-on-hide: one full GC that compacts and decommits, the large object heap too. (HeapCompact on
-    /// the native heaps after it was measured too: nothing came back.)</summary>
+    /// <summary>The trim-on-hide: one full GC that compacts and decommits, the large object heap too. (Measured and not
+    /// kept: HeapCompact on the native heaps, and a second GC after the finalizers: the private working set didn't move.)</summary>
     public static void Trim()
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
