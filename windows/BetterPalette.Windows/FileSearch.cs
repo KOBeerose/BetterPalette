@@ -1,7 +1,9 @@
 // File search through Windows Search, and path browsing (mirrors macos/Sources/FileSearch.swift).
 //
 // The index is queried with its SQL dialect through ADO (ADODB.Connection, the in-box COM object, late
-// bound): the Search.CollatorDSO provider PowerToys Run reaches through the System.Data.OleDb package
+// bound through IDispatch with Type.InvokeMember, not `dynamic`: the C# binder loaded Microsoft.CSharp and
+// System.Linq.Expressions and compiled its call sites on the first search, a burst of allocations and code that
+// stayed): the Search.CollatorDSO provider PowerToys Run reaches through the System.Data.OleDb package
 // (.examples/powertoys/src/modules/launcher/Plugins/Microsoft.Plugin.Indexer/SearchHelper/WindowsSearchAPI.cs:127), with no package here.
 // Names: CONTAINS(System.FileName, '"word*"'), the full-text index on file names (about 40-90 ms warm),
 // then a LIKE '%word%' pass when that finds few (slower, but it catches the middle of words). Contents:
@@ -26,7 +28,7 @@ internal sealed class FileSearch : IDisposable
     private readonly BlockingCollection<(int Generation, string Text, bool ByContent)> queue = new();
     private readonly Dispatcher ui;
     private int generation;
-    private dynamic? connection;
+    private object? connection;
 
     /// <summary>Results for the newest query, on the UI thread: (generation, paths, error or null).</summary>
     public event Action<int, List<string>, string?>? Results;
@@ -67,7 +69,7 @@ internal sealed class FileSearch : IDisposable
                 connection ??= Open();
                 if (g != 0) found = Query(text, byContent, g);
             }
-            catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException)
+            catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException or MissingMemberException or System.Reflection.TargetInvocationException)
             {
                 connection = null;
                 error = "Windows Search isn't available (the Windows Search service is off, or this folder isn't indexed)";
@@ -75,7 +77,7 @@ internal sealed class FileSearch : IDisposable
             if (g == 0 || g != Volatile.Read(ref generation)) continue;
             ui.BeginInvoke(() => Results?.Invoke(g, found, error));
         }
-        try { connection?.Close(); } catch (COMException) { }
+        try { if (connection != null) Call(connection, "Close"); } catch (Exception e) when (e is COMException or System.Reflection.TargetInvocationException) { }
     }
 
     /// <summary>For --selftest: one query on the calling thread (STA), the same code path as the worker.</summary>
@@ -85,13 +87,20 @@ internal sealed class FileSearch : IDisposable
         return Query(text, byContent, Volatile.Read(ref generation));
     }
 
-    private static dynamic Open()
+    private static object Open()
     {
         var type = Type.GetTypeFromProgID("ADODB.Connection") ?? throw new COMException("ADO is not registered");
-        dynamic c = Activator.CreateInstance(type)!;
-        c.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
+        var c = Activator.CreateInstance(type)!;
+        Call(c, "Open", "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
         return c;
     }
+
+    // IDispatch calls on the ADO objects.
+    private static object? Call(object target, string name, params object?[] args) =>
+        target.GetType().InvokeMember(name, System.Reflection.BindingFlags.InvokeMethod, null, target, args);
+
+    private static object? Get(object target, string name, params object?[] args) =>
+        target.GetType().InvokeMember(name, System.Reflection.BindingFlags.GetProperty, null, target, args);
 
     private List<string> Query(string text, bool byContent, int g)
     {
@@ -110,18 +119,23 @@ internal sealed class FileSearch : IDisposable
     private void Read(string sql, List<string> output, int g)
     {
         var type = Type.GetTypeFromProgID("ADODB.Recordset") ?? throw new COMException("ADO is not registered");
-        dynamic rs = Activator.CreateInstance(type)!;
-        rs.Open(sql, connection);
+        var rs = Activator.CreateInstance(type)!;
+        Call(rs, "Open", sql, connection);
         try
         {
-            while (!(bool)rs.EOF && output.Count < 60)
+            var field = Get(Get(rs, "Fields")!, "Item", 0)!; // the one column; Value follows the current row
+            while (!(bool)Get(rs, "EOF")! && output.Count < 60)
             {
                 if (g != Volatile.Read(ref generation)) break;
-                if (rs.Fields.Item(0).Value is string path && Useful(path) && !output.Contains(path, StringComparer.OrdinalIgnoreCase)) output.Add(path);
-                rs.MoveNext();
+                if (Get(field, "Value") is string path && Useful(path) && !output.Contains(path, StringComparer.OrdinalIgnoreCase)) output.Add(path);
+                Call(rs, "MoveNext");
             }
         }
-        finally { rs.Close(); }
+        finally
+        {
+            Call(rs, "Close");
+            Marshal.FinalReleaseComObject(rs);
+        }
     }
 
     /// <summary>The words of a query, stripped of what the SQL dialect would read as syntax.</summary>

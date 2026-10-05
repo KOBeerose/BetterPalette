@@ -379,8 +379,7 @@ public partial class PaletteWindow : Window
         {
             trimTimer!.Stop();
             if (shown) return;
-            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            Memory.Trim();
         }, Dispatcher);
         trimTimer.Stop();
         trimTimer.Start();

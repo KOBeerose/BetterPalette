@@ -29,8 +29,11 @@
     <ApplicationIcon>Assets\BetterPalette.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <!-- Startup and footprint: no tiered-compilation surprises at the first hotkey press. -->
-    <TieredPGO>true</TieredPGO>
+    <!-- Footprint: no PGO. Its instrumented tier re-JITs the hot ReadyToRun methods twice and keeps their profile
+         data: 5-8 MB more while hidden after a session (55 → 47 MB after typing on the first PC), for no measurable
+         keystroke gain. Tiered compilation itself stays on: off, it saved 4 MB more but made keystroke p95 and
+         opening Clipboard History slower (R2R code is never re-optimised, and non-R2R methods JIT fully up front). -->
+    <TieredPGO>false</TieredPGO>
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>

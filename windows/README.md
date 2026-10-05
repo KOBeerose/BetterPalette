@@ -88,6 +88,13 @@ What it does, and never does:
 
 **First PC measurements (2026-10-03, Intel iGPU, 150% scaling):** the original ListBox rebuilt a ~25-element template per row on every keystroke: 34 ms p50 / 100 ms p95. The custom-drawn `ResultsList` (as on the Mac) brought that to 6 ms / 11 ms, and showing the palette from 69 to 20 ms. Software rendering (`windowsGpuRendering` off, the default) cut the hidden private working set from about 106 MB to 63–76 MB: the GPU driver's private allocations go away, and the palette is drawn as fast.
 
+**Memory pass (2026-10-05), medians of the perf runs on the first PC:**
+- *Where it goes:* `BP_PERF_MEMORY=1 BetterPalette.exe --perf out.json` hides, trims and measures after start, after typing and after each mode, with a map of the private resident memory by owner (GC heap, process heap, each module, each large allocation) and the assemblies each step loaded. After a session the GC heap is only 6–9 MB; most of the rest is native (process heap, WPF's buffers) and JIT'd code.
+- *Tiered PGO off* (`TieredPGO` false in the project): its instrumented tier re-JITs the hot ReadyToRun methods and keeps profiles. Hidden after typing 53 → 48.5 MB, after every mode 59.3 → 51.8 MB; keystroke p95 7.8 → 6.0 ms (A/B on the same build with `DOTNET_TieredPGO`). Tiered compilation off saved ~4 MB more but slowed keystrokes (p95 11–15 ms) and opening Clipboard History (21–24 ms).
+- *Trim after startup:* the trim-on-hide also runs once the typing warm-up ends, so the app is trimmed before its first show: hidden right after start 56 → 45 MB (`hiddenAtStartMB`, new in the report).
+- *No `dynamic` in `FileSearch`:* ADO is called through `Type.InvokeMember` (IDispatch). The C# binder loaded Microsoft.CSharp and System.Linq.Expressions and compiled call sites on the first root file search: a burst of allocations (GCs suspend the UI thread too) and code that stayed.
+- Measured and not kept: closing the ADO connection on hide (no difference: Windows Search's provider costs almost nothing here), `HeapCompact` on the native heaps after the GC (nothing came back), a smaller gen0 budget (more memory, not less).
+
 ## Settings window
 
 A native Windows 11 window, in the style of PowerToys Settings: Mica under a custom title bar with the system's caption buttons, a navigation pane with "Find a setting" (Ctrl+F), and pages of setting cards with toggle switches. It uses WPF's own Fluent theme (`ThemeMode="System"`, .NET 9+; no packages), so light and dark mode and the accent colour follow Windows. The palette keeps its own dark look. Files: `SettingsWindow.xaml(.cs)`, `SettingsTheme.xaml` (cards, toggle switch, navigation items), `SettingsControls.cs`, `QuicklinkDialog.cs`.

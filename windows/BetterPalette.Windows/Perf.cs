@@ -25,7 +25,8 @@ internal static class Perf
     public static async Task Run(PaletteWindow palette, Dispatcher dispatcher, string output)
     {
         var report = new JsonObject();
-        await Task.Delay(1500); // let startup work (answers warm-up, GC) settle
+        await Task.Delay(3500); // let startup work (answers and typing warm-up, the trim after it) settle
+        report["hiddenAtStartMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1); // what Task Manager shows after login
 
         // BP_PERF_ROUNDS=n: a soak first, n rounds of open → type in every mode → close, with the private working set
         // after each, to show whether a long day's use grows the hidden footprint (a leak) or levels off.
@@ -242,9 +243,9 @@ internal static class Perf
             var loaded = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name ?? "").Where(n => seen.Add(n)).ToList();
             report[name] = $"{string.Join(" ", curve)} MB (gc heap {gc.HeapSizeBytes / 1048576.0:F1}, committed {gc.TotalCommittedBytes / 1048576.0:F1}, private bytes {Memory.PrivateBytes() / 1048576.0:F1})"
                 + (loaded.Count > 0 ? " +" + string.Join(" +", loaded) : "");
+            report["map:" + name] = MemoryMap.Top(14);
         }
         await Measure("start");
-        report["map:start"] = MemoryMap.Top(30);
         palette.ShowPalette(Mode.Root);
         foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800", "report" })
         {
@@ -262,7 +263,6 @@ internal static class Perf
             await Frames(2);
             await Measure(keyword.Trim());
         }
-        report["map:end"] = MemoryMap.Top(30);
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -330,4 +330,119 @@ internal static class Memory
     public static long PrivateWorkingSet() => (long)Read().PrivateWorkingSetSize;
 
     public static long PrivateBytes() => (long)Read().PrivateUsage;
+
+    /// <summary>The trim-on-hide: one full GC that compacts and decommits, the large object heap too. (HeapCompact on
+    /// the native heaps after it was measured too: nothing came back.)</summary>
+    public static void Trim()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+}
+
+/// <summary>BP_PERF_MEMORY's map: this process's private resident memory, grouped by what holds it (a module's
+/// copy-on-write pages, a heap, one private allocation), largest first.</summary>
+internal static class MemoryMap
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORY_BASIC_INFORMATION
+    {
+        public IntPtr BaseAddress, AllocationBase;
+        public uint AllocationProtect;
+        public ushort PartitionId;
+        public UIntPtr RegionSize;
+        public uint State, Protect, Type;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WORKING_SET_EX
+    {
+        public IntPtr VirtualAddress;
+        public UIntPtr Attributes;
+    }
+
+    [DllImport("kernel32.dll")] private static extern UIntPtr VirtualQuery(IntPtr address, out MEMORY_BASIC_INFORMATION info, UIntPtr length);
+    [DllImport("psapi.dll")] private static extern bool QueryWorkingSetEx(IntPtr process, [In, Out] WORKING_SET_EX[] info, int size);
+    [DllImport("kernel32.dll")] private static extern int GetProcessHeaps(int count, IntPtr[] heaps);
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode)] private static extern uint GetMappedFileNameW(IntPtr process, IntPtr address, System.Text.StringBuilder name, uint size);
+
+    public static JsonArray Top(int count)
+    {
+        var process = Process.GetCurrentProcess().Handle;
+        var heaps = new IntPtr[256];
+        int n = GetProcessHeaps(heaps.Length, heaps);
+        var heapSet = new HashSet<IntPtr>(heaps.Take(Math.Min(n, heaps.Length)));
+        var groups = new Dictionary<string, (long Resident, long Committed)>();
+        long address = 0;
+        int size = Marshal.SizeOf<MEMORY_BASIC_INFORMATION>();
+        // Known allocations, by one address inside each: the GC heap, the process heap, a type's method table (loader
+        // heap), JIT-compiled code, this thread's stack.
+        var labels = new Dictionary<IntPtr, string>();
+        void Label(IntPtr inside, string name)
+        {
+            if (VirtualQuery(inside, out var at, (UIntPtr)size) != UIntPtr.Zero) labels.TryAdd(at.AllocationBase, name);
+        }
+        var probe = new byte[64];
+        var pin = GCHandle.Alloc(probe, GCHandleType.Pinned);
+        Label(pin.AddrOfPinnedObject(), "gc");
+        pin.Free();
+        var big = new byte[200_000];
+        pin = GCHandle.Alloc(big, GCHandleType.Pinned);
+        Label(pin.AddrOfPinnedObject(), "gc-loh");
+        pin.Free();
+        var native = Marshal.AllocHGlobal(64);
+        Label(native, "process heap (small)");
+        Marshal.FreeHGlobal(native);
+        native = Marshal.AllocHGlobal(300_000);
+        Label(native, "process heap (large)");
+        Marshal.FreeHGlobal(native);
+        Label(typeof(PaletteWindow).TypeHandle.Value, "loader heap");
+        Label(typeof(MemoryMap).GetMethod(nameof(Top))!.MethodHandle.GetFunctionPointer(), "code");        while (address < 0x7FFF_FFFF_0000 && VirtualQuery((IntPtr)address, out var m, (UIntPtr)size) != UIntPtr.Zero)
+        {
+            long length = (long)m.RegionSize;
+            if (m.State == 0x1000) // MEM_COMMIT
+            {
+                string key = m.Type switch
+                {
+                    0x1000000 => "image " + Name(process, m.BaseAddress),
+                    0x40000 => "mapped " + Name(process, m.BaseAddress),
+                    _ => heapSet.Contains(m.AllocationBase) ? $"heap {m.AllocationBase:X}"
+                        : $"private {m.AllocationBase:X}" + (labels.TryGetValue(m.AllocationBase, out var label) ? " " + label : $" protect {m.AllocationProtect:X}"),
+                };
+                int pages = (int)(length / 4096);
+                var info = new WORKING_SET_EX[pages];
+                for (int i = 0; i < pages; i++) info[i].VirtualAddress = (IntPtr)(address + i * 4096L);
+                long resident = 0;
+                if (pages > 0 && QueryWorkingSetEx(process, info, pages * Marshal.SizeOf<WORKING_SET_EX>()))
+                {
+                    foreach (var p in info)
+                    {
+                        ulong a = (ulong)p.Attributes;
+                        if ((a & 1) != 0 && (a & (1UL << 15)) == 0) resident += 4096; // valid and not shared
+                    }
+                }
+                var g = groups.GetValueOrDefault(key);
+                groups[key] = (g.Resident + resident, g.Committed + (m.Type == 0x20000 ? length : 0));
+            }
+            address = (long)m.BaseAddress + length;
+        }
+        var result = new JsonArray();
+        result.Add((JsonNode)JsonValue.Create($"total private resident {groups.Values.Sum(g => g.Resident) / 1048576.0:F1} MB")!);
+        foreach (var kind in new[] { "image", "mapped", "heap", "private" })
+        {
+            var of = groups.Where(g => g.Key.StartsWith(kind, StringComparison.Ordinal)).ToList();
+            result.Add((JsonNode)JsonValue.Create($"{kind}: {of.Sum(g => g.Value.Resident) / 1048576.0:F1} MB resident in {of.Count}")!);
+        }
+        foreach (var g in groups.OrderByDescending(g => g.Value.Resident).Take(count))
+        {
+            result.Add((JsonNode)JsonValue.Create($"{g.Value.Resident / 1048576.0,6:F2} MB  {g.Key}" + (g.Value.Committed > 0 ? $" (committed {g.Value.Committed / 1048576.0:F1})" : ""))!);
+        }
+        return result;
+    }
+
+    private static string Name(IntPtr process, IntPtr address)
+    {
+        var sb = new System.Text.StringBuilder(512);
+        return GetMappedFileNameW(process, address, sb, 512) > 0 ? Path.GetFileName(sb.ToString()) : "?";
+    }
 }
