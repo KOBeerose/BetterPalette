@@ -7,6 +7,7 @@
 // It also reports the private working set while hidden, which is what Task Manager shows by default.
 
 using System.Diagnostics;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -45,6 +46,13 @@ internal static class Perf
                 soak.Add(Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1));
             }
             report["soakMB"] = soak;
+        }
+
+        // BP_PERF_MEMORY=1: only where hidden memory goes, step by step (hide, trim, measure after each), then exit.
+        if (Environment.GetEnvironmentVariable("BP_PERF_MEMORY") == "1")
+        {
+            await MemorySteps(palette, dispatcher, output);
+            return;
         }
 
         var showTraced = new Dictionary<string, List<double>>();
@@ -209,6 +217,53 @@ internal static class Perf
             var where = w < 12 ? "" : $"  change {change:F1} (" + string.Join(", ", stepPhases) + $"), layout {layout:F1}, render+rest {w - change - layout:F1}" + (gcs > 0 ? $", {gcs} GC" : "");
             slowest.Add((w, $"\"{text}\"{where}"));
         }
+    }
+
+    /// <summary>BP_PERF_MEMORY: hidden memory after start, after typing and after each mode, each measured hidden and
+    /// trimmed (the trim-on-hide's GC run at once), with the GC's share and the assemblies each step loaded.</summary>
+    private static async Task MemorySteps(PaletteWindow palette, Dispatcher dispatcher, string output)
+    {
+        var report = new JsonObject();
+        var seen = new HashSet<string>(AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name ?? ""));
+        async Task Measure(string name)
+        {
+            palette.SearchBox.Text = "";
+            palette.HidePalette();
+            // The private working set over time after hiding (the trim-on-hide runs at 2 s).
+            var curve = new List<string>();
+            int waited = 0;
+            foreach (int at in new[] { 300, 1000, 1900, 2600, 4000, 6000 })
+            {
+                await Task.Delay(at - waited);
+                waited = at;
+                curve.Add($"{Memory.PrivateWorkingSet() / 1048576.0:F1}");
+            }
+            var gc = GC.GetGCMemoryInfo();
+            var loaded = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name ?? "").Where(n => seen.Add(n)).ToList();
+            report[name] = $"{string.Join(" ", curve)} MB (gc heap {gc.HeapSizeBytes / 1048576.0:F1}, committed {gc.TotalCommittedBytes / 1048576.0:F1}, private bytes {Memory.PrivateBytes() / 1048576.0:F1})"
+                + (loaded.Count > 0 ? " +" + string.Join(" +", loaded) : "");
+        }
+        await Measure("start");
+        report["map:start"] = MemoryMap.Top(30);
+        palette.ShowPalette(Mode.Root);
+        foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800", "report" })
+        {
+            for (int n = 1; n <= query.Length; n++) { palette.SearchBox.Text = query[..n]; await Idle(dispatcher); }
+            await Task.Delay(300); // root file search answers
+            await Idle(dispatcher);
+        }
+        await Measure("typing");
+        foreach (var keyword in new[] { "e ", "cb ", "Search Fonts", "win ", "sn ", "logo ", "clip ", "f report", "ai " })
+        {
+            palette.ShowPalette(Mode.Root);
+            palette.SearchBox.Text = keyword;
+            await Idle(dispatcher);
+            await Task.Delay(500); // thumbnails, icons, fonts
+            await Frames(2);
+            await Measure(keyword.Trim());
+        }
+        report["map:end"] = MemoryMap.Top(30);
+        File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     // DispatcherOperation's own description of its target (internal; the report only, and absent is fine).
