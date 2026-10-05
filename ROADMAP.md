@@ -25,12 +25,12 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 
 ---
 
-## Status (2026-10-03)
+## Status (2026-10-05)
 
 | Area | State |
 |---|---|
 | **macOS app** | Daily-driver ready. v0.9.x, installed from source, `scripts/test.sh` green. |
-| **Windows shell (WPF)** | Runs on the PC (.NET 10). `windows/test.ps1` green: 162 checks plus perf gates (hotkey to first frame p95 ≤ 30 ms, ~2.5 ms measured; keystroke p95 ≤ 16 ms, ~9; mode open ≤ 40 ms; hidden ≤ 60 MB, ~50). Parity items 1–29 done except Raycast extensions (first milestone: fixture extension only, the real Node download not yet run). What's left for a person on the PC is the checklist in `windows/README.md`. |
+| **Windows shell (WPF)** | Runs on the PC (.NET 10). `windows/test.ps1` green: 162 checks plus perf gates (hotkey to first frame p95 ≤ 30 ms, ~2.5 ms measured; keystroke p95 ≤ 16 ms, ~9; mode open ≤ 40 ms; hidden ≤ 60 MB, ~50). Parity items 1–29 done; Raycast extensions at the second milestone (grids as tiles, AI, OAuth, menu-bar commands, Explorer selection, uninstall; svgl runs). Since 2026-10-05 Windows leads on most of Phase 5 (see the table and `windows/PARITY.md` → "the Mac to port"). `--verify-live` checks the shell against the real PC. What's left for a person on the PC is the checklist in `windows/README.md`. |
 | **Raycast extensions** | 20+ built from source and sandboxed; installable from Settings (Browse Store) since 2026-10-02; WindowManagement, BrowserExtension, `runInTerminal` and 7 native Swift modules added 2026-10-01 (SCOPE "M3b, round 2"). Gaps: EventKit modules (Apple Reminders), BrowserExtension untried against a real browser, Form.FilePicker. |
 | **Settings window** | Redesigned Raycast-style on 2026-10-01: custom sidebar with search, icon tiles, page headers, back/forward, and a grouped commands table. |
 
@@ -159,28 +159,28 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 |---|---|---|---|
 | 5.1 | Snippet placeholders: `{cursor}`, `{argument name= default= options=}` with a fill-in form, `{date format= offset=}`, `{clipboard offset=}`, nested `{snippet}`, `{selection}`, pipe modifiers; also in quicklinks and AI commands | M | ✅ 2026-10-02: `Placeholders.swift`, Raycast syntax, also `{day}`, `locale=`, `raw`; quicklinks and AI prompts too (no asked arguments there yet: 5.9, 5.12); no `{calculator}`/`{browser-tab}` |
 | 5.2 | Switch Windows: every window of every app, searched by title; minimise, close, fullscreen | S | ✅ 2026-10-02: `win` or **Switch Windows**; current Space first, then minimised/hidden, then other Spaces; ↵ raises (unminimises, unhides); ⌘K close, minimise, fullscreen, quit, hide, copy title. AX off the main thread, 0.3 s per app, cached list. `SwitchWindows.swift` |
-| 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ |
+| 5.3 | Persistent AI chat: saved history, chat list, search, rename, pin, delete, copyable code blocks, regenerate | L | ☐ Mac · Windows ✅ 2026-10-05 (saved chats, list, rename/pin/delete, regenerate, code blocks); the Mac to port |
 | 5.4 | Managed settings (configuration profile): force or lock AI provider, AI off, clipboard retention cap, ignored apps, extension allow-list | M | ✅ 13 keys for `dev.kobetools.betterpalette` (`Managed.swift`), laid over settings without touching settings.json and checked where each feature runs; locked controls say "Managed by your organization"; sample `docs/managed/BetterPalette.mobileconfig`, manual page Reference → Managed Settings. Read at launch only |
-| 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ |
-| 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ |
-| 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ |
-| 5.8 | Rich clipboard: keep RTF/HTML, "Paste as", primary-action setting, Emails filter, unlimited retention, OCR speed setting | M | ☐ |
-| 5.9 | Quicklinks 2.0: several arguments with defaults and options, custom icon, Create Quicklink from the front browser tab, Save as Quicklink | M | ☐ |
-| 5.10 | Hotkey clash detection between BetterPalette's own commands; per-command double-tap, left/right modifiers | S | ☐ |
+| 5.5 | Files in root search, recent files on the empty search, more scopes, hidden files | M | ☐ Mac · Windows ✅ 2026-10-05 (root files, recent files, folders, hidden files); the Mac to port |
+| 5.6 | Several AI providers and models at once, a model picker per chat, command and agent; key check | M | ☐ Mac · Windows ✅ 2026-10-05 (`aiModels`, `aiProviders`, Ctrl+M per chat, Check); the Mac to port |
+| 5.7 | Remote MCP servers (streamable HTTP / SSE, headers, OAuth PKCE), server status and tool list | M | ☐ Mac · Windows ✅ 2026-10-05 (streamable HTTP + SSE fallback, headers in the secret store, status and tools; no OAuth yet); the Mac to port |
+| 5.8 | Rich clipboard: keep RTF/HTML, "Paste as", primary-action setting, Emails filter, unlimited retention, OCR speed setting | M | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
+| 5.9 | Quicklinks 2.0: several arguments with defaults and options, custom icon, Create Quicklink from the front browser tab, Save as Quicklink | M | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
+| 5.10 | Hotkey clash detection between BetterPalette's own commands; per-command double-tap, left/right modifiers | S | ☐ Mac · Windows 🟡 2026-10-05: clash detection and refused hotkeys listed; no per-command double-tap or left/right modifiers |
 | 5.11 | Calendar actions: create event, accept/decline, copy availability, choose calendars, more meeting providers | M | ☐ |
-| 5.12 | AI commands: model per command, `{selection}`/`{argument}`/`{clipboard}` in prompts, Quick Fix in place, Create AI Command | S | ☐ |
+| 5.12 | AI commands: model per command, `{selection}`/`{argument}`/`{clipboard}` in prompts, Quick Fix in place, Create AI Command | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
 | 5.13 | In-app extension store: browse, install, update, uninstall | M | ✅ 2026-10-02: Settings → Raycast Extensions → Browse Store. Listing from Raycast's store API, source from GitHub at the listed commit (blob hashes checked), capability scan shown before building, then `install-extension.sh` (bundled). Update check, uninstall to the Trash, `betterpalette://store?q=`. Not yet: a palette "Store" command (needs Palette.swift) |
 | 5.14 | Snippet expansion options: after a delimiter or at once, inside words, per-app off list, delay; create/pin/edit/delete from the palette | S | ✅ 2026-10-02: Settings → Snippets → Expansion Options…; ⌘N ⌘P ⌘E ⌘D ⌃X in Search Snippets |
-| 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ |
+| 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ Mac · Windows ✅ 2026-10-05 (`Exchange.cs`); the Mac to port |
 | 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ✅ 2026-10-02: Restore, Toggle Fullscreen, Previous Display; halves cycle ½ → ⅓ → ⅔; gap setting. Still off by default |
-| 5.17 | Configurable fallback commands | S | ☐ |
-| 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ |
-| 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ |
+| 5.17 | Configurable fallback commands | S | ☐ Mac · Windows ✅ 2026-10-05 (`windowsFallbackCommands`); the Mac to port |
+| 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
+| 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
 | 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ✅ 2026-10-02 except Do Not Disturb (no public API). Empty Trash removed (never delete outright) |
-| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ |
-| 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ |
+| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port the folders and live reload |
+| 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ Mac · Windows 🟡 2026-10-05: Disable Command, Copy Deeplink, favourites order (see `windows/PARITY.md`); the Mac to port |
 | 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ✅ static proxies and PAC → `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + `NODE_USE_ENV_PROXY=1` (the pinned Node 22.23.1's fetch and https honour it); admin/user trusted roots → `extra-ca-certs.pem` → `NODE_EXTRA_CA_CERTS`, readable in the sandbox (`CorporateNetwork.swift`). No proxy credentials, SOCKS or WPAD |
-| 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ |
+| 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ Mac · Windows 🟡 2026-10-05: filters, Paste Latest Screenshot, extra folders; grid view in progress; the Mac to port |
 | 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | 🟡 2026-10-03: in the core, so both shells have them: 0x/0b/0o literals and `in hex/binary/octal/decimal` (`radix.rs`), Unix timestamps both ways in UTC (`timestamp.rs`), sinh…atanh, px/points/picas/rem at 96 dpi. Windows also has workdays and Copy Question and Answer; the Mac to port them (`windows/PARITY.md`) |
 
 Docs drift found by the comparison: `docs/manual/extensions.md` still called BrowserExtension, `runInTerminal` and window management unsupported, and `script-commands.md` said inline mode wasn't supported (both fixed 2026-10-02). ROADMAP 2.12 overstated agents (no per-tool MCP choice yet).
@@ -208,6 +208,12 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-05 (Windows, Phase 5 first):**
+  - Five parallel worktrees merged: files in root search, fallback commands, hotkey clashes, root ergonomics, emoji extras, screenshot filters (5.5, 5.10, 5.17, 5.19, 5.22, 5.24); rich clipboard, quicklinks 2.0, export/import, script folders with live reload (5.8, 5.9, 5.15, 5.21); saved AI chats, models and providers, AI command arguments, remote MCP, the translator view (5.3, 5.6, 5.7, 5.12, 5.18); extensions second milestone; `--verify-live`, which ran real checks on the PC and found eight bugs (menus, scripts, the OCR thread, uninstall matching, app dedupe, emoji, settings), all fixed.
+  - Core: per-query work moved out of the ranking loop; `!` alone lists the popular bangs instead of spending 18 ms scoring all 13,000.
+  - `windows/test.ps1` green after every merge: keystroke work p95 7.5–10.7 ms, hidden 50–56 MB (gate 60). Each checkout writes its own test reports.
+  - Everything listed under "the Mac to port" in `windows/PARITY.md` uses the Mac's keys and JSON shapes, so the Mac can adopt it without migrations.
 
 - **2026-10-03 (Windows, the shell runs; calculator extras in the core):**
   - The WPF shell runs on .NET 10 with a PowerToys-style Settings window (Fluent theme, Mica, its own title bar) that leaves the Mac's look alone. Settings.json is shared with the Mac (Windows-only keys start with `windows`).
