@@ -15,8 +15,12 @@
 // thread (the UI thread never blocks on the pipe), one stderr thread (the log). Callbacks run on the UI thread.
 //
 // Second milestone: AI (ExtensionAI.cs), OAuth (ExtensionOAuth.cs), Explorer selection (ExplorerSelection.cs), menu-bar
-// commands (ExtensionMenuBar.cs). Not on Windows yet (answered with a clear error, never a hang): WindowManagement,
-// BrowserExtension, native swift:/rust: modules, runInTerminal.
+// commands (ExtensionMenuBar.cs). Third milestone: WindowManagement (ExtensionWindows.cs, gated on the scan's "windows"),
+// runInTerminal (ExtensionTerminal.cs: shown and asked first, then run outside the sandbox, as on the Mac), the Store
+// (ExtensionStore.cs, StoreWindow.cs, PaletteWindow.Store.cs) and Form.FilePicker (ExtensionSession.ChooseFiles,
+// Native/FileOpenDialog.cs). Not on Windows yet (answered with a clear error, never a hang): BrowserExtension
+// (BP/browserTabs, BP/browserContent; environment.canAccess says false), native swift:/rust: modules (BP/native,
+// BP/pickColor), FileSearch.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
