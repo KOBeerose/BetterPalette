@@ -250,6 +250,7 @@ internal static partial class SelfTestChecks
         });
         AiChecks(Check, palette); // SelfTestChecks.Ai.cs
         DesktopChecks(Check, palette);
+        ExtrasChecks.Run(Check, palette); // rich clipboard, quicklinks 2.0, export/import, script folders (SelfTestChecks.Extras.cs)
         // ---- Placeholders: the Mac's placeholderReport (macos/Sources/SelfTest.swift), expected values from scripts/test.sh
         var p = PlaceholderReport();
         string? Expect(params (string Key, string Want)[] pairs) =>

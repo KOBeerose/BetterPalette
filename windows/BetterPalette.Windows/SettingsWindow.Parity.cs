@@ -122,7 +122,7 @@ public partial class SettingsWindow
     }
 
     private void UpdateScriptsCard() =>
-        scriptsCard.Description = $"Raycast-format scripts (.ps1, .py, .cmd, .bat, .js; .sh with Git Bash) with @raycast.title headers become commands. Folder: {ScriptCommands.Directory}. Reload BetterPalette after adding one.";
+        scriptsCard.Description = $"Raycast-format scripts (.ps1, .py, .cmd, .bat, .js; .sh with Git Bash) with @raycast.title headers become commands. Folder: {ScriptCommands.Directory}. New and changed scripts are picked up as you save them.";
 
     // ---- Load and managed locks ---------------------------------------------------------------------------
 

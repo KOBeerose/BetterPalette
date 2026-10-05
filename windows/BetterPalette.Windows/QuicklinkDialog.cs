@@ -20,6 +20,7 @@ internal static class QuicklinkDialog
         var keyword = new TextBox { Text = link.Keyword, Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
         var openWith = new TextBox { Text = link.OpenWith ?? "" };
         var tags = new TextBox { Text = link.TagsText };
+        var icon = new TextBox { Text = link.Icon };
         var save = new Button { Content = "Save", MinWidth = 100, IsDefault = true };
         save.SetResourceReference(FrameworkElement.StyleProperty, "AccentButton");
         var cancel = new Button { Content = "Cancel", MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
@@ -27,16 +28,18 @@ internal static class QuicklinkDialog
         var file = new Button { Content = "File…", Margin = new Thickness(8, 0, 0, 0), MinWidth = 72 };
         var folder = new Button { Content = "Folder…", Margin = new Thickness(8, 0, 0, 0), MinWidth = 72 };
         var browse = new Button { Content = "Browse…", Margin = new Thickness(8, 0, 0, 0), MinWidth = 72 };
+        var image = new Button { Content = "Image…", Margin = new Thickness(8, 0, 0, 0), MinWidth = 72 };
 
         var form = new StackPanel { Margin = new Thickness(24, 20, 24, 8) };
         var title = new TextBlock { Text = isNew ? "Add quicklink" : "Edit quicklink", FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 16) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         form.Children.Add(title);
         form.Children.Add(Field("Name", name, null));
-        form.Children.Add(Field("Link", Row(url, file, folder), "https://… with {argument} for what you type, an app link (notion://, ms-settings:…), or a file or folder (C:\\Projects, ~\\Documents)."));
+        form.Children.Add(Field("Link", Row(url, file, folder), "https://… with {argument} for what you type, an app link (notion://, ms-settings:…), or a file or folder (C:\\Projects, ~\\Documents). Several are asked one by one: {argument name=\"repo\" default=\"core\"} {argument name=\"state\" options=\"open, closed\"}."));
         form.Children.Add(Field("Keyword", keyword, "Type it, a space and your text in the palette. Optional."));
         form.Children.Add(Field("Open with", Row(openWith, browse), "A program (.exe) to open it in. Empty: the default app."));
         form.Children.Add(Field("Tags", tags, "Comma-separated; search them as #tag."));
+        form.Children.Add(Field("Icon", Row(icon, image), "An emoji (🚀) or an image file. Empty: the site's own icon (never fetched for private domains), or the file's."));
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(24, 12, 24, 20) };
         buttons.Children.Add(save);
@@ -96,6 +99,11 @@ internal static class QuicklinkDialog
             var d = new Microsoft.Win32.OpenFileDialog { Title = "Open with", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true };
             if (d.ShowDialog(window) == true) openWith.Text = d.FileName;
         };
+        image.Click += (_, _) =>
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Title = "Icon for this quicklink", Filter = "Images (*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.gif", CheckFileExists = true };
+            if (d.ShowDialog(window) == true) icon.Text = Tilde(d.FileName);
+        };
         save.Click += (_, _) => window.DialogResult = true;
         window.Loaded += (_, _) => { (name.Text.Length == 0 ? name : url).Focus(); Keyboard.Focus(name.Text.Length == 0 ? name : url); };
 
@@ -105,6 +113,7 @@ internal static class QuicklinkDialog
         link.Keyword = keyword.Text.Trim().ToLowerInvariant().Replace(" ", "", StringComparison.Ordinal);
         link.OpenWith = string.IsNullOrWhiteSpace(openWith.Text) ? null : openWith.Text.Trim().Trim('"');
         link.TagsText = tags.Text;
+        link.Icon = icon.Text.Trim().Trim('"');
         return true;
     }
 

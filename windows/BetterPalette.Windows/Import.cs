@@ -453,8 +453,8 @@ internal static partial class Importers
         var button = new Button { Content = "Choose File…", MinWidth = 120 };
         var card = new SettingsCard
         {
-            Header = "Import a File…", Icon = "", Keywords = "import file csv raycast json ahk autohotkey rayconfig",
-            Description = "A Raycast export (.json), a CSV of name,url,keyword links, an AutoHotkey script, or Flow Launcher's or PowerToys' settings file. We'll work out which.",
+            Header = "Import a File…", Icon = "", Keywords = "import file csv raycast json ahk autohotkey rayconfig export aliases hotkeys settings snippets quicklinks restore merge",
+            Description = "A BetterPalette export (snippets, quicklinks or settings), a Raycast export (.json, with its aliases and hotkeys), a CSV of name,url,keyword links, an AutoHotkey script, or Flow Launcher's or PowerToys' settings file. We'll work out which. What you already have is kept.",
             Content = button,
         };
         button.Click += (_, _) =>
@@ -466,6 +466,8 @@ internal static partial class Importers
                 InitialDirectory = Path.Combine(Home, "Desktop"),
             };
             if (dialog.ShowDialog(owner) != true) return;
+            // A BetterPalette export, or a Raycast export with its aliases and hotkeys (Exchange.cs).
+            if (Exchange.ImportFile(dialog.FileName) is { } exchanged) { Show(card, null, exchanged); return; }
             var items = ReadFile(dialog.FileName, out var problem);
             Show(card, null, items == null ? ImportOutcome.Failed(problem ?? "Couldn't read it") : items.IsEmpty ? ImportOutcome.Counts(("item", 0, 0)) : Apply(items));
         };

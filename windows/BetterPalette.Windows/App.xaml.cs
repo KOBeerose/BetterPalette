@@ -161,6 +161,7 @@ public partial class App : Application
         palette.QuitRequested += Quit;
         palette.Prewarm();
         palette.ReloadIndexes(_ => WarmAnswers());
+        ScriptWatcher.Start(() => Dispatcher.BeginInvoke(() => palette?.ReloadIndexes())); // script folders, live
 
         inhibit.Start();
         RegisterHotkeys();
@@ -197,7 +198,7 @@ public partial class App : Application
         {
             if (now.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher); else ClipboardHistory.Shared.Stop(messages);
         }
-        if (now.ClipboardRetentionDays != old.ClipboardRetentionDays) ClipboardHistory.Shared.Prune();
+        if (now.ClipboardRetentionDays != old.ClipboardRetentionDays || now.ClipboardKeepForever != old.ClipboardKeepForever) ClipboardHistory.Shared.Prune();
         if (now.DoubleTap != old.DoubleTap) ConfigureDoubleTap();
         if (now.SnippetExpansion != old.SnippetExpansion || JsonSerializer.Serialize(now.SnippetOptions, Settings.Json) != JsonSerializer.Serialize(old.SnippetOptions, Settings.Json))
         {
@@ -435,6 +436,7 @@ public partial class App : Application
         tray?.Dispose();
         rates?.Dispose();
         if (messages != null) ClipboardHistory.Shared.Stop(messages);
+        ScriptWatcher.Stop();
         messages?.Dispose();
         single?.Dispose();
         base.OnExit(e);

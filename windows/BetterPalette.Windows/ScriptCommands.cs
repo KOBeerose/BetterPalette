@@ -1,5 +1,6 @@
 // Script Commands in Raycast's format (port of macos/Sources/ScriptCommands.swift): any script in the scripts folder
-// (default %APPDATA%\BetterPalette\scripts, or Settings → Keywords & Aliases → Script commands) with `@raycast.*`
+// (default %APPDATA%\BetterPalette\scripts, or Settings → Keywords & Aliases → Script commands; more folders can be added
+// there, and all of them are watched for changes: ScriptWatcher.cs) with `@raycast.*`
 // header comments becomes a command:
 //   # @raycast.schemaVersion 1
 //   # @raycast.title Deploy Staging
@@ -46,6 +47,8 @@ internal static class ScriptCommands
 {
     public static readonly string[] Extensions = { ".ps1", ".py", ".cmd", ".bat", ".js", ".sh" };
     private static readonly string[] Modes = { "silent", "compact", "fullOutput", "inline" };
+    /// <summary>Image files an @raycast.icon may name.</summary>
+    public static readonly string[] IconExtensions = { ".png", ".ico", ".jpg", ".jpeg", ".bmp" };
 
     /// <summary>The last scan (made on the index thread, read on the UI thread; replaced whole).</summary>
     public static volatile IReadOnlyList<ScriptCommand> Current = Array.Empty<ScriptCommand>();
@@ -61,11 +64,42 @@ internal static class ScriptCommands
         }
     }
 
-    /// <summary>Scans the folder (creating it, and the example, the first time) and adds a root entry per script. On the index thread.</summary>
+    /// <summary>Every script folder: the main one, then scriptsDirectories ("~" and %VARS% expand), each once.</summary>
+    public static List<string> Directories => DirectoriesFor(Settings.Data);
+
+    public static List<string> DirectoriesFor(SettingsData s)
+    {
+        var list = new List<string> { Directory };
+        foreach (var raw in s.ScriptsDirectories)
+        {
+            var folder = raw.Trim().Trim('"');
+            if (folder.Length == 0) continue;
+            if (folder.StartsWith('~')) folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + folder[1..].Replace('/', '\\');
+            folder = Environment.ExpandEnvironmentVariables(folder).TrimEnd('\\');
+            if (Path.IsPathRooted(folder)) list.Add(folder);
+        }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The scripts of several folders, in folder order; a file reached twice counts once. Only the first folder
+    /// is created when missing (the others are the user's to make).</summary>
+    public static List<ScriptCommand> ScanAll(IReadOnlyList<string> folders)
+    {
+        var output = new List<ScriptCommand>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < folders.Count; i++)
+        {
+            if (i > 0 && !System.IO.Directory.Exists(folders[i])) continue;
+            foreach (var c in Scan(folders[i])) if (seen.Add(c.Path)) output.Add(c);
+        }
+        return output;
+    }
+
+    /// <summary>Scans the folders (creating the main one, and the example, the first time) and adds a root entry per script. On the index thread.</summary>
     public static int Index(Core.CoreIndex index)
     {
         if (!Settings.IsTestRun) InstallExampleIfEmpty();
-        var list = Scan(Directory);
+        var list = ScanAll(Directories);
         Current = list;
         foreach (var c in list) index.Add(Core.Kind.Command, c.Title, c.Package == "Script" ? "Script" : $"{c.Package} · Script", c.Action, "script");
         return list.Count;
@@ -141,7 +175,7 @@ internal static class ScriptCommands
         if (Value("icon") is { } rawIcon)
         {
             if (IsEmoji(rawIcon)) icon = rawIcon;
-            else if (!rawIcon.Contains("://", StringComparison.Ordinal) && new[] { ".png", ".ico", ".jpg", ".jpeg", ".bmp" }.Contains(Path.GetExtension(rawIcon).ToLowerInvariant()))
+            else if (!rawIcon.Contains("://", StringComparison.Ordinal) && IconExtensions.Contains(Path.GetExtension(rawIcon).ToLowerInvariant()))
             {
                 // Only a local file (never a URL: no network for an icon); relative to the script's folder.
                 var file = Path.IsPathRooted(rawIcon) ? rawIcon : Path.GetFullPath(Path.Combine(dir, rawIcon));
