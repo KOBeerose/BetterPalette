@@ -103,6 +103,8 @@ public partial class SettingsWindow
         }
         var s = Settings.Data;
         AiSections.Children.Clear();
+        AiSections.Children.Add(GroupHeader("Models and chats"));
+        foreach (var card in ModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiModels.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));
         AiSections.Children.Add(GroupHeader("Agents"));
@@ -131,7 +133,12 @@ public partial class SettingsWindow
             var icon = new TextBlock { Text = AiCatalog.Glyph(c.Symbol), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 16, Margin = new Thickness(0, 8, 14, 0),
                                        Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Top };
             DockPanel.SetDock(icon, Dock.Left);
-            var fields = Vertical(Box(c.Name, t => Edit(x => x.Name = t.Trim())), Box(c.Prompt, t => Edit(x => x.Prompt = t.Trim()), multiline: true));
+            var model = Box(c.Model, t => Edit(x => x.Model = t.Trim()));
+            model.Width = 260;
+            model.HorizontalAlignment = HorizontalAlignment.Left;
+            model.IsEnabled = !ManagedPolicy.Current.LocksAiModel;
+            var fields = Vertical(Box(c.Name, t => Edit(x => x.Name = t.Trim())), Box(c.Prompt, t => Edit(x => x.Prompt = t.Trim()), multiline: true),
+                                  Caption($"Model (empty: {AiModels.DefaultModel(s)}; model@Name for another provider)"), model);
             var content = new DockPanel();
             content.Children.Add(icon);
             content.Children.Add(fields);
@@ -139,7 +146,7 @@ public partial class SettingsWindow
         }
         if (s.AiCommands.Count == 0) list.Children.Add(Caption("No AI commands. Add one, or restore the defaults."));
         return Card("AI Commands", "\uE8BD",
-            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. The selection goes after the instruction, or where {selection} is.",
+            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. The selection goes after the instruction, or where {selection} is. {argument name=tone} asks you first; {clipboard} and {date} work too. “Create AI Command” in the palette adds one.",
             "ai commands selection selected text rewrite fix grammar spelling summarize explain translate prompt instruction",
             Horizontal(Plain("Restore defaults", () => ChangeAndRebuild(n => n.AiCommands = AiCommand.Defaults())),
                        Accent("Add command", () => ChangeAndRebuild(n => n.AiCommands.Add(new AiCommand { Name = "New AI Command", Prompt = "Rewrite the text below…" })))),
@@ -257,39 +264,55 @@ public partial class SettingsWindow
             var env = new PasswordBox { Width = 320, Password = string.Join(" ", server.Env().OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}")), Margin = new Thickness(0, 2, 0, 6) };
             var fields = Vertical(
                 Horizontal(Switch(server.Enabled, on => Edit(x => x.Enabled = on)),
-                           new TextBlock { Text = server.Name, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Style = (Style)FindResource("Body") }),
+                           new TextBlock { Text = server.Name + (server.IsRemote ? "  ·  remote" : ""), FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Style = (Style)FindResource("Body") }),
                 status,
-                Caption("Name"), Box(server.Name, t => Edit(x => x.Name = t.Trim())),
-                Caption("Command (npx, uvx, node, python, C:\\path\\server.exe)"), Box(server.Command, t => Edit(x => x.Command = t.Trim()), mono: true),
-                Caption("Arguments (\"quotes\" around one with spaces)"), Box(JoinArgs(server.Args), t => Edit(x => x.Args = SplitArgs(t)), mono: true),
-                Caption("Environment (KEY=value KEY2=value), kept in secrets.dat"),
-                Horizontal(env, Plain("Save", () =>
+                Caption("Name"), Box(server.Name, t => Edit(x => x.Name = t.Trim())));
+            if (server.IsRemote)
+            {
+                foreach (var field in RemoteMcpFields(server, Edit, status)) fields.Children.Add(field); // SettingsWindow.AiModels.cs
+            }
+            else
+            {
+                foreach (var field in new UIElement[]
                 {
-                    server.SetEnv(ParseEnv(env.Password));
-                    status.Text = McpStatus(server) + " · environment saved";
-                })));
+                    Caption("Command (npx, uvx, node, python, C:\\path\\server.exe)"), Box(server.Command, t => Edit(x => x.Command = t.Trim()), mono: true),
+                    Caption("Arguments (\"quotes\" around one with spaces)"), Box(JoinArgs(server.Args), t => Edit(x => x.Args = SplitArgs(t)), mono: true),
+                    Caption("Environment (KEY=value KEY2=value), kept in secrets.dat"),
+                    Horizontal(env, Plain("Save", () =>
+                    {
+                        server.SetEnv(ParseEnv(env.Password));
+                        McpHub.Shared.Stop(id); // the next start gets the new environment
+                        status.Text = McpStatus(server) + " · environment saved";
+                    })),
+                }) fields.Children.Add(field);
+            }
             var buttons = Vertical(
-                Glyph("\uE768", "Connect: start it and list its tools", async () =>
+                Glyph("\uE768", server.IsRemote ? "Connect: reach it and list its tools" : "Connect: start it and list its tools", async () =>
                 {
-                    status.Text = "Starting…";
                     var current = Settings.Data.McpServers.FirstOrDefault(x => x.Id == id) ?? server;
+                    status.Text = current.IsRemote ? "Connecting…" : "Starting…";
                     await McpHub.Shared.ToolsAsync(current);
                     status.Text = McpStatus(current);
                 }),
                 Glyph("\uE74D", "Delete", () =>
                 {
+                    McpHub.Shared.Stop(id);
+                    server.SetHeaders(new Dictionary<string, string>());
                     server.SetEnv(new Dictionary<string, string>());
                     ChangeAndRebuild(n => n.McpServers.RemoveAll(x => x.Id == id));
                 }));
             list.Children.Add(Row(fields, buttons));
         }
         if (s.McpServers.Count == 0) list.Children.Add(Caption("No servers yet. Add one, or import the ones Claude Desktop uses."));
+        var more = Horizontal(Plain("Add remote server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "remote", Url = "https://", Enabled = false }))),
+                              Plain("Import from Claude Desktop", ImportClaudeDesktop));
+        more.HorizontalAlignment = HorizontalAlignment.Right;
+        more.Margin = new Thickness(0, 0, 0, 4);
         yield return Card("MCP servers", "\uE703",
-            "Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop, with no window. Works with Anthropic, OpenAI-compatible providers and Ollama. Environment values stay in secrets.dat (DPAPI), never in settings.",
-            "mcp model context protocol tools servers claude desktop npx uvx import",
-            Horizontal(Plain("Import from Claude Desktop", ImportClaudeDesktop),
-                       Accent("Add server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "server", Command = "npx", Args = new() { "-y", "@modelcontextprotocol/server-everything" }, Enabled = false })))),
-            list);
+            "Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop, with no window. Remote servers are a URL (streamable HTTP, or the older HTTP+SSE) with your own headers; OAuth sign-in isn't supported. Works with Anthropic, OpenAI-compatible providers and Ollama. Environment values and headers stay in secrets.dat (DPAPI), never in settings. Connect shows a server's status and its tools.",
+            "mcp model context protocol tools servers claude desktop npx uvx import remote http sse url headers",
+            Accent("Add server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "server", Command = "npx", Args = new() { "-y", "@modelcontextprotocol/server-everything" }, Enabled = false }))),
+            Vertical(more, list)); // three buttons beside the description would squeeze it into a column
         yield return Card("Ask before each tool call", "\uE8D7",
             "In the chat: ↵ allows, Ctrl+↵ always allows that tool, Esc denies.",
             "mcp confirm approve allow tool call",
@@ -305,9 +328,23 @@ public partial class SettingsWindow
     private static string McpStatus(McpServerConfig server)
     {
         var (running, tools, error) = McpHub.Shared.Status(server);
-        if (running) return $"Running · {tools.Count} tool{(tools.Count == 1 ? "" : "s")}" + (tools.Count > 0 ? ": " + string.Join(", ", tools.Select(t => t.Name)) : "");
+        if (running)
+        {
+            // The status line, then a line per tool with what it says it does.
+            var head = server.IsRemote ? $"Connected · {McpHub.Shared.Transport(server)}" : "Running";
+            return $"{head} · {tools.Count} tool{(tools.Count == 1 ? "" : "s")}"
+                + string.Concat(tools.Take(40).Select(t => $"\n• {t.Name}{(t.Description.Trim().Length == 0 ? "" : ": " + OneLine(t.Description, 90))}"))
+                + (tools.Count > 40 ? $"\n… and {tools.Count - 40} more" : "");
+        }
         if (error != null) return "⚠ " + error;
-        return server.Enabled ? "Starts when Ask AI needs it (Connect to try it now)" : "Off";
+        if (!server.Enabled) return "Off";
+        return server.IsRemote ? "Connects when Ask AI needs it (Connect to try it now)" : "Starts when Ask AI needs it (Connect to try it now)";
+    }
+
+    private static string OneLine(string text, int max)
+    {
+        var line = text.ReplaceLineEndings(" ").Trim();
+        return line.Length > max ? line[..(max - 1)] + "…" : line;
     }
 
     private void ImportClaudeDesktop()
@@ -360,6 +397,24 @@ public partial class SettingsWindow
     /// <summary>--snapshot-settings: the AI sections at full height (settings-ai-sections.png), below the page's first screen.</summary>
     private void SnapshotAiSections(string dir)
     {
+        if (Settings.IsTestRun)
+        {
+            // Made-up rows in the test run's own settings, so the provider, remote-server and command layouts show.
+            var next = Settings.Data.Clone();
+            next.AiProvider = "openai";
+            next.AiModels = new() { "gpt-4o", "o3-mini" };
+            next.ExtraProviders = new() { new AiProviderConfig { Name = "Local", Provider = "ollama", Models = new() { "llama3.2", "qwen2.5-coder" } } };
+            next.AiCommands = next.AiCommands.Take(2).ToList();
+            next.AiCommands[1].Model = "llama3.2@Local";
+            next.McpServers = new()
+            {
+                new McpServerConfig { Name = "docs", Url = "https://mcp.example.com/mcp", Enabled = true },
+                new McpServerConfig { Name = "files", Command = "npx", Args = new() { "-y", "@modelcontextprotocol/server-filesystem", "C:\\Notes" }, Enabled = false },
+            };
+            Settings.Update(next);
+            BuildAiSections();
+            UpdateLayout();
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         double w = AiSections.ActualWidth, h = AiSections.ActualHeight;
         if (w <= 0 || h <= 0) return;

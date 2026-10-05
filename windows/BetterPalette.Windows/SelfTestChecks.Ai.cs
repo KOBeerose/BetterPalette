@@ -47,11 +47,11 @@ internal static partial class SelfTestChecks
             var back = JsonSerializer.SerializeToNode(s, Settings.Json)!.AsObject();
             // Swift's synthesized decoders need every field: all of them are written, with the Mac's key names.
             var cmd = back["aiCommands"]![0]!.AsObject();
-            if (string.Join(",", cmd.Select(p => p.Key)) != "id,name,symbol,prompt") return "aiCommands keys " + string.Join(",", cmd.Select(p => p.Key));
+            if (string.Join(",", cmd.Select(p => p.Key)) != "id,name,symbol,prompt,model") return "aiCommands keys " + string.Join(",", cmd.Select(p => p.Key));
             var a = back["agents"]![0]!.AsObject();
             if (string.Join(",", a.Select(p => p.Key)) != "id,name,symbol,instructions,model,useSkills,useMCP") return "agents keys " + string.Join(",", a.Select(p => p.Key));
             var m = back["mcpServers"]![0]!.AsObject();
-            if (string.Join(",", m.Select(p => p.Key)) != "id,name,command,args,enabled") return "mcpServers keys " + string.Join(",", m.Select(p => p.Key));
+            if (string.Join(",", m.Select(p => p.Key)) != "id,name,command,args,enabled,url") return "mcpServers keys " + string.Join(",", m.Select(p => p.Key));
             if (m["id"]!.GetValue<string>() != "6A1B5D1E-0000-4000-8000-0000000000CC") return "id case";
             foreach (var key in new[] { "mcpConfirm", "mcpAlwaysAllow", "skillFolders", "disabledSkills", "aiProfile", "aiMemory" })
                 if (!back.ContainsKey(key)) return "missing " + key;
@@ -344,6 +344,8 @@ internal static partial class SelfTestChecks
         });
 
         Check("ai: tool loop against the mocks (mcp approval, always allow, deny, skills, agent, vision, memory, translation)", () => ToolLoopAgainstMocks(palette));
+
+        AiChatChecks(Check, palette); // SelfTestChecks.Chats.cs: saved chats, models, remote MCP, the translator
 
         Check("settings window: AI sections", () =>
         {

@@ -1,0 +1,457 @@
+// Ask AI's other views (ROADMAP 5.3, 5.6, 5.12; Windows first, the Mac has none of them yet). They live inside
+// Mode.Ai rather than as modes of their own, so the palette's core only knows two hooks (Enter resets the view,
+// Refresh asks RefreshAi for rows):
+//   Chat       the conversation (PaletteWindow.Modes.cs), now saved when an answer ends;
+//   History    "AI Chats": the saved conversations, searched as you type. ↵ opens, Ctrl+R renames, Ctrl+P pins,
+//              Ctrl+D deletes, Ctrl+N starts a new chat. Ctrl+H from a chat;
+//   Models     the model for this chat (Ctrl+M): the default, the main provider's other models, the other
+//              providers' models, or any name you type;
+//   Translate, Languages   the translator (PaletteWindow.Translate.cs).
+// The lists are rows in the custom-drawn results list, like every other list. Also here: Regenerate (Ctrl+R),
+// Copy Code Block (Ctrl+Shift+C), and Create AI Command.
+
+using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using BetterPalette.Core;
+
+namespace BetterPalette;
+
+public partial class PaletteWindow
+{
+    private enum AiView { Chat, History, Models, Translate, Languages }
+
+    private AiView aiView;
+    /// <summary>Where Esc (or ⌫ on an empty field) goes back to from a list, and the text that was in the field there.</summary>
+    private AiView? aiViewBack;
+    private string aiDraft = "";
+
+    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages;
+
+    /// <summary>The conversation, from wherever the palette is (another mode, or one of Ask AI's other views).</summary>
+    private void EnterChat()
+    {
+        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        else if (aiView != AiView.Chat) ShowAiView(AiView.Chat);
+    }
+
+    /// <summary>Switches Ask AI to one of its views. `back`: where Esc returns (with the text that was typed there).</summary>
+    private void ShowAiView(AiView view, AiView? back = null, string? query = null)
+    {
+        var draft = Mode == Mode.Ai ? Query : "";
+        if (Mode != Mode.Ai) Enter(Mode.Ai);
+        aiView = view;
+        aiViewBack = back;
+        if (back != null) aiDraft = draft;
+        CloseActions();
+        bool list = IsAiList(view);
+        Results.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+        ChatScroll.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
+        ModeChipText.Text = view switch
+        {
+            AiView.History => "AI Chats",
+            AiView.Models => "Model",
+            AiView.Translate => "Translate",
+            AiView.Languages => "Translate into",
+            _ => chat.Agent?.Name ?? Mode.Ai.Title(),
+        };
+        Placeholder.Text = view switch
+        {
+            AiView.History => "Search chats…",
+            AiView.Models => "Pick a model, or type its name…",
+            AiView.Translate => TranslatePlaceholder(),
+            AiView.Languages => "Search languages…",
+            _ => Mode.Ai.Placeholder(),
+        };
+        SetQuery(query ?? "");
+        Refresh();
+        if (view == AiView.Models && rows.FindIndex(r => r.Accessory == "Current") is > 0 and var current)
+        {
+            Select(current); // the picker opens on the model in use
+            SelectionChanged();
+        }
+        if (!list) RenderChat();
+    }
+
+    /// <summary>Esc in a list opened from a chat or the translator: back there, with what was typed.</summary>
+    private void LeaveAiList()
+    {
+        var back = aiViewBack ?? AiView.Chat;
+        ShowAiView(back, query: aiDraft);
+        if (back == AiView.Translate) TranslateNow();
+        SearchBox.CaretIndex = Query.Length;
+    }
+
+    /// <summary>Rows for Ask AI's list views (the conversation and a script's output have none).</summary>
+    private void RefreshAi()
+    {
+        hits = new();
+        rows = new();
+        if (Mode != Mode.Ai) return;
+        switch (aiView)
+        {
+            case AiView.History: RefreshChatHistory(); break;
+            case AiView.Models: RefreshModels(); break;
+            case AiView.Languages: RefreshLanguages(); break;
+            case AiView.Translate: TranslateTyped(); break;
+        }
+    }
+
+    private List<PaletteAction> AiViewActions() => aiView switch
+    {
+        AiView.History => ChatHistoryActions(),
+        AiView.Models => ModelActions(),
+        AiView.Languages => LanguageActions(),
+        AiView.Translate => TranslateActions(),
+        _ => new(),
+    };
+
+    private string AiViewFooter() => aiView switch
+    {
+        AiView.History => hits.Count == 0 ? "AI Chats" : $"{hits.Count} chat{(hits.Count == 1 ? "" : "s")}",
+        AiView.Models => "The model for this chat",
+        AiView.Languages => $"{hits.Count} language{(hits.Count == 1 ? "" : "s")}",
+        AiView.Translate => TranslateFooter(),
+        _ => "",
+    };
+
+    private void RenderAiView()
+    {
+        if (aiView == AiView.Translate) RenderTranslator(); else UpdateFooter();
+    }
+
+    /// <summary>Keys in Ask AI's views. null: the chat's own keys (↑↓ scroll, Ctrl+N); false: the palette's usual
+    /// keys (the lists move the selection, ↵ runs the action); true: done here.</summary>
+    private bool? HandleAiViewKey(Key key, ModifierKeys mods)
+    {
+        switch (aiView)
+        {
+            case AiView.Chat:
+                return null;
+            case AiView.Translate:
+                if (key == Key.Tab && mods is ModifierKeys.None or ModifierKeys.Shift) { CycleLanguage(mods == ModifierKeys.Shift ? -1 : 1); return true; }
+                if (key == Key.N && mods == ModifierKeys.Control) return true; // New Chat belongs to the conversation
+                return key is Key.Up or Key.Down or Key.PageUp or Key.PageDown ? null : false;
+            default:
+                if (aiViewBack != null && !Settings.Data.EscapeCloses && (key == Key.Escape || (key == Key.Back && Query.Length == 0 && mods == ModifierKeys.None)))
+                {
+                    LeaveAiList();
+                    return true;
+                }
+                if (key == Key.N && mods == ModifierKeys.Control && aiView == AiView.History) { StartNewChat(); return true; }
+                return false;
+        }
+    }
+
+    /// <summary>The root commands this file adds; false when `action` isn't one.</summary>
+    private bool OpenAiExtra(string action)
+    {
+        switch (action)
+        {
+            case "cmd:ai-chats":
+                RecordChoice(action);
+                ShowAiView(AiView.History);
+                return true;
+            case "cmd:translate":
+                RecordChoice(action);
+                OpenTranslator();
+                return true;
+            case "cmd:translate-selection":
+                RecordChoice(action);
+                TranslateSelection();
+                return true;
+            case "cmd:aicmd-create":
+                CreateAiCommand();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // ---- Saving ------------------------------------------------------------------------------------------
+
+    /// <summary>When an answer has ended: the conversation goes to the chat list (again, over its earlier version).
+    /// Not while it streams or waits for a tool approval, not for an AI command's one-off answer, not with history off.</summary>
+    private void SaveChatIfDone()
+    {
+        if (chat.IsStreaming || chat.PendingApproval != null || aiReplacesSelection || !Settings.Data.AiChatHistory) return;
+        if (chat.Messages.Count < 2 || chat.Messages[^1].Role != "assistant" || chat.Messages[^1].Content.Length == 0) return;
+        var entry = chat.Saved ?? new SavedChat();
+        entry.Model = chat.Model.Trim();
+        entry.Agent = chat.Agent?.Id.ToString().ToUpperInvariant() ?? "";
+        entry.AgentName = chat.Agent?.Name ?? "";
+        chat.Saved = ChatStore.Shared.Save(entry, chat.Messages);
+    }
+
+    /// <summary>A saved chat back on screen: its messages (screenshots weren't kept), its model, and its agent if that still exists.</summary>
+    internal bool OpenSavedChat(Guid id)
+    {
+        if (ChatStore.Shared.Load(id) is not { } file) { Hud.Show("That chat's file is gone"); return false; }
+        chat.Reset();
+        chat.Attachments.Clear();
+        chat.Agent = Settings.Data.Agents.FirstOrDefault(a => a.Id.ToString().ToUpperInvariant() == file.Chat.Agent);
+        chat.Model = file.Chat.Model;
+        foreach (var m in file.Messages) chat.Messages.Add(new ChatMessage(m.Role == "assistant" ? "assistant" : "user", m.Content) { MissingImages = m.Images });
+        chat.Saved = ChatStore.Shared.Find(id) ?? file.Chat;
+        aiReplacesSelection = false;
+        ShowAiView(AiView.Chat);
+        return true;
+    }
+
+    private void StartNewChat()
+    {
+        if (chat.Agent != null) { chat.Reset(); chat.Agent = null; } else NewChat();
+        ShowAiView(AiView.Chat);
+    }
+
+    // ---- The chat list -----------------------------------------------------------------------------------
+
+    private void RefreshChatHistory()
+    {
+        var found = ChatStore.Shared.Search(Query.Trim());
+        var today = DateTime.Now.Date;
+        string? last = null;
+        foreach (var c in found)
+        {
+            var day = c.UpdatedUtc.ToLocalTime().Date;
+            var section = c.Pinned ? "Pinned" : day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : "Earlier";
+            var about = c.AgentName.Length > 0 ? (c.Preview.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.AgentName) : c.Preview;
+            hits.Add(new Hit(Kind.Command, c.Title, about, "chat:" + c.Id.ToString().ToUpperInvariant()));
+            rows.Add(new Row { Title = c.Title, Subtitle = about, Accessory = Relative(c.UpdatedUtc), Glyph = c.Pinned ? "" : GlyphAi, Section = section != last ? section : null });
+            last = section;
+        }
+        if (rows.Count > 0) return;
+        var empty = Query.Trim().Length > 0 ? "No chats match"
+            : !Settings.Data.AiChatHistory ? "Chat history is off (Settings → AI)"
+            : "No chats yet: what you ask in Ask AI is kept here";
+        rows.Add(new Row { Title = empty, Glyph = GlyphAi });
+    }
+
+    private SavedChat? SelectedSavedChat =>
+        SelectedHit is { } hit && hit.Action.StartsWith("chat:", StringComparison.Ordinal) && Guid.TryParse(hit.Action.AsSpan(5), out var id) ? ChatStore.Shared.Find(id) : null;
+
+    private List<PaletteAction> ChatHistoryActions()
+    {
+        var list = new List<PaletteAction>();
+        if (SelectedSavedChat is { } c)
+        {
+            list.Add(new("Open Chat", "↵", () => OpenSavedChat(c.Id)));
+            list.Add(new("Rename…", "Ctrl+R", () => RenameChat(c, AiView.History)));
+            list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ChatStore.Shared.SetPinned(c.Id, !c.Pinned); SyncSaved(c.Id); Refresh(keepSelection: true); }));
+            list.Add(new("Delete", "Ctrl+D", () => { DeleteChat(c.Id); Refresh(keepSelection: true); }));
+        }
+        list.Add(new("New Chat", "Ctrl+N", StartNewChat));
+        if (ChatStore.Shared.Count > 0)
+        {
+            list.Add(new("Delete All Unpinned Chats", "Ctrl+Shift+D", () =>
+            {
+                int gone = ChatStore.Shared.DeleteAll(keepPinned: true);
+                if (chat.Saved is { } open && ChatStore.Shared.Find(open.Id) == null) chat.Saved = null; // the one on screen is saved again with its next answer
+                Hud.Show(gone == 0 ? "Nothing to delete: every chat is pinned" : $"Deleted {gone} chat{(gone == 1 ? "" : "s")}");
+                Refresh();
+            }));
+        }
+        return list;
+    }
+
+    /// <summary>The chat on screen follows a rename or pin made in the list.</summary>
+    private void SyncSaved(Guid id)
+    {
+        if (chat.Saved?.Id == id) chat.Saved = ChatStore.Shared.Find(id);
+    }
+
+    private void DeleteChat(Guid id)
+    {
+        ChatStore.Shared.Delete(id);
+        if (chat.Saved?.Id != id) return;
+        var agent = chat.Agent;
+        chat.Reset(); // the deleted conversation doesn't stay on screen (it would be saved again)
+        chat.Agent = agent;
+    }
+
+    /// <summary>The inline prompt, prefilled with the title; an empty name goes back to the first question's.</summary>
+    private void RenameChat(SavedChat c, AiView after)
+    {
+        Ask("Chat name", c.Title, null, name =>
+        {
+            ChatStore.Shared.Rename(c.Id, name);
+            SyncSaved(c.Id);
+            ShowAiView(after);
+        });
+    }
+
+    // ---- The model picker ----------------------------------------------------------------------------------
+
+    private void RefreshModels()
+    {
+        var s = Settings.Data;
+        var q = Query.Trim();
+        var current = chat.Model.Trim();
+        var agentModel = chat.Agent is { Model.Length: > 0 } agent ? agent : null;
+        foreach (var c in AiModels.Choices(s))
+        {
+            var title = c.IsDefault && agentModel != null ? AiModels.Describe(agentModel.Model, s) : c.Model;
+            var subtitle = c.IsDefault ? (agentModel != null ? $"{agentModel.Name}'s model" : $"Default · {c.Provider}") : c.Provider;
+            if (q.Length > 0 && !title.Contains(q, StringComparison.OrdinalIgnoreCase) && !subtitle.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+            hits.Add(new Hit(Kind.Command, title, subtitle, "model:" + c.Reference));
+            rows.Add(new Row { Title = title, Subtitle = subtitle, Accessory = string.Equals(c.Reference, current, StringComparison.OrdinalIgnoreCase) ? "Current" : "", Glyph = "" });
+        }
+        // Any other name: typed here, it's a model of the main provider (or "model@Provider name").
+        if (q.Length > 0 && !ManagedPolicy.Current.LocksAiModel && !hits.Any(h => string.Equals(h.Action[6..], q, StringComparison.OrdinalIgnoreCase) || string.Equals(h.Title, q, StringComparison.OrdinalIgnoreCase)))
+        {
+            hits.Add(new Hit(Kind.Command, $"Use “{q}”", AiModels.Parse(q, s).Provider?.Name ?? AiProviders.Label(s.AiProvider), "model:" + q));
+            rows.Add(new Row { Title = $"Use “{q}”", Subtitle = hits[^1].Subtitle, Glyph = "", Section = rows.Count > 0 ? "Another model" : null });
+        }
+        if (rows.Count == 0) rows.Add(new Row { Title = "Your organization sets the model", Glyph = "" });
+    }
+
+    private List<PaletteAction> ModelActions() =>
+        SelectedHit is { } hit && hit.Action.StartsWith("model:", StringComparison.Ordinal)
+            ? new() { new("Use This Model", "↵", () => PickModel(hit.Action[6..])) }
+            : new();
+
+    private void PickModel(string reference)
+    {
+        chat.Model = reference.Trim();
+        LeaveAiList();
+    }
+
+    // ---- The conversation's extra actions ----------------------------------------------------------------
+
+    private void AddChatActions(List<PaletteAction> list)
+    {
+        var s = Settings.Data;
+        if (!chat.IsStreaming && chat.Messages.Any(m => m.Role == "user")) list.Add(new("Regenerate Answer", "Ctrl+R", RegenerateAnswer));
+        var blocks = AiChat.CodeBlocks(chat.LastAnswer);
+        if (blocks.Count == 1)
+        {
+            list.Add(new("Copy Code Block", "Ctrl+Shift+C", () => Copy(blocks[0].Text, "Copied the code")));
+        }
+        else if (blocks.Count > 1)
+        {
+            // Several: Ctrl+Shift+C opens this list on them, numbered as in the answer.
+            list.Add(new("Copy Code…", "Ctrl+Shift+C", () =>
+            {
+                OpenActions();
+                actionFilter = "code block";
+                ApplyActionFilter();
+            }));
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var block = blocks[i];
+                list.Add(new($"Copy Code Block {i + 1}{(block.Language.Length == 0 ? "" : " · " + block.Language)}", "", () => Copy(block.Text, "Copied the code")));
+            }
+        }
+        list.Add(new("Chat History", "Ctrl+H", () => ShowAiView(AiView.History, AiView.Chat)));
+        if (!ManagedPolicy.Current.LocksAiModel) list.Add(new($"Change Model… ({chat.ModelLabel(s)})", "Ctrl+M", () => ShowAiView(AiView.Models, AiView.Chat)));
+        if (chat.Saved is { } saved)
+        {
+            list.Add(new("Rename Chat…", "", () => RenameChat(saved, AiView.Chat)));
+            list.Add(new(saved.Pinned ? "Unpin Chat" : "Pin Chat", "", () =>
+            {
+                ChatStore.Shared.SetPinned(saved.Id, !saved.Pinned);
+                SyncSaved(saved.Id);
+                Hud.Show(saved.Pinned ? "Unpinned" : "Pinned in AI Chats");
+            }));
+            list.Add(new("Delete Chat", "", () => { DeleteChat(saved.Id); RenderChat(); }));
+        }
+        if (!aiReplacesSelection && chat.Messages.FirstOrDefault(m => m.Role == "user") is { } first)
+            list.Add(new("Save Question as AI Command…", "", () => CreateAiCommand(first.Content)));
+    }
+
+    private void RegenerateAnswer()
+    {
+        chat.Regenerate(ChatUpdate);
+        RenderChat();
+    }
+
+    /// <summary>An answer with ``` fences: prose as usual, each block in the code font under "code n · language"
+    /// (the number Copy Code Block uses).</summary>
+    private static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
+    {
+        int n = 0;
+        var segments = AiChat.Segments(text);
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var segment = segments[i];
+            if (!segment.IsCode)
+            {
+                AddMarkdown(inlines, segment.Text.Trim('\n'));
+            }
+            else if (segment.Text.Trim().Length > 0)
+            {
+                n++;
+                inlines.Add(new Run($"code {n}{(segment.Language.Length == 0 ? "" : " · " + segment.Language)}") { FontSize = 11, Foreground = secondary });
+                inlines.Add(new LineBreak());
+                inlines.Add(new Run(segment.Text) { FontFamily = CodeFont, FontSize = 12.5 });
+            }
+            else continue;
+            if (i < segments.Count - 1) inlines.Add(new LineBreak());
+        }
+    }
+
+    // ---- Create AI Command -------------------------------------------------------------------------------
+
+    /// <summary>Asks for a name, then the instruction (unless it's given: a chat's first question), and adds the
+    /// command to Settings → AI. The selection goes after the instruction, or where {selection} is.</summary>
+    private void CreateAiCommand(string prompt = "")
+    {
+        void Add(string name, string text)
+        {
+            var next = Settings.Data.Clone();
+            next.AiCommands.Add(new AiCommand { Name = name, Prompt = text });
+            Settings.Update(next);
+            Hud.Show($"Created “{name}”: select text, then type its name");
+        }
+        Ask("AI command name", "", null, name =>
+        {
+            if (name.Length == 0) { Hud.Show("An AI command needs a name"); return; }
+            if (prompt.Trim().Length > 0) { Add(name, prompt.Trim()); return; }
+            Ask("Instruction (e.g. Rewrite the text below as a haiku)", "", null, text =>
+            {
+                if (text.Length == 0) { Hud.Show("An AI command needs an instruction"); return; }
+                Add(name, text);
+            });
+        });
+    }
+
+    // ---- Self-test and snapshots ---------------------------------------------------------------------------
+
+    internal string TestAiView => aiView.ToString();
+
+    /// <summary>Opens one of the views as its command or key would: "History", "Models", "Translate", "Languages", "Chat".</summary>
+    internal void TestShowAiView(string view, bool fromChat = false)
+    {
+        var target = Enum.Parse<AiView>(view);
+        if (target == AiView.Translate) { translateTarget = Translator.Targets(Settings.Data)[0]; translatePasted = null; translateSource = ""; }
+        ShowAiView(target, fromChat ? (target == AiView.Languages ? AiView.Translate : AiView.Chat) : null);
+    }
+
+    // TestType, TestKey, TestSelect and TestFooter are PaletteWindow.Extensions.cs's.
+
+    /// <summary>The rows on screen: "Section> Title | Subtitle | Accessory".</summary>
+    internal List<string> TestAiRows() => rows.Select(r => $"{(r.Section == null ? "" : r.Section + "> ")}{r.Title} | {r.Subtitle} | {r.Accessory}").ToList();
+
+    /// <summary>The Ctrl+K list for the selection ("Title [Ctrl+R]").</summary>
+    internal List<string> TestAiActions() => Actions().Select(a => a.Shortcut.Length == 0 ? a.Title : $"{a.Title} [{a.Shortcut}]").ToList();
+
+    /// <summary>Runs the action whose title starts with `title` for the selection; false when there's none.</summary>
+    internal bool TestRunAction(string title)
+    {
+        if (Actions().FirstOrDefault(a => a.Title.StartsWith(title, StringComparison.Ordinal)) is not { } action) return false;
+        action.Run();
+        return true;
+    }
+
+    /// <summary>Sends a question as ↵ in the chat would (through ChatUpdate, so the answer is saved).</summary>
+    internal void TestSend(string text) => SendAi(text);
+
+    internal string TestQueryText => Query;
+
+    internal string TestPlaceholder => Placeholder.Text;
+
+    internal void TestRunAiCommand(AiCommand command, Action<Task> started) => RunAiCommand(command, started);
+
+    internal void TestCreateAiCommand() => CreateAiCommand();
+}

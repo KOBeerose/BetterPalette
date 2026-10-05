@@ -95,6 +95,38 @@ internal static class Translator
     /// <summary>For the self-test and snapshots: a translation as if it had come back.</summary>
     internal static void Seed(Request r, string text) => Cache[r] = text;
 
+    // ---- The Translator view (PaletteWindow.Translate.cs) ----------------------------------------------------
+
+    /// <summary>A failed translation ("⚠ …") isn't kept: asking again tries again.</summary>
+    public static void Forget(Request r) => Cache.Remove(r);
+
+    /// <summary>The translation if it's in already; never starts one.</summary>
+    public static string? Cached(Request r) => Cache.GetValueOrDefault(r);
+
+    /// <summary>Every language the picker lists: (code, name in your language), by name.</summary>
+    public static List<(string Code, string Name)> AllLanguages()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var output = new List<(string, string)>();
+        foreach (var c in CultureInfo.GetCultures(CultureTypes.NeutralCultures))
+        {
+            var code = c.TwoLetterISOLanguageName;
+            if (code.Length != 2 || c.Name != code || !seen.Add(code)) continue;
+            output.Add((code, LanguageName(code)));
+        }
+        return output.OrderBy(l => l.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>The view's target languages, the current one first: yours from settings, or else your Windows
+    /// language and a few common ones.</summary>
+    public static List<string> Targets(SettingsData s)
+    {
+        var mine = s.TranslatorLanguages.Select(c => c.Trim().ToLowerInvariant()).Where(c => c.Length > 0).Distinct().ToList();
+        if (mine.Count > 0) return mine;
+        var ui = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        return new[] { ui, "en", "fr", "es", "de", "it" }.Where(c => c.Length == 2).Distinct().Take(5).ToList();
+    }
+
     /// <summary>The prompt the provider gets (the Mac's, word for word).</summary>
     public static string Prompt(Request r) => $"Translate into {LanguageName(r.Target)}. Reply with the translation only, no quotes or notes.\n\n{r.Text}";
 
@@ -102,6 +134,7 @@ internal static class Translator
     {
         if (!AiProviders.IsOn(Settings.Data)) return "⚠ Pick an AI provider in Settings → AI to translate";
         try { return await AiChat.Quick(Prompt(r)).ConfigureAwait(false); }
+        catch (InvalidOperationException e) { return "⚠ " + e.Message; } // off, or blocked by a managed policy: say which
         catch (Exception e) when (e is not OutOfMemoryException) { return "⚠ Translation failed"; }
     }
 

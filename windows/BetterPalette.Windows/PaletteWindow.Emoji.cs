@@ -147,8 +147,8 @@ public partial class PaletteWindow
         return output;
     }
 
-    /// <summary>Answers the prompt that is open: picks the option starting with `text`, or types it. False when no
-    /// prompt is open or no option matches.</summary>
+    /// <summary>Answers the prompt that is open (skin tone, keywords, Rename, Create AI Command, an {argument}): picks
+    /// the option starting with `text`, or types it. False when no prompt is open or no option matches.</summary>
     internal bool TestAnswerPrompt(string text)
     {
         if (Mode != Mode.Prompt) return false;
@@ -156,6 +156,7 @@ public partial class PaletteWindow
         if (hits.Count > 0 && hits[0].Action.StartsWith("prompt:option:", StringComparison.Ordinal)) return false;
         SetQuery(text);
         Refresh();
+        if (hits.Count == 0) return false;
         SubmitPrompt(hits[0]);
         return true;
     }

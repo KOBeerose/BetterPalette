@@ -41,6 +41,16 @@ Open **Settings → AI** and pick a **Provider**:
 
 Answers stream in as they're written. The bottom-left pill shows which provider is answering.
 
+## Saved chats, models and the translator (Windows)
+
+These are on Windows first; the Mac will follow.
+
+- **Chats are kept.** When an answer ends, the conversation is saved on the PC, for your account only (`%LOCALAPPDATA%\BetterPalette\ai-chats`, never in settings backups; screenshots aren't kept). **AI Chats**, or Ctrl+H in a chat, lists them: type to search, ↵ opens one, Ctrl+R renames, Ctrl+P pins, Ctrl+D deletes, Ctrl+N starts a new chat. At most 200 are kept; the oldest unpinned go first. Turn it off in Settings → AI → Keep chat history.
+- **Ask again and copy code.** Ctrl+R regenerates the last answer. Code blocks are numbered ("code 1 · python"); Ctrl+Shift+C copies the block, or lets you choose when there are several.
+- **Pick a model.** Ctrl+M in a chat lists the default model, the other models you named in Settings → AI → More models, and the models of your other providers (Settings → AI → Other providers: each has its own address, models and key). You can also type any model name. In an agent's or an AI command's Model box, write a model of another provider as `model@Name`.
+- **Check the connection.** Settings → AI → Check sends one tiny request and says whether the address, the model and the key work, or shows the provider's error.
+- **Translate.** The **Translate** command opens a translator: type or paste text and its translation appears when you pause. ↵ copies it, Ctrl+↵ pastes it into the app you were in, Tab goes through your languages, Ctrl+L lists every language, and ↵ on an empty field translates the clipboard. **Translate Selection** opens it on the text you selected. The text goes to your AI provider.
+
 ## AI commands on selected text
 
 Select text in any app, open the palette and type the command's name. The answer streams in, and [[⇧↵]] replaces your selection with it.
@@ -48,6 +58,8 @@ Select text in any app, open the palette and type the command's name. The answer
 The defaults are Fix Spelling and Grammar, Improve Writing, Make Shorter, Make More Professional, Summarize, Explain, Translate to English and Translate to French. Edit their instructions, remove them or add your own under **Settings → AI → AI Commands on selected text**. Each one is a command, so it can have an alias and a hotkey.
 
 Instructions can use [snippet placeholders](../core-features/snippets.md#placeholders) such as `{clipboard}` or `{date}`. Put `{selection}` where the selected text should go (`Reply to this email: {selection}`); without it, the text is added after the instructions.
+
+On Windows, `{argument name=tone options="formal, casual"}` asks you in the palette before the command runs, each command can have its own model (its **Model** box in Settings), an instruction that reads `{clipboard}` and not `{selection}` runs without a selection, and **Create AI Command** adds a command from the palette: a name, then the instruction.
 
 ## Agents
 
@@ -90,7 +102,11 @@ Before each tool call, the palette asks:
 
 **Ask before each tool call** can be switched off, and **Reset** clears the tools you always allowed.
 
-> **Note:** Remote (HTTP) MCP servers, and servers asking the client for things such as sampling, aren't supported.
+> **Note:** Servers asking the client for things such as sampling aren't supported. On the Mac, neither are remote (HTTP) servers.
+
+### Remote servers (Windows)
+
+**Add remote server** takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.dat`, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and its tools. Servers that need an OAuth sign-in aren't supported yet: use one that takes a token in a header.
 
 ## Screen awareness
 
