@@ -54,6 +54,7 @@ internal static class DeepLinks
             }
             return "";
         }
+        // betterpalette://oauth?code=…&state=… never reaches here: App.OpenLink hands it to ExtensionOAuth first.
         return host switch
         {
             "open" => ("open", ""),

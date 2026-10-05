@@ -42,6 +42,18 @@ public partial class PaletteWindow
     private void WireExtensions()
     {
         ExtensionRegistry.Changed += () => ReloadIndexes();
+        // After a sign-in in the browser, the command comes back in the palette (ExtensionOAuth.cs).
+        ExtensionOAuth.OpenCommand = (action, launch) => OpenExtension(action, launch: launch);
+        // An extension being uninstalled from Settings: its command leaves the palette first, so its files are free.
+        ExtensionRegistry.Uninstalling += name => { if (extension?.Host.Ext.Name == name) { if (Mode == Mode.Extension) Enter(Mode.Root); else StopExtension(); } };
+        // Menu-bar commands (the tray menu): restored a few seconds after launch, and re-checked when extensions change.
+        // With none activated this reads a state.json per extension that has a menu-bar command, and starts nothing.
+        ExtensionMenuBar.OpenCommand = (action, launch, configure) => OpenExtension(action, configure, launch);
+        if (Settings.IsTestRun) return;
+        ExtensionRegistry.Changed += () => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => ExtensionMenuBar.Sync(Dispatcher));
+        var restore = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromSeconds(4) };
+        restore.Tick += (_, _) => { restore.Stop(); ExtensionMenuBar.Sync(Dispatcher); };
+        restore.Start();
     }
 
     // ---- Root search ------------------------------------------------------------------------------------------------
@@ -57,11 +69,14 @@ public partial class PaletteWindow
     }
 
     /// <summary>Root search's actions on an extension command: open it, or its preferences (the Mac's ⌘↵).</summary>
-    private List<PaletteAction> ExtensionRootActions(Hit hit) => new()
+    private List<PaletteAction> ExtensionRootActions(Hit hit)
     {
-        new("Open Command", "↵", () => Open(hit)),
-        new("Configure Extension", "Ctrl+Shift+,", () => { Remember(hit); OpenExtension(hit.Action, configure: true); }),
-    };
+        var list = new List<PaletteAction> { new("Open Command", "↵", () => Open(hit)) };
+        // A menu-bar command: Activate / Deactivate Menu Bar Command (the Mac's ⌘K actions).
+        list.AddRange(ExtensionMenuBar.PaletteActions(hit.Action, Dispatcher).Select(a => a with { Run = () => { HidePalette(); a.Run(); } }));
+        list.Add(new("Configure Extension", "Ctrl+Shift+,", () => { Remember(hit); OpenExtension(hit.Action, configure: true); }));
+        return list;
+    }
 
     /// <summary>"svg " in root search jumps into ext:svgl/index when settings.json's keywords say so (the Mac's key).</summary>
     private bool ExtensionKeywordJump(string text)
@@ -89,11 +104,14 @@ public partial class PaletteWindow
     {
         if (ExtensionRegistry.Find(action) is not { } found) { Hud.Show("That extension isn't installed any more"); return; }
         var (ext, command) = found;
-        if (command.IsMenuBar) { Hud.Show("Menu-bar commands aren't available on Windows yet"); return; }
+        if (ManagedPolicy.Current.ExtensionBlockReason(ext.Name) is { } blocked) { Hud.Show(blocked); return; }
         RecordChoice(action);
+        // A menu-bar command lives in the tray menu: ↵ activates it (or refreshes it); only its preferences open here.
+        if (command.IsMenuBar && !configure) { HidePalette(); ExtensionMenuBar.LaunchFromRoot(action, Dispatcher); return; }
         var host = new ExtensionHost(ext, command, Dispatcher) { LaunchOptions = launch ?? new ExtLaunchOptions() };
         host.OnLaunchCommand = (a, o) => OpenExtension(a, launch: o);
         host.OnPaste = () => Paste.Into(previousForeground, Dispatcher);
+        host.SourceWindow = () => previousForeground;
         host.Applications = () => root.Catalog.Where(h => h.Kind == Kind.App)
             .Select(h => new JsonObject { ["id"] = h.Action, ["name"] = h.Title, ["path"] = h.Action }).ToList();
         host.FrontmostApplication = () =>
@@ -150,6 +168,7 @@ public partial class PaletteWindow
         extension?.Host.Stop();
         extension = null;
         extensionPlans.Clear();
+        ReleaseExtensionTiles(ended: true);
         ExtensionLayout();
     }
 
@@ -157,6 +176,7 @@ public partial class PaletteWindow
     private void ExtensionHidden()
     {
         if (Mode != Mode.Extension || extension == null) return;
+        ReleaseExtensionTiles(ended: false);
         var session = extension;
         extensionStopTimer?.Stop();
         extensionStopTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(8) };
@@ -178,9 +198,94 @@ public partial class PaletteWindow
         extensionRefreshing = true;
         try { session.SetQuery(Query); }
         finally { extensionRefreshing = nested; }
+        if (session.ShowsTiles) { RefreshExtensionTiles(session); return; }
+        extensionTileItems = null;
+        Results.Tiles = null;
         var shownRows = session.Rows();
         rows = shownRows.Select(ExtensionRow).ToList();
         hits = shownRows.Select((r, i) => new Hit(Kind.Command, r.Title, r.Subtitle, "extrow:" + i)).ToList();
+    }
+
+    // ---- Grid tiles ----------------------------------------------------------------------------------------------------
+
+    private ExtensionTileCache? extensionTileCache;
+    private IReadOnlyList<ExtItem>? extensionTileItems; // the grid's items, in row order, while tiles are on screen
+    private readonly Dictionary<ExtItem, ExtTileContent> extensionTileContent = new();
+    private static readonly Dictionary<System.Windows.Media.Color, System.Windows.Media.Brush> TileBrushes = new();
+
+    /// <summary>A Grid view: one row per item for the keys and actions, drawn as tiles (ResultsList.Tiles.cs). The rows
+    /// carry text only; images come from the bounded tile cache when a tile is drawn.</summary>
+    private void RefreshExtensionTiles(ExtensionSession session)
+    {
+        var items = session.Visible;
+        var list = new List<Row>(items.Count);
+        var tiles = new List<ResultsList.Tile>(items.Count);
+        var found = new List<Hit>(items.Count);
+        string? last = null;
+        ExtGridStyle? lastStyle = null;
+        ResultsList.Tile shared = new(5);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            // A new section starts a new line of tiles, titled or not ("" has no header).
+            string? section = i == 0 || item.Section != last ? item.Section ?? "" : null;
+            last = item.Section;
+            var style = item.Grid ?? session.Current?.GridStyle ?? new ExtGridStyle();
+            if (!ReferenceEquals(style, lastStyle)) { shared = new ResultsList.Tile(style.Columns, style.Aspect, style.Fill, style.Inset); lastStyle = style; }
+            var content = TileContent(item, session.Host.Ext);
+            tiles.Add(content.Kind == ExtTileContent.Kinds.Color ? shared with { Color = TileBrush(content.Color) } : shared);
+            bool text = content.Kind is ExtTileContent.Kinds.Glyph or ExtTileContent.Kinds.Emoji;
+            bool emoji = content.Kind == ExtTileContent.Kinds.Emoji;
+            // An emoji tile gets its colour bitmap the way the emoji grid does (EmojiArt, shared and small), once drawn.
+            list.Add(new Row { Title = item.Title, Subtitle = item.Subtitle, Section = section, Glyph = text ? content.Text : "", GlyphIsEmoji = emoji, LazyIcon = emoji ? EmojiIcon(content.Text) : null });
+            found.Add(new Hit(Kind.Command, item.Title, item.Subtitle, "extrow:" + i));
+        }
+        extensionTileItems = items;
+        extensionTileCache ??= new ExtensionTileCache(Dispatcher, Results.InvalidateVisual);
+        Results.TileImage = ExtensionTileImage;
+        Results.Tiles = tiles;
+        rows = list;
+        hits = found;
+    }
+
+    private ExtTileContent TileContent(ExtItem item, InstalledExtension ext)
+    {
+        if (!extensionTileContent.TryGetValue(item, out var content)) extensionTileContent[item] = content = ExtTileContent.From(item.Icon, ext);
+        return content;
+    }
+
+    private static System.Windows.Media.Brush TileBrush(System.Windows.Media.Color color)
+    {
+        if (TileBrushes.TryGetValue(color, out var brush)) return brush;
+        if (TileBrushes.Count > 512) TileBrushes.Clear();
+        var made = new System.Windows.Media.SolidColorBrush(color);
+        made.Freeze();
+        return TileBrushes[color] = made;
+    }
+
+    /// <summary>ResultsList asks for tile i's image while drawing: from the cache, or null while it loads (the cache
+    /// redraws the list when it arrives). Decoded at the pixels it covers: DIPs × the palette's scale × the monitor's DPI.</summary>
+    private System.Windows.Media.ImageSource? ExtensionTileImage(int index, double side)
+    {
+        if (extension is not { } session || extensionTileItems is not { } items || index < 0 || index >= items.Count || extensionTileCache is not { } cache) return null;
+        var item = items[index];
+        var content = TileContent(item, session.Host.Ext);
+        if (content.Kind != ExtTileContent.Kinds.Image) return null;
+        double dpi = hwnd != IntPtr.Zero ? Win32.GetDpiForWindow(hwnd) : 96;
+        int px = (int)Math.Ceiling(side * scale * dpi / 96.0 / 8) * 8;
+        return cache.Get(content, px, item.Grid?.Fill == true);
+    }
+
+    /// <summary>The grid's images go when the palette hides or the command ends: nothing of them stays in the hidden app.</summary>
+    private void ReleaseExtensionTiles(bool ended)
+    {
+        extensionTileCache?.Clear();
+        extensionTileContent.Clear();
+        if (!ended) return;
+        extensionTileItems = null;
+        extensionTileCache = null;
+        Results.TileImage = null;
+        Results.Tiles = null;
     }
 
     private Row ExtensionRow(ExtRow r)
@@ -220,6 +325,7 @@ public partial class PaletteWindow
             ModeChipText.Text = session.Title;
             int keep = Results.SelectedIndex;
             extensionPlans.Clear();
+            extensionTileContent.Clear();
             Refresh(keepSelection: !reset);
             int? preferred = reset ? session.TakePreferredSelection() : null;
             if (preferred is { } p || !reset && keep >= 0)
@@ -348,6 +454,16 @@ public partial class PaletteWindow
             case Key.Tab when mods is ModifierKeys.None or ModifierKeys.Shift:
                 session.CycleDropdown(mods == ModifierKeys.Shift ? -1 : 1);
                 return true;
+            // A grid: the arrows move in two dimensions (the field's caret stays put, as in the emoji grid).
+            case Key.Left or Key.Right when mods == ModifierKeys.None && session.ShowsTiles:
+                Move(key == Key.Right ? 1 : -1);
+                return true;
+            case Key.Up or Key.Down or Key.PageUp or Key.PageDown when mods == ModifierKeys.None && session.ShowsTiles:
+                int to = Results.SelectedIndex;
+                for (int step = key is Key.PageUp or Key.PageDown ? 3 : 1; step > 0; step--) to = Results.Neighbor(to, key is Key.Down or Key.PageDown);
+                Select(to);
+                SelectionChanged();
+                return true;
             case Key.Down or Key.Up or Key.PageDown or Key.PageUp when mods == ModifierKeys.None && session.IsDetailView && extensionDetail != null:
                 var scroller = FindChild<ScrollViewer>(extensionDetail);
                 if (scroller != null)
@@ -401,11 +517,11 @@ public partial class PaletteWindow
 
     /// <summary>Runs a command through the real host in this palette (no window shown; --selftest). `pump` waits for
     /// `until` while the dispatcher runs.</summary>
-    internal ExtensionSession? TestOpenExtension(string action, Action<string, JsonObject> sideEffects)
+    internal ExtensionSession? TestOpenExtension(string action, Action<string, JsonObject> sideEffects, ExtLaunchOptions? launch = null)
     {
         if (ExtensionRegistry.Find(action) is not { } found) return null;
         StopExtension();
-        var host = new ExtensionHost(found.Ext, found.Command, Dispatcher) { SideEffectOverride = sideEffects };
+        var host = new ExtensionHost(found.Ext, found.Command, Dispatcher) { SideEffectOverride = sideEffects, LaunchOptions = launch ?? new ExtLaunchOptions() };
         var session = new ExtensionSession(host);
         host.OnPopToRoot = () => Enter(Mode.Root);
         host.OnToast = (_, _) => { };
@@ -417,6 +533,22 @@ public partial class PaletteWindow
     }
 
     internal IReadOnlyList<Row> TestRows => rows;
+    // Grid tiles: the layout the list was given, a tile's image as the list would ask for it, and the cache behind it.
+    internal IReadOnlyList<ResultsList.Tile>? TestTiles => Results.Tiles;
+    internal int TestSelectedIndex => Results.SelectedIndex;
+    internal int TestFirstVisibleRow => Results.FirstVisibleIndex;
+    internal System.Windows.Media.ImageSource? TestTileImage(int index, double side) => ExtensionTileImage(index, side);
+    internal ExtensionTileCache? TestTileCache => extensionTileCache;
+    internal void TestReleaseTiles() => ReleaseExtensionTiles(ended: false);
+    internal (int Drawn, int WithImage) TestTileDraw => Results.LastTileDraw;
+    internal void TestScrollResults(int notches) => Results.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120 * notches) { RoutedEvent = UIElement.MouseWheelEvent });
+    internal long TestRenderList()
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Results.InvalidateVisual();
+        Results.UpdateLayout();
+        return System.Diagnostics.Stopwatch.GetTimestamp() - start;
+    }
     internal List<PaletteAction> TestExtensionActions() => Actions();
     internal void TestType(string text) { SearchBox.Text = text; }
     internal bool TestKey(Key key, ModifierKeys mods = ModifierKeys.None) => HandleKey(key, mods, false);

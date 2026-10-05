@@ -154,6 +154,8 @@ internal sealed class AiChat
     public string System { get; set; } = "You are the assistant inside BetterPalette, a keyboard launcher. Answer concisely; use Markdown sparingly.";
     /// <summary>The custom agent this chat runs as (its instructions, model, skills and tools), or null for plain Ask AI.</summary>
     public AiAgent? Agent { get; set; }
+    /// <summary>A streamed answer and nothing else: no MCP tools, skills, memory or profile (AI.ask from an extension).</summary>
+    public bool Plain { get; set; }
     /// <summary>Screenshots waiting to go with the next question ("Ask AI About Screen…").</summary>
     public List<byte[]> Attachments { get; } = new();
 
@@ -216,11 +218,11 @@ internal sealed class AiChat
         if (e.Blocked is { } blocked) { answer.Content = "⚠ " + blocked; update(); return Task.CompletedTask; }
         var system = System;
         if (Agent is { Instructions.Length: > 0 } agent) system += $"\n\nYou are {agent.Name}. " + agent.Instructions;
-        system += AiMemory.SystemAddition(s);
-        bool useMcp = (Agent?.UseMcp ?? true) && McpHub.Runnable(s).Count > 0;
-        var skills = Agent?.UseSkills ?? true ? Skills.Enabled(s) : new List<Skill>();
+        if (!Plain) system += AiMemory.SystemAddition(s);
+        bool useMcp = !Plain && (Agent?.UseMcp ?? true) && McpHub.Runnable(s).Count > 0;
+        var skills = !Plain && (Agent?.UseSkills ?? true) ? Skills.Enabled(s) : new List<Skill>();
         var mine = cts = new CancellationTokenSource();
-        return Run(e, system, history, useMcp, skills, s.AiMemory, answer, mine, update);
+        return Run(e, system, history, useMcp, skills, !Plain && s.AiMemory, answer, mine, update);
     }
 
     private async Task Run(Endpoint e, string system, List<ChatMessage> history, bool useMcp, List<Skill> skills, bool memory,

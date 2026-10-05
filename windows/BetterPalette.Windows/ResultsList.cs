@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace BetterPalette;
 
-public sealed class ResultsList : FrameworkElement
+public sealed partial class ResultsList : FrameworkElement
 {
     private const double RowHeight = 38, CardHeight = 104, SectionHeight = 24, Gap = 1, Inset = 4;
     private const double PadLeft = 11, PadRight = 8, IconColumn = 33, IconSize = 22, AccessoryMax = 200;
@@ -126,6 +126,7 @@ public sealed class ResultsList : FrameworkElement
     public int IndexAt(Point p)
     {
         double y = p.Y + offset;
+        if (tiles != null) return TileIndexAt(p);
         if (columns > 1)
         {
             for (int k = Math.Max(0, UpperBound(y - tile - GridHeader) - 1); k < items.Count && tops[k] <= y; k++)
@@ -144,6 +145,7 @@ public sealed class ResultsList : FrameworkElement
         tops = new double[items.Count];
         bodyTops = new double[items.Count];
         lefts = new double[items.Count];
+        if (tiles != null) { MeasureTiles(); return; } // ResultsList.Tiles.cs
         if (columns > 1) { MeasureGrid(); return; }
         double y = 0;
         for (int i = 0; i < items.Count; i++)
@@ -181,12 +183,13 @@ public sealed class ResultsList : FrameworkElement
     }
 
     private double BodyTop(int i) => bodyTops[i];
-    private double BodyHeight(int i) => columns > 1 ? tile : items[i].Card is null ? RowHeight : CardHeight;
+    private double BodyHeight(int i) => tiles != null ? tileHeights[i] + tileText[i] : columns > 1 ? tile : items[i].Card is null ? RowHeight : CardHeight;
 
     /// <summary>Grid: the tile above or below (same column, or the last of a shorter row); list: the next row.</summary>
     public int Neighbor(int index, bool down)
     {
         if (index < 0 || index >= items.Count) return items.Count > 0 ? 0 : -1;
+        if (tiles != null) return TileNeighbor(index, down);
         if (columns <= 1) return Math.Clamp(index + (down ? 1 : -1), 0, items.Count - 1);
         double rowTop = bodyTops[index];
         int col = (int)Math.Round((lefts[index] - GridGap) / (tile + GridGap));
@@ -241,7 +244,7 @@ public sealed class ResultsList : FrameworkElement
         if (info.WidthChanged)
         {
             foreach (var r in items) r.DrawCache = null;
-            if (columns > 1) Measure(); // the tile size follows the width
+            if (columns > 1 || tiles != null) Measure(); // the tile size follows the width
         }
         SetOffset(offset);
     }
@@ -268,6 +271,7 @@ public sealed class ResultsList : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, width, height)); // hit-testable everywhere
         if (items.Count == 0 || width <= 0) return;
         double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (tiles != null) { DrawTiles(dc, width, height, dip); return; }
         if (columns > 1) { DrawGrid(dc, width, height, dip); return; }
 
         for (int i = Math.Max(0, UpperBound(offset) - 1); i < items.Count && tops[i] < offset + height; i++)

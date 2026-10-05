@@ -305,6 +305,7 @@ public partial class App : Application
             if (recent.Count > 0) items.Add(new("Recent Copies", null, Children: recent));
         }
         items.Add(new("-", null));
+        items.AddRange(Extensions.ExtensionMenuBar.TrayItems()); // activated Raycast menu-bar commands, a submenu each
         // Quick access, as in the Mac's menu bar: Caffeinate with a checkmark while it's on.
         items.Add(new("Caffeinate", () => Hud.Show(Caffeinate.Toggle() ? "Caffeinated: the PC and its display stay awake" : "Caffeinate off"), Caffeinate.IsOn));
         items.Add(new("-", null));
@@ -398,6 +399,7 @@ public partial class App : Application
     private void OpenLink(string link)
     {
         if (palette == null) return;
+        if (Extensions.ExtensionOAuth.Handle(link)) return; // betterpalette://oauth?code=…: an extension's sign-in coming back
         switch (DeepLinks.Parse(link))
         {
             case ("open", _): palette.ShowPalette(Mode.Root); break;
@@ -430,6 +432,7 @@ public partial class App : Application
         expander.Dispose();
         AutoQuit.Shared.Dispose();
         McpHub.Shared.StopAll(); // the MCP servers Ask AI started end with us
+        Extensions.ExtensionMenuBar.StopAll(); // and so does a menu-bar command's refresh, if one is mid-run
         if (Caffeinate.IsOn) Caffeinate.Toggle(); // the state ends with the thread anyway; be explicit
         foreach (var w in watchers) w.Dispose();
         tray?.Dispose();
