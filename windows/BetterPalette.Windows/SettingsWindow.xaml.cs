@@ -832,6 +832,7 @@ public partial class SettingsWindow : Window
             using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant()}.png"));
             encoder.Save(file);
             if (page.Id == "Ai") SnapshotAiSections(dir); // the sections below the fold, at full height
+            SnapshotExtras(dir, page.Id); // the script cards, below the fold too
         }
     }
 }

@@ -474,6 +474,32 @@ Logs go to `%LOCALAPPDATA%\BetterPalette\Logs\extensions.log`.
 - Toast actions show in Ctrl+K while the toast is current. A no-view command's toast actions aren't reachable once the palette has closed (as on the Mac).
 - An action's own shortcut runs from the list and from Ctrl+K for letters, digits, ↵ and ","; other keys (arrows, punctuation) work from the list only.
 
+## Rich clipboard, quicklinks 2.0, export and import, script folders (2026-10-05)
+
+ROADMAP 5.8, 5.9, 5.15 and the rest of 5.21, on Windows first (the Mac is to port them: `PARITY.md`).
+
+**Rich clipboard** (`ClipboardHistory.Rich.cs`)
+- A text copied with formatting keeps its HTML Format and RTF. They're sealed in `clipboard-rich\<id>.bin` (AES-256-GCM, the clipboard key), one file per item, at most 1 MB of rich data per item (more than that: the text alone is kept). Nothing rich stays in memory: an item only remembers which formats it has, and the file is read when you paste or copy it back.
+- ↵ pastes with the formatting; **Paste as Plain Text** is Shift+↵; **Paste as Rich Text** (Ctrl+Shift+V) shows on items that have formats. The preview's Information table has a Formats row.
+- Privacy: rich formats are read only after the checks the text already passes, and `RichClip.Read` checks the data object again: `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore` and `CanIncludeInClipboardHistory = 0` (what password managers set) give nothing. Editing an item (Ctrl+E) drops its old formatting.
+- Settings → Clipboard History: **Primary action** (↵ pastes or copies; Ctrl+↵ does the other), **Text in images** (when idle / off: OCR now starts two seconds after the last image copy, at idle priority, and never when off; Copy Text (OCR) still reads one image on demand), and **Unlimited** in Keep items for. A managed `ClipboardMaxDays` wins over Unlimited; the 1,000-item cap stays.
+- The filter bar has **Email**: text items that are one e-mail address.
+- Keys in settings.json (shared names, for the Mac to adopt): `clipboardKeepForever`, `clipboardPrimaryAction` (`paste` | `copy`), `clipboardOcr` (`idle` | `off`). Unlimited is its own key because the Mac reads `clipboardRetentionDays: 0` as "delete everything".
+
+**Quicklinks 2.0** (`PaletteWindow.Quicklinks.cs`, `BrowserTab.cs`)
+- Several arguments: `https://github.com/{argument name="repo" default="core"}/issues?q=is:{argument name="state" options="open, closed"}`. Each is asked in the field, the snippets' prompt: options as rows, the default prefilled. Text typed after the keyword fills the first one. A link with a single plain `{argument}` works as before.
+- A custom icon per quicklink (`icon`): an emoji or an image file (png, ico, jpg, bmp, gif; decoded off the UI thread). Empty: the site's own favicon (never fetched for private domains), or the file's icon.
+- **Create Quicklink from Browser Tab**: over Edge, Chrome, Brave, Vivaldi or Firefox, it reads the address bar with UI Automation (read-only, on a worker thread, 1.5 s at most, never inside the page), then asks for a name and a keyword. Browsers hide `https://`, so a bare host gets it back; an `http://` page whose scheme the browser hides is saved as https.
+- **Save as Quicklink**: Ctrl+S on a typed URL, and in Ctrl+K on a link in clipboard history. A link you already have isn't added twice.
+
+**Export and import** (`Exchange.cs`; Settings → Import)
+- Export writes snippets, quicklinks or every setting as JSON (`{"betterPalette": "settings", …}`). No secrets: the AI key, MCP environments and extension preferences are in `secrets.dat` and the clipboard in its own store, none of which is read; anything in the settings named like a secret (`env`, `token`, `apiKey`, `password`…) and credentials in the AI endpoint's URL are removed as well.
+- "Import a File…" reads those files and merges: a quicklink to the same link or a snippet with the same text is skipped; a keyword, alias or hotkey that's taken stays with its owner. A settings file also brings its preferences; lists and tables only gain what's missing; the palette's position doesn't come over. `settings.json` is copied to `settings.json.before-import` first, and a managed policy still wins.
+- A Raycast JSON export also brings command **aliases and hotkeys**, in the two shapes the reference importers read (`builtin_package_rootSearch.rootSearch` with `"Command-Shift-9"` hotkeys, and `settings.commands` with structured hotkeys). Commands are matched to apps by name, quicklinks by name, and Clipboard History, Search Emoji and Lock Screen. ⌘ and ⌃ become Ctrl, ⌥ Alt; a hotkey that would be Ctrl or Ctrl+Shift with a plain key is skipped (it would take Ctrl+C away from every app). Not checked against a real export yet.
+
+**Script commands** (`ScriptCommands.cs`, `ScriptWatcher.cs`)
+- `currentDirectoryPath` and image icons were already there. New: more folders (Settings → Keywords & Aliases → More script folders, `scriptsDirectories`), and live reload: a FileSystemWatcher per folder, one reload half a second after the last change, script and icon files only, disposed on quit.
+
 ## What's implemented, and what isn't
 
 **Implemented:**
@@ -747,3 +773,18 @@ All of the following compiles; none of it has run:
     - **Pills:** `ra ` shows "CPU x%" and "Mem x MB" on each app, updating every second; root search for an open app shows them too. Settings → Palette → CPU and memory off: they disappear. Task Manager: BetterPalette's CPU stays near 0 while the palette is hidden.
     - **Drag and drop:** drag Notepad's row or a file from `f report` onto the desktop: a shortcut / copy appears. With "Close when clicking outside it" off, drag two files from Explorer onto the palette: "2 Files", with Open, Show in Explorer, Ctrl+M.
     - **Ctrl+M** on a file: Explorer's menu at the row (Open with ▸ fills in, Send to ▸, Properties opens), then the palette's actions; Esc closes it and the palette stays.
+53. **Rich clipboard, quicklinks 2.0, export/import, script folders (2026-10-05; the agent that wrote them sent no input, touched no real clipboard and read no real browser):**
+    - **Rich paste:** in Word or a web page, copy a bold line; `cb `: the item's Information shows Formats "Text, HTML, RTF". ↵ into Word: bold. Shift+↵: plain. Ctrl+K has Paste as Rich Text (Ctrl+Shift+V). Copy the same words from Notepad, then from the page again: one item, still formatted. Ctrl+E, change it, paste: plain (the old formatting is gone).
+    - **Never recorded:** copy a password in 1Password, Bitwarden or KeePassXC: no item, and nothing new in `%LOCALAPPDATA%\BetterPalette\clipboard-rich`.
+    - **Primary action:** Settings → Clipboard History → Primary action → Copy: ↵ on an item copies it ("Copied to clipboard"), Ctrl+↵ pastes. Back to Paste.
+    - **Emails:** copy an e-mail address; Tab to Email in `cb `: only addresses.
+    - **Unlimited:** Keep items for → Unlimited; settings.json has `"clipboardKeepForever": true` and the days unchanged. With a `ClipboardMaxDays` policy the choice is greyed out.
+    - **Text in images:** Off, copy a screenshot with text: searching its words finds nothing, Ctrl+K → Copy Text (OCR) still works. When idle: a few seconds later the search finds it.
+    - **Arguments:** add a quicklink `https://github.com/{argument name="repo" default="core"}/issues?q=is:{argument name="state" options="open, closed"}`, keyword `ghi`. ↵ on it: "Repo" prefilled with core, then "State" with two rows; the browser opens the filled link. `ghi linux` ↵ asks only for State.
+    - **Icon:** edit it, Icon 🐙: the row shows the octopus. Then Image… and a .png: the row shows the picture. Empty: the favicon again.
+    - **Browser tab:** with Edge on a page, open the palette, `Create Quicklink from Browser Tab`: the name is the page's title, then a keyword; it appears in Settings → Quicklinks with the page's address. The same in Chrome and Firefox. Over Notepad: "the window in front isn't a browser". On a new tab: "Couldn't find a web address".
+    - **Save as Quicklink:** type `https://example.com/docs`, Ctrl+S: name, keyword, saved. A link in `cb `: Ctrl+K → Save as Quicklink.
+    - **Export:** Settings → Import → Export → Settings…: open the file; no AI key, no MCP environment values. Snippets… and Quicklinks… write theirs.
+    - **Import:** change a quicklink's name, delete a snippet, then Import a File… with the exports: "1 snippet added", the quicklink not duplicated. Import the settings file on a second profile (`BP_HOME`): preferences, aliases and hotkeys arrive; `settings.json.before-import` is next to settings.json.
+    - **Raycast:** Import a File… with a real Raycast JSON export that has aliases and hotkeys: the card says how many were added and skipped; they show under Keywords & Aliases.
+    - **Script folders:** Keywords & Aliases → More script folders → Add folder… with a folder holding a script: its command appears without a reload. Save a new `.ps1` with `@raycast.title` in either folder: it's in the palette within a second. Rename its title, delete it: the palette follows. Remove the folder: its commands go.

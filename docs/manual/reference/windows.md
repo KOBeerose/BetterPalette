@@ -47,6 +47,32 @@ Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pa
 
 The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone. One limit: the Mac drops keys it doesn't know when it saves, so Windows-only settings don't survive a save on the Mac.
 
+## Newer on Windows
+
+These arrived on Windows first; the Mac will follow.
+
+**Clipboard History**
+- Text copied with formatting is pasted back with it. Shift+↵ pastes plain text; Ctrl+Shift+V is "Paste as Rich Text".
+- Settings → Clipboard History → Primary action: ↵ can copy instead of paste (Ctrl+↵ then pastes).
+- The filter bar has Email: the addresses you copied.
+- Keep items for → Unlimited never deletes by age (up to 1,000 items; your organization's limit still applies).
+- Text in images: read when the PC is idle, or Off. Copy Text (OCR) in Ctrl+K reads one image whenever you ask.
+- Copies from password managers, and anything an app marks as private, are never recorded: not the text, not its formatting.
+
+**Quicklinks**
+- A link can ask for several things: `https://github.com/{argument name="repo" default="core"}/issues?q=is:{argument name="state" options="open, closed"}`. Each is asked in turn; options are a list, defaults are filled in. Text typed after the keyword answers the first.
+- Each quicklink can have its own icon: an emoji or an image file (Settings → Quicklinks → edit → Icon).
+- "Create Quicklink from Browser Tab" saves the page in front in Edge, Chrome or Firefox: it asks for a name and a keyword.
+- Ctrl+S on a typed web address saves it as a quicklink; a link in Clipboard History has "Save as Quicklink" in Ctrl+K.
+
+**Export and import** (Settings → Import)
+- Export saves your snippets, your quicklinks, or all settings as a JSON file. Secrets are never in it: no AI key, no MCP environments, no extension preferences, no clipboard.
+- "Import a File…" takes those files back and keeps what you already have: duplicates are skipped. A Raycast export (JSON) also brings its aliases and hotkeys for the apps and commands that exist here.
+
+**Script commands**
+- More folders: Settings → Keywords & Aliases → More script folders.
+- New, changed and deleted scripts show up on their own, within a second.
+
 ## Building and testing it
 
 On the PC, from the repo:

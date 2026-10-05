@@ -986,7 +986,7 @@ public partial class PaletteWindow : Window
             var segment = new Border
             {
                 CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(8, 0, 8, 0),
+                Padding = new Thickness(5, 0, 5, 0), // seven segments and the Tab hint fit the list column
                 Background = Brushes.Transparent,
                 Child = new TextBlock { Text = ClipFilters[i].Label, FontSize = 11.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
                 Cursor = Cursors.Hand,
