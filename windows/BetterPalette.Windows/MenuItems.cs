@@ -206,6 +206,8 @@ internal static class MenuItems
     {
         var walker = TreeWalker.ControlViewWalker;
         var level = new List<AutomationElement> { AutomationElement.FromHandle(hwnd) };
+        // WPF's Menu control says it's a Menu, not a MenuBar: the first one in the window stands in when there's no MenuBar.
+        AutomationElement? menu = null;
         int visited = 0;
         for (int depth = 0; depth < 8 && level.Count > 0; depth++)
         {
@@ -214,15 +216,38 @@ internal static class MenuItems
             {
                 for (var child = walker.GetFirstChild(parent); child != null; child = walker.GetNextSibling(child))
                 {
-                    if (++visited > 600) return null;
+                    if (++visited > 600) return menu;
                     var info = child.Current;
                     if (info.ControlType == ControlType.MenuBar && info.AutomationId != "SystemMenuBar") return child;
+                    if (info.ControlType == ControlType.Menu && menu == null && !IsPopupClass(info.ClassName)) menu = child;
                     next.Add(child);
                 }
             }
             level = next;
         }
-        return null;
+        return menu;
+    }
+
+    private static bool IsPopupClass(string? name) =>
+        name != null && (name.Contains("Popup", StringComparison.OrdinalIgnoreCase) || name.Contains("Flyout", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The menus showing as popups right now: a classic popup menu or a XAML popup window of the process on the
+    /// desktop, or (WinUI 3: Windows 11's Notepad) a "Pop-upHost" child of the app's own window with the menu inside.</summary>
+    private static List<AutomationElement> PopupMenus(AutomationElement? window, int pid)
+    {
+        var output = new List<AutomationElement>();
+        void From(AutomationElement parent, Condition condition)
+        {
+            foreach (AutomationElement e in parent.FindAll(TreeScope.Children, condition))
+            {
+                var info = e.Current;
+                if (info.ControlType == ControlType.Menu) output.Add(e);
+                else if (IsPopupClass(info.ClassName)) output.AddRange(e.FindAll(TreeScope.Descendants, MenuCondition).Cast<AutomationElement>());
+            }
+        }
+        From(AutomationElement.RootElement, new PropertyCondition(AutomationElement.ProcessIdProperty, pid));
+        if (window != null) From(window, Condition.TrueCondition);
+        return output;
     }
 
     private static List<MenuNode> ReadAutomation(IntPtr hwnd)
@@ -230,12 +255,13 @@ internal static class MenuItems
         if (MenuBar(hwnd) is not { } bar) return new();
         var output = new List<MenuNode>();
         int pid = bar.Current.ProcessId;
+        var window = AutomationElement.FromHandle(hwnd);
         foreach (AutomationElement top in bar.FindAll(TreeScope.Children, MenuItemCondition))
         {
             var info = top.Current;
             if (!info.IsEnabled || info.Name.Length == 0) continue;
             bool sub = top.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var p) && p is ExpandCollapsePattern e && e.Current.ExpandCollapseState != ExpandCollapseState.LeafNode;
-            var children = sub ? ReadSubmenu(top, pid, 0) : new List<MenuNode>();
+            var children = sub ? ReadSubmenu(top, pid, 0, window) : new List<MenuNode>();
             if (sub && children.Count == 0) continue; // a menu that couldn't be read: not a command
             output.Add(new MenuNode(info.Name, info.AcceleratorKey ?? "", true, children));
         }
@@ -243,15 +269,16 @@ internal static class MenuItems
     }
 
     /// <summary>A menu item's submenu, opened for the time it takes to read it (and closed again).</summary>
-    private static List<MenuNode> ReadSubmenu(AutomationElement item, int pid, int depth)
+    private static List<MenuNode> ReadSubmenu(AutomationElement item, int pid, int depth, AutomationElement? window)
     {
         if (depth > 2 || !item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var p) || p is not ExpandCollapsePattern expand) return new();
         if (expand.Current.ExpandCollapseState == ExpandCollapseState.LeafNode) return new();
         bool opened = false;
         try
         {
+            var known = PopupMenus(window, pid); // the menus this one sits in
             if (expand.Current.ExpandCollapseState != ExpandCollapseState.Expanded) { expand.Expand(); opened = true; }
-            var items = OpenItems(item, pid);
+            var items = OpenItems(item, pid, window, known);
             var output = new List<MenuNode>();
             foreach (var child in items)
             {
@@ -259,7 +286,7 @@ internal static class MenuItems
                 if (c.Name.Length == 0) { output.Add(new MenuNode("", "", true, Array.Empty<MenuNode>())); continue; }
                 bool sub = child.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var cp) && cp is ExpandCollapsePattern ce
                            && ce.Current.ExpandCollapseState != ExpandCollapseState.LeafNode;
-                var children = sub ? ReadSubmenu(child, pid, depth + 1) : new List<MenuNode>();
+                var children = sub ? ReadSubmenu(child, pid, depth + 1, window) : new List<MenuNode>();
                 // A submenu that couldn't be read is left out rather than offered as a command that does nothing.
                 if (sub && children.Count == 0) continue;
                 output.Add(new MenuNode(c.Name, c.AcceleratorKey ?? "", c.IsEnabled, children));
@@ -275,18 +302,17 @@ internal static class MenuItems
         }
     }
 
-    /// <summary>The items of a menu that was just opened: under the item itself (WPF, WinUI), or in a popup menu of the
-    /// same process (classic popups, XAML flyouts). Waits up to half a second for them to appear.</summary>
-    private static List<AutomationElement> OpenItems(AutomationElement item, int pid)
+    /// <summary>The items of a menu that was just opened: under the item itself (WPF), or in a popup menu that wasn't
+    /// showing before (`known`): classic popups, XAML flyouts, WinUI 3's popup hosts. Waits up to half a second for them.</summary>
+    private static List<AutomationElement> OpenItems(AutomationElement item, int pid, AutomationElement? window, List<AutomationElement> known)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
             var inside = item.FindAll(TreeScope.Descendants, MenuItemCondition).Cast<AutomationElement>().ToList();
             if (inside.Count > 0) return DirectItems(item, inside);
-            var popup = AutomationElement.RootElement.FindFirst(TreeScope.Children,
-                new AndCondition(MenuCondition, new PropertyCondition(AutomationElement.ProcessIdProperty, pid)));
-            if (popup != null)
+            foreach (var popup in PopupMenus(window, pid))
             {
+                if (known.Any(k => Automation.Compare(k, popup))) continue;
                 var items = popup.FindAll(TreeScope.Children, MenuItemCondition).Cast<AutomationElement>().ToList();
                 if (items.Count > 0) return items;
             }
@@ -326,6 +352,7 @@ internal static class MenuItems
         {
             if (MenuBar(window) is not { } bar) return "Its menu bar is gone";
             int pid = bar.Current.ProcessId;
+            var root = AutomationElement.FromHandle(window);
             var names = command.Path.Split(Separator);
             var level = bar.FindAll(TreeScope.Children, MenuItemCondition).Cast<AutomationElement>().ToList();
             for (int i = 0; i < names.Length; i++)
@@ -339,8 +366,9 @@ internal static class MenuItems
                     return "That item can't be run from outside the app";
                 }
                 if (!element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var exp) || exp is not ExpandCollapsePattern expand) return $"“{names[i]}” doesn't open";
+                var known = PopupMenus(root, pid);
                 expand.Expand();
-                level = OpenItems(element, pid);
+                level = OpenItems(element, pid, root, known);
             }
             return null;
         }

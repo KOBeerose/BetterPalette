@@ -587,7 +587,9 @@ internal sealed partial class ClipboardHistory
                 if (!unavailable && results.Count > 0) RecognizePendingImages(limit); // images copied meanwhile
             });
         })
-        { IsBackground = true, Name = "BetterPalette OCR", Priority = ThreadPriority.Lowest };
+        // Not ThreadPriority.Lowest: on a busy PC such a thread never gets to run, and while it's stalled mid-work the
+        // runtime can't pause it for a collection, so the UI thread waits with it (--verify-live measured 6-11 s).
+        { IsBackground = true, Name = "BetterPalette OCR" };
         thread.Start();
     }
 

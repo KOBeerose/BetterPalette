@@ -117,7 +117,10 @@ internal sealed class Screenshots
                 ReadAll(ui, changed); // pictures that arrived meanwhile
             });
         })
-        { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "BetterPalette screenshot OCR" };
+        // Normal priority, not Lowest: with every core busy a lowest-priority thread never ran (0 pictures read in 8 s),
+        // and the UI thread stalled with it for 6-11 s (--verify-live, 2026-10-05). The recognition itself runs in
+        // Windows' own threads; this one mostly waits for it.
+        { IsBackground = true, Name = "BetterPalette screenshot OCR" };
         thread.Start();
     }
 
@@ -140,7 +143,9 @@ internal sealed class Screenshots
     {
         var words = query.ToLower(culture).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return true;
-        var hay = (s.Name + " " + recognized + " " + s.Modified.ToLocalTime().ToString("D", culture)).ToLower(culture);
+        // The long date has no weekday in some regions ("3 October 2026" in en-GB, "October 3, 2026" in en-CA): add it, as the Mac's full date has.
+        var when = s.Modified.ToLocalTime();
+        var hay = (s.Name + " " + recognized + " " + when.ToString("dddd", culture) + " " + when.ToString("D", culture)).ToLower(culture);
         return words.All(w => hay.Contains(w, StringComparison.Ordinal));
     }
 

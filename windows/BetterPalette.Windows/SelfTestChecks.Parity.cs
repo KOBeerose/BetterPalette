@@ -116,6 +116,24 @@ internal static class ParityChecks
             return ScriptCommands.LastLine("one\ntwo\n\n") == "two" ? null : "last line";
         });
 
+        Check("scripts: a script that leaves a program running reports at once", () =>
+        {
+            // The program it starts inherits the output pipes and holds them open: the result must not wait for it
+            // (found by --verify-live: the HUD came only when the program quit).
+            var sub = Path.Combine(dir, "background");
+            Directory.CreateDirectory(sub);
+            var file = Path.Combine(sub, "launch.cmd");
+            const string text = "@echo off\r\nREM @raycast.title Launch\r\nREM @raycast.mode compact\r\necho launched\r\nstart \"\" /b powershell -NoProfile -Command \"Start-Sleep 8\"\r\n";
+            File.WriteAllText(file, text);
+            if (ScriptCommands.Parse(file, text) is not { } command) return "not parsed";
+            using var done = new ManualResetEventSlim();
+            string result = "";
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            ScriptCommands.Run(command, Array.Empty<string>(), (ok, output) => { result = $"{ok}|{output}"; done.Set(); });
+            if (!done.Wait(TimeSpan.FromSeconds(6))) return "no result while the program it started was still running";
+            return result == "True|launched" ? null : result;
+        });
+
         Check("scripts: palette (row, actions, arguments asked in order, confirmation, full output)", () =>
         {
             var before = ScriptCommands.Current;

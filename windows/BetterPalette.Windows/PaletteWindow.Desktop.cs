@@ -164,7 +164,9 @@ public partial class PaletteWindow
         {
             if (generation != menuGeneration) return;
             menuLoading = false;
-            menuSet = t.IsCompletedSuccessfully ? t.Result : new MenuSet(window, PreviousAppName() ?? "the app", "", "", new(), "Couldn't read the menus");
+            // UI Automation opens each menu to read it, and a WPF app activates itself for that (seen with --verify-live):
+            // the palette stayed up meanwhile, and takes the keys back now.
+            if (shown && !IsActive && Mode == Mode.Menu) { Win32.ForceForeground(hwnd); Activate(); }            menuSet = t.IsCompletedSuccessfully ? t.Result : new MenuSet(window, PreviousAppName() ?? "the app", "", "", new(), "Couldn't read the menus");
             if (Mode == Mode.Menu) RefreshKeepingSelection();
         }), TaskScheduler.Default);
     }

@@ -143,6 +143,13 @@ public partial class SettingsWindow : Window
         this.summary = summary;
         this.catalog = catalog;
         InitializeComponent();
+        // The .ico's largest picture for About: WPF takes its first (16 px) one and stretches it to a blur.
+        try
+        {
+            var frames = BitmapDecoder.Create(new Uri("pack://application:,,,/Assets/BetterPalette.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames;
+            AboutIcon.Source = frames.OrderByDescending(f => f.PixelWidth).First();
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or InvalidOperationException) { }
         BuildExtensionsPage();
         Nav.ItemsSource = Pages;
         Nav.SelectionChanged += (_, _) => { if (Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };

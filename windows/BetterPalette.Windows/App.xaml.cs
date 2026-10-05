@@ -42,7 +42,7 @@ public partial class App : Application
             // Build step (build.ps1): every emoji in colour as a PNG, packed into the given data folder.
             Settings.IsTestRun = true;
             string dir = emojiPack + 1 < e.Args.Length ? e.Args[emojiPack + 1] : Providers.DataDirectory;
-            var list = Providers.Emoji(new CoreIndex()).Select(h => h.Title);
+            var list = Providers.Emoji(new CoreIndex(), everyEmoji: true).Select(h => h.Title);
             int n = EmojiArt.RenderPack(list, dir);
             Console.WriteLine($"{n} emoji");
             Shutdown();

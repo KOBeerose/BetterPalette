@@ -131,7 +131,10 @@ internal static partial class Uninstaller
             if (icon.Length > 0 && icon == t) score += 90;
             if (uninstallerDir.Length > 0 && uninstallerDir == Parent(t)) score += 80;
         }
-        if (normalizedName.Length > 0 && normalizedName == NormalizeName(e.DisplayName)) score += 40;
+        // The name alone is weak (40). With a path match as well it outweighs any path-only match: products of one
+        // launcher share its exe and its uninstaller (League of Legends and Riot Client both run RiotClientServices.exe),
+        // and only the name says which entry is this app's.
+        if (normalizedName.Length > 0 && normalizedName == NormalizeName(e.DisplayName)) score += score > 0 ? 400 : 40;
         return score;
     }
 

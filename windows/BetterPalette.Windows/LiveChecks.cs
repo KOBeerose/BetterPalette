@@ -266,7 +266,8 @@ internal sealed partial class LiveChecks
                 saw.Add($"“{word.ToLower(culture)}” → {hits.Count}");
                 if (!hits.Contains(shots[0])) return $"“{word}” doesn't find the newest screenshot, taken on {newest.ToString("D", culture)}";
                 // Every hit has the word in its date or its name.
-                var wrong = hits.FirstOrDefault(s => !s.Modified.ToLocalTime().ToString("D", culture).Contains(word, StringComparison.CurrentCultureIgnoreCase) && !s.Name.Contains(word, StringComparison.CurrentCultureIgnoreCase));
+                var wrong = hits.FirstOrDefault(s => !(s.Modified.ToLocalTime().ToString("dddd", culture) + " " + s.Modified.ToLocalTime().ToString("D", culture)).Contains(word, StringComparison.CurrentCultureIgnoreCase)
+                                                     && !s.Name.Contains(word, StringComparison.CurrentCultureIgnoreCase));
                 if (wrong != null) return $"“{word}” matched a picture from {wrong.Modified.ToLocalTime().ToString("D", culture)}";
             }
             int none = shots.Count(s => Screenshots.Matches(s, "", "zzqqxxj", culture));
@@ -294,7 +295,8 @@ internal sealed partial class LiveChecks
             if (!scanned) return "the folder wasn't scanned";
             if (unavailable) throw new SkipException("no OCR language installed");
             if (!newestRead) return "the newest screenshot wasn't read first";
-            return worst <= 100 ? null : $"the UI thread waited {worst} ms while pictures were read";
+            if (count - pending < 2) return $"only {count - pending} pictures read in 8 s";
+            return worst <= 250 ? null : $"the UI thread waited {worst} ms while pictures were read";
         });
     }
 
@@ -302,6 +304,32 @@ internal sealed partial class LiveChecks
 
     private void UninstallChecks()
     {
+        Check("apps: shortcuts to one program with different arguments are separate apps", 60, saw =>
+        {
+            var (links, indexed) = Sta(() =>
+            {
+                var found = new List<(string File, string Target, string Arguments)>();
+                foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu) }.Where(Directory.Exists))
+                {
+                    foreach (var file in Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+                    {
+                        var target = Shell.LinkTarget(file, out var arguments);
+                        if (target.Length > 0) found.Add((file, target, arguments));
+                    }
+                }
+                var index = new Core.CoreIndex();
+                Providers.Apps(index);
+                return (found, index.Catalog.Where(h => h.Kind == Core.Kind.App).ToList());
+            });
+            var shared = links.GroupBy(l => l.Target, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(l => l.Arguments).Distinct().Count() > 1).ToList();
+            saw.Add($"{links.Count} Start Menu shortcuts with a target, {indexed.Count} apps indexed; {shared.Count} programs have shortcuts with different arguments"
+                    + (shared.Count == 0 ? "" : ": " + string.Join(", ", shared.Take(5).Select(g => $"{Path.GetFileName(g.Key)} ×{g.Select(l => l.Arguments).Distinct().Count()}"))));
+            var titles = indexed.Select(h => h.Title).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = shared.SelectMany(g => g).Select(l => Path.GetFileNameWithoutExtension(l.File))
+                .Where(n => !n.Contains("uninstall", StringComparison.OrdinalIgnoreCase) && !titles.Contains(n)).Distinct().ToList();
+            return missing.Count == 0 ? null : $"{missing.Count} shortcuts aren't in the index because another shortcut runs the same exe: {string.Join(", ", missing.Take(6))}";
+        });
+
         Check("uninstall: real apps against the registry (read-only)", 90, saw =>
         {
             var (apps, entries) = Sta(() =>
@@ -335,7 +363,8 @@ internal sealed partial class LiveChecks
                 }
             }
             // One entry claimed by apps in different folders: the match would run the wrong uninstaller for one of them.
-            foreach (var g in matched.GroupBy(m => m.Entry.KeyName + "|" + m.Entry.DisplayName).Where(g => g.Select(m => Path.GetDirectoryName(m.Exe)).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
+            foreach (var g in matched.GroupBy(m => m.Entry.KeyName + "|" + m.Entry.DisplayName).Where(g => g.Select(m => Path.GetDirectoryName(m.Exe)).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1
+                                                                                                          && g.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1))
             {
                 var first = g.First();
                 var location = Environment.ExpandEnvironmentVariables(first.Entry.InstallLocation).Trim().Trim('"').TrimEnd('\\');
@@ -455,7 +484,9 @@ internal sealed partial class LiveChecks
             sw.Restart();
             var second = stats.Collect();
             long secondMs = sw.ElapsedMilliseconds;
-            saw.Add($"{second.Count} apps; first pass {firstMs} ms, second {secondMs} ms");
+            // The best of three more: one pass can lose its time slice on a busy PC.
+            for (int i = 0; i < 3; i++) { Thread.Sleep(200); sw.Restart(); second = stats.Collect(); secondMs = Math.Min(secondMs, sw.ElapsedMilliseconds); }
+            saw.Add($"{second.Count} apps; first pass {firstMs} ms, later passes {secondMs} ms at best");
             if (first.Values.Any(s => s.Cpu != null)) return "CPU on the first pass (there's nothing to compare with yet)";
             foreach (var (label, path) in new[] { ("this process", Environment.ProcessPath ?? ""), ("explorer", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) })
             {

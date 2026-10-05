@@ -201,6 +201,7 @@ public partial class PaletteWindow : Window
         Deactivated += (_, _) =>
         {
             HideHints();
+            if (menuLoading && Mode == Mode.Menu) return; // reading a WPF app's menus brings it to the front for a moment (StartMenuLoad takes the focus back)
             if (Settings.Data.HideOnBlur) HidePalette();
         };
         PreviewKeyDown += OnPreviewKeyDown;
