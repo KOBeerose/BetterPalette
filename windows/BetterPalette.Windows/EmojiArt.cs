@@ -118,8 +118,12 @@ internal static class EmojiArt
         var index = new SortedDictionary<string, long[]>(StringComparer.Ordinal);
         using (var pack = File.Create(Path.Combine(dir, "emoji.pngpack")))
         {
+            var face = Load()?.Face;
             foreach (var e in emoji.Distinct())
             {
+                // Not in the font at all (an emoji newer than this Windows): noted with an empty entry, which FromPack
+                // skips and MissingFromFont lists, so it's left out of the grid instead of showing as an empty tile.
+                if (face != null && !face.CharacterToGlyphMap.ContainsKey(e.EnumerateRunes().First().Value)) { index[e] = Array.Empty<long>(); continue; }
                 if (Draw(e) is not { } drawing) continue;
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(Rasterize(drawing, Pixels)));
@@ -131,7 +135,20 @@ internal static class EmojiArt
             }
         }
         File.WriteAllText(Path.Combine(dir, "emoji-pack.json"), System.Text.Json.JsonSerializer.Serialize(index));
-        return index.Count;
+        return index.Count(kv => kv.Value.Length == 2);
+    }
+
+    /// <summary>The emoji the build found no glyph for in this PC's emoji font (none when there's no pack). Index thread.</summary>
+    public static HashSet<string> MissingFromFont()
+    {
+        try
+        {
+            var json = Path.Combine(Providers.DataDirectory, "emoji-pack.json");
+            if (!File.Exists(json)) return new();
+            var map = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long[]>>(File.ReadAllText(json)) ?? new();
+            return map.Where(kv => kv.Value.Length == 0).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return new(); }
     }
 
     /// <summary>Lets go of the font tables, the face and the cached bitmaps (the palette was hidden): the Mac clears its

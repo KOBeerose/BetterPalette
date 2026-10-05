@@ -22,6 +22,8 @@ internal static class Processes
         try
         {
             var described = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            // Windows 11's Notepad describes itself as "Notepad.exe": a file name isn't a name ("Paste to Notepad.exe").
+            if (described != null && described.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) described = described[..^4].TrimEnd();
             if (!string.IsNullOrEmpty(described) && described.Length <= 40) return described;
         }
         catch (FileNotFoundException) { }

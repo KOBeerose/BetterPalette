@@ -299,20 +299,27 @@ internal static class ScriptCommands
             try
             {
                 using var p = new Process { StartInfo = start };
-                p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
-                p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+                // A null line is the end of that stream. A program the script started and left running (start "" app.exe)
+                // inherits the pipes and keeps them open, so the end may not come until that program quits.
+                using var drained = new CountdownEvent(2);
+                void Line(string? data) { if (data != null) { lock (output) output.AppendLine(data); } else { try { drained.Signal(); } catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { } } }
+                p.OutputDataReceived += (_, e) => Line(e.Data);
+                p.ErrorDataReceived += (_, e) => Line(e.Data);
                 p.Start();
                 p.StandardInput.Close();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
-                if (!p.WaitForExit(timeout ?? Timeout.InfiniteTimeSpan))
+                // With a time limit .NET waits for the process only; without one it would also wait for the pipes to close,
+                // which is the wait a left-running program never ends. So: the process here, the pipes below, briefly.
+                bool exited = timeout is { } limit ? p.WaitForExit(limit) : WaitForProcess(p);
+                if (!exited)
                 {
                     try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                     lock (output) output.AppendLine($"Stopped after {timeout?.TotalSeconds:0} s");
                     done(false, output.ToString().Trim());
                     return;
                 }
-                p.WaitForExit(); // drains the async readers
+                drained.Wait(TimeSpan.FromSeconds(1)); // what the script itself printed arrives well within this
                 string text;
                 lock (output) text = output.ToString().Trim();
                 done(p.ExitCode == 0, text);
@@ -322,6 +329,12 @@ internal static class ScriptCommands
                 done(false, e.Message);
             }
         });
+    }
+
+    private static bool WaitForProcess(Process p)
+    {
+        while (!p.WaitForExit(60_000)) { }
+        return true;
     }
 
     /// <summary>The last line of output, at most 100 characters (the HUD and inline subtitles).</summary>

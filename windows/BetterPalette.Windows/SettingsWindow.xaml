@@ -540,7 +540,7 @@
                         <Border CornerRadius="4" BorderThickness="1" Padding="20" Margin="0,0,0,4"
                                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                             <DockPanel>
-                                <Image DockPanel.Dock="Left" Source="pack://application:,,,/Assets/BetterPalette.ico" Width="56" Height="56" Margin="0,0,20,0"
+                                <Image x:Name="AboutIcon" DockPanel.Dock="Left" Source="pack://application:,,,/Assets/BetterPalette.ico" Width="56" Height="56" Margin="0,0,20,0"
                                        RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Top" />
                                 <StackPanel>
                                     <TextBlock Text="BetterPalette" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />

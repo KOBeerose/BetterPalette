@@ -131,7 +131,8 @@ public partial class SettingsWindow
             var id = c.Id;
             void Edit(Action<AiCommand> f) => Change(n => { if (n.AiCommands.FirstOrDefault(x => x.Id == id) is { } x) f(x); });
             var icon = new TextBlock { Text = AiCatalog.Glyph(c.Symbol), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 16, Margin = new Thickness(0, 8, 14, 0),
-                                       Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Top };
+                                       VerticalAlignment = VerticalAlignment.Top };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush"); // follows a light/dark switch (a fixed brush went white on white)
             DockPanel.SetDock(icon, Dock.Left);
             var model = Box(c.Model, t => Edit(x => x.Model = t.Trim()));
             model.Width = 260;

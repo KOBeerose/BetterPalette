@@ -130,8 +130,12 @@ internal static class Shell
     }
 
     /// <summary>The target path of a .lnk ("" for advertised/Store shortcuts with no file target).</summary>
-    public static string LinkTarget(string lnk)
+    public static string LinkTarget(string lnk) => LinkTarget(lnk, out _);
+
+    /// <summary>The target path and the arguments the shortcut passes it ("--app-id=…", "--launch-product=…").</summary>
+    public static string LinkTarget(string lnk, out string arguments)
     {
+        arguments = "";
         object? link = null;
         try
         {
@@ -139,6 +143,9 @@ internal static class Shell
             ((IPersistFile)link).Load(lnk, 0); // STGM_READ
             var sb = new StringBuilder(1024);
             ((IShellLinkW)link).GetPath(sb, sb.Capacity, IntPtr.Zero, 0x4); // SLGP_RAWPATH
+            var args = new StringBuilder(2048);
+            ((IShellLinkW)link).GetArguments(args, args.Capacity);
+            arguments = args.ToString().Trim();
             return Environment.ExpandEnvironmentVariables(sb.ToString());
         }
         catch (Exception e) when (e is COMException or UnauthorizedAccessException or FileNotFoundException or ArgumentException) { return ""; }

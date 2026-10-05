@@ -215,6 +215,13 @@ internal static partial class SelfTestChecks
             if (Uninstaller.Find("Foo App", Array.Empty<string>(), all) != foo) return "by name alone";
             if (Uninstaller.Find("Twin", Array.Empty<string>(), all) != null) return "two entries with the same name: should ask Settings instead";
             if (Uninstaller.Find("Locked", new[] { @"C:\Locked\l.exe" }, all) != null) return "NoRemove entry offered";
+            // Two products of one launcher (found by --verify-live): the same exe and uninstaller, told apart by name.
+            var client = new UninstallEntry("Riot Client ", "\"C:\\Riot Games\\Riot Client\\RiotClientServices.exe\" --uninstall-product=Riot_Client", InstallLocation: "C:/Riot Games/Riot Client");
+            var league = new UninstallEntry("League of Legends", "\"C:\\Riot Games\\Riot Client\\RiotClientServices.exe\" --uninstall-product=league_of_legends", InstallLocation: "C:/Riot Games/League of Legends");
+            var riot = new[] { client, league };
+            var launcher = @"C:\Riot Games\Riot Client\RiotClientServices.exe";
+            if (Uninstaller.Find("League of Legends", new[] { @"C:\Start Menu\League of Legends.lnk", launcher }, riot) != league) return "a launcher's product got the launcher's uninstaller";
+            if (Uninstaller.Find("Riot Client", new[] { @"C:\Start Menu\Riot Client.lnk", launcher }, riot) != client) return "the launcher itself";
             if (Uninstaller.NormalizeName("Bar 3.0.12 (x64)") != "bar" || Uninstaller.NormalizeName("Foo  App version 2.0") != "foo app") return "names: " + Uninstaller.NormalizeName("Bar 3.0.12 (x64)");
             if (Uninstaller.CanUninstall(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"))) return "a Windows program offered";
             if (Uninstaller.CanUninstall(Environment.ProcessPath ?? "")) return "BetterPalette offered itself";
@@ -344,6 +351,13 @@ internal static partial class SelfTestChecks
             })
             {
                 if (Screenshots.Matches(shot, text, query, en) != want) return $"{shot.Name} + \"{text}\" for \"{query}\" → {!want}";
+            }
+            // Regions whose long date has no weekday (found by --verify-live on an en-CA PC): the day's name still matches.
+            foreach (var region in new[] { "en-GB", "en-CA", "fr-FR" })
+            {
+                var culture = CultureInfo.GetCultureInfo(region);
+                var day = a.Modified.ToLocalTime().ToString("dddd", culture);
+                if (!Screenshots.Matches(a, "", day, culture)) return $"{region}: \"{day}\" doesn't find a screenshot taken on one";
             }
             return null;
         });

@@ -24,6 +24,7 @@ internal static class Providers
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var exes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int count = 0;
 
         void Add(string title, string subtitle, string action, string keywords)
@@ -54,11 +55,15 @@ internal static class Providers
             {
                 var title = Path.GetFileNameWithoutExtension(file);
                 if (IsNoise(title)) continue;
-                string target = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shell.LinkTarget(file) : "";
+                string arguments = "";
+                string target = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shell.LinkTarget(file, out arguments) : "";
                 if (target.Length > 0)
                 {
                     if (IsNoise(Path.GetFileNameWithoutExtension(target))) continue;
-                    if (!targets.Add(target)) continue;
+                    // The same program with other arguments is another app (browser web apps through chrome_proxy.exe, a
+                    // launcher's games): only the same target with the same arguments is a duplicate.
+                    if (!targets.Add(arguments.Length == 0 ? target : target + "\n" + arguments)) continue;
+                    exes.Add(target); // so its App Paths entry doesn't show it again
                     // Shortcut → exe, so Ctrl+K (Auto Quit) knows the program without COM on the UI thread.
                     if (linkTargets != null && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) linkTargets[file] = target;
                 }
@@ -79,7 +84,7 @@ internal static class Providers
                 using var sub = key.OpenSubKey(name);
                 if (sub?.GetValue(null) is not string raw) continue;
                 var path = Environment.ExpandEnvironmentVariables(raw.Trim('"'));
-                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || !targets.Add(path)) continue;
+                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || !exes.Add(path)) continue;
                 // A packaged app's exe (Notepad on Windows 11): the AppsFolder pass below lists it under its real
                 // name, and its version info isn't readable here, so it would show again as "Notepad.exe".
                 if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) continue;
@@ -198,16 +203,18 @@ internal static class Providers
         ("places", "Travel & Places"), ("activities", "Activities"), ("objects", "Objects"), ("symbols", "Symbols"), ("flags", "Flags"),
     };
 
-    public static List<Hit> Emoji(CoreIndex index)
+    public static List<Hit> Emoji(CoreIndex index, bool everyEmoji = false)
     {
         var all = new List<Hit>();
         var path = Path.Combine(DataDirectory, "emoji.tsv");
         if (!File.Exists(path)) return all;
+        // Emoji newer than this PC's Segoe UI Emoji would be an empty tile: the build noted them (EmojiArt.RenderPack).
+        var missing = everyEmoji ? new HashSet<string>() : EmojiArt.MissingFromFont();
         foreach (var line in File.ReadLines(path))
         {
             if (line.StartsWith('#')) continue;
             var f = line.Split('\t');
-            if (f.Length < 2) continue;
+            if (f.Length < 2 || missing.Contains(f[0])) continue;
             index.Add(Kind.Emoji, f[0], f[1], "emoji:" + f[0], f[1] + (f.Length > 2 ? " " + f[2] : ""));
             var words = f.Length > 2 ? f[2].Split(' ') : Array.Empty<string>();
             var group = EmojiGroups.FirstOrDefault(g => words.Contains(g.Word)).Group ?? "Other";
