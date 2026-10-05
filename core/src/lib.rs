@@ -156,21 +156,6 @@ impl Core {
         self.record_launch(action);
     }
 
-    fn alias_bonus(&self, query: &str, action: &str) -> i32 {
-        match self.aliases.get(&query.trim().to_lowercase()) {
-            Some(a) if a == action => 5000,
-            _ => 0,
-        }
-    }
-
-    fn learned_bonus(&self, query: &str, action: &str) -> i32 {
-        let Some(choices) = self.learned.get(&learn_key(query)) else { return 0 };
-        let Some(&count) = choices.get(action) else { return 0 };
-        // Once taught (2+ picks, and the most-picked for this query), outrank every match tier.
-        let best = choices.values().copied().max().unwrap_or(0);
-        if count >= 2 && count == best { 1000 + count.min(50) as i32 } else { (count * 20).min(60) as i32 }
-    }
-
     /// Launch history as text, one `action\tcount\tlast` line per entry, for the shell to persist.
     /// Entries that have decayed to nothing are dropped.
     pub fn export_frecency(&self) -> String {
@@ -248,19 +233,32 @@ impl Core {
         let q = matcher::Query::new(query);
         let t = now();
         let mut ranked: Vec<(i32, usize)> = Vec::with_capacity(64);
-        let bang_query = query.starts_with('!');
+        // "!" alone matches every bang equally: the popular ones above are the answer, so the 13k aren't scored.
+        let bang_query = query.starts_with('!') && query.len() > 1;
+        // Per query, not per item: the lower-cased query, the action it is an alias of, and what it has been taught.
+        let lower = query.to_lowercase();
+        let lower_len = lower.chars().count();
+        let alias_target = self.aliases.get(&lower);
+        let learned = self.learned.get(&learn_key(query));
+        let learned_best = learned.and_then(|choices| choices.values().copied().max()).unwrap_or(0);
         for (index, item) in self.items.iter().enumerate() {
             if item.kind == KIND_BANG && !bang_query {
                 continue;
             }
             let title_score = matcher::score(&q, &item.title_m);
             let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
-            let aliased = self.alias_bonus(query, &item.action) > 0;
-            let Some(base) = title_score.max(keyword_score).or(aliased.then_some(0)) else { continue };
+            let alias = if alias_target.is_some_and(|a| *a == item.action) { 5000 } else { 0 };
+            let Some(base) = title_score.max(keyword_score).or((alias > 0).then_some(0)) else { continue };
             if !self.hidden.is_empty() && self.hidden.contains(&item.action) {
                 continue;
             }
-            let score = base + tier_bonus(query, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + self.learned_bonus(query, &item.action) + self.alias_bonus(query, &item.action);
+            let taught = match learned.and_then(|choices| choices.get(&item.action)) {
+                // Once taught (2+ picks, and the most-picked for this query), outrank every match tier.
+                Some(&count) if count >= 2 && count == learned_best => 1000 + count.min(50) as i32,
+                Some(&count) => (count * 20).min(60) as i32,
+                None => 0,
+            };
+            let score = base + tier_bonus(&lower, lower_len, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + taught + alias;
             ranked.push((score, index));
         }
         let keep = limit.min(ranked.len());
@@ -312,9 +310,7 @@ impl Core {
     }
 
     fn bang_completions(&self, prefix: &str, limit: usize) -> Vec<Hit> {
-        if prefix.is_empty() {
-            return Vec::new();
-        }
+        // "!" alone: every trigger has the empty prefix, so these are the most popular bangs.
         let start = self.sorted_triggers.partition_point(|(t, _)| t.as_str() < prefix);
         let mut matches: Vec<(&str, &Bang)> = self.sorted_triggers[start..]
             .iter()
@@ -340,17 +336,18 @@ fn decayed(count: f64, last: f64, t: f64) -> f64 {
 }
 
 /// Exact and prefix title matches always beat fuzzy ones, whatever the kind or history.
-fn tier_bonus(query: &str, title: &str) -> i32 {
-    let (q, t) = (query.to_lowercase(), title.to_lowercase());
+/// `q` is the query in lower case and `q_len` its length in characters (both the same for every item of a query).
+fn tier_bonus(q: &str, q_len: usize, title: &str) -> i32 {
+    let t = title.to_lowercase();
     // Shorter titles win among equal-tier matches ("Bluetooth" over "Bluetooth File Exchange").
-    let coverage = (40 * q.chars().count() / t.chars().count().max(1)) as i32;
+    let coverage = (40 * q_len / t.chars().count().max(1)) as i32;
     let tier = if q == t {
         400
-    } else if t.starts_with(&q) {
+    } else if t.starts_with(q) {
         250
-    } else if q.chars().count() >= 2 && initials(title).starts_with(&q) {
+    } else if q_len >= 2 && initials(title).starts_with(q) {
         230 // "vsc" -> Visual Studio Code
-    } else if t.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) {
+    } else if t.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
         150
     } else {
         0
@@ -604,6 +601,24 @@ mod tests {
         let c = core();
         assert!(c.query("you", 5).iter().all(|h| h.kind != KIND_BANG));
         assert!(c.query("!you", 5).iter().any(|h| h.title == "YouTube"));
+    }
+
+    #[test]
+    fn bang_alone_lists_the_popular_ones_once() {
+        let c = core();
+        let bangs: Vec<String> = c.query("!", 10).into_iter().filter(|h| h.kind == KIND_BANG).map(|h| h.title).collect();
+        assert_eq!(bangs, ["Google", "YouTube", "GitHub"]);
+    }
+
+    #[test]
+    fn alias_and_taught_queries_still_lead() {
+        let mut c = core();
+        c.add_item(KIND_APP, "Safari Technology Preview", "", "stp", "");
+        c.set_alias("s", "vsc");
+        assert_eq!(c.query("S", 5)[0].title, "Visual Studio Code");
+        c.record_choice("saf", "stp");
+        c.record_choice("saf", "stp");
+        assert_eq!(c.query("saf", 5)[0].title, "Safari Technology Preview");
     }
 
     #[test]

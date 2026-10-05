@@ -136,6 +136,7 @@ public partial class App : Application
             palette.Prewarm();
             palette.ReloadIndexes(_ => Dispatcher.InvokeAsync(async () =>
             {
+                palette.WarmTyping(); // as a normal start does
                 try { await Perf.Run(palette, Dispatcher, output); }
                 catch (Exception ex) { File.WriteAllText(output, "{\"error\": " + JsonSerializer.Serialize(ex.ToString()) + "}"); }
                 Shutdown();
@@ -160,7 +161,7 @@ public partial class App : Application
         palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
         palette.QuitRequested += Quit;
         palette.Prewarm();
-        palette.ReloadIndexes(_ => WarmAnswers());
+        palette.ReloadIndexes(_ => { WarmAnswers(); palette.WarmTyping(); });
 
         inhibit.Start();
         RegisterHotkeys();

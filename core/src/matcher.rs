@@ -9,6 +9,11 @@ const PENALTY_GAP_START: i32 = 3;
 const PENALTY_GAP_EXTEND: i32 = 1;
 const NEG: i32 = i32::MIN / 4;
 
+thread_local! {
+    /// The DP's two rows, reused: a query scores thousands of items, and allocating twice for each showed up.
+    static ROWS: std::cell::RefCell<(Vec<i32>, Vec<i32>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
 pub struct Prepared {
     lower: Vec<char>,
     bonus: Vec<i32>,
@@ -72,8 +77,19 @@ pub fn score(query: &Query, text: &Prepared) -> Option<i32> {
     // unless the query appears as one contiguous run ("fari" in Safari).
     let contiguous = t.windows(m).any(|w| w == q.as_slice());
 
-    let mut prev = vec![NEG; n];
-    let mut cur = vec![NEG; n];
+    ROWS.with_borrow_mut(|(prev, cur)| {
+        prev.clear();
+        prev.resize(n, NEG);
+        cur.clear();
+        cur.resize(n, NEG);
+        fill(q, text, contiguous, prev, cur)
+    })
+}
+
+/// The DP itself; `prev` and `cur` hold `text.lower.len()` cells each.
+fn fill(q: &[char], text: &Prepared, contiguous: bool, prev: &mut Vec<i32>, cur: &mut Vec<i32>) -> Option<i32> {
+    let t = &text.lower;
+    let n = t.len();
     for (i, &qc) in q.iter().enumerate() {
         let mut gapped = NEG; // best prev[k] - gap penalty, for k <= j - 2
         for j in 0..n {
@@ -100,9 +116,9 @@ pub fn score(query: &Query, text: &Prepared) -> Option<i32> {
                 }
             };
         }
-        std::mem::swap(&mut prev, &mut cur);
+        std::mem::swap(prev, cur);
     }
-    let best = prev.into_iter().max().unwrap_or(NEG);
+    let best = prev.iter().copied().max().unwrap_or(NEG);
     (best > NEG / 2).then_some(best)
 }
 

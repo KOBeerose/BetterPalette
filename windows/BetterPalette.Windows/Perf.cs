@@ -85,7 +85,6 @@ internal static class Perf
             if (ms >= 1) stepPhases.Add($"{name} {ms:F1}");
         };
         var work = new List<double>();
-        (double Ms, string Text, string Phases) slowestStep = default;
         var frame = new List<double>();
         var slowest = new List<(double Ms, string Text)>();
         foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800" })
@@ -101,9 +100,7 @@ internal static class Perf
         report["keystroke:phases"] = new JsonObject(traced.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
         report["keystroke:work"] = Stats(work);
         report["keystroke:frame"] = Stats(frame);
-        report["keystroke:slowest"] = new JsonArray(slowest.OrderByDescending(s => s.Ms).Take(5).Select(s => (JsonNode)JsonValue.Create($"{s.Ms:F1} ms  \"{s.Text}\"")!).ToArray());
-        // Where the slowest keystroke's time went (traced phases over 1 ms; the rest is layout and rendering).
-        report["keystroke:slowestPhases"] = $"\"{slowestStep.Text}\": {slowestStep.Phases}";
+        report["keystroke:slowest"] = new JsonArray(slowest.OrderByDescending(s => s.Ms).Take(5).Select(s => (JsonNode)JsonValue.Create($"{s.Ms:F1} ms  {s.Text}")!).ToArray());
 
         // Where a keystroke's time goes, stage by stage, on the same prefixes (no UI involved).
         var stages = new Dictionary<string, List<double>> { ["core"] = new(), ["worldClock"] = new(), ["dateMath"] = new(), ["colors"] = new(), ["cards"] = new() };
@@ -185,20 +182,38 @@ internal static class Perf
             double change = sw.Elapsed.TotalMilliseconds;
             palette.UpdateLayout();
             double layout = sw.Elapsed.TotalMilliseconds - change;
+            // Dispatcher operations of 3 ms or more between the change and the frame, by priority and target.
+            var ops = new List<string>();
+            long opStart = 0;
+            DispatcherHookEventHandler started = (_, _) => opStart = Stopwatch.GetTimestamp();
+            DispatcherHookEventHandler completed = (_, e) =>
+            {
+                if (opStart == 0) return; // started before the hook was on
+                double ms = Stopwatch.GetElapsedTime(opStart).TotalMilliseconds;
+                opStart = 0;
+                if (ms >= 3) ops.Add($"{e.Operation.Priority} {OperationName?.GetValue(e.Operation)} {ms:F1}");
+            };
+            dispatcher.Hooks.OperationStarted += started;
+            dispatcher.Hooks.OperationCompleted += completed;
             await Idle(dispatcher);
+            dispatcher.Hooks.OperationStarted -= started;
+            dispatcher.Hooks.OperationCompleted -= completed;
+            if (ops.Count > 0) stepPhases.Add("then " + string.Join("; ", ops));
             double w = sw.Elapsed.TotalMilliseconds;
             await Frames(2);
             double f = sw.Elapsed.TotalMilliseconds;
             work.Add(w);
             frame.Add(f);
-            slowest.Add((w, text));
-            if (w > slowestStep.Ms)
-            {
-                int gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - gcBefore;
-                slowestStep = (w, text, $"change {change:F1} (" + string.Join(", ", stepPhases) + $"), layout {layout:F1}, render+rest {w - change - layout:F1}" + (gcs > 0 ? $", {gcs} GC" : ""));
-            }
+            // A slow one says where the time went (traced phases over 1 ms; the rest is layout and rendering).
+            int gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - gcBefore;
+            var where = w < 12 ? "" : $"  change {change:F1} (" + string.Join(", ", stepPhases) + $"), layout {layout:F1}, render+rest {w - change - layout:F1}" + (gcs > 0 ? $", {gcs} GC" : "");
+            slowest.Add((w, $"\"{text}\"{where}"));
         }
     }
+
+    // DispatcherOperation's own description of its target (internal; the report only, and absent is fine).
+    private static readonly System.Reflection.PropertyInfo? OperationName =
+        typeof(DispatcherOperation).GetProperty("Name", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
     /// <summary>Returns once the dispatcher has run everything above Loaded priority: input, data binding,
     /// layout and the render pass that hands the frame to the render thread.</summary>

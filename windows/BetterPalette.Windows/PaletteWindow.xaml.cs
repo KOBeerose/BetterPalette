@@ -319,6 +319,7 @@ public partial class PaletteWindow : Window
 
     public void ShowPalette(Mode requested = Mode.Root)
     {
+        EndWarmup();
         var s = Settings.Data;
         // Reopening keeps what you typed (and the mode you were in), selected so typing replaces it.
         bool keep = !shown && requested == Mode.Root && s.KeepQuery && (Mode != Mode.Root || Query.Length > 0)
@@ -729,7 +730,9 @@ public partial class PaletteWindow : Window
             }
             return;
         }
+        long r0 = Stopwatch.GetTimestamp();
         var found = root.Query(Query);
+        long r1 = Stopwatch.GetTimestamp();
         var preview = KeywordPreview(Query);
         if (preview.Count > 0)
         {
@@ -771,6 +774,7 @@ public partial class PaletteWindow : Window
             found.Insert(fallbackAt, new Hit(Kind.Command, $"Search Files for “{trimmed}”", "Windows Search", "cmd:files:" + trimmed));
         }
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
+        long r2 = Stopwatch.GetTimestamp();
         rows = new List<Row>(hits.Count);
         bool fallbackShown = false;
         for (int i = 0; i < hits.Count; i++)
@@ -789,6 +793,12 @@ public partial class PaletteWindow : Window
                 row.Section = $"Use “{trimmed}” with…";
             }
             rows.Add(row);
+        }
+        if (Perf.Trace is { } trace)
+        {
+            trace("root:core", Stopwatch.GetElapsedTime(r0, r1).TotalMilliseconds);
+            trace("root:answers", Stopwatch.GetElapsedTime(r1, r2).TotalMilliseconds);
+            trace("root:rows", Stopwatch.GetElapsedTime(r2).TotalMilliseconds);
         }
     }
 
