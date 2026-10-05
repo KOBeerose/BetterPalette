@@ -56,6 +56,11 @@
     <None Include="..\..\vendor\vicinae-runtime\LICENSE" Link="vicinae-runtime\LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\macos\Sources\Extensions\bp-overlay.js" Link="vicinae-runtime\bp-overlay.js" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Extensions\bp-overlay-win.js" Link="vicinae-runtime\bp-overlay-win.js" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Store's installer (Extensions/ExtensionStore.cs), laid out as in the repo so the script finds its pins: an installed copy has no repo above it. -->
+    <None Include="..\install-extension.ps1" Link="installer\windows\install-extension.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scripts\extension-scan.py" Link="installer\scripts\extension-scan.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scripts\esbuild-pin\package.json" Link="installer\scripts\esbuild-pin\package.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scripts\esbuild-pin\package-lock.json" Link="installer\scripts\esbuild-pin\package-lock.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

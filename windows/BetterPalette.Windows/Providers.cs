@@ -254,6 +254,7 @@ internal static class Providers
         index.Add(Kind.Command, "Search Menu Items", "BetterPalette", "cmd:menu", "menu bar commands actions");
         index.Add(Kind.Command, "Change Display Resolution", "BetterPalette", "cmd:displays", "screen resolution scaled monitor refresh rate display preset");
         index.Add(Kind.Command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", "screenshot capture find ocr image text snip");
+        index.Add(Kind.Command, "Extension Store", "BetterPalette · Raycast extensions", "cmd:store", "store install raycast extensions browse plugins update"); // PaletteWindow.Store.cs
         Phase5Commands.Add(index); // Reset Search History, Paste Latest Screenshot (PaletteWindow.Ergonomics.cs)
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Welcome Tour", "BetterPalette", "cmd:welcome", "onboarding tour intro getting started help import");

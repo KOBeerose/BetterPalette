@@ -41,7 +41,8 @@ public partial class SettingsWindow
         page.Children.Clear();
         page.Children.Add(MakeText("Raycast Extensions", "PageTitle"));
         var installed = ExtensionRegistry.Reload().OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-        page.Children.Add(MakeText("Installed", "GroupHeader", new Thickness(1, 0, 0, 8)));
+        AddStoreCards(page); // Browse Store, Check for Updates (SettingsWindow.Store.cs)
+        page.Children.Add(MakeText("Installed", "GroupHeader"));
         if (installed.Count == 0)
         {
             page.Children.Add(new SettingsCard
