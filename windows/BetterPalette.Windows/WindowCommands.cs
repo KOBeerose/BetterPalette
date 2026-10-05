@@ -213,7 +213,7 @@ internal static class WindowCommands
     }
 
     /// <summary>A top-level window of another app; not the desktop or the taskbar.</summary>
-    private static bool IsMovable(IntPtr hwnd)
+    internal static bool IsMovable(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd) || !Win32.IsWindowVisible(hwnd)) return false;
         Win32.GetWindowThreadProcessId(hwnd, out uint pid);
@@ -223,13 +223,13 @@ internal static class WindowCommands
         return new string(name, 0, Math.Max(0, n)) is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd");
     }
 
-    private static Frame? VisibleFrame(IntPtr hwnd)
+    internal static Frame? VisibleFrame(IntPtr hwnd)
     {
         if (Dwm.ExtendedFrame(hwnd, out var r)) return Frame.From(r);
         return Win32.GetWindowRect(hwnd, out var w) && w.Width > 0 ? Frame.From(w) : null;
     }
 
-    private static string? Set(IntPtr hwnd, Frame target)
+    internal static string? Set(IntPtr hwnd, Frame target)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {

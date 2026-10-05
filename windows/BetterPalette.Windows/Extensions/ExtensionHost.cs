@@ -716,8 +716,19 @@ internal sealed class ExtensionHost : IDisposable
                     if (files != null) Reply(id, new JsonArray(files.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray())); else ReplyError(id, error ?? "No selection");
                 }));
                 break;
-            case "BP/getActiveWindow" or "BP/getWindowsOnActiveDesktop" or "BP/getDesktops" or "BP/setWindowBounds"
-                or "BP/browserTabs" or "BP/browserContent" or "BP/native" or "BP/pickColor" or "Application/runInTerminal":
+            case "BP/getActiveWindow" or "BP/getWindowsOnActiveDesktop" or "BP/getDesktops" or "BP/setWindowBounds":
+                if (!Allowed(id, "windows", "WindowManagement")) break;
+                var windowParams = p;
+                Ui(() => ExtensionWindows.Handle(method, windowParams, SourceWindow(), SideEffectOverride, (result, error) =>
+                {
+                    if (error != null) ReplyError(id, error); else Reply(id, result);
+                }));
+                break;
+            case "Application/runInTerminal":
+                var terminalOptions = p["opts"] as JsonObject ?? p;
+                OnUi(id, () => { replyLater = RunInTerminal(terminalOptions); return replyLater == null ? JsonValue.Create(true) : null; });
+                break;
+            case "BP/browserTabs" or "BP/browserContent" or "BP/native" or "BP/pickColor":
                 ReplyError(id, $"{method.Replace("BP/", "")} isn't available to extensions on Windows yet.");
                 NoteUnimplemented(method);
                 break;
@@ -935,6 +946,25 @@ internal sealed class ExtensionHost : IDisposable
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
         }
         return null;
+    }
+
+    /// <summary>runInTerminal (ExtensionTerminal.cs): it runs outside the sandbox with your own permissions, so you're always
+    /// shown the command and asked first, as on the Mac. Returns a problem ("Cancelled" when you say no), or null.</summary>
+    private string? RunInTerminal(JsonObject opts)
+    {
+        var (plan, error) = ExtensionTerminal.Prepare(opts);
+        if (plan == null) return error;
+        if (SideEffectOverride is { } capture)
+        {
+            var (file, _, terminal) = ExtensionTerminal.Command(plan, ExtensionTerminal.WindowsTerminal());
+            capture("Application/runInTerminal", new JsonObject { ["target"] = $"{plan.Line} in {plan.Directory}", ["terminal"] = terminal, ["file"] = file, ["script"] = plan.Script });
+            return null;
+        }
+        var line = plan.Line.Length > 600 ? plan.Line[..600] + "…" : plan.Line;
+        var question = $"“{Ext.Title}” wants to run:\n\n{line}\n\nin {plan.Directory}\n\nIt runs in a terminal outside the extension sandbox, with your full permissions.";
+        var answer = MessageBox.Show(question, "Run this in a terminal?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, MessageBoxOptions.DefaultDesktopOnly);
+        if (answer != MessageBoxResult.OK) { Log($"[{Label}] runInTerminal declined: {plan.Line}"); return "Cancelled"; }
+        return ExtensionTerminal.Launch(plan);
     }
 
     // ---- Log ---------------------------------------------------------------------------------------------------

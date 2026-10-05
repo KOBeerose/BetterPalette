@@ -19,6 +19,8 @@
     { "name": "ai", "title": "Fixture AI", "description": "A no-view command that asks AI.ask", "mode": "no-view" },
     { "name": "oauth", "title": "Fixture Sign In", "description": "A PKCE sign-in against a local mock", "mode": "no-view", "arguments": [{ "name": "base", "type": "text", "placeholder": "Mock URL", "required": false }] },
     { "name": "host", "title": "Fixture Host", "description": "Explorer's selection and the frontmost application", "mode": "no-view" },
-    { "name": "menubar", "title": "Fixture Menu", "description": "A menu-bar command", "mode": "menu-bar", "interval": "10m" }
+    { "name": "menubar", "title": "Fixture Menu", "description": "A menu-bar command", "mode": "menu-bar", "interval": "10m" },
+    { "name": "windows", "title": "Fixture Windows", "description": "WindowManagement: desktops, windows, setWindowBounds", "mode": "no-view" },
+    { "name": "terminal", "title": "Fixture Terminal", "description": "runInTerminal (recorded in tests, asked first for real)", "mode": "no-view" }
   ]
 }
