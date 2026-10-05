@@ -120,20 +120,25 @@ internal sealed class FileSearch : IDisposable
     {
         var type = Type.GetTypeFromProgID("ADODB.Recordset") ?? throw new COMException("ADO is not registered");
         var rs = Activator.CreateInstance(type)!;
-        Call(rs, "Open", sql, connection);
+        object? fields = null, field = null;
         try
         {
-            var field = Get(Get(rs, "Fields")!, "Item", 0)!; // the one column; Value follows the current row
+            Call(rs, "Open", sql, connection);
+            fields = Get(rs, "Fields")!;
+            field = Get(fields, "Item", 0)!; // the one column; Value follows the current row
             while (!(bool)Get(rs, "EOF")! && output.Count < 60)
             {
                 if (g != Volatile.Read(ref generation)) break;
                 if (Get(field, "Value") is string path && Useful(path) && !output.Contains(path, StringComparer.OrdinalIgnoreCase)) output.Add(path);
                 Call(rs, "MoveNext");
             }
+            Call(rs, "Close");
         }
         finally
         {
-            Call(rs, "Close");
+            // Released now, not when the GC gets to them: they hold the provider's rowset and its results.
+            if (field != null) Marshal.FinalReleaseComObject(field);
+            if (fields != null) Marshal.FinalReleaseComObject(fields);
             Marshal.FinalReleaseComObject(rs);
         }
     }

@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 namespace BetterPalette;
 
-internal static class Perf
+internal static partial class Perf
 {
     /// <summary>Set during --perf: the palette reports how long each phase of a refresh took.</summary>
     public static Action<string, double>? Trace;
@@ -96,16 +96,25 @@ internal static class Perf
         var work = new List<double>();
         var frame = new List<double>();
         var slowest = new List<(double Ms, string Text)>();
+        var late = new List<double>();
+        int[] typingGcs = { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
+        var pausedBefore = GC.GetTotalPauseDuration();
         foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "!yt lofi", "display settings", "visual studio code", "days until 25 dec", "100 usd", "3pm paris in tokyo", "#ff8800" })
         {
             palette.SearchBox.Text = "";
             await Idle(dispatcher);
             for (int n = 1; n <= query.Length; n++)
                 await Step(query[..n]);
+            await Late(query);
             for (int n = query.Length - 1; n >= Math.Max(0, query.Length - 3); n--)
                 await Step(query[..n]); // backspace
         }
         Trace = null;
+        // The UI thread after a pause in typing: root file search answers then (150 ms debounce, then Windows Search) and
+        // the list is redrawn, icons arrive. The longest UI-thread operation in that pause, per query.
+        report["keystroke:late"] = Stats(late);
+        // Every GC suspends the UI thread (concurrent GC is off): how many ran while typing, and the time paused.
+        report["keystroke:gc"] = $"gen0 {GC.CollectionCount(0) - typingGcs[0]}, gen1 {GC.CollectionCount(1) - typingGcs[1]}, gen2 {GC.CollectionCount(2) - typingGcs[2]}, paused {(GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds:F1} ms";
         report["keystroke:phases"] = new JsonObject(traced.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Stats(kv.Value))));
         report["keystroke:work"] = Stats(work);
         report["keystroke:frame"] = Stats(frame);
@@ -157,9 +166,10 @@ internal static class Perf
             double change = sw.Elapsed.TotalMilliseconds;
             palette.UpdateLayout();
             double layout = sw.Elapsed.TotalMilliseconds - change;
-            await Idle(dispatcher);
+            var after = await IdleTraced(dispatcher);
             double ms = sw.Elapsed.TotalMilliseconds;
             phases.Add($"change {change:F1}, layout {layout:F1}, render+rest {ms - change - layout:F1}");
+            phases.AddRange(after);
             Trace = null;
             modes[keyword.Trim()] = Math.Round(ms, 2);
             // A slow one says where the time went (phases over 2 ms, and whether a GC ran).
@@ -181,6 +191,30 @@ internal static class Perf
         report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
+        async Task Late(string text)
+        {
+            double longest = 0;
+            string what = "";
+            long opStart = 0;
+            int gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2);
+            DispatcherHookEventHandler started = (_, _) => opStart = Stopwatch.GetTimestamp();
+            DispatcherHookEventHandler completed = (_, e) =>
+            {
+                if (opStart == 0) return;
+                double ms = Stopwatch.GetElapsedTime(opStart).TotalMilliseconds;
+                opStart = 0;
+                if (ms > longest) { longest = ms; what = $"{e.Operation.Priority} {OperationName?.GetValue(e.Operation)}"; }
+            };
+            dispatcher.Hooks.OperationStarted += started;
+            dispatcher.Hooks.OperationCompleted += completed;
+            await Task.Delay(450);
+            dispatcher.Hooks.OperationStarted -= started;
+            dispatcher.Hooks.OperationCompleted -= completed;
+            late.Add(longest);
+            gcs = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - gcs;
+            if (longest >= 12) slowest.Add((longest, $"after \"{text}\": {what}" + (gcs > 0 ? $", {gcs} GC" : "")));
+        }
+
         async Task Step(string text)
         {
             stepPhases.Clear();
@@ -191,23 +225,7 @@ internal static class Perf
             double change = sw.Elapsed.TotalMilliseconds;
             palette.UpdateLayout();
             double layout = sw.Elapsed.TotalMilliseconds - change;
-            // Dispatcher operations of 3 ms or more between the change and the frame, by priority and target.
-            var ops = new List<string>();
-            long opStart = 0;
-            DispatcherHookEventHandler started = (_, _) => opStart = Stopwatch.GetTimestamp();
-            DispatcherHookEventHandler completed = (_, e) =>
-            {
-                if (opStart == 0) return; // started before the hook was on
-                double ms = Stopwatch.GetElapsedTime(opStart).TotalMilliseconds;
-                opStart = 0;
-                if (ms >= 3) ops.Add($"{e.Operation.Priority} {OperationName?.GetValue(e.Operation)} {ms:F1}");
-            };
-            dispatcher.Hooks.OperationStarted += started;
-            dispatcher.Hooks.OperationCompleted += completed;
-            await Idle(dispatcher);
-            dispatcher.Hooks.OperationStarted -= started;
-            dispatcher.Hooks.OperationCompleted -= completed;
-            if (ops.Count > 0) stepPhases.Add("then " + string.Join("; ", ops));
+            stepPhases.AddRange(await IdleTraced(dispatcher));
             double w = sw.Elapsed.TotalMilliseconds;
             await Frames(2);
             double f = sw.Elapsed.TotalMilliseconds;
@@ -218,6 +236,58 @@ internal static class Perf
             var where = w < 12 ? "" : $"  change {change:F1} (" + string.Join(", ", stepPhases) + $"), layout {layout:F1}, render+rest {w - change - layout:F1}" + (gcs > 0 ? $", {gcs} GC" : "");
             slowest.Add((w, $"\"{text}\"{where}"));
         }
+    }
+
+    /// <summary>Idle(), noting what the UI thread did meanwhile: dispatcher operations of 3 ms or more (priority and
+    /// target), and the longest stretch between two things it picked up (operations, window messages) with what
+    /// came before it. A long stretch after a window message is time outside WPF's operations (input, TSF, a GC).</summary>
+    private static async Task<List<string>> IdleTraced(Dispatcher dispatcher)
+    {
+        var notes = new List<string>();
+        var ops = new List<string>();
+        long opStart = 0;
+        var events = new List<(long At, string What)> { (Stopwatch.GetTimestamp(), "layout") };
+        DispatcherHookEventHandler started = (_, e) => { opStart = Stopwatch.GetTimestamp(); events.Add((opStart, $"{e.Operation.Priority} {OperationName?.GetValue(e.Operation)}")); };
+        DispatcherHookEventHandler completed = (_, e) =>
+        {
+            if (opStart == 0) return; // started before the hook was on
+            double ms = Stopwatch.GetElapsedTime(opStart).TotalMilliseconds;
+            opStart = 0;
+            events.Add((Stopwatch.GetTimestamp(), "the end of an operation"));
+            if (ms >= 3) ops.Add($"{e.Operation.Priority} {OperationName?.GetValue(e.Operation)} {ms:F1}");
+        };
+        System.Windows.Interop.ThreadMessageEventHandler message = (ref System.Windows.Interop.MSG m, ref bool _) => events.Add((Stopwatch.GetTimestamp(), $"message 0x{m.message:X}"));
+        dispatcher.Hooks.OperationStarted += started;
+        dispatcher.Hooks.OperationCompleted += completed;
+        System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage += message;
+        await Idle(dispatcher);
+        dispatcher.Hooks.OperationStarted -= started;
+        dispatcher.Hooks.OperationCompleted -= completed;
+        System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage -= message;
+        events.Add((Stopwatch.GetTimestamp(), "idle"));
+        if (ops.Count > 0) notes.Add("then " + string.Join("; ", ops));
+        double gap = 0;
+        string gapAt = "";
+        for (int i = 1; i < events.Count; i++)
+        {
+            double ms = Stopwatch.GetElapsedTime(events[i - 1].At, events[i].At).TotalMilliseconds;
+            if (ms > gap) { gap = ms; gapAt = $"{events[i - 1].What} → {events[i].What}"; }
+        }
+        if (gap >= 8) notes.Add($"longest stretch {gap:F1} ms: {MessageNames().Replace(gapAt, m => MessageName(Convert.ToInt32(m.Groups[1].Value, 16)))}");
+        return notes;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("message 0x([0-9A-F]+)")]
+    private static partial System.Text.RegularExpressions.Regex MessageNames();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClipboardFormatNameW(int format, System.Text.StringBuilder name, int size);
+
+    /// <summary>A registered window message's name (they share the clipboard formats' atom table).</summary>
+    private static string MessageName(int message)
+    {
+        if (message < 0xC000) return $"message 0x{message:X}";
+        var sb = new System.Text.StringBuilder(256);
+        return GetClipboardFormatNameW(message, sb, sb.Capacity) > 0 ? $"message \"{sb}\"" : $"message 0x{message:X}";
     }
 
     /// <summary>BP_PERF_MEMORY: hidden memory after start, after typing and after each mode, each measured hidden and
