@@ -456,6 +456,12 @@ internal sealed class ExtFormField
     public bool Required { get; init; }
     /// <summary>Form.Description's text.</summary>
     public string? Text { get; init; }
+    /// <summary>Form.FilePicker: Raycast's allowMultipleSelection (default on), canChooseDirectories (off), canChooseFiles
+    /// (on) and showHiddenFiles (off).</summary>
+    public bool AllowMultiple { get; init; } = true;
+    public bool ChooseDirectories { get; init; }
+    public bool ChooseFiles { get; init; } = true;
+    public bool ShowHidden { get; init; }
 
     private static readonly Dictionary<string, FieldKind> Kinds = new()
     {
@@ -500,6 +506,10 @@ internal sealed class ExtFormField
             DefaultValue = node["defaultValue"]?.DeepClone(),
             StoreValue = node.Bool("storeValue") ?? false,
             Text = node.Str("text"),
+            AllowMultiple = node.Bool("allowMultipleSelection") ?? true,
+            ChooseDirectories = node.Bool("canChooseDirectories") ?? false,
+            ChooseFiles = node.Bool("canChooseFiles") ?? true,
+            ShowHidden = node.Bool("showHiddenFiles") ?? false,
         };
     }
 
@@ -562,6 +572,7 @@ internal sealed class ExtFormField
 
     public string EditableText(JsonNode? value)
     {
+        if (Kind == FieldKind.File && value is JsonArray paths) return string.Join(" | ", paths.Select(x => x?.ToString() ?? ""));
         var s = value?.ToString() ?? "";
         if (Kind == FieldKind.Date && ParseDate(s) is { } d) return d.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         return s;

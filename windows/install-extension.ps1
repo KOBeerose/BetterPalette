@@ -23,6 +23,10 @@
   -Plan resolves and checks everything that needs no network (source, commit, commands, entry points, the capability
   scan) and prints what it would download and run, without downloading or running anything.
 
+  -Commit, -Tree and -Store are what BetterPalette's Store passes for source it downloaded and hash-checked itself
+  (Extensions\ExtensionStore.cs): the commit and git tree it came from and its store page, recorded in the lock entry
+  (update checks compare the tree).
+
 .EXAMPLE
   .\windows\install-extension.ps1 svgl
   .\windows\install-extension.ps1 svgl -Plan
@@ -33,6 +37,8 @@ param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Name,
     [string]$From = '',
     [string]$Commit = '',
+    [Alias('Tree')][string]$SourceTree = '',
+    [string]$Store = '',
     [switch]$Plan
 )
 
@@ -101,6 +107,9 @@ function Invoke-Scrubbed([string]$Exe, [string[]]$Arguments, [string]$WorkingDir
 
 # Git with its own config switched off for maintenance (the .examples checkouts are blobless and sparse).
 function Invoke-Git([string[]]$Arguments) {
+    # Windows PowerShell turns a native program's stderr into an error record, which 'Stop' makes fatal: source the
+    # Store downloaded isn't a git checkout, and git says so on stderr.
+    $ErrorActionPreference = 'Continue'
     $out = & git -C $Src -c maintenance.auto=false -c gc.auto=0 @Arguments 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     return $out
@@ -176,7 +185,11 @@ try {
     } elseif ($Commit) {
         if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "bad commit: $Commit" }
         $sourceCommit = $Commit; $repoRel = "extensions/$Name/"
-        Write-Host "  commit $sourceCommit (given)"
+        if ($SourceTree) {
+            if ($SourceTree -notmatch '^[0-9a-f]{40}$') { throw "bad tree: $SourceTree" }
+            $tree = $SourceTree
+        }
+        Write-Host "  commit $sourceCommit (given)$(if ($tree) { ", tree $tree" })"
     }
     $work = Join-Path $Work 'src'
     New-Item -ItemType Directory -Force $work | Out-Null
@@ -251,7 +264,8 @@ try {
     if ($caps -contains 'applescript' -or $caps -contains 'native') {
         Write-Host '  !! uses AppleScript or Swift/Rust modules: those commands will fail on Windows' -ForegroundColor Yellow
     }
-    $platforms = if ($pkg.PSObject.Properties['platforms']) { @($pkg.platforms) } else { @() }
+    # @(…) around the whole if: `else { @() }` alone yields $null, whose .Count StrictMode refuses.
+    $platforms = @(if ($pkg.PSObject.Properties['platforms']) { $pkg.platforms })
     if ($platforms.Count -gt 0 -and $platforms -notcontains 'Windows') {
         Write-Host "  !! its manifest declares only $($platforms -join ', '): it may not work on Windows" -ForegroundColor Yellow
     }
@@ -285,6 +299,10 @@ try {
     foreach ($c in $built) { $bundles["$c.js"] = Get-Sha256 (Join-Path $dest "$c.js") }
     $source = [ordered]@{ repo_path = $(if ($repoRel) { $repoRel.TrimEnd('/') } else { $Src }); commit = $sourceCommit; local_changes = $dirty }
     if ($tree) { $source.tree = $tree }
+    if ($Store) {
+        if ($Store -notmatch '^https://') { throw "bad store page: $Store" }
+        $source.store = $Store
+    }
     $entryJson = [ordered]@{
         title = $(if ($pkg.PSObject.Properties['title']) { $pkg.title } else { $Name })
         source = $source

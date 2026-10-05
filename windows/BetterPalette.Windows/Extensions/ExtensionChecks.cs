@@ -274,7 +274,7 @@ internal static class ExtensionChecks
             if (!ExtensionTesting.Pump(() => effects.Any(e => e.Method == "UI/showToast"), 5000)) return "submit showed nothing: " + Effects() + " rows " + string.Join(", ", palette.TestRows.Select(r => $"{r.Title}={r.Accessory}"));
             var toast = effects.First(e => e.Method == "UI/showToast").Params["text"]?.ToString();
             palette.TestLeaveExtension();
-            return toast == "name=Grace secret=empty notes= agree=true size=l when=none" ? null : toast;
+            return toast == "name=Grace secret=empty notes= agree=true size=l when=none files=" ? null : toast;
         });
 
         Check("extensions: grid command (colour tiles and an asset, in sections)", () =>
@@ -366,7 +366,9 @@ internal static class ExtensionChecks
         });
 
         // The second milestone: grid tiles, AI, OAuth, menu-bar commands, Explorer's selection, uninstall (it ends by
-        // uninstalling the fixture, so it runs last).
+        // uninstalling the fixture, so it runs last). The third (WindowManagement, runInTerminal, the Store, the file
+        // picker) runs before it.
+        SelfTestChecks.ExtensionsThirdMilestone(Check, palette);
         SelfTestChecks.ExtensionsSecondMilestone(Check, palette);
 
         ExtensionSandbox.DeleteProfile(SandboxPolicy.ContainerFor("bp-fixture"));

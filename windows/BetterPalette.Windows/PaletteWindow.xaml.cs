@@ -30,7 +30,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store }
 
 internal static class ModeInfo
 {
@@ -55,6 +55,7 @@ internal static class ModeInfo
         Mode.Displays => "displays",
         Mode.Uninstall => "uninstall",
         Mode.Extension => "extension",
+        Mode.Store => "store", // PaletteWindow.Store.cs
         _ => "root",
     };
 
@@ -76,6 +77,7 @@ internal static class ModeInfo
         "cmd:menu" => Mode.Menu,
         "cmd:screenshots" => Mode.Screenshots,
         "cmd:displays" => Mode.Displays,
+        "cmd:store" => Mode.Store,
         _ => null,
     };
 
@@ -95,6 +97,7 @@ internal static class ModeInfo
         Mode.Menu => "Search menu items…",
         Mode.Screenshots => "Search screenshots by text, name or date…",
         Mode.Displays => "Search resolutions…",
+        Mode.Store => "Search Raycast's extension store…",
         Mode.Prompt or Mode.ScriptOutput or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -119,6 +122,7 @@ internal static class ModeInfo
         Mode.Prompt => "",
         Mode.ScriptOutput => "Script",
         Mode.Extension => "Extension",
+        Mode.Store => "Extension Store",
         _ => "BetterPalette",
     };
 }
@@ -202,6 +206,7 @@ public partial class PaletteWindow : Window
         {
             HideHints();
             if (menuLoading && Mode == Mode.Menu) return; // reading a WPF app's menus brings it to the front for a moment (StartMenuLoad takes the focus back)
+            if (extensionFileDialog) return; // an extension's file dialog is open over the palette (PaletteWindow.Extensions.cs)
             if (Settings.Data.HideOnBlur) HidePalette();
         };
         PreviewKeyDown += OnPreviewKeyDown;
@@ -653,6 +658,7 @@ public partial class PaletteWindow : Window
             case Mode.Running: RefreshRunning(); break;
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall: RefreshDesktop(); break;
             case Mode.Extension: RefreshExtension(); break;
+            case Mode.Store: RefreshStore(); break;
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -978,6 +984,7 @@ public partial class PaletteWindow : Window
             "cmd:menu" => GlyphMenu,
             "cmd:screenshots" => GlyphScreenshot,
             "cmd:displays" => GlyphDisplay,
+            "cmd:store" => "",
             _ when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => GlyphMenu,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ when AiGlyph(hit.Action) is { } aiGlyph => aiGlyph,
@@ -1302,6 +1309,9 @@ public partial class PaletteWindow : Window
             case Mode.Extension:
                 left = ExtensionFooter();
                 break;
+            case Mode.Store:
+                left = StoreFooter();
+                break;
             default:
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
@@ -1344,6 +1354,7 @@ public partial class PaletteWindow : Window
     {
         if (Mode is Mode.Windows or Mode.Running) return WindowModeActions();
         if (Mode == Mode.Extension) return ExtensionActions();
+        if (Mode == Mode.Store) return StoreActions();
         if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
         if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();

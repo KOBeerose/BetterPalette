@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 namespace BetterPalette.Extensions;
 
-internal static class ExtensionTesting
+internal static partial class ExtensionTesting
 {
     public static readonly string[] Flags = { "--ext-test", "--ext-snapshot", "--sandbox-probe" };
 
@@ -350,6 +350,7 @@ internal static class ExtensionTesting
         settings.Close();
         var page = Path.Combine(pages, "settings-extensions.png");
         if (File.Exists(page)) File.Copy(page, Path.Combine(dir, "settings-extensions.png"), true);
+        SnapshotStore(palette, dir); // the Extension Store against the local mock (ExtensionTesting.Store.cs)
     }
 
     private static void Save(Window palette, string file)

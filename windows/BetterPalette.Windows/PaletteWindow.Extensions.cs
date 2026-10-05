@@ -145,7 +145,7 @@ public partial class PaletteWindow
             return;
         }
         StopExtension();
-        var session = new ExtensionSession(host);
+        var session = new ExtensionSession(host) { PickFiles = PickExtensionFiles };
         host.OnCloseMainWindow = HidePalette;
         host.OnPopToRoot = () => Enter(Mode.Root);
         host.OnToast = ShowExtensionStatus;
@@ -384,6 +384,26 @@ public partial class PaletteWindow
         VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         Focusable = false, IsToolBarVisible = false, IsSelectionEnabled = false, Visibility = Visibility.Collapsed,
     };
+
+    /// <summary>The file dialog is open over the palette: losing the focus to it doesn't hide the palette.</summary>
+    private bool extensionFileDialog;
+
+    /// <summary>Form.FilePicker: Windows' file (or folder) dialog, owned by the palette. Null if you cancelled.</summary>
+    private List<string>? PickExtensionFiles(ExtFormField field)
+    {
+        extensionFileDialog = true;
+        try
+        {
+            var options = FileOpenDialog.For(field.AllowMultiple, field.ChooseDirectories, field.ChooseFiles, field.ShowHidden);
+            return FileOpenDialog.Show(hwnd, field.Title, options);
+        }
+        catch (System.Runtime.InteropServices.COMException e) { ShowExtensionStatus($"Couldn't open the file dialog: {e.Message}", "Failure"); return null; }
+        finally
+        {
+            extensionFileDialog = false;
+            if (shown) { Activate(); SearchBox.Focus(); }
+        }
+    }
 
     private void OpenFromExtension(string target)
     {

@@ -638,10 +638,19 @@ internal sealed class ExtensionSession
                     case ExtFormField.FieldKind.Checkbox: list.Add(($"Toggle {f.Title}", null, () => Toggle(f, key, index))); break;
                     case ExtFormField.FieldKind.Dropdown or ExtFormField.FieldKind.Tags: list.Add(($"Choose {f.Title}…", null, () => BeginPick(f, key, index))); break;
                     case ExtFormField.FieldKind.Description: break;
+                    case ExtFormField.FieldKind.File:
+                        list.Add(($"Choose {f.Title}…", null, () => ChooseFiles(f, key, index)));
+                        break;
                     default: list.Add(($"Edit {f.Title}", null, () => BeginEdit(f, key, index, null))); break;
                 }
             }
             list.AddRange(FormActions());
+            // Ctrl+↵ still submits; typing the paths comes after the form's own actions.
+            if (index >= 0 && index < form.Fields.Count && form.Fields[index] is { Kind: ExtFormField.FieldKind.File } file)
+            {
+                int fileKey = form.Key, fileIndex = index;
+                list.Add(($"Type {file.Title} Paths…", null, () => BeginEdit(file, fileKey, fileIndex, null)));
+            }
         }
         else
         {
@@ -762,8 +771,28 @@ internal sealed class ExtensionSession
         Editing = null;
         overlayQuery = "";
         var text = secret ?? e.Draft;
-        SetFormValue(e.Field, e.Key, JsonValue.Create(text));
+        // A file picker's paths, typed: "a | b" ('|' can't be in a Windows path) → ["a", "b"].
+        if (e.Field.Kind == ExtFormField.FieldKind.File)
+            SetFormValue(e.Field, e.Key, new JsonArray(text.Split('|').Select(x => x.Trim()).Where(x => x.Length > 0).Select(x => (JsonNode?)JsonValue.Create(ExtensionHost.FilePath(x))).ToArray()));
+        else SetFormValue(e.Field, e.Key, JsonValue.Create(text));
         preferredSelection = e.Index;
+        OnChange(true);
+    }
+
+    /// <summary>Form.FilePicker on Windows: the common item dialog (Native/FileOpenDialog.cs), shown by the palette over
+    /// itself; files or folders, one or several, as the field asks. Without a picker (a test, or no window) the paths are
+    /// typed instead.</summary>
+    public Func<ExtFormField, List<string>?>? PickFiles { get; set; }
+    /// <summary>Tests: answers the file dialog.</summary>
+    internal static Func<ExtFormField, List<string>?>? FilePickerOverride { get; set; }
+
+    private void ChooseFiles(ExtFormField field, int key, int index)
+    {
+        if ((FilePickerOverride ?? PickFiles) is not { } pick) { BeginEdit(field, key, index, null); return; }
+        if (pick(field) is not { } paths) return; // cancelled
+        if (!field.AllowMultiple && paths.Count > 1) paths = paths.Take(1).ToList();
+        SetFormValue(field, key, new JsonArray(paths.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()));
+        preferredSelection = index;
         OnChange(true);
     }
 
