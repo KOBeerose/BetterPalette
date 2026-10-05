@@ -363,6 +363,7 @@ public partial class PaletteWindow : Window
         hiddenAt = DateTime.UtcNow;
         ExtensionHidden();
         EmojiArt.Release();
+        GridsHidden();
         DesktopHidden();
         HideWindowCore();
         TrimWhenIdle();
@@ -559,17 +560,16 @@ public partial class PaletteWindow : Window
         aiView = AiView.Chat; // Ask AI opens on the conversation; its lists and the translator are views inside it (PaletteWindow.Chats.cs)
         maskedInput = null; // a password prompt's hidden text never outlives it
         CloseActions();
-        // Clipboard, Snippets, Files, Brand Icons and Fonts split into list | preview; Ask AI swaps the list for the conversation.
-        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Logos or Mode.Snippets or Mode.Screenshots;
+        // Clipboard, Snippets, Files and Fonts split into list | preview; Ask AI swaps the list for the conversation. Brand
+        // Icons and Screenshots are tile grids (PaletteWindow.Grids.cs).
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Snippets;
         Results.Columns = next == Mode.Emoji ? 8 : 1;
+        LeaveGrid(next);
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);
         Detail.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         ClipFilterBar.Visibility = next == Mode.Clipboard ? Visibility.Visible : Visibility.Collapsed;
         FontPreview.Visibility = next == Mode.Fonts ? Visibility.Visible : Visibility.Collapsed;
-        // Pictures (clipboard, file thumbnails) only shrink to fit; a logo is a 24-unit vector, drawn large.
-        DetailImage.StretchDirection = next == Mode.Logos ? StretchDirection.Both : StretchDirection.DownOnly;
-        DetailImage.Margin = new Thickness(next == Mode.Logos ? 56 : 10);
         if (next == Mode.Fonts) { PreviewFrame.Visibility = Visibility.Collapsed; InfoPanel.Visibility = Visibility.Collapsed; }
         bool isChat = next is Mode.Ai or Mode.ScriptOutput; // a script's full output uses the conversation pane
         Results.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
@@ -1177,9 +1177,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Clipboard) ShowClipDetail(SelectedClip);
         if (Mode == Mode.Fonts) ShowFontPreview();
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
-        if (Mode == Mode.Logos) ShowLogoDetail(SelectedHit is { Kind: Kind.Logo } l ? l : null);
         if (Mode == Mode.Snippets) ShowSnippetDetail();
-        if (Mode == Mode.Screenshots) ShowScreenshotDetail();
         if (Mode == Mode.Extension) ExtensionSelectionChanged();
         UpdateFooter();
     }
@@ -1297,6 +1295,9 @@ public partial class PaletteWindow : Window
                 break;
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall:
                 left = DesktopFooter();
+                break;
+            case Mode.Logos:
+                left = LogoFooter(); // PaletteWindow.Grids.cs
                 break;
             case Mode.Extension:
                 left = ExtensionFooter();
@@ -1863,6 +1864,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
         if (HandleScriptKey(key, mods)) return true;
+        if (HandleGridKey(key, mods)) return true; // Brand Icons and Screenshots tiles: arrows in two dimensions
 
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }
         if (mods == ModifierKeys.Shift && key == Key.Tab && Mode is Mode.Root or Mode.Files) { TitleIntoSearch(); return true; }

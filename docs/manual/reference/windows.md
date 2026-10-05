@@ -64,7 +64,9 @@ These work on Windows today and aren't on the Mac yet.
 
 **Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]).
 
-**Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both.
+**Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
+
+**Brand Icons as a grid.** Brand Icons shows logo tiles, six to a line with the name under each, like the svgl grid. The arrow keys move around it; the bottom-left pill shows the selected logo's colour and slug. [[↵]], [[Ctrl+↵]], [[Shift+↵]] and [[Ctrl+K]] do what they do on the Mac.
 
 ## Settings
 

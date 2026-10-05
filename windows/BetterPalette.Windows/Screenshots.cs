@@ -6,7 +6,8 @@
 // - Text is read with Ocr.cs on one lowest-priority background thread, newest first, and kept in memory for this run
 //   only: screenshots can hold anything, so their text is never written to disk (as on the Mac).
 // - Search is the Mac's: every word must be in the file name, the text, or the date written out ("Saturday, October 3, 2026").
-// - Thumbnails are decoded small, only for rows on screen, and cached (300 at most).
+// - The mode is a grid of thumbnails (PaletteWindow.Grids.cs): only tiles on screen ask for theirs, made off the UI
+//   thread into the grid's bounded cache, which is emptied when the palette hides.
 
 using System.Globalization;
 using System.Windows.Media;
@@ -245,21 +246,22 @@ internal sealed class Screenshots
 
     // ---- Thumbnails --------------------------------------------------------------------------------
 
-    private static readonly Dictionary<string, ImageSource> Thumbs = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Sets the row's icon from a small decode on the thread pool (cached; only drawn rows ask).</summary>
-    public static void Thumbnail(string path, int px, Row row)
+    /// <summary>The grid's tile picture (PaletteWindow.Grids.cs, on a tile worker): Explorer's thumbnail, which its cache
+    /// usually has already, else the file decoded at `px` wide. Null when it can't be read.</summary>
+    internal static BitmapSource? Tile(string path, int px)
     {
-        if (Thumbs.TryGetValue(path, out var cached)) { row.Icon = cached; return; }
-        Task.Run(() => Decode(path, px)).ContinueWith(t =>
+        if (!File.Exists(path)) return null;
+        if (Shell.Thumbnail(path, px) is { } shell) return shell;
+        try
         {
-            if (!t.IsCompletedSuccessfully || t.Result is not { } image) return;
-            if (Thumbs.Count > 300) Thumbs.Clear();
-            Thumbs[path] = image;
-            row.Icon = image;
-        }, TaskScheduler.FromCurrentSynchronizationContext());
+            var info = new FileInfo(path);
+            if (info.Length > 64 << 20) return null;
+            return global::BetterPalette.Extensions.ExtensionTileCache.Rasterize(File.ReadAllBytes(path), px, fill: false).Image as BitmapSource;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
     }
 
+    /// <summary>A small letterboxed picture (--verify-live reads a few this way).</summary>
     internal static ImageSource? Decode(string path, int px)
     {
         try

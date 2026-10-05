@@ -100,20 +100,33 @@ internal static partial class LogoCatalog
         hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var v)
             ? Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v) : Color.FromRgb(0x88, 0x88, 0x88);
 
-    /// <summary>A vector image of the logo in its display colour, inside a 24×24 box (keeps proportions).</summary>
-    public static ImageSource? Image(string slug, Color colour)
+    /// <summary>The logo in its display colour as a frozen `px`-square bitmap: a Brand Icons tile, made on a tile worker
+    /// (the outline is frozen, so any thread may draw it).</summary>
+    public static BitmapSource? Bitmap(string slug, int px)
     {
-        if (Outline(slug) is not { } outline) return null;
-        var brush = new SolidColorBrush(colour);
+        if (!All.TryGetValue(slug, out var logo) || Outline(slug) is not { } outline) return null;
+        var brush = new SolidColorBrush(DisplayColor(logo.Hex));
         brush.Freeze();
-        var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
-        group.Children.Add(new GeometryDrawing(brush, null, outline));
-        group.Freeze();
-        var image = new DrawingImage(group);
-        image.Freeze();
-        return image;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new ScaleTransform(px / 24.0, px / 24.0));
+            dc.DrawGeometry(brush, null, outline);
+        }
+        var bitmap = new RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
     }
+
+    /// <summary>The palette hid: the parsed outlines go (the pack stays mapped; it's the OS's to page out).</summary>
+    public static void Trim()
+    {
+        lock (Gate) Paths.Clear();
+    }
+
+    /// <summary>Tests: how many parsed outlines are held.</summary>
+    internal static int CachedOutlines { get { lock (Gate) return Paths.Count; } }
 
     /// <summary>A transparent PNG of the logo in its brand colour, `px` square (Copy PNG).</summary>
     public static byte[]? Png(string slug, int px, string hex)

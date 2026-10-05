@@ -39,6 +39,10 @@ Type `logo`, `brand` or `icons` and a space, or run **Search Brand Icons**. It s
 
 The preview shows the logo in its brand colour, with its name, slug, hex colour and source.
 
+::: windows
+> **Note:** On Windows, Brand Icons is a grid of logo tiles, six to a line, with the name under each logo. The arrow keys move around the grid, and the bottom-left pill shows the selected logo's colour and slug. The keys are the same, with [[Ctrl]] for [[⌘]].
+:::
+
 > **Note:** Logos are trademarks of their owners. simple-icons draws each one in a single colour.
 
 ## svgl

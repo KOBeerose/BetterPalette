@@ -40,6 +40,10 @@ When a QR code holds a web link, the palette opens with that link as the search,
 - Text recognition runs in the background the first time you open it. The recognised text is kept in memory only and never written to disk, since screenshots can contain anything.
 - The preview shows the screenshot; [[↵]] opens it and the usual file actions apply.
 
+::: windows
+> **Note:** On Windows, Search Screenshots is a grid of thumbnails, four to a line, with the name and date under each. The arrow keys move around the grid. `name:`, `text:` and `date:` search one place only (`text:"total due"`, `date:yesterday`). The bottom-left pill says whether the selected screenshot has text; [[Ctrl+K]] → Copy Text in Screenshot copies it.
+:::
+
 ## Pick Color
 
 **Pick Color** samples a colour from anywhere on screen with macOS's magnifying loupe and copies its hex code. It needs no Screen Recording permission. To convert a colour you already have, type it into the search; see [Calculator & Answers](../core-features/calculator.md#colours).
