@@ -6,6 +6,7 @@
 
 using System.Text.Json.Nodes;
 using BetterPalette.Extensions;
+using BetterPalette.Native;
 
 namespace BetterPalette;
 
@@ -112,6 +113,52 @@ internal static partial class SelfTestChecks
             if (!console.File.EndsWith(@"WindowsPowerShell\v1.0\powershell.exe", StringComparison.OrdinalIgnoreCase) || console.Terminal != "console") return "console: " + console.File;
             Notes["extensionsTerminal"] = $"would open {ran[0].Params["terminal"]} ({ran[0].Params["file"]})";
             return ExtensionTerminal.Prepare(new JsonObject { ["cmdline"] = new JsonArray() }).Error == "Nothing to run" ? null : "empty cmdline";
+        });
+
+        // ---- Form.FilePicker ----------------------------------------------------------------------------------------------
+        Check("extensions: Form.FilePicker (Windows' file dialog with the field's options, typed paths as a fallback)", () =>
+        {
+            if (FileOpenDialog.For(multiple: true, folders: false, files: true, hidden: false) != (FileOpenDialog.Options.ForceFileSystem | FileOpenDialog.Options.PathMustExist | FileOpenDialog.Options.FileMustExist | FileOpenDialog.Options.AllowMultiSelect)
+                || !FileOpenDialog.For(false, true, false, true).HasFlag(FileOpenDialog.Options.PickFolders | FileOpenDialog.Options.ForceShowHidden)
+                || FileOpenDialog.For(false, true, true, false).HasFlag(FileOpenDialog.Options.PickFolders)) return "dialog options";
+            ExtensionTesting.InstallFixture();
+            effects.Clear();
+            ExtFormField? asked = null;
+            ExtensionSession.FilePickerOverride = f => { asked = f; return new List<string> { @"C:\Temp\one", @"C:\Temp\two" }; };
+            try
+            {
+                var session = palette.TestOpenExtension("ext:bp-fixture/form", (m, p) => effects.Add((m, p)));
+                if (session == null || !ExtensionTesting.Pump(() => session.HasRendered || session.Failure != null, 20000)) return "no render";
+                if (session.Failure != null) return session.Failure;
+                var row = palette.TestRows.Select((r, i) => (r, i)).FirstOrDefault(x => x.r.Title == "Folder");
+                if (row.r == null) return "no Folder row: " + string.Join(", ", palette.TestRows.Select(r => r.Title));
+                palette.TestSelect(row.i);
+                var actions = palette.TestExtensionActions().Select(a => a.Title).ToList();
+                if (actions.Count < 3 || actions[0] != "Choose Folder…" || actions[1] != "Submit Fixture" || !actions.Contains("Type Folder Paths…")) return "actions " + string.Join(", ", actions);
+                palette.TestKey(System.Windows.Input.Key.Enter);
+                if (asked is not { ChooseDirectories: true, ChooseFiles: false, AllowMultiple: false }) return $"asked {asked?.ChooseDirectories} {asked?.ChooseFiles} {asked?.AllowMultiple}";
+                if (palette.TestRows[row.i].Accessory != @"C:\Temp\one") return "after the dialog: " + palette.TestRows[row.i].Accessory;
+                palette.TestKey(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.Control);
+                if (!ExtensionTesting.Pump(() => effects.Any(e => e.Method == "UI/showToast"), 5000)) return "submit showed nothing";
+                var toast = effects.First(e => e.Method == "UI/showToast").Params["text"]?.ToString() ?? "";
+                if (!toast.EndsWith(@" files=C:\Temp\one", StringComparison.Ordinal)) return "submitted " + toast;
+                // Without a dialog (none here): typing edits the paths, "a | b" → two of them, ~ expanded.
+                ExtensionSession.FilePickerOverride = null;
+                session.PickFiles = null;
+                effects.Clear();
+                palette.TestSelect(row.i);
+                palette.TestType(@"C:\x | ~\y");
+                if (session.Editing?.Field.Id != "files") return "typing didn't edit the paths";
+                palette.TestKey(System.Windows.Input.Key.Enter);
+                var value = session.FormValue(session.Editing?.Field ?? session.Current!.Fields.First(f => f.Id == "files"), session.ActiveForm!.Value.Key) as JsonArray;
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                return value?.Count == 2 && value[0]?.ToString() == @"C:\x" && value[1]?.ToString() == Path.Combine(home, "y") ? null : "typed: " + value?.ToJsonString();
+            }
+            finally
+            {
+                ExtensionSession.FilePickerOverride = null;
+                palette.TestLeaveExtension();
+            }
         });
 
         // ---- The Store, against the Mac's mock (scripts/fixtures/store_mock.py) -------------------------------------------

@@ -206,6 +206,7 @@ public partial class PaletteWindow : Window
         {
             HideHints();
             if (menuLoading && Mode == Mode.Menu) return; // reading a WPF app's menus brings it to the front for a moment (StartMenuLoad takes the focus back)
+            if (extensionFileDialog) return; // an extension's file dialog is open over the palette (PaletteWindow.Extensions.cs)
             if (Settings.Data.HideOnBlur) HidePalette();
         };
         PreviewKeyDown += OnPreviewKeyDown;

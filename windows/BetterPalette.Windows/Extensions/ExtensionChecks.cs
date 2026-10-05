@@ -274,7 +274,7 @@ internal static class ExtensionChecks
             if (!ExtensionTesting.Pump(() => effects.Any(e => e.Method == "UI/showToast"), 5000)) return "submit showed nothing: " + Effects() + " rows " + string.Join(", ", palette.TestRows.Select(r => $"{r.Title}={r.Accessory}"));
             var toast = effects.First(e => e.Method == "UI/showToast").Params["text"]?.ToString();
             palette.TestLeaveExtension();
-            return toast == "name=Grace secret=empty notes= agree=true size=l when=none" ? null : toast;
+            return toast == "name=Grace secret=empty notes= agree=true size=l when=none files=" ? null : toast;
         });
 
         Check("extensions: grid command (colour tiles and an asset, in sections)", () =>
