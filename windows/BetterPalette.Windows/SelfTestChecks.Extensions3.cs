@@ -113,5 +113,139 @@ internal static partial class SelfTestChecks
             Notes["extensionsTerminal"] = $"would open {ran[0].Params["terminal"]} ({ran[0].Params["file"]})";
             return ExtensionTerminal.Prepare(new JsonObject { ["cmdline"] = new JsonArray() }).Error == "Nothing to run" ? null : "empty cmdline";
         });
+
+        // ---- The Store, against the Mac's mock (scripts/fixtures/store_mock.py) -------------------------------------------
+        Check("extensions: Store (listing, search, hash-checked download, scan before install, palette mode, Store window, update check)", () =>
+        {
+            if (ExtensionStore.Current != null) return "the Store reaches the network in a test run";
+            var python = Python();
+            var mockScript = Fixture("store_mock.py");
+            if (python == null || mockScript == null || ExtensionStore.Python() == null)
+            {
+                Notes["extensionsStore"] = $"skipped: python {python ?? "not found"}, mock {mockScript ?? "not found"}";
+                return null;
+            }
+            using var mock = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(python, $"-u \"{mockScript}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            mock.ErrorDataReceived += (_, _) => { };
+            mock.BeginErrorReadLine();
+            var downloads = new List<StoreDownload>();
+            StoreWindow? window = null;
+            string step = "mock";
+            try
+            {
+                var portLine = mock.StandardOutput.ReadLineAsync();
+                if (!portLine.Wait(TimeSpan.FromSeconds(15)) || !int.TryParse(portLine.Result, out int port)) return "the mock didn't start";
+                var baseUrl = $"http://127.0.0.1:{port}";
+                Environment.SetEnvironmentVariable("BP_STORE_MOCK", baseUrl);
+                // Listing and search.
+                step = "listing";
+                var front = ExtensionStore.List("");
+                if (string.Join(",", front.Select(e => e.Name)) != "bp-store-fixture,bp-store-tampered") return "listed " + string.Join(",", front.Select(e => e.Name));
+                var fixture = front[0];
+                if (fixture.Commands.Count != 2 || !fixture.MacOnly || fixture.Downloads != 1234 || fixture.StoreUrl != "https://www.raycast.com/bp-test/bp-store-fixture") return "listing " + fixture;
+                if (string.Join(",", ExtensionStore.List("hello").Select(e => e.Name)) != "bp-store-fixture") return "search";
+                step = "download";
+                // Tampered source is refused before anything is written outside the temp folder.
+                try { downloads.Add(ExtensionStore.Download(front[1], _ => { })); return "tampered source accepted"; }
+                catch (StoreException e) when (e.Message.Contains("doesn't match the hash", StringComparison.Ordinal)) { }
+                // The fixture: every file hash-checked, no symlink, no store screenshots; scanned.
+                var progress = new List<string>();
+                var d = ExtensionStore.Download(fixture, progress.Add);
+                downloads.Add(d);
+                var written = Directory.EnumerateFiles(d.Source, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(d.Source, f).Replace('\\', '/')).Order().ToList();
+                if (string.Join(",", written) != "assets/icon.png,package-lock.json,package.json,src/index.tsx,src/ping.ts" || d.Files != 5) return "written " + string.Join(",", written);
+                if (!d.Scan.Capabilities.Any(c => c.Key == "network") || progress.LastOrDefault() != "Scanning what it can do…") return $"scan {string.Join(",", d.Scan.Capabilities.Select(c => c.Key))} / {string.Join(" > ", progress)}";
+                // What the install would run (never run here): install-extension.ps1 with the store's commit, tree and page;
+                // its dry run (-Plan, no network) accepts them.
+                var root = ExtensionStore.InstallerRoot();
+                if (root == null) return "no installer next to the exe";
+                var (exe, args) = ExtensionStore.InstallCommand(d, root);
+                var line = string.Join(" ", args);
+                if (!line.Contains($"bp-store-fixture -From {Path.Combine(d.Work, "src")} -Commit {fixture.Commit} -Tree {d.Tree} -Store https://www.raycast.com/bp-test/bp-store-fixture", StringComparison.Ordinal)) return "install command " + line;
+                var plan = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (var a in args) plan.ArgumentList.Add(a);
+                plan.ArgumentList.Add("-Plan");
+                plan.Environment["BP_HOME"] = ExtensionRegistry.Root;
+                using (var p = System.Diagnostics.Process.Start(plan)!)
+                {
+                    var err = p.StandardError.ReadToEndAsync();
+                    var output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(60000);
+                    if (p.ExitCode != 0 || !output.Contains($"commit {fixture.Commit} (given), tree {d.Tree}", StringComparison.Ordinal) || !output.Contains("would install", StringComparison.Ordinal))
+                        return $"-Plan exit {p.ExitCode}: {output[Math.Max(0, output.Length - 400)..]} {err.Result}";
+                }
+
+                step = "palette";
+                // The palette's Extension Store: the front page, a search, ↵ opens the install flow.
+                palette.TestForgetStore();
+                palette.TestEnterStore();
+                if (!ExtensionTesting.Pump(() => palette.TestStoreIdle && palette.TestRows.Count == 2, 10000)) return "palette: " + string.Join(", ", palette.TestRows.Select(r => r.Title));
+                if (palette.TestRows[0] is not { Title: "BP Store Fixture", Section: "Popular", Accessory: "1.2k installs" }) return $"row {palette.TestRows[0].Title} | {palette.TestRows[0].Section} | {palette.TestRows[0].Accessory}";
+                palette.TestType("hello");
+                if (!ExtensionTesting.Pump(() => palette.TestStoreIdle && palette.TestRows.Count == 1 && palette.TestRows[0].Section == "Results", 10000)) return "palette search: " + string.Join(", ", palette.TestRows.Select(r => r.Title));
+                var actions = palette.TestExtensionActions();
+                if (actions.FirstOrDefault()?.Title != "Install…" || !actions.Any(a => a.Title == "Open Store Page") || !actions.Any(a => a.Shortcut == "Ctrl+R")) return "actions " + string.Join(", ", actions.Select(a => a.Title));
+                (string Name, bool Install)? opened = null;
+                palette.StoreOpenOverride = (n, i) => opened = (n, i);
+                actions[0].Run();
+                palette.StoreOpenOverride = null;
+                if (opened != ("bp-store-fixture", true)) return $"↵ opened {opened}";
+
+                step = "window";
+                // The Store window: ↵'s flow downloads and scans, then asks; nothing is built until you agree.
+                var built = new List<StoreDownload>();
+                StoreWindow.InstallOverride = dl => { built.Add(dl); return null; };
+                window = StoreWindow.Open("bp-store-fixture", select: "bp-store-fixture", install: true, show: false);
+                if (!ExtensionTesting.Pump(() => window.PhaseOf("bp-store-fixture")?.Kind is StoreWindow.PhaseKind.Confirm or StoreWindow.PhaseKind.Failed, 20000)) return "window: " + window.PhaseOf("bp-store-fixture");
+                var text = window.DetailText();
+                if (window.PhaseOf("bp-store-fixture")?.Kind != StoreWindow.PhaseKind.Confirm || built.Count != 0) return "window phase " + window.PhaseOf("bp-store-fixture") + " " + text;
+                foreach (var want in new[] { "{Install BP Store Fixture?}", "5 files", "each matching GitHub's hash", "Talks to the network", "[Install]", "[Cancel]", "Its listing names macOS only" })
+                    if (!text.Contains(want, StringComparison.Ordinal)) return $"window lacks “{want}”: {text}";
+                var work = window.DownloadOf("bp-store-fixture")!.Work;
+                window.Confirm("bp-store-fixture");
+                if (!ExtensionTesting.Pump(() => window.PhaseOf("bp-store-fixture")?.Kind == StoreWindow.PhaseKind.Installed, 10000) || built.Count != 1) return "confirm: " + window.PhaseOf("bp-store-fixture");
+                if (Directory.Exists(work)) return "the downloaded source was left in " + work;
+
+                step = "updates";
+                // Update check: as installed at the listed commit and tree, up to date; once the mock publishes v2, an update.
+                var dest = Path.Combine(ExtensionRegistry.InstallDirectory, "bp-store-fixture");
+                Directory.CreateDirectory(dest);
+                File.Copy(Path.Combine(d.Source, "package.json"), Path.Combine(dest, "package.json"), true);
+                foreach (var c in fixture.Commands) File.WriteAllText(Path.Combine(dest, c.Name + ".js"), "module.exports = { default: async () => {} };"); // stand-ins for the bundles
+                var lockJson = File.Exists(ExtensionRegistry.LockFile) ? (JsonObject)JsonNode.Parse(File.ReadAllText(ExtensionRegistry.LockFile))! : new JsonObject();
+                if (lockJson["extensions"] is not JsonObject all) lockJson["extensions"] = all = new JsonObject();
+                all["bp-store-fixture"] = new JsonObject { ["source"] = new JsonObject { ["commit"] = fixture.Commit, ["tree"] = d.Tree }, ["installed_at"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss+00:00"), ["capabilities"] = new JsonArray("network") };
+                File.WriteAllText(ExtensionRegistry.LockFile, lockJson.ToJsonString());
+                ExtensionRegistry.Reload();
+                var installed = ExtensionRegistry.Installed.First(e => e.Name == "bp-store-fixture");
+                if (ExtensionStore.CheckUpdate(installed, ExtensionRegistry.LockEntry("bp-store-fixture")).State != ExtensionStore.UpdateState.UpToDate || ExtensionStore.InstalledTag(fixture) != "Installed") return "not up to date as installed";
+                ExtensionStore.Get(new Uri(baseUrl + "/control/v2"));
+                var (state, listing) = ExtensionStore.CheckUpdate(installed, ExtensionRegistry.LockEntry("bp-store-fixture"));
+                if (state != ExtensionStore.UpdateState.Available || listing?.Commit != new string('c', 40)) return $"after v2: {state} {listing?.Commit}";
+                // The palette's Ctrl+R lists it under Updates.
+                palette.TestType("");
+                palette.CheckStoreUpdates();
+                if (!ExtensionTesting.Pump(() => palette.TestStoreIdle && palette.TestRows.FirstOrDefault()?.Section == "Updates", 15000)) return "palette updates: " + palette.TestFooter + " " + string.Join(", ", palette.TestRows.Select(r => r.Section + ":" + r.Title));
+                if (!palette.TestFooter.StartsWith("1 update available", StringComparison.Ordinal)) return "footer " + palette.TestFooter;
+                Notes["extensionsStore"] = $"{d.Files} files, tree {d.Tree[..7]}, caps {string.Join(",", d.Scan.Capabilities.Select(c => c.Key))}; would run: install-extension.ps1 {string.Join(" ", args.SkipWhile(a => !a.EndsWith(".ps1", StringComparison.Ordinal)).Skip(1))}";
+                return null;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return $"{step}: {e.GetType().Name}: {e.Message}";
+            }
+            finally
+            {
+                window?.Close();
+                StoreWindow.InstallOverride = null;
+                palette.TestLeaveExtension();
+                palette.TestForgetStore();
+                foreach (var dl in downloads) ExtensionStore.Discard(dl.Work);
+                ExtensionRegistry.Uninstall("bp-store-fixture");
+                ExtensionRegistry.Reload();
+                Environment.SetEnvironmentVariable("BP_STORE_MOCK", null);
+                try { mock.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
+        });
     }
 }

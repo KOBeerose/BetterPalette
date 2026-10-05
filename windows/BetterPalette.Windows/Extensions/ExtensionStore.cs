@@ -93,7 +93,7 @@ internal sealed record StoreExtension
     }
 
     /// <summary>"1.2k", "3.4M".</summary>
-    public static string Count(int n) => n >= 1_000_000 ? $"{n / 1e6:0.#}M" : n >= 1000 ? $"{n / 1e3:0.#}k" : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public static string Count(int n) => n >= 1_000_000 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n / 1e6:0.#}M") : n >= 1000 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n / 1e3:0.#}k") : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>What extension-scan.py found in the source, shown before installing.</summary>
@@ -158,6 +158,14 @@ internal static class ExtensionStore
 
     /// <summary>Blocking GET (never on the UI thread).</summary>
     public static byte[] Get(Uri url)
+    {
+        // The app runs with UseSystemResourceKeys: the framework's own messages are bare keys, so say it here.
+        try { return Fetch(url); }
+        catch (HttpRequestException e) { throw new StoreException($"Couldn't reach {url.Host} ({e.HttpRequestError})"); }
+        catch (TaskCanceledException) { throw new StoreException($"{url.Host} didn't answer in time"); }
+    }
+
+    private static byte[] Fetch(Uri url)
     {
         using var response = Client.Send(new HttpRequestMessage(HttpMethod.Get, url));
         int code = (int)response.StatusCode;
@@ -259,7 +267,7 @@ internal static class ExtensionStore
         if (files.Count > 4000 || total > 100_000_000) throw new StoreException($"{ext.Title}'s source is too large ({files.Count} files, {total / 1_000_000} MB)");
 
         var work = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"bp-store-{ext.Name}-{Guid.NewGuid().ToString("N")[..8]}");
-        var root = System.IO.Path.Combine(work, "src", ext.Name);
+        var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(work, "src", ext.Name)).TrimEnd('\\');
         Directory.CreateDirectory(root);
         try
         {

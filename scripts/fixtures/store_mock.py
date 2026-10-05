@@ -7,7 +7,7 @@
 # don't match their hashes (the Store must refuse it). GET /control/v2 "publishes" a new version.
 # Prints the port it listens on.
 import hashlib, json, os, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "store-extension")
@@ -26,7 +26,7 @@ def files():
     for dirpath, _, names in os.walk(src):
         for n in names:
             path = os.path.join(dirpath, n)
-            out[os.path.relpath(path, src)] = open(path, "rb").read()
+            out[os.path.relpath(path, src).replace(os.sep, "/")] = open(path, "rb").read()  # git paths, on Windows too
     if STATE["version"] == 2:
         out["CHANGELOG.md"] = b"# v2\n"
     return out
@@ -104,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": path})
 
 
-server = HTTPServer(("127.0.0.1", 0), Handler)
+ThreadingHTTPServer.request_queue_size = 64  # the Store downloads a few files at once
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 print(server.server_address[1], flush=True)
 sys.stdout.close()
 server.serve_forever()

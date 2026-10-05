@@ -124,17 +124,14 @@ public partial class PaletteWindow
 
     private Row StoreRow(StoreExtension ext, string accessory, string? section)
     {
-        var row = new Row { Title = ext.Title, Subtitle = ext.Description, Accessory = accessory, Section = section, Glyph = "" };
-        if (ext.IconUrl is { } url)
+        ExtensionIcons.Plan? plan = null;
+        if (ext.IconUrl is { } url && !storeIcons.TryGetValue(url, out plan))
         {
-            if (!storeIcons.TryGetValue(url, out var plan))
-            {
-                if (storeIcons.Count > 200) storeIcons.Clear();
-                storeIcons[url] = plan = ExtensionIcons.For(JsonValue.Create(url), StoreIconOwner, IconPixels(), Dispatcher);
-            }
-            row.LazyIcon = plan.Lazy;
-            if (plan.Image != null) row.Icon = plan.Image;
+            if (storeIcons.Count > 200) storeIcons.Clear();
+            storeIcons[url] = plan = ExtensionIcons.For(JsonValue.Create(url), StoreIconOwner, IconPixels(), Dispatcher);
         }
+        var row = new Row { Title = ext.Title, Subtitle = ext.Description, Accessory = accessory, Section = section, Glyph = "", LazyIcon = plan?.Lazy };
+        if (plan?.Image != null) row.Icon = plan.Image;
         return row;
     }
 
@@ -221,5 +218,7 @@ public partial class PaletteWindow
 
     // ---- Tests ----------------------------------------------------------------------------------------------------------
 
+    internal void TestEnterStore() => Enter(Mode.Store);
+    internal void TestForgetStore() { store.Results = new(); store.Query = store.Asked = null; store.Updates = null; store.Error = null; storeIcons.Clear(); }
     internal bool TestStoreIdle => !store.Loading && !store.Checking && (storeTimer == null || !storeTimer.IsEnabled);
 }

@@ -75,6 +75,16 @@ internal sealed class StoreWindow : Window
             Win32.ForceForeground(new WindowInteropHelper(w).Handle);
             w.Activate();
         }
+        else if (!w.IsVisible)
+        {
+            // Tests and snapshots: shown off-screen, never activated.
+            w.WindowStartupLocation = WindowStartupLocation.Manual;
+            w.Left = -20000;
+            w.Top = -20000;
+            w.ShowActivated = false;
+            w.ShowInTaskbar = false;
+            w.Show();
+        }
         return w;
     }
 

@@ -107,6 +107,9 @@ function Invoke-Scrubbed([string]$Exe, [string[]]$Arguments, [string]$WorkingDir
 
 # Git with its own config switched off for maintenance (the .examples checkouts are blobless and sparse).
 function Invoke-Git([string[]]$Arguments) {
+    # Windows PowerShell turns a native program's stderr into an error record, which 'Stop' makes fatal: source the
+    # Store downloaded isn't a git checkout, and git says so on stderr.
+    $ErrorActionPreference = 'Continue'
     $out = & git -C $Src -c maintenance.auto=false -c gc.auto=0 @Arguments 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     return $out
@@ -261,7 +264,8 @@ try {
     if ($caps -contains 'applescript' -or $caps -contains 'native') {
         Write-Host '  !! uses AppleScript or Swift/Rust modules: those commands will fail on Windows' -ForegroundColor Yellow
     }
-    $platforms = if ($pkg.PSObject.Properties['platforms']) { @($pkg.platforms) } else { @() }
+    # @(…) around the whole if: `else { @() }` alone yields $null, whose .Count StrictMode refuses.
+    $platforms = @(if ($pkg.PSObject.Properties['platforms']) { $pkg.platforms })
     if ($platforms.Count -gt 0 -and $platforms -notcontains 'Windows') {
         Write-Host "  !! its manifest declares only $($platforms -join ', '): it may not work on Windows" -ForegroundColor Yellow
     }
