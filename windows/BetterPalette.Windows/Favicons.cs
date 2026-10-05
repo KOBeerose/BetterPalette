@@ -156,7 +156,10 @@ internal static partial class Favicons
         return Decode(File.ReadAllBytes(file));
     }
 
-    private static async Task<ImageSource?> Fetch(string host)
+    /// <summary>For --verify-live: told every URL just before it's requested.</summary>
+    internal static Action<Uri>? RequestObserver { get; set; }
+
+    internal static async Task<ImageSource?> Fetch(string host)
     {
         var candidates = new List<Uri> { FaviconUrl(host) };
         var image = await TryImage(candidates[0], host);
@@ -187,6 +190,7 @@ internal static partial class Favicons
             if (!SameSite(url, host)) return null;
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.TryAddWithoutValidation("Accept", accept);
+            RequestObserver?.Invoke(url);
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } next)
             {

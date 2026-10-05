@@ -30,6 +30,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (LiveHelper.TryRun(e.Args, this)) return; // --live-helper: a window with a menu for --verify-live to read
         int test = Array.IndexOf(e.Args, "--selftest");
         int perf = Array.IndexOf(e.Args, "--perf");
         int snapshot = Array.IndexOf(e.Args, "--snapshot-settings");
@@ -47,7 +48,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0 || onboardingSnapshot >= 0 || Extensions.ExtensionTesting.IsTestFlag(e.Args);
+        Settings.IsTestRun = test >= 0 || perf >= 0 || snapshot >= 0 || paletteSnapshot >= 0 || onboardingSnapshot >= 0 || Extensions.ExtensionTesting.IsTestFlag(e.Args) || LiveChecks.IsFlag(e.Args);
 
         if (!Settings.IsTestRun)
         {
@@ -80,6 +81,7 @@ public partial class App : Application
         }
 
         if (Extensions.ExtensionTesting.TryRun(e.Args, palette, Shutdown)) return; // --ext-test, --ext-snapshot, --sandbox-probe
+        if (LiveChecks.TryRun(e.Args, palette, Shutdown)) return; // --verify-live: real checks against this PC (LiveChecks.cs)
         if (paletteSnapshot >= 0)
         {
             // --snapshot <dir> [names,…]: the palette's states as PNGs, from the cloaked window.
@@ -99,6 +101,9 @@ public partial class App : Application
             // --snapshot-onboarding <dir>: every page of the welcome tour as a PNG, rendered off-screen.
             string dir = onboardingSnapshot + 1 < e.Args.Length ? e.Args[onboardingSnapshot + 1] : "onboarding-snapshots";
             var w = new OnboardingWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false };
+            // --snapshot-onboarding <dir> light|dark: that theme instead of the system's.
+            if (e.Args.Contains("light")) w.ThemeMode = ThemeMode.Light;
+            if (e.Args.Contains("dark")) w.ThemeMode = ThemeMode.Dark;
             w.Show();
             try { w.Snapshot(dir); }
             catch (Exception ex) { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); }

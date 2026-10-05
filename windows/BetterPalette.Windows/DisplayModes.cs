@@ -140,15 +140,20 @@ internal static class DisplayModes
         return mode;
     }
 
+    /// <summary>Asks the driver whether it would take the mode (CDS_TEST): nothing changes. 0 = yes.</summary>
+    internal static int Test(string device, DisplayModeSpec spec)
+    {
+        var test = ModeFor(device, spec);
+        return DesktopNative.ChangeDisplaySettingsEx(device, ref test, IntPtr.Zero, DesktopNative.CDS_TEST, IntPtr.Zero);
+    }
+
     /// <summary>Sets modes on several displays at once (queued with CDS_NORESET, then applied together). Each is tested
     /// first. Returns how many changed, or a problem.</summary>
     public static (int Changed, string? Problem) Apply(IReadOnlyList<(string Device, DisplayModeSpec Spec)> changes)
     {
         foreach (var (device, spec) in changes)
         {
-            var test = ModeFor(device, spec);
-            if (DesktopNative.ChangeDisplaySettingsEx(device, ref test, IntPtr.Zero, DesktopNative.CDS_TEST, IntPtr.Zero) != DesktopNative.DISP_CHANGE_SUCCESSFUL)
-                return (0, $"{spec.Label} isn't available on that display right now");
+            if (Test(device, spec) != DesktopNative.DISP_CHANGE_SUCCESSFUL) return (0, $"{spec.Label} isn't available on that display right now");
         }
         int changed = 0;
         foreach (var (device, spec) in changes)

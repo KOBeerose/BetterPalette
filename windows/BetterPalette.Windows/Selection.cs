@@ -70,9 +70,15 @@ internal static class SelectionReader
     /// <summary>The focused element's selection, from the element or its nearest ancestor with a TextPattern. Worker thread.</summary>
     internal static Seen Automation()
     {
+        try { return Automation(AutomationElement.FocusedElement); }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { return new(null, false); }
+    }
+
+    /// <summary>The same, from a given element (--verify-live reads its own Notepad without needing the focus).</summary>
+    internal static Seen Automation(AutomationElement? element)
+    {
         try
         {
-            var element = AutomationElement.FocusedElement;
             if (element == null || element.Current.ProcessId == Environment.ProcessId) return new(null, false);
             if (element.Current.IsPassword) return new(null, true);
             var walker = TreeWalker.ControlViewWalker;

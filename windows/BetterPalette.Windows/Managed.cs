@@ -191,7 +191,7 @@ internal sealed class ManagedPolicy
     }
 
     /// <summary>HKLM then HKCU, read-only (64-bit view: the app is x64).</summary>
-    private static List<ValueSource> RegistrySources() => new() { name => ReadRegistry(Registry.LocalMachine, name), name => ReadRegistry(Registry.CurrentUser, name) };
+    internal static List<ValueSource> RegistrySources() => new() { name => ReadRegistry(Registry.LocalMachine, name), name => ReadRegistry(Registry.CurrentUser, name) };
 
     private static object? ReadRegistry(RegistryKey hive, string name)
     {

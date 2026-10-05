@@ -202,7 +202,7 @@ internal static class MenuItems
 
     /// <summary>The window's menu bar: breadth first, at most 8 levels and 600 elements deep, so a browser's or an
     /// editor's huge tree is never walked whole (a menu bar sits near the top of a window).</summary>
-    private static AutomationElement? MenuBar(IntPtr hwnd)
+    internal static AutomationElement? MenuBar(IntPtr hwnd)
     {
         var walker = TreeWalker.ControlViewWalker;
         var level = new List<AutomationElement> { AutomationElement.FromHandle(hwnd) };
