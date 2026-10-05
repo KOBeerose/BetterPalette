@@ -65,12 +65,12 @@ public partial class PaletteWindow
         }
     }
 
-    /// <summary>Words worth sending to the index: three letters or more, and not a bang, a tag, a link, a sum, a
-    /// conversion or a "keyword argument" for a quicklink.</summary>
+    /// <summary>Words worth sending to the index: three letters or more, and not a bang, a tag, a link with a scheme,
+    /// a sum, a conversion or a "keyword argument" for a quicklink. "notes.md" reads as a URL too, and is searched.</summary>
     private static bool WantsRootFiles(string trimmed, List<Hit> found)
     {
         if (trimmed.Length < RootFileMinLength || trimmed[0] is '!' or '#' or '=' or '~' || trimmed.Contains("://", StringComparison.Ordinal)) return false;
-        if (found.Count > 0 && (found[0].Kind is Kind.Calc or Kind.Convert or Kind.Url || found[0].Action.Contains('\u001f'))) return false;
+        if (found.Count > 0 && (found[0].Kind is Kind.Calc or Kind.Convert ||found[0].Action.Contains('\u001f'))) return false;
         if (found.Count > 0 && found[0].Detail is { } d && (d.StartsWith("card\u001f", StringComparison.Ordinal) || d.StartsWith("swatch:", StringComparison.Ordinal))) return false;
         return true;
     }
