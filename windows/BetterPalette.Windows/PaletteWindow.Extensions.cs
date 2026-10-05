@@ -3,7 +3,8 @@
 // commands running headless, Configure Extension, and the extension keyword jump ("svg " → ext:svgl/index, from
 // settings.json's keywords as on the Mac). Same class as PaletteWindow.xaml.cs; the hooks there are one line each.
 //
-// Drawing: list and grid items are ResultsList rows (custom-drawn; a grid is shown as a list with its tiles as icons);
+// Drawing: list items are ResultsList rows and grid items its tiles (custom-drawn, ResultsList.Tiles.cs; tile images
+// come from a bounded cache, ExtensionTiles.cs, that empties when the palette hides);
 // Detail markdown and an item's detail go into FlowDocument viewers made here and laid over the palette's own detail
 // pane; a password field is typed into a PasswordBox laid over the search field, so it never shows or reaches the
 // field's undo history.

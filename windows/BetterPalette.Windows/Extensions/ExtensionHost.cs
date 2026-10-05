@@ -14,8 +14,9 @@
 // Threads: one reader thread per process (frames, JSON, render trees and the view model are built there), one writer
 // thread (the UI thread never blocks on the pipe), one stderr thread (the log). Callbacks run on the UI thread.
 //
-// Not on Windows yet (answered with a clear error, never a hang): OAuth sign-in, AI, WindowManagement,
-// BrowserExtension, native swift:/rust: modules, runInTerminal, menu-bar commands, getSelectedFinderItems.
+// Second milestone: AI (ExtensionAI.cs), OAuth (ExtensionOAuth.cs), Explorer selection (ExplorerSelection.cs), menu-bar
+// commands (ExtensionMenuBar.cs). Not on Windows yet (answered with a clear error, never a hang): WindowManagement,
+// BrowserExtension, native swift:/rust: modules, runInTerminal.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
