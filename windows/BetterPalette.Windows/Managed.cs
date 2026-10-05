@@ -259,7 +259,12 @@ internal sealed class ManagedPolicy
         if (AiBaseUrl != null) d.AiBaseUrl = AiBaseUrl;
         if (AiModel != null) d.AiModel = AiModel;
         if (ClipboardHistoryEnabled is { } on) d.ClipboardHistory = on;
-        if (ClipboardMaxDays is { } cap) d.ClipboardRetentionDays = Math.Min(d.ClipboardRetentionDays, cap);
+        if (ClipboardMaxDays is { } cap)
+        {
+            // The cap wins over "keep forever" too (Settings.Extras.cs): forever becomes the cap itself.
+            d.ClipboardRetentionDays = d.ClipboardKeepForever ? cap : Math.Min(d.ClipboardRetentionDays, cap);
+            d.ClipboardKeepForever = false;
+        }
     }
 
     // ---- Locks (Settings window) ----------------------------------------------------------------------
@@ -297,6 +302,9 @@ internal sealed class ManagedPolicy
             .Any(a => string.Equals(a.Replace(".exe", "", StringComparison.OrdinalIgnoreCase), process, StringComparison.OrdinalIgnoreCase));
 
     public int ClipboardRetention(int userDays) => ClipboardMaxDays is { } cap ? Math.Min(userDays, cap) : userDays;
+
+    /// <summary>With "keep forever" (Settings.Extras.cs): null is no age limit, which a cap never allows.</summary>
+    public int? ClipboardRetention(int userDays, bool forever) => SettingsData.ClipboardRetentionFor(forever, userDays, ClipboardMaxDays);
 
     /// <summary>Why extension `name` can't run or be installed, or null (for when Windows runs Raycast extensions).</summary>
     public string? ExtensionBlockReason(string name)
@@ -363,7 +371,11 @@ internal sealed class ManagedOverlay
         Keep(d => d.AiBaseUrl, (d, v) => d.AiBaseUrl = v);
         Keep(d => d.AiModel, (d, v) => d.AiModel = v);
         Keep(d => d.ClipboardHistory, (d, v) => d.ClipboardHistory = v);
+        // A number of days the user picked under the policy also ends their "keep forever" (the policy itself turns it off).
+        bool pickedDays = output.ClipboardRetentionDays != managed.ClipboardRetentionDays;
         Keep(d => d.ClipboardRetentionDays, (d, v) => d.ClipboardRetentionDays = v);
+        if (pickedDays) user.ClipboardKeepForever = managed.ClipboardKeepForever = output.ClipboardKeepForever;
+        else Keep(d => d.ClipboardKeepForever, (d, v) => d.ClipboardKeepForever = v);
         return output;
     }
 }

@@ -135,7 +135,7 @@ public partial class PaletteWindow : Window
 
     /// <summary>The clipboard type filter, in bar order (the Mac's clipFilters).</summary>
     private static readonly (string Label, ClipKind? Kind)[] ClipFilters =
-        { ("All", null), ("Text", ClipKind.Text), ("Link", ClipKind.Link), ("Image", ClipKind.Image), ("File", ClipKind.File), ("Color", ClipKind.Color) };
+        { ("All", null), ("Text", ClipKind.Text), ("Link", ClipKind.Link), ("Email", ClipKind.Email), ("Image", ClipKind.Image), ("File", ClipKind.File), ("Color", ClipKind.Color) };
 
     private IntPtr hwnd;
     private bool cloakWorks;
@@ -913,7 +913,8 @@ public partial class PaletteWindow : Window
         if (QuicklinkFor(hit.Action) is { } link)
         {
             // A folder or file shows its own icon; a link with "Open with" shows that program's.
-            if (link.IsFile) { var path = link.Target(); lazy = r => icons?.Request(path, r); }
+            if (QuicklinkIconLoader(link) is { } own) lazy = own; // an emoji or an image file of its own
+            else if (link.IsFile) { var path = link.Target(); lazy = r => icons?.Request(path, r); }
             else if (!string.IsNullOrWhiteSpace(link.OpenWith)) { var exe = link.OpenWith; lazy = r => icons?.Request(exe, r); }
             else lazy = r => FaviconIcon(link.Target("x"))(r); // the site's own icon (Favicons.cs), never for private domains; worked out only once drawn
         }
@@ -993,7 +994,7 @@ public partial class PaletteWindow : Window
             var segment = new Border
             {
                 CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(8, 0, 8, 0),
+                Padding = new Thickness(5, 0, 5, 0), // seven segments and the Tab hint fit the list column
                 Background = Brushes.Transparent,
                 Child = new TextBlock { Text = ClipFilters[i].Label, FontSize = 11.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center },
                 Cursor = Cursors.Hand,
@@ -1217,6 +1218,7 @@ public partial class PaletteWindow : Window
                 meta.Add(new("Characters", $"{c.Text.Length:N0} · {words:N0} words"));
                 break;
         }
+        if (c.Rich != 0) meta.Add(new("Formats", "Text, " + RichClip.Label(c.Rich)));
         meta.Add(new("Copied", c.Created.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
         if (c.Pinned) meta.Add(new("Pinned", "Yes"));
         InfoRows.ItemsSource = meta.Take(7).ToList();
@@ -1331,6 +1333,7 @@ public partial class PaletteWindow : Window
         AddMoreActions(list);
         AddDesktopActions(list);
         AddPhase5Actions(list); // disable, Copy Deeplink, favourites order (PaletteWindow.Ergonomics.cs)
+        AddLinkActions(list); // Save as Quicklink (PaletteWindow.Quicklinks.cs)
         return list;
     }
 
@@ -1351,6 +1354,7 @@ public partial class PaletteWindow : Window
                 new("Copy to Clipboard", "Ctrl+↵", () => { ClipboardHistory.Shared.Copy(c); HidePalette(); Hud.Show("Copied to clipboard"); }),
                 new(c.Kind == ClipKind.Image ? "Paste Text in Image" : "Paste as Plain Text", "Shift+↵", () => PasteClip(c, plain: true)),
             };
+            ArrangeClipActions(list, c); // ↵ pastes or copies (a setting), Paste as Rich Text: ClipboardHistory.Rich.cs
             var text = c.Text.Trim();
             if (c.Kind == ClipKind.Link && Uri.TryCreate(text, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
             {
@@ -1461,7 +1465,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }
@@ -1469,6 +1473,7 @@ public partial class PaletteWindow : Window
         if (action.StartsWith("quicklink:", StringComparison.Ordinal))
         {
             if (QuicklinkFor(action) is not { } link) return;
+            if (OpenQuicklinkWithArguments(link, action)) return; // several arguments, options, a default: asked one by one
             bool typed = action.Contains('\u001f');
             if (link.TakesArgument && !typed && link.Keyword.Length > 0)
             {

@@ -152,6 +152,7 @@ public partial class SettingsWindow : Window
         Wire();
         BuildDesktopCards();
         BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
+        BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -392,7 +393,7 @@ public partial class SettingsWindow : Window
 
     private static double TagNumber(object item) => double.Parse((string)((ComboBoxItem)item).Tag, System.Globalization.CultureInfo.InvariantCulture);
 
-    private static Quicklink Copy(Quicklink q) => new() { Id = q.Id, Name = q.Name, Keyword = q.Keyword, Url = q.Url, OpenWith = q.OpenWith, Tags = q.Tags.ToList() };
+    private static Quicklink Copy(Quicklink q) => q.Clone(); // every field, the icon and unknown keys included
 
     private static readonly (string Mode, string Title, string Glyph, string Hint)[] KeywordModes =
     {
@@ -514,7 +515,7 @@ public partial class SettingsWindow : Window
         LoginBox.Click += (_, _) => App.LaunchAtLogin = LoginBox.IsChecked == true;
         ResetPosition.Click += (_, _) => Change(s => s.PalettePosition = null);
         Toggle(ClipboardBox, (s, on) => s.ClipboardHistory = on);
-        RetentionBox.SelectionChanged += (_, _) => Change(s => s.ClipboardRetentionDays = (int)TagNumber(RetentionBox.SelectedItem));
+        RetentionBox.SelectionChanged += (_, _) => Change(s => SetRetention(s, TagNumber(RetentionBox.SelectedItem))); // days, or Unlimited
         IgnoredBox.LostFocus += (_, _) => Change(s => s.ClipboardIgnoredApps = IgnoredBox.Text
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         ClearClipboard.Click += (_, _) =>
@@ -833,6 +834,7 @@ public partial class SettingsWindow : Window
             using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant()}.png"));
             encoder.Save(file);
             if (page.Id == "Ai") SnapshotAiSections(dir); // the sections below the fold, at full height
+            SnapshotExtras(dir, page.Id); // the script cards, below the fold too
         }
         SnapshotPhase5(dir);
     }

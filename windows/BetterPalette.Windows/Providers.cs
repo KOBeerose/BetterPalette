@@ -231,6 +231,7 @@ internal static class Providers
         index.Add(Kind.Command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", "keys help cheat sheet hotkeys");
         index.Add(Kind.Command, "Search Snippets", "BetterPalette", "cmd:snippets", "snippet text expand template");
         index.Add(Kind.Command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", "new snippet add save text template");
+        PaletteWindow.AddQuicklinkCommands(index); // Create Quicklink from Browser Tab (PaletteWindow.Quicklinks.cs)
         // Every snippet is a root entry, by name, keyword, #tag or the start of its text (as on the Mac).
         foreach (var s in SnippetStore.Shared.All)
         {

@@ -30,7 +30,8 @@ using BetterPalette.Native;
 
 namespace BetterPalette;
 
-public enum ClipKind { Text, Link, Image, File, Color }
+/// <summary>Email is a filter only (text items that are one e-mail address, ClipboardHistory.Rich.cs): never stored.</summary>
+public enum ClipKind { Text, Link, Image, File, Color, Email }
 
 public sealed class ClipItem
 {
@@ -48,6 +49,8 @@ public sealed class ClipItem
     public string Title { get; set; } = "";
     /// <summary>Text recognised in an image (Windows.Media.Ocr, on this PC): "" when there's none, null until it has run.</summary>
     public string? Ocr { get; set; }
+    /// <summary>Which rich formats were copied with the text (RichClip.HasHtml | HasRtf); the data itself stays on disk until pasted.</summary>
+    public int Rich { get; set; }
 }
 
 internal sealed partial class ClipboardHistory
@@ -210,6 +213,7 @@ internal sealed partial class ClipboardHistory
         public string? Hash { get; set; }
         public string? Title { get; set; }
         public string? Ocr { get; set; }
+        public int? Rich { get; set; } // formats kept in clipboard-rich\<id>.bin (add, and the "rich" op)
     }
 
     private static readonly JsonSerializerOptions RecordJson = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -254,7 +258,7 @@ internal sealed partial class ClipboardHistory
                 {
                     Id = r.Id, Kind = r.Kind, Text = r.Text ?? "", AppName = r.App ?? "",
                     Created = DateTimeOffset.FromUnixTimeMilliseconds(r.Created).UtcDateTime,
-                    Pinned = r.Pinned, Width = r.W, Height = r.H, Hash = r.Hash ?? "", Title = r.Title ?? "", Ocr = r.Ocr,
+                    Pinned = r.Pinned, Width = r.W, Height = r.H, Hash = r.Hash ?? "", Title = r.Title ?? "", Ocr = r.Ocr, Rich = r.Rich ?? 0,
                 };
                 items[item.Id] = item;
                 if (item.Hash.Length > 0) byHash[item.Hash] = item.Id;
@@ -269,6 +273,9 @@ internal sealed partial class ClipboardHistory
             case "ocr":
                 if (items.TryGetValue(r.Id, out var read)) read.Ocr = r.Ocr ?? "";
                 break;
+            case "rich":
+                if (items.TryGetValue(r.Id, out var formatted)) formatted.Rich = r.Rich ?? 0;
+                break;
             case "edit":
                 if (items.TryGetValue(r.Id, out var edited) && r.Text != null && r.Hash is { Length: > 0 } newHash)
                 {
@@ -277,6 +284,7 @@ internal sealed partial class ClipboardHistory
                     byHash.Remove(edited.Hash);
                     edited.Text = r.Text;
                     edited.Hash = newHash;
+                    edited.Rich = 0; // the formatting was the old text's
                     byHash[newHash] = r.Id;
                 }
                 break;
@@ -327,7 +335,7 @@ internal sealed partial class ClipboardHistory
     {
         Op = "add", Id = i.Id, Kind = i.Kind, Text = i.Text, App = i.AppName, Pinned = i.Pinned, W = i.Width, H = i.Height, Hash = i.Hash,
         Created = new DateTimeOffset(i.Created, TimeSpan.Zero).ToUnixTimeMilliseconds(),
-        Title = i.Title.Length > 0 ? i.Title : null, Ocr = i.Ocr,
+        Title = i.Title.Length > 0 ? i.Title : null, Ocr = i.Ocr, Rich = i.Rich != 0 ? i.Rich : null,
     };
 
     /// <summary>Rewrites the log with one record per live item (so deleted text is really gone).</summary>
@@ -355,6 +363,7 @@ internal sealed partial class ClipboardHistory
             }
         }
         catch (IOException) { }
+        SweepRich();
     }
 
     private void Resort() => sorted = items.Values.OrderByDescending(i => i.Pinned).ThenByDescending(i => i.Created).ToList();
@@ -404,7 +413,7 @@ internal sealed partial class ClipboardHistory
             {
                 // Text wins over a bitmap: Excel, Word and browsers put a picture of copied text next to it.
                 var text = Clipboard.GetText(TextDataFormat.UnicodeText);
-                if (!string.IsNullOrWhiteSpace(text) && text.Length <= MaxTextChars) Insert(Classify(text), text, null, app);
+                if (!string.IsNullOrWhiteSpace(text) && text.Length <= MaxTextChars) Insert(Classify(text), text, null, app, rich: RichClip.Read(Clipboard.GetDataObject()));
             }
             else if ((Clipboard.ContainsImage() || Clipboard.ContainsData("PNG")) && DateTime.UtcNow >= skipImagesUntil)
             {
@@ -505,7 +514,7 @@ internal sealed partial class ClipboardHistory
 
     // ---- Store -------------------------------------------------------------------------------
 
-    internal void Insert(ClipKind kind, string text, byte[]? image, string app, int w = 0, int h = 0)
+    internal void Insert(ClipKind kind, string text, byte[]? image, string app, int w = 0, int h = 0, RichClip? rich = null)
     {
         EnsureLoaded();
         var hash = HashOf(kind, text, image);
@@ -514,6 +523,7 @@ internal sealed partial class ClipboardHistory
         if (byHash.TryGetValue(hash, out var existing))
         {
             Append(new Record { Op = "touch", Id = existing, Created = now, App = app });
+            RefreshRich(existing, rich);
             return;
         }
         long id = nextId++;
@@ -522,9 +532,10 @@ internal sealed partial class ClipboardHistory
             try { File.WriteAllBytes(Path.Combine(ImageDir, $"{id}.bin"), Seal(image)); }
             catch (IOException) { return; }
         }
-        Append(new Record { Op = "add", Id = id, Kind = kind, Text = text, App = app, Created = now, W = w, H = h, Hash = hash });
+        int formats = WriteRich(id, rich);
+        Append(new Record { Op = "add", Id = id, Kind = kind, Text = text, App = app, Created = now, W = w, H = h, Hash = hash, Rich = formats != 0 ? formats : null });
         if (items.Count > MaxItems + 50) Prune();
-        if (image != null) RecognizePendingImages();
+        if (image != null) RecognizeWhenIdle();
     }
 
     /// <summary>Newest first, pinned on top. `query` matches the text, the name you gave it, the text in an
@@ -533,7 +544,7 @@ internal sealed partial class ClipboardHistory
     {
         EnsureLoaded();
         IEnumerable<ClipItem> output = sorted;
-        if (kind != null) output = output.Where(i => i.Kind == kind);
+        if (kind is { } filter) output = output.Where(i => Matches(i, filter));
         if (query.Length > 0)
         {
             const StringComparison ci = StringComparison.CurrentCultureIgnoreCase;
@@ -556,7 +567,7 @@ internal sealed partial class ClipboardHistory
         if (!items.TryGetValue(id, out var item) || item.Kind is ClipKind.Image or ClipKind.File || text == item.Text) return;
         if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextChars) return;
         Append(new Record { Op = "edit", Id = id, Text = text, Hash = HashOf(item.Kind, text, null) });
-        Compact();
+        Compact(); // also drops the old text's rich formats
     }
 
     // ---- Text in images (background OCR) -----------------------------------------------------------
@@ -572,7 +583,7 @@ internal sealed partial class ClipboardHistory
     /// Windows.Media.Ocr runs on this PC; nothing leaves it.</summary>
     public void RecognizePendingImages(int limit = 25)
     {
-        if (ocrRunning || dispatcher is not { } ui) return;
+        if (ocrRunning || OcrOff || dispatcher is not { } ui) return;
         var pending = PendingOcr(limit);
         if (pending.Count == 0) return;
         ocrRunning = true;
@@ -635,6 +646,7 @@ internal sealed partial class ClipboardHistory
     {
         Append(new Record { Op = "del", Id = id });
         TryDelete(Path.Combine(ImageDir, $"{id}.bin"));
+        DeleteRich(id);
         Compact();
     }
 
@@ -653,7 +665,7 @@ internal sealed partial class ClipboardHistory
     public void Prune()
     {
         EnsureLoaded();
-        var cutoff = DateTime.UtcNow.AddDays(-Math.Max(1, ManagedPolicy.Current.ClipboardRetention(Settings.Data.ClipboardRetentionDays)));
+        var cutoff = PruneCutoff(DateTime.UtcNow, ManagedPolicy.Current.ClipboardRetention(Settings.Data.ClipboardRetentionDays, Settings.Data.ClipboardKeepForever));
         var keep = sorted.Where(i => i.Pinned || i.Created >= cutoff).Take(MaxItems).Select(i => i.Id).ToHashSet();
         foreach (var i in sorted.Where(i => !i.Pinned && !keep.Contains(i.Id)).ToList())
         {
@@ -673,12 +685,18 @@ internal sealed partial class ClipboardHistory
     /// <summary>Puts an item back on the clipboard without recording it again.</summary>
     public void Copy(ClipItem item, bool plainText = false)
     {
+        if (Compose(item, plainText) is { } data) SetClipboard(data);
+    }
+
+    /// <summary>What Copy puts on the clipboard for an item: its image, its files, or its text with the formats it was copied with.</summary>
+    internal DataObject? Compose(ClipItem item, bool plainText)
+    {
         var data = new DataObject();
         switch (item.Kind)
         {
             case ClipKind.Image when !plainText:
                 var png = Image(item.Id);
-                if (png == null) return;
+                if (png == null) return null;
                 var frame = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
                 data.SetImage(frame);
                 data.SetData("PNG", new MemoryStream(png));
@@ -690,9 +708,10 @@ internal sealed partial class ClipboardHistory
                 break;
             default:
                 data.SetText(item.Text, TextDataFormat.UnicodeText);
+                if (!plainText) Rich(item)?.AddTo(data); // the HTML and RTF it was copied with, read from disk now
                 break;
         }
-        SetClipboard(data);
+        return data;
     }
 
     /// <summary>Text from the palette (calculator results, emoji). Recorded like any other copy.</summary>

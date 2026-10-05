@@ -17,7 +17,7 @@ using System.Text.Json.Serialization;
 
 namespace BetterPalette;
 
-public sealed class Quicklink
+public sealed partial class Quicklink // the icon, Arguments() and Clone(): Settings.Extras.cs
 {
     [JsonConverter(typeof(UpperGuidConverter))]
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -98,9 +98,9 @@ public sealed class Quicklink
     /// <summary>Opens it (with OpenWith when that program exists). The user wrote this link, so any
     /// scheme or path is allowed here, unlike bang URLs (http and https only). `selection`: read by the caller when
     /// the link uses {selection} (UsesSelection), since that needs the app the palette was opened over.</summary>
-    public void Open(string argument = "", string selection = "")
+    public void Open(string argument = "", string selection = "", IReadOnlyDictionary<string, string>? values = null)
     {
-        var target = Target(argument, SnippetContext.Live(selection));
+        var target = Target(argument, SnippetContext.Live(selection, values)); // `values`: asked {argument}s, by key
         if (target.Length == 0) return;
         System.Diagnostics.ProcessStartInfo start;
         if (!string.IsNullOrWhiteSpace(OpenWith) && File.Exists(OpenWith))

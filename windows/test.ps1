@@ -18,7 +18,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $Exe = Join-Path $PSScriptRoot 'dist\BetterPalette.exe'
-$Out = Join-Path ([IO.Path]::GetTempPath()) 'BetterPalette-tests'
+# One report folder per checkout: a second worktree running at the same time must not read this one's reports.
+$Out = Join-Path ([IO.Path]::GetTempPath()) $(if ($Root -match '\\worktrees\\([^\\]+)$') { "BetterPalette-tests-$($Matches[1])" } else { 'BetterPalette-tests' })
 New-Item -ItemType Directory -Force $Out | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
