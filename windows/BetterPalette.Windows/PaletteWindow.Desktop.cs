@@ -68,8 +68,7 @@ public partial class PaletteWindow
     private string DesktopFooter() => Mode switch
     {
         Mode.Menu => menuLoading ? "Reading menus…" : menuSet is { Commands.Count: > 0 } set ? $"{set.AppName} · {set.Commands.Count} menu item{(set.Commands.Count == 1 ? "" : "s")}" : "",
-        Mode.Screenshots => Screenshots.Shared.OcrUnavailable ? $"{Screenshots.Shared.Shots.Count} screenshots · no OCR language: names and dates only"
-            : Screenshots.Shared.Pending is > 0 and var n ? $"Reading text in {n} screenshot{(n == 1 ? "" : "s")}…" : $"{Screenshots.Shared.Shots.Count} screenshots",
+        Mode.Screenshots => ScreenshotFooter(), // PaletteWindow.Grids.cs
         Mode.Displays => displaysLoaded ? $"{displays.Count} display{(displays.Count == 1 ? "" : "s")}" : "Reading displays…",
         Mode.Uninstall => "Nothing is deleted: leftovers go to the Recycle Bin",
         _ => "",
@@ -286,33 +285,15 @@ public partial class PaletteWindow
         var s = Screenshots.Shared;
         var shots = s.Search(Query);
         hits = shots.Select(x => new Hit(Kind.File, x.Name, x.Modified.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), x.Path)).ToList();
-        int px = Math.Max(32, IconPixels() * 2);
-        rows = shots.Select(x =>
-        {
-            var path = x.Path;
-            return new Row { Title = x.Name, Accessory = Relative(x.Modified), Glyph = GlyphImage, LazyIcon = r => Screenshots.Thumbnail(path, px, r) };
-        }).ToList();
+        // A grid of thumbnails (PaletteWindow.Grids.cs): the name and when under each; the pictures come from the grid's
+        // bounded image cache when a tile is drawn.
+        rows = shots.Select(x => new Row { Title = x.Name, Subtitle = Relative(x.Modified) }).ToList();
+        UseGridTiles(rows.Count > 0 ? ShotTiles : null);
         if (rows.Count == 0)
         {
             var title = !s.Scanned ? "Reading the Screenshots folder…" : s.Shots.Count == 0 ? $"No screenshots in {FileSearch.Tilde(Screenshots.Folder)}" : "No screenshots match";
             rows.Add(new Row { Title = title, Subtitle = s.Pending > 0 ? $"reading text in {s.Pending} more…" : "", Glyph = GlyphScreenshot });
         }
-    }
-
-    /// <summary>The file preview (thumbnail, Kind, Size, Modified, Where), plus whether its text has been read.</summary>
-    private void ShowScreenshotDetail()
-    {
-        var path = SelectedHit is { Kind: Kind.File } f ? f.Action : null;
-        ShowFileDetail(path);
-        if (path == null || InfoRows.ItemsSource is not List<InfoRow> meta) return;
-        var text = Screenshots.Shared.TextOf(path);
-        var value = Screenshots.Shared.OcrUnavailable ? "No OCR language installed"
-            : text == null ? "Reading…"
-            : text.Length == 0 ? "None found"
-            : $"{text.Split('\n').Length:N0} line{(text.Contains('\n') ? "s" : "")} (Ctrl+K copies it)";
-        meta.Insert(Math.Max(0, meta.Count - 1), new InfoRow("Text", value));
-        InfoRows.ItemsSource = null;
-        InfoRows.ItemsSource = meta;
     }
 
     // ---- Change Display Resolution ----------------------------------------------------------------------

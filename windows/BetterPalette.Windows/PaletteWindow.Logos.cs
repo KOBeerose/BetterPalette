@@ -1,9 +1,7 @@
-// Brand Icons mode (the Mac's .logos): simple-icons searched by name, slug and alias, each row with its
-// logo, a large preview with Name / Slug / Colour / Also known as / Source, and Copy SVG, Copy PNG,
-// Paste SVG and Copy Brand Colour. The catalogue loads the first time the mode opens.
+// Brand Icons mode (the Mac's .logos): simple-icons searched by name, slug and alias, shown as a grid of logo tiles
+// with the name under each (PaletteWindow.Grids.cs draws the tiles' images), and Copy SVG, Copy PNG, Paste SVG and
+// Copy Brand Colour. The catalogue loads the first time the mode opens.
 
-using System.Windows;
-using System.Windows.Media;
 using BetterPalette.Core;
 
 namespace BetterPalette;
@@ -30,46 +28,19 @@ public partial class PaletteWindow
         EnsureLogos();
         var q = Query.Trim();
         hits = q.Length == 0 ? logoAll : logoIndex!.Query(q, 200).Where(h => h.Kind == Kind.Logo).ToList();
-        rows = hits.Select(LogoRow).ToList();
+        // Text only: a tile's logo comes from the grid's bounded image cache when the tile is drawn.
+        rows = hits.Select(h => new Row { Title = h.Title }).ToList();
+        UseGridTiles(rows.Count > 0 ? LogoTiles : null);
         if (rows.Count == 0) rows.Add(new Row { Title = LogoCatalog.All.Count == 0 ? "No logos bundled (build.ps1 packs them from .examples\\simple-icons)" : $"No logo named like “{q}”", Glyph = GlyphSearch });
     }
 
-    private Row LogoRow(Hit hit)
+    /// <summary>The footer pill: how many logos, and the selected one's brand colour and slug (the Mac's preview pane
+    /// shows them; the grid has no pane).</summary>
+    private string LogoFooter()
     {
-        var slug = hit.Action[5..];
-        return new Row
-        {
-            Title = hit.Title, // the colour and slug are in the preview, as on the Mac
-            Glyph = GlyphImage,
-            LazyIcon = r =>
-            {
-                // Parsed at background priority, so typing never waits for a screenful of paths.
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
-                {
-                    if (LogoCatalog.All.TryGetValue(slug, out var logo) && LogoCatalog.Image(slug, LogoCatalog.DisplayColor(logo.Hex)) is { } image) r.Icon = image;
-                });
-            },
-        };
-    }
-
-    private void ShowLogoDetail(Hit? hit)
-    {
-        DetailText.Visibility = Visibility.Collapsed;
-        if (hit == null || !LogoCatalog.All.TryGetValue(hit.Action[5..], out var logo))
-        {
-            PreviewFrame.Visibility = Visibility.Collapsed;
-            InfoPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-        PreviewFrame.Visibility = Visibility.Visible;
-        DetailImage.Source = LogoCatalog.Image(logo.Slug, LogoCatalog.DisplayColor(logo.Hex));
-        InfoRows.ItemsSource = new List<InfoRow>
-        {
-            new("Name", logo.Title), new("Slug", logo.Slug), new("Colour", "#" + logo.Hex),
-            new("Also known as", logo.Aliases.Length == 0 ? "—" : string.Join(", ", logo.Aliases)),
-            new("Source", "simple-icons (CC0) · logos are trademarks of their owners"),
-        };
-        InfoPanel.Visibility = Visibility.Visible;
+        if (LogoCatalog.All.Count == 0 || hits.Count == 0) return "Brand Icons";
+        var count = $"{hits.Count:N0} logo{(hits.Count == 1 ? "" : "s")}";
+        return SelectedHit is { Kind: Kind.Logo } hit && LogoCatalog.All.TryGetValue(hit.Action[5..], out var logo) ? $"{count} · #{logo.Hex} · {logo.Slug}" : count;
     }
 
     private List<PaletteAction> LogoActions(Hit hit)

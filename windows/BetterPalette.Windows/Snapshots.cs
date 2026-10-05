@@ -50,6 +50,7 @@ internal static partial class Snapshots
         await RunAi(palette, dispatcher, dir, only); // Snapshots.Ai.cs
         await RunPhase5(palette, dispatcher, dir, only); // Snapshots.Phase5.cs
         await RunExtras(palette, dispatcher, dir, only); // quicklink arguments, rich clipboard, emails: Snapshots.Extras.cs
+        await RunGrids(palette, dispatcher, dir, only); // Brand Icons and Screenshots as tile grids: Snapshots.Grids.cs
     }
 
     private static void Save(PaletteWindow palette, string file)

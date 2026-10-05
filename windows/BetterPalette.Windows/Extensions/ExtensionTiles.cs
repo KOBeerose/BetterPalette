@@ -21,8 +21,9 @@ using System.Windows.Threading;
 
 namespace BetterPalette.Extensions;
 
-/// <summary>A Grid.Item's content, resolved: a colour, an image to load (key + bytes), or a glyph / emoji drawn as text.</summary>
-internal sealed record ExtTileContent(ExtTileContent.Kinds Kind, Color Color = default, string Key = "", Func<byte[]?>? Bytes = null, string Text = "")
+/// <summary>A Grid.Item's content, resolved: a colour, an image to load (key + bytes), or a glyph / emoji drawn as text.
+/// `Draw` instead of `Bytes`: the image is made at the pixels asked for, on a worker (the built-in grids: PaletteWindow.Grids.cs).</summary>
+internal sealed record ExtTileContent(ExtTileContent.Kinds Kind, Color Color = default, string Key = "", Func<byte[]?>? Bytes = null, string Text = "", Func<int, BitmapSource?>? Draw = null)
 {
     public enum Kinds { None, Color, Image, Glyph, Emoji }
 
@@ -82,7 +83,7 @@ internal sealed class ExtensionTileCache
     public const long Budget = 24 << 20;
     private const int MaxWaiting = 96, MaxWorkers = 4, IdleMs = 4000;
 
-    private sealed record Job(string CacheKey, Func<byte[]?> Bytes, int Px, bool Fill, int Generation);
+    private sealed record Job(string CacheKey, Func<byte[]?>? Bytes, Func<int, BitmapSource?>? Draw, int Px, bool Fill, int Generation);
     private sealed record Entry(string CacheKey, ImageSource Image, long Bytes);
 
     private readonly Dispatcher ui;
@@ -119,7 +120,7 @@ internal sealed class ExtensionTileCache
     /// once it's there).</summary>
     public ImageSource? Get(ExtTileContent content, int px, bool fill)
     {
-        if (content.Kind != ExtTileContent.Kinds.Image || content.Bytes == null) return null;
+        if (content.Kind != ExtTileContent.Kinds.Image || (content.Bytes == null && content.Draw == null)) return null;
         var key = $"{content.Key}@{px}{(fill ? "f" : "")}";
         if (map.TryGetValue(key, out var node))
         {
@@ -136,7 +137,7 @@ internal sealed class ExtensionTileCache
                 if (at >= 0 && at < waiting.Count - 1) { var job = waiting[at]; waiting.RemoveAt(at); waiting.Add(job); }
                 return null;
             }
-            waiting.Add(new Job(key, content.Bytes, px, fill, generation));
+            waiting.Add(new Job(key, content.Bytes, content.Draw, px, fill, generation));
             if (waiting.Count > MaxWaiting)
             {
                 wanted.Remove(waiting[0].CacheKey); // scrolled past long ago: it asks again if it comes back
@@ -190,7 +191,11 @@ internal sealed class ExtensionTileCache
                 long size = 0;
                 try
                 {
-                    if (job.Bytes() is { Length: > 0 } data) (image, size) = Rasterize(data, job.Px, job.Fill);
+                    if (job.Draw != null)
+                    {
+                        if (job.Draw(job.Px) is { } drawn) { if (!drawn.IsFrozen) drawn.Freeze(); (image, size) = (drawn, (long)drawn.PixelWidth * drawn.PixelHeight * 4); }
+                    }
+                    else if (job.Bytes?.Invoke() is { Length: > 0 } data) (image, size) = Rasterize(data, job.Px, job.Fill);
                 }
                 catch (Exception)
                 {
