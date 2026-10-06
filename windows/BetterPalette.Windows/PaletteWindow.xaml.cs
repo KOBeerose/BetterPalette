@@ -364,6 +364,7 @@ public partial class PaletteWindow : Window
         ExtensionHidden();
         EmojiArt.Release();
         DesktopHidden();
+        RecentFilesOnHide();
         HideWindowCore();
         TrimWhenIdle();
     }
