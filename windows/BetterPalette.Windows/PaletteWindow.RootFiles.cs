@@ -141,12 +141,33 @@ public partial class PaletteWindow
     private bool recentFilesLoading;
     private List<string>? recentFilesForTest;
 
-    /// <summary>GlanceHits' hook: the cached recent files, and a background re-read when they're stale.</summary>
+    private DispatcherTimer? recentFilesTimer;
+
+    /// <summary>GlanceHits' hook: the cached recent files, and a background re-read when they're stale. The re-read waits
+    /// until the empty search has stayed on screen for a moment: started at once, it ran (and its garbage was collected)
+    /// just as the first keystrokes after opening were drawn, the slowest of a session (15-40 ms in --perf). Hiding
+    /// re-reads too (RecentFilesOnHide), so the list shown on opening is rarely older than the last session.</summary>
     private IEnumerable<Hit> RecentFileGlance()
     {
         if (!Settings.Data.RecentFiles) yield break;
-        if (recentFilesForTest == null && hwnd != IntPtr.Zero && !recentFilesLoading && (DateTime.UtcNow - recentFilesRead).TotalSeconds > 20) LoadRecentFiles();
+        if (recentFilesForTest == null && hwnd != IntPtr.Zero && !recentFilesLoading && (DateTime.UtcNow - recentFilesRead).TotalSeconds > 20)
+        {
+            recentFilesTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(700), DispatcherPriority.Background, (_, _) =>
+            {
+                recentFilesTimer!.Stop();
+                if (Mode == Mode.Root && Query.Length == 0 && !recentFilesLoading) LoadRecentFiles();
+            }, Dispatcher);
+            recentFilesTimer.Stop();
+            recentFilesTimer.Start();
+        }
         foreach (var path in (recentFilesForTest ?? recentFiles).Take(RecentFileRows)) yield return FileHit(path) with { Detail = RecentFilesSection };
+    }
+
+    /// <summary>From HidePalette: the files opened during this session are in the list the next opening shows at once.</summary>
+    private void RecentFilesOnHide()
+    {
+        recentFilesTimer?.Stop();
+        if (Settings.Data.RecentFiles && recentFilesForTest == null && hwnd != IntPtr.Zero && !recentFilesLoading && (DateTime.UtcNow - recentFilesRead).TotalSeconds > 5) LoadRecentFiles();
     }
 
     private void LoadRecentFiles()
@@ -222,11 +243,31 @@ internal static class RecentFiles
         var output = new List<string>();
         try
         {
-            var links = new DirectoryInfo(folder).EnumerateFiles("*.lnk", new EnumerationOptions { IgnoreInaccessible = true })
-                .OrderByDescending(f => f.LastWriteTimeUtc).Take(60);
+            // The newest 60 links, without a FileInfo per link or a sort of them all (the folder holds a thousand or
+            // more): a path is only made for a link newer than the 60th kept so far.
+            var newest = new PriorityQueue<string, long>(61);
+            var entries = new System.IO.Enumeration.FileSystemEnumerable<(string? Path, long At)>(folder,
+                (ref System.IO.Enumeration.FileSystemEntry e) =>
+                {
+                    long at = e.LastWriteTimeUtc.UtcTicks;
+                    return (newest.Count == 60 && newest.TryPeek(out _, out long oldest) && at <= oldest ? null : e.ToFullPath(), at);
+                },
+                new EnumerationOptions { IgnoreInaccessible = true })
+            {
+                ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory && e.FileName.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase),
+            };
+            foreach (var (path, at) in entries)
+            {
+                if (path == null) continue;
+                newest.Enqueue(path, at);
+                if (newest.Count > 60) newest.Dequeue();
+            }
+            var links = new List<string>(newest.Count);
+            while (newest.TryDequeue(out var path, out _)) links.Add(path);
+            links.Reverse(); // newest first
             foreach (var link in links)
             {
-                var target = Shell.LinkTarget(link.FullName);
+                var target = Shell.LinkTarget(link);
                 if (target.Length == 0 || target.StartsWith(@"\\", StringComparison.Ordinal) || !Path.IsPathFullyQualified(target)) continue;
                 if (!FileSearch.Useful(target, hidden) || output.Contains(target, StringComparer.OrdinalIgnoreCase) || !File.Exists(target)) continue;
                 output.Add(target);

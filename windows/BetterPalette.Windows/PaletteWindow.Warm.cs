@@ -26,6 +26,9 @@ public partial class PaletteWindow
             Refresh();
         }
         warming = false;
+        // Startup's garbage (index loads, the warm-up itself) goes back to Windows as a hide's does: the app starts
+        // hidden, so without this the first trim waited for the first hide.
+        TrimWhenIdle();
     }
 
     /// <summary>From ShowPalette: the warm-up's text never shows, and never counts as a query to keep.</summary>

@@ -89,9 +89,15 @@ if (-not $SkipPerf) {
     Check 'hotkey to first frame p95 <= 30 ms' ($p.showVisible.p95 -le 30) "($($p.showVisible.p95))"
     Check 'keystroke work p95 <= 16 ms' ($p.'keystroke:work'.p95 -le 16) "($($p.'keystroke:work'.p95))"
     foreach ($m in $p.modeOpen.PSObject.Properties) { Check "open $($m.Name) <= 40 ms" ($m.Value -le 40) "($($m.Value))" }
-    # Hidden after searching (the typical session); after visiting every mode (Search Fonts loads all fonts) is reported.
-    Write-Host ("  hidden after searching {0} MB · after every mode {1} MB" -f $p.hiddenAfterTypingMB, $p.hiddenPrivateWorkingSetMB)
-    Check 'hidden private working set <= 60 MB' ($p.hiddenAfterTypingMB -le 60) "($($p.hiddenAfterTypingMB))"
+    # After a pause in typing: root file search answers and the list is redrawn (the longest UI-thread operation then).
+    Write-Host ("  after a pause in typing p95 {0} ms · GCs while typing: {1}" -f $p.'keystroke:late'.p95, $p.'keystroke:gc')
+    Check 'file rows arriving p95 <= 25 ms' ($p.'keystroke:late'.p95 -le 25) "($($p.'keystroke:late'.p95))"
+    # Hidden memory (Task Manager's private working set), 4 s after hiding. Medians on the first PC (2026-10-05):
+    # 42.5 at start, 43.2 after searching, 48.6 after visiting every mode (windows\README.md, Memory pass).
+    Write-Host ("  hidden at start {0} MB · after searching {1} MB · after every mode {2} MB" -f $p.hiddenAtStartMB, $p.hiddenAfterTypingMB, $p.hiddenPrivateWorkingSetMB)
+    Check 'hidden at start <= 48 MB' ($p.hiddenAtStartMB -le 48) "($($p.hiddenAtStartMB))"
+    Check 'hidden after searching <= 50 MB' ($p.hiddenAfterTypingMB -le 50) "($($p.hiddenAfterTypingMB))"
+    Check 'hidden after every mode <= 55 MB' ($p.hiddenPrivateWorkingSetMB -le 55) "($($p.hiddenPrivateWorkingSetMB))"
 }
 
 if ($failures.Count -gt 0) { Write-Host "`n$($failures.Count) failed" -ForegroundColor Red; exit 1 }
