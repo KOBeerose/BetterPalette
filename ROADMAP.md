@@ -214,6 +214,8 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
   - Core: per-query work moved out of the ranking loop; `!` alone lists the popular bangs instead of spending 18 ms scoring all 13,000.
   - `windows/test.ps1` green after every merge: keystroke work p95 7.5–10.7 ms, hidden 50–56 MB (gate 60). Each checkout writes its own test reports.
   - Everything listed under "the Mac to port" in `windows/PARITY.md` uses the Mac's keys and JSON shapes, so the Mac can adopt it without migrations.
+  - Later the same day: Brand Icons and Screenshots as tile grids (the extension tile drawing, caches emptied on hide); extensions third milestone (WindowManagement, `runInTerminal` asked first and run outside the sandbox, the Extension Store in the palette and a Store window with hash-checked downloads and update checks, Form.FilePicker; BrowserExtension still missing).
+  - Windows memory: tiered PGO off, a trim after startup, ADO objects released after each file query, no `dynamic` in file search, the segment heap. Hidden at start 42.5 MB, after every mode 59.9 → 48.6 MB; keystroke p95 9.7 → 7.6 ms; Recent Files re-read on hide instead of during the first keystrokes. New gates: ≤ 48 MB at start, ≤ 50 after searching, ≤ 55 after every mode.
 
 - **2026-10-03 (Windows, the shell runs; calculator extras in the core):**
   - The WPF shell runs on .NET 10 with a PowerToys-style Settings window (Fluent theme, Mica, its own title bar) that leaves the Mac's look alone. Settings.json is shared with the Mac (Windows-only keys start with `windows`).
