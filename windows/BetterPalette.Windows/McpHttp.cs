@@ -10,8 +10,9 @@
 // back on the stream.
 //
 // Your headers (Authorization, an API key: secrets.dat, never settings.json) go on every request to that server
-// and nowhere else: redirects aren't followed, and an "endpoint" on another origin is refused. No OAuth: a server
-// that needs it answers 401, which is shown as it is.
+// and nowhere else: redirects aren't followed, and an "endpoint" on another origin is refused. OAuth (McpOAuth.cs):
+// once signed in, the access token goes as "Authorization: Bearer …" (instead of an Authorization header of yours),
+// is renewed before it expires, and once more when the server answers 401; a 401's challenge is kept for Sign in.
 
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -34,12 +35,15 @@ internal sealed class McpHttp : IDisposable
     private readonly Action<string> received;
     private readonly Action<string> closed;
     private readonly CancellationTokenSource life = new();
+    private readonly McpServerConfig? oauth;
     private Uri? legacyEndpoint;
     private string? session;
+    private string? bearer; // the OAuth access token last sent (for the closing DELETE)
     private volatile bool open = true;
 
-    public McpHttp(string name, Uri url, IReadOnlyDictionary<string, string> headers, Action<string> received, Action<string> closed)
+    public McpHttp(string name, Uri url, IReadOnlyDictionary<string, string> headers, Action<string> received, Action<string> closed, McpServerConfig? oauth = null)
     {
+        this.oauth = oauth;
         this.name = name;
         this.url = url;
         this.headers = headers;
@@ -71,26 +75,58 @@ internal sealed class McpHttp : IDisposable
             }
         }
         using var posted = await Post(legacyEndpoint!, message, token);
-        if (!posted.IsSuccessStatusCode) throw new McpException($"{name}: HTTP {(int)posted.StatusCode}{Hint((int)posted.StatusCode)}");
+        if (!posted.IsSuccessStatusCode) throw new McpException($"{name}: HTTP {(int)posted.StatusCode}{Hint(posted)}");
     }
 
-    private async Task<HttpResponseMessage> Post(Uri to, JsonObject message, CancellationToken token)
+    private Task<HttpResponseMessage> Post(Uri to, JsonObject message, CancellationToken token) => Authorized(() =>
     {
         var request = new HttpRequestMessage(HttpMethod.Post, to) { Content = new StringContent(message.ToJsonString(), Encoding.UTF8, "application/json") };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        AddHeaders(request);
-        return await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        return request;
+    }, token);
+
+    /// <summary>Sends with your headers and, when signed in, the OAuth token; a 401 renews the token once and tries again.</summary>
+    private async Task<HttpResponseMessage> Authorized(Func<HttpRequestMessage> make, CancellationToken token)
+    {
+        var used = oauth != null ? await McpOAuth.Bearer(oauth, false, token) : null;
+        bearer = used;
+        var request = make();
+        AddHeaders(request, used);
+        var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && oauth != null && used != null)
+        {
+            var fresh = await McpOAuth.Bearer(oauth, true, token);
+            bearer = fresh;
+            if (fresh != null && fresh != used)
+            {
+                response.Dispose();
+                var again = make();
+                AddHeaders(again, fresh);
+                response = await Client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token);
+            }
+        }
+        return response;
     }
 
-    private void AddHeaders(HttpRequestMessage request)
+    private void AddHeaders(HttpRequestMessage request, string? token)
     {
-        foreach (var (key, value) in headers) request.Headers.TryAddWithoutValidation(key, value);
+        foreach (var (key, value) in headers)
+        {
+            if (token != null && key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)) continue; // signed in: the OAuth token instead
+            request.Headers.TryAddWithoutValidation(key, value);
+        }
+        if (token != null) request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
         if (session != null) request.Headers.TryAddWithoutValidation("Mcp-Session-Id", session);
         if (ProtocolVersion != null) request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", ProtocolVersion);
     }
 
-    private static string Hint(int status) => status is 401 or 403 ? " (check the server's headers; OAuth sign-in isn't supported)" : "";
+    /// <summary>What a 401 or 403 means: check the headers, or sign in (its OAuth challenge is kept for Sign in).</summary>
+    private string Hint(HttpResponseMessage response)
+    {
+        if ((int)response.StatusCode is not (401 or 403)) return "";
+        return oauth != null ? McpOAuth.Challenged(oauth, response) : " (check the server's headers)";
+    }
 
     /// <summary>A streamable-HTTP reply: nothing (202), one JSON body, or an SSE stream read until the reply to `id` is in.</summary>
     private async Task Consume(HttpResponseMessage response, string? id, CancellationToken token)
@@ -101,7 +137,7 @@ internal sealed class McpHttp : IDisposable
             if (status == 404 && session != null) open = false; // the session ended: the next question connects again
             var body = await response.Content.ReadAsStringAsync(token);
             body = body.ReplaceLineEndings(" ").Trim();
-            throw new McpException($"{name}: HTTP {status}{Hint(status)}{(body.Length == 0 ? "" : ": " + (body.Length > 200 ? body[..200] : body))}");
+            throw new McpException($"{name}: HTTP {status}{Hint(response)}{(body.Length == 0 ? "" : ": " + (body.Length > 200 ? body[..200] : body))}");
         }
         if (response.Headers.TryGetValues("Mcp-Session-Id", out var ids) && ids.FirstOrDefault() is { Length: > 0 } sid) session = sid;
         if (status is 202 or 204) return;
@@ -129,15 +165,18 @@ internal sealed class McpHttp : IDisposable
     /// <summary>The 2024-11-05 transport: GET the stream, wait for its "endpoint" event, keep reading replies from it.</summary>
     private async Task OpenLegacy(int postStatus, CancellationToken token)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        AddHeaders(request);
-        var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        var response = await Authorized(() =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+            return request;
+        }, token);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "text/event-stream")
         {
             int status = (int)response.StatusCode;
+            var hint = Hint(response);
             response.Dispose();
-            throw new McpException($"{name}: no MCP endpoint at {url} (POST: HTTP {postStatus}, GET: HTTP {status}{Hint(status)})");
+            throw new McpException($"{name}: no MCP endpoint at {url} (POST: HTTP {postStatus}, GET: HTTP {status}{hint})");
         }
         var endpoint = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = Task.Run(async () =>
@@ -214,7 +253,7 @@ internal sealed class McpHttp : IDisposable
         if (wasOpen && session != null && legacyEndpoint == null)
         {
             var request = new HttpRequestMessage(HttpMethod.Delete, url);
-            AddHeaders(request);
+            AddHeaders(request, bearer);
             _ = Client.SendAsync(request, new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token).ContinueWith(t =>
             {
                 if (t.IsCompletedSuccessfully) t.Result.Dispose(); else _ = t.Exception;

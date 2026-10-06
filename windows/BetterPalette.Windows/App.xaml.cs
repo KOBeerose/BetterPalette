@@ -406,6 +406,7 @@ public partial class App : Application
     private void OpenLink(string link)
     {
         if (palette == null) return;
+        if (McpOAuth.Handle(link)) return; // betterpalette://oauth/mcp?code=…: a remote MCP server's sign-in coming back
         if (Extensions.ExtensionOAuth.Handle(link)) return; // betterpalette://oauth?code=…: an extension's sign-in coming back
         switch (DeepLinks.Parse(link))
         {

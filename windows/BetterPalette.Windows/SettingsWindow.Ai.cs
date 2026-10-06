@@ -298,6 +298,7 @@ public partial class SettingsWindow
                 Glyph("\uE74D", "Delete", () =>
                 {
                     McpHub.Shared.Stop(id);
+                    McpOAuth.Forget(id); // its tokens and client
                     server.SetHeaders(new Dictionary<string, string>());
                     server.SetEnv(new Dictionary<string, string>());
                     ChangeAndRebuild(n => n.McpServers.RemoveAll(x => x.Id == id));
@@ -310,8 +311,8 @@ public partial class SettingsWindow
         more.HorizontalAlignment = HorizontalAlignment.Right;
         more.Margin = new Thickness(0, 0, 0, 4);
         yield return Card("MCP servers", "\uE703",
-            "Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop, with no window. Remote servers are a URL (streamable HTTP, or the older HTTP+SSE) with your own headers; OAuth sign-in isn't supported. Works with Anthropic, OpenAI-compatible providers and Ollama. Environment values and headers stay in secrets.dat (DPAPI), never in settings. Connect shows a server's status and its tools.",
-            "mcp model context protocol tools servers claude desktop npx uvx import remote http sse url headers",
+            "Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop, with no window. Remote servers are a URL (streamable HTTP, or the older HTTP+SSE) with your own headers, or an OAuth sign-in when the server asks for one. Works with Anthropic, OpenAI-compatible providers and Ollama. Environment values and headers stay in secrets.dat (DPAPI), never in settings. Connect shows a server's status and its tools.",
+            "mcp model context protocol tools servers claude desktop npx uvx import remote http sse url headers oauth sign in out login",
             Accent("Add server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "server", Command = "npx", Args = new() { "-y", "@modelcontextprotocol/server-everything" }, Enabled = false }))),
             Vertical(more, list)); // three buttons beside the description would squeeze it into a column
         yield return Card("Ask before each tool call", "\uE8D7",
@@ -332,7 +333,7 @@ public partial class SettingsWindow
         if (running)
         {
             // The status line, then a line per tool with what it says it does.
-            var head = server.IsRemote ? $"Connected · {McpHub.Shared.Transport(server)}" : "Running";
+            var head = server.IsRemote ? $"Connected · {McpHub.Shared.Transport(server)}{McpOAuth.StatusSuffix(server)}" : "Running";
             return $"{head} · {tools.Count} tool{(tools.Count == 1 ? "" : "s")}"
                 + string.Concat(tools.Take(40).Select(t => $"\n• {t.Name}{(t.Description.Trim().Length == 0 ? "" : ": " + OneLine(t.Description, 90))}"))
                 + (tools.Count > 40 ? $"\n… and {tools.Count - 40} more" : "");

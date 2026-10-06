@@ -54,7 +54,8 @@ internal static class DeepLinks
             }
             return "";
         }
-        // betterpalette://oauth?code=…&state=… never reaches here: App.OpenLink hands it to ExtensionOAuth first.
+        // betterpalette://oauth?code=…&state=… never reaches here: App.OpenLink hands it to McpOAuth (oauth/mcp) or
+        // ExtensionOAuth first.
         return host switch
         {
             "open" => ("open", ""),

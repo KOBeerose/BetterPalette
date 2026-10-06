@@ -1,8 +1,8 @@
 // MCP client (port of macos/Sources/MCP.swift): tools from Model Context Protocol servers for Ask AI (Anthropic,
 // OpenAI-compatible, Ollama). Stdio: each enabled server is a process you configured (like Claude Desktop's
 // mcpServers), started the first time Ask AI needs it and kept until BetterPalette quits. Remote servers (a URL
-// instead of a command: streamable HTTP, or the older HTTP+SSE) go through McpHttp.cs; the Mac has stdio only. Messages are
-// newline-delimited JSON-RPC 2.0: initialize, notifications/initialized, tools/list, tools/call. Servers run as
+// instead of a command: streamable HTTP, or the older HTTP+SSE, with OAuth sign-in) go through McpHttp.cs and
+// McpOAuth.cs; the Mac has stdio only. Messages are newline-delimited JSON-RPC 2.0: initialize, notifications/initialized, tools/list, tools/call. Servers run as
 // you, unsandboxed, since they're your own commands; no console window shows. The model's tool calls ask first
 // (↵ allow · Ctrl+↵ always · Esc deny) unless turned off in Settings → AI. Environment values (often tokens) live
 // in secrets.dat (DPAPI), never in settings.json.
@@ -17,7 +17,7 @@ using System.Text.Json.Nodes;
 
 namespace BetterPalette;
 
-internal sealed class McpException : Exception
+internal class McpException : Exception
 {
     public McpException(string message) : base(message) { }
 }
@@ -146,7 +146,7 @@ internal sealed class McpClient : IDisposable
         if (!Uri.TryCreate(Config.Url.Trim(), UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
             throw new McpException($"{Config.Name}: {Config.Url.Trim()} isn't an http or https address");
         remote?.Dispose();
-        remote = new McpHttp(Config.Name, url, Config.Headers(), Received, FailAll);
+        remote = new McpHttp(Config.Name, url, Config.Headers(), Received, FailAll, Config); // signed in: its OAuth token (McpOAuth.cs)
     }
 
     private void StartProcess()

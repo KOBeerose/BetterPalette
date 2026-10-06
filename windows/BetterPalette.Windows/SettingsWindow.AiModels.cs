@@ -141,6 +141,6 @@ public partial class SettingsWindow
                 status.Text = McpStatus(server) + " · headers saved";
             })),
             names,
-        };
+        }.Concat(McpOAuthFields(server, status)).ToArray(); // SettingsWindow.McpOAuth.cs: Sign in / Sign out
     }
 }
