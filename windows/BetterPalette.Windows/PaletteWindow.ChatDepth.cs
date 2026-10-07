@@ -295,11 +295,12 @@ public partial class PaletteWindow
         UpdateFooter();
     }
 
-    private static Run Like(Run model, string text) => new(text)
+    private static Run Like(Run model, string text)
     {
-        FontWeight = model.FontWeight, FontStyle = model.FontStyle, FontFamily = model.FontFamily, FontSize = model.FontSize,
-        Foreground = model.ReadLocalValue(TextElement.ForegroundProperty) == DependencyProperty.UnsetValue ? null : model.Foreground,
-    };
+        var run = new Run(text) { FontWeight = model.FontWeight, FontStyle = model.FontStyle, FontFamily = model.FontFamily, FontSize = model.FontSize };
+        if (model.ReadLocalValue(TextElement.ForegroundProperty) != DependencyProperty.UnsetValue) run.Foreground = model.Foreground; // else it inherits the chat's
+        return run;
+    }
 
     // ---- History: archive and Recently Deleted ------------------------------------------------------------------
 
@@ -358,6 +359,8 @@ public partial class PaletteWindow
     // ---- Self-test ---------------------------------------------------------------------------------------------
 
     internal int TestFindCount => findRuns.Count;
+    /// <summary>Any run without a brush would be invisible (the split runs must inherit the chat's colour).</summary>
+    internal bool TestFindInvisibleText => ChatText.Inlines.OfType<Run>().Any(r => r.Foreground == null);
     internal int TestFindIndex => findIndex;
     internal string TestHistoryFilter => historyFilter.ToString();
     internal void TestResetHistoryFilter() => historyFilter = ChatStore.Filter.Active;

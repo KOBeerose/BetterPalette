@@ -241,10 +241,10 @@ public partial class PaletteWindow
         DecorateChat(); // Find's highlights (PaletteWindow.ChatDepth.cs)
     }
 
-    private static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas");
+    internal static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas");
 
     /// <summary>Inline Markdown only, as on the Mac: **bold** and `code`; everything else as typed.</summary>
-    private static void AddMarkdown(InlineCollection inlines, string text)
+    internal static void AddMarkdown(InlineCollection inlines, string text)
     {
         int i = 0;
         while (i < text.Length)

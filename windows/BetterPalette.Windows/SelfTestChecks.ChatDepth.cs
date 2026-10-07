@@ -157,6 +157,7 @@ internal static partial class SelfTestChecks
             if (palette.TestAiView != "Find" || palette.TestModeChip != "Find in Chat") return "find view";
             palette.TestType("question");
             int matches = palette.TestFindCount;
+            if (palette.TestFindInvisibleText) return "find left text without a colour";
             if (matches < 2 || palette.TestFindIndex != 0 || palette.TestFooter != $"1 of {matches} matches") return $"find: {matches} {palette.TestFooter}";
             palette.TestKey(Key.Enter);
             if (palette.TestFindIndex != 1) return "next match";

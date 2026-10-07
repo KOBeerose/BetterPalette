@@ -400,7 +400,7 @@ public partial class PaletteWindow
 
     /// <summary>An answer with ``` fences: prose as usual, each block in the code font under "code n · language"
     /// (the number Copy Code Block uses).</summary>
-    private static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
+    internal static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
     {
         int n = 0;
         var segments = AiChat.Segments(text);
