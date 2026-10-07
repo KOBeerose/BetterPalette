@@ -20,7 +20,8 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 
 | Section | What's there |
 |---|---|
-| Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open |
+| Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open. Any hotkey box also takes double-taps, lone right-hand taps and left/right chords ([Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)) |
+| Shortcut conflicts | Only when there are some: two commands on keys one press sets off, and hotkeys macOS refused because another app has them |
 | Palette | Size, the clock, close on click outside, Esc behaviour, reopening with your last search, and hidden apps |
 | Auto Quit apps you're not using | Apps that quit after a set time unused. See [Mac Tools](../productivity/mac-tools.md#auto-quit) |
 | Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
@@ -31,7 +32,7 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 
 ## Commands & Hotkeys
 
-Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the scripts folder.
+Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. A hotkey box refuses keys another command already has and says whose they are. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the main scripts folder, and adds or removes more folders.
 
 ![Settings → Commands & Hotkeys](../images/settings/commands.jpg)
 
@@ -84,6 +85,17 @@ The snippet list and editor (name, keyword, tags, text with an **Insert Placehol
 ## Quicklinks
 
 The quicklink list and editor (name, keyword, link, open with, tags), with a **Try it** box. See [Quicklinks](../core-features/quicklinks.md).
+
+## Calendar
+
+| Section | What's there |
+|---|---|
+| Shown in My Schedule | A switch per calendar, by account. Switched-off calendars are left out of My Schedule, Up Next, the menu bar and Copy Availability |
+| New events | Which calendar Create Event puts events in first (Calendar's default unless you pick one) and how long they are |
+| Copy Availability | When your working day starts and ends, and the shortest free slot worth listing |
+| Meeting links | The providers **Join** recognises |
+
+Before Calendar access is allowed, the page has an **Allow Calendar Access…** button. See [My Schedule](../productivity/mac-tools.md#my-schedule).
 
 ## Raycast Extensions
 

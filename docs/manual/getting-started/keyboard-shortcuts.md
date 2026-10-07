@@ -23,6 +23,35 @@ In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to sea
 | Double-tap [[⌘]], [[⌥]], [[⇧]] or [[⌃]] | Open the palette, if you turned it on |
 | Your own | Any command, from **Settings → Commands & Hotkeys** |
 
+### Double-taps and left/right hotkeys
+
+Every hotkey box (Open BetterPalette, Clipboard History, each command's in **Commands & Hotkeys**, and each extension command's on its page) also takes keys Raycast's recorder doesn't:
+
+| Press in the box | Recorded as | Goes off when |
+|---|---|---|
+| A modifier twice, alone | [[⌘ ⌘]] | you tap either ⌘ twice quickly |
+| A right-hand modifier twice | [[Right⌥ Right⌥]] | you tap the right ⌥ twice; the left one does nothing |
+| A right-hand modifier once, then wait | [[Right⌘]] | you tap the right ⌘ alone |
+| Keys with a right-hand modifier | [[Right⌥+Space]] | the right ⌥ and Space; the left ⌥Space stays the app's |
+
+A tap is the modifier alone, down and up within 0.3 s; two taps within 0.4 s are a double-tap. A left-hand modifier records as either side, because that's what hands do without thinking. A lone tap of a left-hand modifier records nothing: it would go off every time you let go of ⌘.
+
+These need BetterPalette to see the keys, so they work once it has **Accessibility** (the same permission pasting uses). With only Input Monitoring, double-taps and lone taps work, but a left/right chord also reaches the app in front. The watcher is on only while one of these is set; it looks only at which key went down or up and keeps nothing. Settings → General says when a permission is missing, and never asks by itself.
+
+### Conflicts
+
+A hotkey box won't take keys another BetterPalette command already has: it says which one ("Used by Clipboard History") and keeps recording, so press other keys or [[Esc]]. If two commands end up on keys one press sets off (set in `settings.json`, or overlapping forms such as [[Right⌥+Space]] and [[⌥Space]], or [[Right⌘]] and [[⌘ ⌘]]), or macOS refuses a hotkey because another app holds it, **Settings → General → Shortcut conflicts** lists it, and Commands & Hotkeys points there.
+
+### In settings.json
+
+Plain hotkeys stay in `hotkey`, `clipboardHotkey` and `commandHotkeys` as `{keyCode, modifiers}`. The others are text in `modifierHotkeys`, by command (`hotkey:main` is the palette, `hotkey:clipboard` Clipboard History); an entry there replaces the plain hotkey of the same command:
+
+```json
+"modifierHotkeys": { "hotkey:main": "RightCmd", "cmd:clipboard": "Option Option", "ext:svgl/index": "RightOption+Space" }
+```
+
+The words are `Ctrl`, `Option`, `Shift` and `Cmd` (also `control`, `opt`/`alt`, `command` or ⌃ ⌥ ⇧ ⌘), each with `Left` or `Right` in front for one side only, then the key by its US-keyboard name: `A`–`Z`, `0`–`9`, `Space`, `Return`, `Tab`, `Escape`, `Delete`, `Left`, `Up`, `F1`–`F20`, punctuation, or `#49` for a key code. Two words with a space are a double-tap (`Cmd Cmd`, `LeftCtrl LeftCtrl`), one sided word is a lone tap (`RightShift`), and `+` makes a chord, which needs at least one side (`LeftCmd+Shift+K`). It's the Windows build's grammar with the Mac's names (`windowsCommandHotkeys` there).
+
 ## In Clipboard History
 
 | Keys | What it does |
