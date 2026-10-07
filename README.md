@@ -57,10 +57,10 @@ Type `keyboard shortcuts` in the palette for the full list.
 - **Clipboard History.** Encrypted, with OCR for images.
   - Filter bar (⇥ / ⌘T), "Information" table, favicons on links.
   - Paste to <app> ↵, Copy ⌘↵, Plain text ⇧↵, Open Link ⌘O, Edit… ⌘E, Pin ⌘P, Delete ⌘D.
-- **Emoji, Brand Icons (simple-icons), Snippets** (with tags, ⇥ filters).
+- **Emoji** (pinned, your own keywords, default and per-emoji skin tones, Paste and Keep Open, Copy Code Point), **Brand Icons** (simple-icons, a grid of logo tiles), **Snippets** (with tags, ⇥ filters).
 - **Files.** Name or Contents (⇥ switches), with a Quick Look preview.
 - **Fonts.** Each family drawn in its own font.
-- **Screenshots.** Search by the text in them; OCR runs in the background and stays in memory.
+- **Screenshots.** A grid of thumbnails, searchable by the text in them (OCR runs in the background and stays in memory), with `name:` `text:` `date:` filters and extra folders; Paste Latest Screenshot.
 - **Menu Items of the front app.** Pin items with ⌘⇧P; pinned items also appear on the empty search while that app is in front.
 - **Running Apps, My Schedule** (join meetings), **Calculator History, Display Resolution**.
 - **Copy Text from Screen** (OCR), **Scan QR Code on Screen**, plus the same two for the clipboard image.
