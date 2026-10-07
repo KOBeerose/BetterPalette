@@ -42,6 +42,20 @@ The preview shows the text with its placeholders filled in. Nothing is read for 
 
 You can also save any clipboard item as a snippet with [[⌘S]] in [Clipboard History](clipboard-history.md).
 
+### Formatted snippets (Windows)
+
+A snippet can keep the formatting it was copied with: bold, colours, links, lists. Save a formatted clipboard item as a snippet ([[⌘S]], Ctrl+S on Windows), or press **Use formatted text from clipboard** in the snippet editor. The plain text stays what you search and edit; the list in Settings marks the snippet "formatted".
+
+- Pasting it gives apps that take formatting (Word, Outlook, OneNote, a browser's editor) the formatted version and the rest the plain text. **Paste as Plain Text** (Shift+↵ in Search Snippets) leaves the formatting out.
+- Placeholders work in the formatted version too, with the same values as in the text.
+- Changing the text in the editor removes the formatting when you save, since it would no longer match; **Remove formatting** does it on purpose.
+- The Mac doesn't keep the formatting yet: editing snippets there drops it.
+
+### Search Snippets and sounds (Windows)
+
+- **Settings → Snippets → Primary action** makes [[↵]] copy the snippet instead of pasting it; Ctrl+↵ then pastes.
+- **Sound after expanding** plays one of Windows' sounds when a typed keyword has been replaced. It's off unless you pick one.
+
 ## Placeholders
 
 Placeholders use Raycast's syntax, so snippets imported from Raycast keep working. Anything in braces that isn't one of these (`{foo}`, JSON, code) is left as typed.

@@ -86,7 +86,8 @@ public sealed class SnippetRow
         Keyword = s.Keyword;
         Glyph = s.Pinned ? "" : "";
         var firstLine = s.Text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
-        Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "");
+        Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "")
+                 + (s.Rich != null ? "   ·   formatted" : "");
     }
     public Guid Id { get; }
     public string Glyph { get; }
@@ -160,6 +161,7 @@ public partial class SettingsWindow : Window
         BuildDesktopCards();
         BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
         BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
+        BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
