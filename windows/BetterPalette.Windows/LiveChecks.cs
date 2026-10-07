@@ -125,6 +125,7 @@ internal sealed partial class LiveChecks
 
         MenuChecks();        // LiveChecks.Windows.cs
         NotepadChecks();     // LiveChecks.Windows.cs
+        BrowserChecks();     // LiveChecks.Browser.cs
         ScreenshotChecks();
         UninstallChecks();
         DisplayChecks();

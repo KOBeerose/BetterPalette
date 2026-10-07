@@ -368,6 +368,7 @@ internal static class ExtensionChecks
         // The second milestone: grid tiles, AI, OAuth, menu-bar commands, Explorer's selection, uninstall (it ends by
         // uninstalling the fixture, so it runs last). The third (WindowManagement, runInTerminal, the Store, the file
         // picker) runs before it.
+        SelfTestChecks.ExtensionsBrowser(Check, palette); // SelfTestChecks.Browser.cs
         SelfTestChecks.ExtensionsThirdMilestone(Check, palette);
         SelfTestChecks.ExtensionsSecondMilestone(Check, palette);
 

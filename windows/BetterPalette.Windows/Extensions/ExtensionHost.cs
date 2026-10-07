@@ -18,9 +18,10 @@
 // commands (ExtensionMenuBar.cs). Third milestone: WindowManagement (ExtensionWindows.cs, gated on the scan's "windows"),
 // runInTerminal (ExtensionTerminal.cs: shown and asked first, then run outside the sandbox, as on the Mac), the Store
 // (ExtensionStore.cs, StoreWindow.cs, PaletteWindow.Store.cs) and Form.FilePicker (ExtensionSession.ChooseFiles,
-// Native/FileOpenDialog.cs). Not on Windows yet (answered with a clear error, never a hang): BrowserExtension
-// (BP/browserTabs, BP/browserContent; environment.canAccess says false), native swift:/rust: modules (BP/native,
-// BP/pickColor), FileSearch.
+// Native/FileOpenDialog.cs). BrowserExtension (BP/browserTabs, BP/browserContent: ExtensionBrowser.cs, read-only UI
+// Automation of a running Edge, Chrome, Brave, Vivaldi, Arc or Firefox on a worker thread with a time limit; private
+// windows skipped; gated on the scan's "browser"). Not on Windows yet (answered with a clear error, never a hang):
+// native swift:/rust: modules (BP/native, BP/pickColor), FileSearch.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -177,6 +178,7 @@ internal sealed class ExtensionHost : IDisposable
         // environment.canAccess(…) and environment.commandMode (bp-overlay-win.js, bp-overlay.js).
         environment["BP_CAN_AI"] = ExtensionAI.CanAccess(caps) ? "1" : "0";
         environment["BP_CAN_WINDOWS"] = caps.Contains("windows") ? "1" : "0";
+        environment["BP_CAN_BROWSER"] = caps.Contains("browser") ? "1" : "0";
         if (Command.IsMenuBar) environment["BP_COMMAND_MODE"] = "menu-bar";
         var support = ExtensionRegistry.SupportDirectory(Ext.Name);
         Directory.CreateDirectory(Path.Combine(support, ".vicinae"));
@@ -248,7 +250,7 @@ internal sealed class ExtensionHost : IDisposable
         ["preferences"] = ExtensionRegistry.Preferences(Ext, Command).Values,
         ["launch_context"] = LaunchOptions.Context.DeepClone(),
         ["launch_type"] = LaunchOptions.Type,
-        ["capabilities"] = new JsonObject { ["browserExtension"] = false, ["windowManagement"] = capabilities.Contains("windows"), ["wallpaper"] = false, ["fileSearch"] = false },
+        ["capabilities"] = new JsonObject { ["browserExtension"] = capabilities.Contains("browser"), ["windowManagement"] = capabilities.Contains("windows"), ["wallpaper"] = false, ["fileSearch"] = false },
     };
 
     private void LoadSession()
@@ -732,7 +734,15 @@ internal sealed class ExtensionHost : IDisposable
                 var terminalOptions = p["opts"] as JsonObject ?? p;
                 OnUi(id, () => { replyLater = RunInTerminal(terminalOptions); return replyLater == null ? JsonValue.Create(true) : null; });
                 break;
-            case "BP/browserTabs" or "BP/browserContent" or "BP/native" or "BP/pickColor":
+            case "BP/browserTabs" or "BP/browserContent":
+                if (!Allowed(id, "browser", "BrowserExtension")) break;
+                var browserParams = p;
+                Ui(() => ExtensionBrowser.Handle(method, browserParams, SourceWindow(), (result, error) =>
+                {
+                    if (error != null) ReplyError(id, error); else Reply(id, result);
+                }));
+                break;
+            case "BP/native" or "BP/pickColor":
                 ReplyError(id, $"{method.Replace("BP/", "")} isn't available to extensions on Windows yet.");
                 NoteUnimplemented(method);
                 break;

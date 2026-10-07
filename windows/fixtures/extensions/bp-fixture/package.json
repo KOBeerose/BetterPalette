@@ -21,6 +21,7 @@
     { "name": "host", "title": "Fixture Host", "description": "Explorer's selection and the frontmost application", "mode": "no-view" },
     { "name": "menubar", "title": "Fixture Menu", "description": "A menu-bar command", "mode": "menu-bar", "interval": "10m" },
     { "name": "windows", "title": "Fixture Windows", "description": "WindowManagement: desktops, windows, setWindowBounds", "mode": "no-view" },
-    { "name": "terminal", "title": "Fixture Terminal", "description": "runInTerminal (recorded in tests, asked first for real)", "mode": "no-view" }
+    { "name": "browser", "title": "Fixture Browser", "description": "BrowserExtension: getTabs and getContent (fake browsers in tests)", "mode": "no-view" },
+    { "name": "terminal","title": "Fixture Terminal", "description": "runInTerminal (recorded in tests, asked first for real)", "mode": "no-view" }
   ]
 }

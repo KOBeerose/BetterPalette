@@ -11,8 +11,8 @@
 //
 // environment.canAccess: bp-overlay.js answers true for AI, WindowManagement and BrowserExtension (the Mac has all
 // three). Here the host says what this extension may really use: BP_CAN_AI (its scan found AI use, a provider is set
-// up and the managed policy allows it), BP_CAN_WINDOWS (its scan found WindowManagement); BrowserExtension is never
-// available on Windows. bp-overlay.js patches canAccess when the worker assigns Module.prototype.require, so this wraps
+// up and the managed policy allows it), BP_CAN_WINDOWS (its scan found WindowManagement), BP_CAN_BROWSER (its scan
+// found BrowserExtension; the host reads the browser through UI Automation, ExtensionBrowser.cs). bp-overlay.js patches canAccess when the worker assigns Module.prototype.require, so this wraps
 // that same assignment and patches right after it.
 "use strict";
 
@@ -27,7 +27,7 @@ if (!require("node:worker_threads").isMainThread) {
 		environ.canAccess = (api) => {
 			if (api && typeof api.ask === "function") return process.env.BP_CAN_AI === "1";
 			if (api && typeof api.setWindowBounds === "function") return process.env.BP_CAN_WINDOWS === "1";
-			if (api && typeof api.getTabs === "function" && typeof api.getContent === "function") return false;
+			if (api && typeof api.getTabs === "function" && typeof api.getContent === "function") return process.env.BP_CAN_BROWSER === "1";
 			return typeof canAccess === "function" && canAccess(api);
 		};
 	};
