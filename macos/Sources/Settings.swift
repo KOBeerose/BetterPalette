@@ -44,9 +44,12 @@ struct Quicklink: Codable, Hashable, Identifiable {
     /// App to open it with (path); nil = the default app.
     var openWith: String? = nil
     var tags: [String] = []
+    /// "" = automatic (the site's own favicon, the file's or the "Open with" app's icon); else an emoji
+    /// ("🚀") or the path of an image file. Windows' Quicklink.icon: same key, same values.
+    var icon = ""
 
-    init(id: UUID = UUID(), name: String, url: String, keyword: String, openWith: String? = nil, tags: [String] = []) {
-        self.id = id; self.name = name; self.url = url; self.keyword = keyword; self.openWith = openWith; self.tags = tags
+    init(id: UUID = UUID(), name: String, url: String, keyword: String, openWith: String? = nil, tags: [String] = [], icon: String = "") {
+        self.id = id; self.name = name; self.url = url; self.keyword = keyword; self.openWith = openWith; self.tags = tags; self.icon = icon
     }
 
     init(from decoder: Decoder) throws {
@@ -57,16 +60,42 @@ struct Quicklink: Codable, Hashable, Identifiable {
         keyword = try c.decodeIfPresent(String.self, forKey: .keyword) ?? ""
         openWith = try c.decodeIfPresent(String.self, forKey: .openWith)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? ""
     }
 
     var takesArgument: Bool { url.contains("{argument") }
     var isFile: Bool { url.hasPrefix("/") || url.hasPrefix("~") || url.hasPrefix("file://") }
+    /// The {argument}s the link asks for, in order: several, each with its default and options.
+    var arguments: [Placeholders.Argument] { takesArgument ? Placeholders.arguments(in: url) : [] }
+
+    static let iconImageExtensions: Set<String> = ["png", "ico", "jpg", "jpeg", "bmp", "gif", "icns", "tiff", "heic"]
+
+    /// The icon when it's an emoji (not a path, not a word), read as Windows reads it.
+    var iconEmoji: String? {
+        let s = icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, s.utf16.count <= 16, !s.contains("/"), !s.contains("\\"), !s.contains("."), let first = s.unicodeScalars.first else { return nil }
+        let category = first.properties.generalCategory
+        let symbol = first.value >= 0x1F000 || (first.value >= 0x2190 && (category == .otherSymbol || category == .mathSymbol))
+        // Keycaps (1️⃣) and © ® start with an ASCII or Latin-1 character followed by the emoji variation selector.
+        return symbol || s.unicodeScalars.contains("\u{FE0F}") ? s : nil
+    }
+
+    /// The icon when it's a local image file ("~" expands); never a URL (no network for an icon). A
+    /// Windows path from a shared settings file isn't absolute here, so the automatic icon shows.
+    var iconFile: String? {
+        let s = icon.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard !s.isEmpty, iconEmoji == nil, !s.contains("://"), Self.iconImageExtensions.contains((s as NSString).pathExtension.lowercased()) else { return nil }
+        let path = (s as NSString).expandingTildeInPath
+        return path.hasPrefix("/") ? path : nil
+    }
 
     /// The URL to open, with the argument and placeholders filled in (percent-encoded for web links).
     /// The default context reads nothing (icons, Copy URL); open() passes the live one.
-    func target(argument: String = "", context: Placeholders.Context = Placeholders.Context()) -> URL? {
+    /// `arguments`: values asked for, by Argument.key; `argument` (typed after the keyword) fills the rest.
+    func target(argument: String = "", arguments: [String: String] = [:], context: Placeholders.Context = Placeholders.Context()) -> URL? {
         var ctx = context
         ctx.fallbackArgument = argument
+        ctx.arguments.merge(arguments) { _, asked in asked }
         if isFile {
             let path = url.hasPrefix("file://") ? (URL(string: url)?.path ?? url) : (url as NSString).expandingTildeInPath
             return URL(fileURLWithPath: Placeholders.expand(path, ctx).text)
@@ -75,9 +104,9 @@ struct Quicklink: Codable, Hashable, Identifiable {
         return URL(string: Placeholders.expand(url, ctx).text)
     }
 
-    func open(argument: String = "") {
+    func open(argument: String = "", arguments: [String: String] = [:]) {
         let go = { (selection: String) in
-            guard let target = target(argument: argument, context: .live(selection: selection)) else { return }
+            guard let target = target(argument: argument, arguments: arguments, context: .live(selection: selection)) else { return }
             if let app = openWith, FileManager.default.fileExists(atPath: app) {
                 NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
             } else {
@@ -106,6 +135,18 @@ enum SearchEngine: String, Codable, CaseIterable, Identifiable {
         case .rebang: return "https://bang.kobeerose.workers.dev/?q=\(q)"
         }
     }
+}
+
+/// clipboardPrimaryAction, in Windows' values.
+enum ClipboardPrimaryAction: String, Codable, CaseIterable, Identifiable {
+    case paste, copy
+    var id: String { rawValue }
+}
+
+/// clipboardOcr, in Windows' values.
+enum ClipboardOCR: String, Codable, CaseIterable, Identifiable {
+    case idle, off
+    var id: String { rawValue }
 }
 
 struct SettingsData: Codable, Equatable {
@@ -196,6 +237,13 @@ struct SettingsData: Codable, Equatable {
     var aiBaseURL = ""
     var aiModel = ""
     var clipboardRetentionDays = 30
+    /// Unpinned items are never deleted for their age (the 1,000-item cap and a managed ClipboardMaxDays still
+    /// apply). Its own key, not clipboardRetentionDays = 0: older builds read 0 days as "delete everything now".
+    var clipboardKeepForever = false
+    /// What ↵ does on a clipboard item: paste it into the app in front, or copy it (⌘↵ does the other).
+    var clipboardPrimaryAction = ClipboardPrimaryAction.paste
+    /// Text in copied images: read in the background once copying pauses, or never (Copy Text (OCR) still reads one).
+    var clipboardOcr = ClipboardOCR.idle
     var clipboardIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess", "com.bitwarden.desktop"]
     var quicklinks = [
         Quicklink(name: "Search DuckDuckGo", url: "https://duckduckgo.com/?q={argument}", keyword: "ddg"),
@@ -266,6 +314,10 @@ struct SettingsData: Codable, Equatable {
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
         clipboardRetentionDays = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionDays) ?? d.clipboardRetentionDays
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
+        clipboardKeepForever = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardKeepForever)) ?? d.clipboardKeepForever
+        // Unknown values fall back to the default, as on Windows ("explode" → paste, "fast" → idle).
+        clipboardPrimaryAction = ((try? c.decodeIfPresent(String.self, forKey: .clipboardPrimaryAction)) ?? nil).flatMap(ClipboardPrimaryAction.init(rawValue:)) ?? d.clipboardPrimaryAction
+        clipboardOcr = ((try? c.decodeIfPresent(String.self, forKey: .clipboardOcr)) ?? nil).flatMap(ClipboardOCR.init(rawValue:)) ?? d.clipboardOcr
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
         keywords = (try c.decodeIfPresent([String: [String]].self, forKey: .keywords)).map { d.keywords.merging($0) { _, user in user } } ?? d.keywords

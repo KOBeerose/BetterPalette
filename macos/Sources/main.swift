@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         palette.onQuit = { NSApp.terminate(nil) }
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
         settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
+        Exchange.catalog = { [unowned self] in palette.commandCatalog } // Raycast aliases and hotkeys find this Mac's commands
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         // Installed, updated or uninstalled from Settings → Extensions: index the new set of commands.
         ExtensionStore.onInstalledChange = { [unowned self] in palette.reloadIndexes() }
@@ -42,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Settings.shared.data.snippetExpansion { startExpander() }
         // Snippets are searchable from root: rebuild the index when they change (debounced while typing in Settings).
         SnippetStore.shared.$snippets.dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main).sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
+        // Quicklinks too (an import, Save as Quicklink, Settings → Quicklinks), the same way.
+        Settings.shared.$data.map(\.quicklinks).removeDuplicates().dropFirst().debounce(for: .seconds(0.6), scheduler: DispatchQueue.main)
+            .sink { [unowned self] _ in palette.reloadIndexes() }.store(in: &observers)
         rates.start { [unowned self] date, rates in palette.setRates(date: date, rates: rates) }
         // System proxy and corporate CAs for extensions' Node, ready before the first one runs (off the main thread).
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if !ExtensionRegistry.installed.isEmpty { CorporateNetwork.refresh() } }
@@ -77,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.showMenuBarIcon != old.showMenuBarIcon { updateStatusItem() }
         if new.defaultCurrency != old.defaultCurrency { palette.setDefaultCurrency(new.defaultCurrency) }
         if new.clipboardHistory != old.clipboardHistory { new.clipboardHistory ? ClipboardHistory.shared.start() : ClipboardHistory.shared.stop() }
+        if new.clipboardRetentionDays != old.clipboardRetentionDays || new.clipboardKeepForever != old.clipboardKeepForever { ClipboardHistory.shared.prune() }
+        if new.clipboardOcr != old.clipboardOcr { ClipboardHistory.shared.recognizeWhenIdle() } // images copied while it was off
         if new.snippetExpansion != old.snippetExpansion { new.snippetExpansion ? startExpander() : SnippetExpander.shared.stop() }
         if new.aiCommands != old.aiCommands || new.agents != old.agents || new.customLayouts != old.customLayouts || new.favorites != old.favorites || new.scriptsDirectory != old.scriptsDirectory { palette.reloadIndexes() }
         if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands || new.systemCommands != old.systemCommands { palette.reloadIndexes() }

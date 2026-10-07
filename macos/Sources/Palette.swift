@@ -162,7 +162,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var clips: [ClipItem] = []
     private var clipFilter: ClipItem.Kind? = nil
     private let clipFilterBar = FilterBar()
-    private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
+    private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Email", .email), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
     /// Clipboard items queued with ⌘⇧↵, pasted together with ⌥↵ (in the order added).
     private var pasteStack: [Int64] = []
@@ -1214,8 +1214,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func keywordPreview(_ text: String) -> [Hit] {
         let word = text.trimmingCharacters(in: .whitespaces).lowercased()
         let s = Settings.shared.data
-        if let link = s.quicklinks.first(where: { $0.keyword.lowercased() == word }) {
-            var h = Hit(kind: .quicklink, title: link.name, subtitle: "type a space, then your search", action: "hint:quicklink")
+        // Only links that take what's typed after the keyword; the others are plain results.
+        if let link = s.quicklinks.first(where: { $0.keyword.lowercased() == word && $0.takesArgument }) {
+            let args = link.arguments
+            let then = args.count > 1 ? "then the \(args[0].name.lowercased()); the rest is asked" : "then your search"
+            var h = Hit(kind: .quicklink, title: link.name, subtitle: "type a space, \(then)", action: "hint:quicklink")
             h.detail = "Quicklink"
             return [h]
         }
@@ -1335,10 +1338,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
         var icon = Icons.forHit(hit)
+        var glyph: String?
         if let d = hit.detail, d.hasPrefix("swatch:") { icon = ColorFormats.swatch(String(d.dropFirst(7))) }
-        if hit.kind == .quicklink, hit.action.hasPrefix("quicklink:"),
+        if hit.kind == .quicklink, hit.action == "hint:quicklink", let link = Settings.shared.data.quicklinks.first(where: { $0.name == hit.title }),
+           let own = quicklinkIcon(link) {
+            icon = own.icon; glyph = own.glyph // the keyword's hint row wears the link's own icon too
+        } else if hit.kind == .quicklink, hit.action.hasPrefix("quicklink:"),
            let link = Settings.shared.data.quicklinks.first(where: { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }) {
-            if link.isFile, let target = link.target() { icon = NSWorkspace.shared.icon(forFile: target.path) }
+            if let own = quicklinkIcon(link) { icon = own.icon; glyph = own.glyph }
+            else if link.isFile, let target = link.target() { icon = NSWorkspace.shared.icon(forFile: target.path) }
             else if let app = link.openWith { icon = NSWorkspace.shared.icon(forFile: app) }
             else if let target = link.target(), target.scheme?.hasPrefix("http") == true {
                 icon = Favicons.icon(for: target.absoluteString) { [weak self] in self?.redrawRowsKeepingSelection() } ?? icon
@@ -1349,7 +1357,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         var accessory2 = accessory
         if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
-        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon, badges: hit.kind == .app ? statBadges(for: hit) : [])
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: glyph == nil ? icon : nil, glyph: glyph, badges: hit.kind == .app ? statBadges(for: hit) : [])
     }
 
     /// Types `text` into the current mode exactly as the field would (performance tests).
@@ -1509,6 +1517,247 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return out
     }
     func filterActionsForSnapshot(_ text: String) { actionPanel.filter = text }
+
+    /// The selection's actions as "Title [shortcut]" (self-test).
+    private var actionLabels: [String] { actions().map { "\($0.title) [\($0.shortcut)]" } }
+
+    /// Self-test for the rich clipboard and Quicklinks 2.0 (ROADMAP 5.8, 5.9), through the real code paths with
+    /// nothing pasted or opened and no browser asked: the clipboard store is the test run's own, the pasteboard a
+    /// private one, the links' targets are recorded and the browser tab is made up. Settings are put back.
+    func selfTestPortReport() -> [String: String] {
+        var out: [String: String] = [:]
+        let before = Settings.shared.data
+        let history = ClipboardHistory.shared
+        defer {
+            testLinkOpener = nil
+            testBrowserTab = nil
+            Settings.shared.data = before
+            enter(.root)
+        }
+
+        // ---- 5.8 rich clipboard: kept sealed, restored on paste, dropped on edit ----
+        let html = Data("<b>BP Bonjour é RICHSECRET</b>".utf8), rtf = Data(#"{\rtf1\ansi{\b BP Bonjour RICHSECRET}}"#.utf8)
+        history.insert(kind: .text, text: "BP Bonjour", image: nil, appName: "Pages", appBundle: "com.apple.iWork.Pages", rich: RichClip(html: html, rtf: rtf))
+        history.insert(kind: .text, text: "BP plain words", image: nil, appName: "TextEdit", appBundle: "com.apple.TextEdit")
+        let item = history.items(query: "BP Bonjour").first, plain = history.items(query: "BP plain words").first
+        let stored = ["clipboard.sqlite", "clipboard.sqlite-wal"].map { Settings.directory.appendingPathComponent($0) }
+            .compactMap { try? Data(contentsOf: $0) }.contains { $0.range(of: Data("RICHSECRET".utf8)) != nil }
+        let pb = NSPasteboard(name: NSPasteboard.Name("bp-selftest-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        var pasted = "-"
+        if let item {
+            history.copy(item, to: pb)
+            let rich = pb.data(forType: .html) == html && pb.data(forType: .rtf) == rtf && pb.string(forType: .string) == "BP Bonjour"
+            history.copy(item, plainText: true, to: pb)
+            pasted = "rich:\(rich) plain:\(pb.data(forType: .html) == nil && pb.data(forType: .rtf) == nil && pb.string(forType: .string) == "BP Bonjour")"
+        }
+        // The same text copied again: formatted, it takes the new formats; plain, it keeps them.
+        history.insert(kind: .text, text: "BP plain words", image: nil, appName: "Safari", appBundle: "com.apple.Safari", rich: RichClip(html: html, rtf: nil))
+        history.insert(kind: .text, text: "BP Bonjour", image: nil, appName: "TextEdit", appBundle: "com.apple.TextEdit")
+        let again = (history.items(query: "BP plain words").first?.rich ?? -1, history.items(query: "BP Bonjour").first?.rich ?? -1)
+        var edited = "-"
+        if let item {
+            history.updateText(item.id, kind: .text, "BP Bonjour edited")
+            let e = history.items(query: "BP Bonjour edited").first
+            edited = "\(e?.rich ?? -1) \(e.flatMap { history.rich($0) } == nil)"
+        }
+        out["rich_store"] = "flags \(item?.rich ?? -1) \(plain?.rich ?? -1) · sealed:\(!stored) · \(pasted) · again \(again.0) \(again.1) · edited \(edited)"
+
+        // Reading the pasteboard: an ordinary copy's formats, nothing from concealed or password-manager copies.
+        func copy(_ extra: [String] = []) -> NSPasteboard {
+            pb.clearContents()
+            pb.declareTypes([.string, .html, .rtf] + extra.map { NSPasteboard.PasteboardType($0) }, owner: nil)
+            pb.setString("x", forType: .string)
+            pb.setData(html, forType: .html)
+            pb.setData(rtf, forType: .rtf)
+            for t in extra { pb.setData(Data([1]), forType: NSPasteboard.PasteboardType(t)) }
+            return pb
+        }
+        let big = Data(repeating: UInt8(ascii: "x"), count: RichClip.maxBytes + 1)
+        out["rich_read"] = [
+            RichClip.read(copy()) == RichClip(html: html, rtf: rtf),
+            RichClip.read(copy(["org.nspasteboard.ConcealedType"])) == nil,
+            RichClip.read(copy(["org.nspasteboard.TransientType"])) == nil,
+            RichClip.read(copy(["com.agilebits.onepassword"])) == nil,
+            RichClip.make(html: big, rtf: rtf) == RichClip(html: nil, rtf: rtf),
+            RichClip.make(html: Data(repeating: 65, count: 700_000), rtf: Data(repeating: 66, count: 400_000))?.rtf == nil,
+            RichClip.make(html: big, rtf: nil) == nil, RichClip.make(html: Data("  \n".utf8), rtf: nil) == nil,
+            RichClip.decode(RichClip(html: html, rtf: rtf).encode() ?? Data()) == RichClip(html: html, rtf: rtf),
+        ].map { $0 ? "1" : "0" }.joined()
+
+        // Emails filter: one address and nothing else; the Text filter still has it.
+        let yes = ["taha@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org"].filter { !ClipboardHistory.isEmail($0) }
+        let no = ["hello", "a@b", "see taha@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f"].filter(ClipboardHistory.isEmail)
+        history.insert(kind: .text, text: "bp-mail@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
+        let emails = history.items(kind: .email).map(\.text)
+        out["emails"] = "missed:\(yes.count) wrong:\(no.count) filter:\(emails.contains("bp-mail@example.com") && !emails.contains("BP plain words")) text:\(history.items(query: "bp-mail", kind: .text).count)"
+
+        // Actions: ↵ pastes (or copies, with the setting), ⇧↵ plain, ⌘⇧V rich when the item has formats.
+        func clipActions(_ q: String) -> [String] { prepareSnapshot(mode: .clipboard, query: q, actions: false); return Array(actionLabels.prefix(4)) }
+        let defaultOrder = clipActions("BP plain words"), plainOrder = clipActions("bp-mail")
+        Settings.shared.data.clipboardPrimaryAction = .copy
+        let copyFirst = clipActions("BP plain words")
+        Settings.shared.data.clipboardPrimaryAction = .paste
+        func short(_ a: [String]) -> String { a.map { $0.replacingOccurrences(of: #"^Paste to .*? \["#, with: "Paste [", options: .regularExpression) }.joined(separator: ", ") }
+        out["clip_actions"] = "\(short(defaultOrder)) | \(plainOrder.contains { $0.hasPrefix("Paste as Rich Text") }) | \(short(Array(copyFirst.prefix(2))))"
+        // OCR in the background: scheduled when idle, never when off.
+        Settings.shared.data.clipboardOcr = .off
+        history.recognizeWhenIdle()
+        let off = history.ocrScheduled
+        Settings.shared.data.clipboardOcr = .idle
+        history.recognizeWhenIdle(after: 30)
+        out["ocr_setting"] = "off:\(off) idle:\(history.ocrScheduled)"
+        Settings.shared.data.clipboardOcr = .off
+        history.recognizeWhenIdle() // cancels the one above
+        Settings.shared.data.clipboardOcr = before.clipboardOcr
+
+        // Keep forever: an old item survives a prune with it, and goes without it.
+        history.insert(kind: .text, text: "BP old item", image: nil, appName: "", appBundle: "")
+        if let old = history.items(query: "BP old item").first {
+            history.setCreated(old.id, Date().addingTimeInterval(-400 * 86400))
+            Settings.shared.data.clipboardKeepForever = true
+            history.prune()
+            let kept = !history.items(query: "BP old item").isEmpty
+            Settings.shared.data.clipboardKeepForever = false
+            Settings.shared.data.clipboardRetentionDays = 365
+            history.prune()
+            out["keep_forever"] = "kept:\(kept) pruned:\(history.items(query: "BP old item").isEmpty)"
+        }
+        for c in history.items(query: "BP ") + history.items(query: "bp-mail") { history.delete(c.id) }
+
+        // ---- 5.9 quicklinks: several arguments, browser tab, save as quicklink, icons ----
+        var opened: [String] = []
+        testLinkOpener = { _, target in opened.append(target?.absoluteString ?? "-") }
+        let multi = Quicklink(name: "BP Issues", url: "https://example.com/{argument name=\"repo\" default=\"core\"}/issues?state={argument name=\"state\" options=\"open, closed\"}&q={argument name=\"text\"}", keyword: "bpi")
+        let single = Quicklink(name: "BP Plain", url: "https://example.com/s?q={argument}", keyword: "bpp")
+        let bare = Quicklink(name: "BP Bare", url: "https://example.com/b?q={argument}", keyword: "")
+        let iconic = Quicklink(name: "BP Rocket Link", url: "https://rocket.example.com", keyword: "", icon: "🚀")
+        Settings.shared.data.quicklinks += [multi, single, bare, iconic]
+        reloadIndexes()
+
+        // ↵ on the link: repo (default prefilled), then state (options as rows), then text.
+        enter(.root)
+        var steps: [String] = []
+        open(Hit(kind: .quicklink, title: multi.name, subtitle: "Quicklink", action: "quicklink:" + multi.id.uuidString))
+        steps.append("\(mode.id) \(modeChip.stringValue)=\(query)")
+        runAction(0)
+        steps.append("\(modeChip.stringValue): \(hits.map(\.title).joined(separator: ","))")
+        results.selected = hits.firstIndex { $0.title == "closed" } ?? 0
+        runAction(0)
+        steps.append(modeChip.stringValue)
+        typeForTest("a b&c")
+        runAction(0)
+        out["ql_asked"] = steps.joined(separator: " | ") + " → " + opened.joined(separator: " ")
+
+        // "bpi web": the typed text is the first argument; the rest is asked.
+        opened = []
+        enter(.root)
+        open(Hit(kind: .quicklink, title: "BP Issues: web", subtitle: "Quicklink", action: "quicklink:\(multi.id.uuidString)\u{1f}web"))
+        let firstAsked = modeChip.stringValue
+        runAction(0) // state: open
+        runAction(0) // text: empty
+        out["ql_typed"] = "\(firstAsked) → \(opened.joined(separator: " "))"
+
+        // One plain argument and a keyword: as before (the keyword and a space in the field). No keyword: asked.
+        opened = []
+        enter(.root)
+        let plainResult = "\(openQuicklinkWithArguments(single, typed: nil)) \(openQuicklinkWithArguments(single, typed: "x")) \(opened.count)"
+        open(Hit(kind: .quicklink, title: bare.name, subtitle: "Quicklink", action: "quicklink:" + bare.id.uuidString))
+        let bareAsked = "\(mode.id) \(modeChip.stringValue)"
+        typeForTest("zz top")
+        runAction(0)
+        out["ql_plain"] = "\(plainResult) | \(bareAsked) → \(opened.joined(separator: " "))"
+
+        // Create Quicklink from Browser Tab, with a made-up tab.
+        testBrowserTab = { BrowserTab.Page(url: "https://docs.example.org/guide", title: "The Guide") }
+        enter(.root)
+        open(Hit(kind: .command, title: "Create Quicklink from Browser Tab", subtitle: "", action: Self.quicklinkFromTab))
+        let namePrompt = "\(modeChip.stringValue)=\(query)"
+        runAction(0)
+        typeForTest("BPI") // taken by the link above (keywords compare without case): saved without one
+        runAction(0)
+        let saved = Settings.shared.data.quicklinks.first { $0.url == "https://docs.example.org/guide" }
+        enter(.root)
+        open(Hit(kind: .command, title: "Create Quicklink from Browser Tab", subtitle: "", action: Self.quicklinkFromTab)) // the same tab again: nothing asked
+        out["ql_tab"] = "\(namePrompt) → \(saved?.name ?? "-") [\(saved?.keyword ?? "-")] again:\(mode.id) \(Settings.shared.data.quicklinks.filter { $0.url == "https://docs.example.org/guide" }.count)"
+
+        // Save as Quicklink on a URL row (⌘S) and on a clipboard link.
+        prepareSnapshot(mode: .root, query: "https://bp-save.example.net/page", actions: false)
+        let urlActions = actionLabels.filter { $0.contains("Quicklink") }.joined(separator: ", ")
+        actions().first { $0.title == "Save as Quicklink" }?.run()
+        let hostPrompt = query
+        runAction(0)
+        typeForTest("bps")
+        runAction(0)
+        let fromRow = Settings.shared.data.quicklinks.first { $0.keyword == "bps" }
+        history.insert(kind: .link, text: "https://bp-cliplink.example.com/x", image: nil, appName: "Safari", appBundle: "com.apple.Safari")
+        prepareSnapshot(mode: .clipboard, query: "bp-cliplink", actions: false)
+        let clipLink = actionLabels.contains("Save as Quicklink []")
+        for c in history.items(query: "bp-cliplink") { history.delete(c.id) }
+        out["ql_save"] = "\(urlActions) | \(hostPrompt) → \(fromRow?.name ?? "-") \(fromRow?.url ?? "-") | clipboard link:\(clipLink)"
+
+        // Icons: an emoji is drawn as the row's glyph; an image file gets its own; anything else is automatic.
+        prepareSnapshot(mode: .root, query: "bp rocket link", actions: false)
+        let glyph = results.rows.first.map { "\($0.title) glyph:\($0.glyph ?? "-")" } ?? "-"
+        let kinds = ["🚀", "~/Pictures/x.png", "", "rocket", "https://x.test/i.png", "1️⃣", "C:\\icons\\x.png", "/tmp/x.ICNS"].map { icon -> String in
+            let q = Quicklink(name: "i", url: "https://x.test", keyword: "", icon: icon)
+            return q.iconEmoji != nil ? "emoji" : q.iconFile != nil ? "file" : "auto"
+        }
+        out["ql_icons"] = "\(glyph) | \(kinds.joined(separator: " ")) | \(Quicklink(name: "i", url: "", keyword: "", icon: "~/Pictures/gh.png").iconFile == NSHomeDirectory() + "/Pictures/gh.png")"
+        out["ql_command"] = root.catalog.contains { $0.action == Self.quicklinkFromTab } ? "indexed" : "missing"
+
+        // ---- 5.15, the live path: Import a File… with a Windows settings export ----
+        // Applied to the settings, its Windows-only keys written into settings.json, the old file kept beside it.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-exchange-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let exportFile = dir.appendingPathComponent("BetterPalette settings 2026-10-07.json")
+        let export: [String: Any] = [Exchange.marker: "settings", "version": 1, "settings": ["defaultCurrency": "JPY", "windowsOnlyKey": ["a": 1], "apiKey": "PLANTED"]]
+        try? JSONSerialization.data(withJSONObject: export).write(to: exportFile)
+        let outcome = Importers.importFile(exportFile)
+        let file = Settings.directory.appendingPathComponent("settings.json")
+        let written = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        out["import_live"] = "\(outcome.status): \(outcome.detail) · \(Settings.shared.data.defaultCurrency) kept:\((written["windowsOnlyKey"] as? [String: Any])?["a"] as? Int == 1)"
+            + " planted:\(written["apiKey"] != nil) backup:\(FileManager.default.fileExists(atPath: file.path + ".before-import"))"
+        try? FileManager.default.removeItem(at: dir)
+        return out
+    }
+
+    /// `--snapshot` states for 5.8 and 5.9: a formatted clipboard item, the Email filter, a quicklink asking
+    /// for its second argument, and a quicklink with an emoji icon. Test runs only (their own clipboard store).
+    func prepareSnapshotExtras(_ name: String) {
+        let history = ClipboardHistory.shared
+        switch name {
+        case "clipboard-rich", "clipboard-emails":
+            if history.items(query: "Quarterly results").isEmpty {
+                history.insert(kind: .text, text: "taha@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
+                history.insert(kind: .text, text: "Quarterly results", image: nil, appName: "Pages", appBundle: "com.apple.iWork.Pages",
+                               rich: RichClip(html: Data("<b>Quarterly results</b>".utf8), rtf: Data(#"{\rtf1 Quarterly results}"#.utf8)))
+            }
+            prepareSnapshot(mode: .clipboard, query: "", actions: false)
+            clipFilter = name == "clipboard-emails" ? .email : nil
+            refresh()
+            results.selected = clips.firstIndex { $0.text == (name == "clipboard-emails" ? "taha@example.com" : "Quarterly results") } ?? 0
+            selectionChanged()
+        case "quicklink-args":
+            let link = Settings.shared.data.quicklinks.first { $0.name == "GitHub Issues" } ?? {
+                let q = Quicklink(name: "GitHub Issues", url: "https://github.com/{argument name=\"repo\" default=\"kobetools/betterpalette\"}/issues?q=is:{argument name=\"state\" options=\"open, closed, all\"}", keyword: "ghi", icon: "🐙")
+                Settings.shared.data.quicklinks.append(q)
+                return q
+            }()
+            testLinkOpener = { _, _ in }
+            enter(.root)
+            open(Hit(kind: .quicklink, title: link.name, subtitle: "Quicklink", action: "quicklink:" + link.id.uuidString))
+            runAction(0) // the repo's default: on to the state, options as rows
+        case "quicklink-icon":
+            testLinkOpener = nil
+            if !Settings.shared.data.quicklinks.contains(where: { $0.name == "Launch Checklist" }) {
+                Settings.shared.data.quicklinks.append(Quicklink(name: "Launch Checklist", url: "https://notion.so/launch", keyword: "launch", icon: "🚀"))
+                reloadIndexes()
+            }
+            prepareSnapshot(mode: .root, query: "launch", actions: false)
+        default: break
+        }
+    }
 
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
         if !(newMode == .extensionCommand && mode == .extensionCommand) { enter(newMode) } // keep a running extension
@@ -1682,7 +1931,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func clipIcon(_ c: ClipItem) -> NSImage? {
         switch c.kind {
-        case .text: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("doc.plaintext")
+        case .text, .email: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol(c.isEmail ? "envelope" : "doc.plaintext")
         case .link:
             // The site's own favicon (never for private domains), else the app it was copied from.
             let link = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1725,7 +1974,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func selectionChanged() {
         if mode == .clipboard, let c = selectedClip {
-            var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.kind.rawValue.capitalized)]
+            var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.isEmail ? "Email" : c.kind.rawValue.capitalized)]
+            if c.rich != 0 { meta.append(("Formats", "Text, " + RichClip.label(c.rich))) }
             switch c.kind {
             case .image:
                 meta.append(("Dimensions", "\(c.width) × \(c.height)"))
@@ -1745,7 +1995,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let preview = c.truncated ? c.text + "\n\n… (preview; the full text is pasted)" : c.text
             detail.show(text: c.kind == .image || c.kind == .color ? nil : preview, image: image, meta: meta)
         } else if mode == .clipboard {
-            let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
+            let keys = Settings.shared.data.clipboardPrimaryAction == .copy ? "↵ copy · ⌘↵ paste" : "↵ paste · ⌘↵ copy"
+            let hint = "Copy anything and it shows up here.\n\n\(keys) · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
             detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
         } else if mode == .snippets, let hit = selectedHit, let s = snippet(for: hit) {
             let args = s.arguments.map(\.name).joined(separator: ", ")
@@ -1804,7 +2055,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         // Clipboard: the next most useful action is one glance away, as in Wox's footer.
         if mode == .clipboard, let c = selectedClip {
             if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy Text", keys: ["⌘", "⇧", "C"])) }
-            else { hints.append(.init(label: "Copy", keys: ["⌘", "↵"])) }
+            else { hints.append(.init(label: Settings.shared.data.clipboardPrimaryAction == .copy ? "Paste" : "Copy", keys: ["⌘", "↵"])) }
         }
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
         footer.hints = hints
@@ -2004,9 +2255,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
                 PaletteAction(title: c.kind == .image ? "Paste Text in Image" : "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
             ]
+            arrangeClipActions(&list, c)
             let text = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if c.kind == .link, let url = URL(string: text) {
                 list.append(PaletteAction(title: "Open Link", shortcut: "⌘O") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
+                if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    list.append(PaletteAction(title: "Save as Quicklink", shortcut: "") { [unowned self] in
+                        self.saveQuicklinkFlow(url: text, suggestedName: c.title.isEmpty ? BrowserTab.hostName(text) : c.title)
+                    })
+                }
             }
             if c.kind == .file {
                 let urls = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
@@ -2116,13 +2373,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Copy Brand Colour #\(logoMeta[slug]?.hex ?? "")", shortcut: "") { [unowned self] in self.copy("#" + (self.logoMeta[slug]?.hex ?? "")) },
             ]
         case .setting, .url, .web, .bang, .quicklink:
-            return [
+            var list = [
                 PaletteAction(title: hit.kind == .setting ? "Open" : "Open in Browser", shortcut: "↵") { [unowned self] in self.open(hit) },
                 PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in
                     let link = Settings.shared.data.quicklinks.first { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }
                     self.copy(hit.action.hasPrefix("quicklink:") ? (link?.target()?.absoluteString ?? "") : hit.action)
                 },
             ]
+            // A typed address becomes a quicklink in two prompts (name, keyword).
+            if hit.kind == .url, mode == .root, let scheme = URL(string: hit.action)?.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+                list.append(PaletteAction(title: "Save as Quicklink", shortcut: "⌘S") { [unowned self] in
+                    self.saveQuicklinkFlow(url: hit.action, suggestedName: BrowserTab.hostName(hit.action))
+                })
+            }
+            return list
         case .snippet:
             guard let s = snippet(for: hit) else { return [] }
             let store = SnippetStore.shared
@@ -2556,7 +2820,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if hit.action.hasPrefix("quicklink:") {
             let parts = hit.action.dropFirst(10).split(separator: "\u{1f}", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard let link = Settings.shared.data.quicklinks.first(where: { $0.id.uuidString == parts[0] }) else { return }
+            if openQuicklinkWithArguments(link, typed: parts.count > 1 ? parts[1] : nil) { return }
             if link.takesArgument, parts.count < 2, !link.keyword.isEmpty {
+                if !panel.isVisible { show(mode: .root) } // from the link's own hotkey
                 field.stringValue = link.keyword + " " // ask for the argument right in the field
                 field.currentEditor()?.moveToEndOfDocument(nil)
                 refresh()
@@ -2620,6 +2886,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:settings": hide(); onOpenSettings()
             case "cmd:store": hide(); onOpenStore()
             case "cmd:snippet-create": createSnippet()
+            case Self.quicklinkFromTab: createQuicklinkFromTab()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
@@ -2861,7 +3128,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func pasteClip(_ c: ClipItem, plain: Bool) {
         // Plain text of an image is the text in it (OCR), not its "Image 1831×770" label.
         if plain, c.kind == .image {
-            guard !c.ocr.isEmpty else { HUD.show("No text found in this image"); return }
+            guard !c.ocr.isEmpty else {
+                HUD.show(Settings.shared.data.clipboardOcr == .off ? "Reading text in images is off: use Copy Text (OCR), or turn it on in Settings → Clipboard" : "No text found in this image")
+                return
+            }
             ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(c.ocr, forType: .string)
@@ -2877,6 +3147,118 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func pasteOrExplain() {
         // The panel never activates, so the previous app is still frontmost: send ⌘V straight away.
         if !ClipboardHistory.pasteIntoFrontApp() { HUD.show("Copied. Allow BetterPalette in Accessibility to paste directly") }
+    }
+
+    // MARK: Rich clipboard actions (ROADMAP 5.8; Windows: ClipboardHistory.Rich.cs ArrangeClipActions)
+
+    /// The first actions of a clipboard item (Paste ↵, Copy ⌘↵, plain ⇧↵) as the settings want them: ↵ copies
+    /// when clipboardPrimaryAction is "copy"; an item copied with formatting also gets Paste as Rich Text (⌘⇧V).
+    /// Paste and Copy keep the formatting either way; only ⇧↵ drops it.
+    private func arrangeClipActions(_ list: inout [PaletteAction], _ c: ClipItem) {
+        guard list.count >= 3 else { return }
+        if c.rich != 0, c.kind != .image, c.kind != .file {
+            list.insert(PaletteAction(title: "Paste as Rich Text", shortcut: "⌘⇧V") { [unowned self] in self.pasteClip(c, plain: false) }, at: 3)
+        }
+        if Settings.shared.data.clipboardPrimaryAction == .copy {
+            let (paste, copy) = (list[0], list[1])
+            list[0] = PaletteAction(title: copy.title, shortcut: "↵", run: copy.run)
+            list[1] = PaletteAction(title: paste.title, shortcut: "⌘↵", run: paste.run)
+        }
+    }
+
+    // MARK: Quicklinks 2.0 (ROADMAP 5.9; Windows: PaletteWindow.Quicklinks.cs)
+    //   Several arguments: a link with more than one {argument}, or one with options or a default, asks for
+    //     each in the field (the snippets' prompt: options as rows, the default prefilled). Text typed after
+    //     the keyword fills the first.
+    //   A custom icon: an emoji or an image file (Quicklink.icon); otherwise the site's favicon or the file's icon.
+    //   Create Quicklink from Browser Tab: the front tab of the browser the palette was opened over
+    //     (BrowserTab.swift), then a name and a keyword.
+    //   Save as Quicklink (⌘S) on a typed URL, and on a link in clipboard history.
+
+    static let quicklinkFromTab = "cmd:quicklink-tab"
+    /// Self-test: gets the link and its filled-in target instead of anything being opened.
+    var testLinkOpener: ((Quicklink, URL?) -> Void)?
+    /// Self-test: the browser tab "read" (no browser is asked, so no Automation prompt).
+    var testBrowserTab: (() -> BrowserTab.Page?)?
+
+    /// Opens a quicklink that needs asking (several arguments, options, a default; or one plain argument
+    /// and no keyword to type it after); false for the plain ones, which open as before.
+    private func openQuicklinkWithArguments(_ link: Quicklink, typed: String?) -> Bool {
+        let args = link.arguments
+        guard let first = args.first else { return false }
+        if args.count == 1, typed != nil || (first.options.isEmpty && first.defaultValue.isEmpty && !link.keyword.isEmpty) { return false }
+        root.recordLaunch("quicklink:" + link.id.uuidString)
+        var values: [String: String] = [:]
+        var ask = args[...]
+        if let typed {
+            values[first.key] = typed
+            ask = ask.dropFirst()
+        }
+        if !panel.isVisible, testLinkOpener == nil { show(mode: .root) } // from the link's own hotkey
+        collectArguments(ask, values: values) { [weak self] filled in
+            guard let self else { return }
+            if let test = self.testLinkOpener { test(link, link.target(arguments: filled)); return }
+            self.hide()
+            link.open(arguments: filled)
+        }
+        return true
+    }
+
+    /// Reads the front tab of the browser the palette was opened over (off the main thread), then asks for a
+    /// name and a keyword. The palette never activates, so the browser is still the frontmost app.
+    private func createQuicklinkFromTab() {
+        if let fake = testBrowserTab {
+            if let tab = fake() { saveQuicklinkFlow(url: tab.url, suggestedName: tab.title) } else { showStatus("No web page in that tab", .failure) }
+            return
+        }
+        guard let app = NSWorkspace.shared.frontmostApplication, BrowserTab.isBrowser(app.bundleIdentifier) else {
+            HUD.show("Open this over \(BrowserTab.names): the app in front isn't a browser")
+            return
+        }
+        let name = app.localizedName ?? "the browser"
+        if panel.isVisible { showStatus("Reading \(name)'s tab…", .progress) }
+        BrowserTab.read(app) { [weak self] result in
+            switch result {
+            case .success(let tab): self?.saveQuicklinkFlow(url: tab.url, suggestedName: tab.title)
+            case .failure(let error):
+                if self?.panel.isVisible == true { self?.showStatus(error.localizedDescription, .failure) } else { HUD.show(error.localizedDescription) }
+            }
+        }
+    }
+
+    /// Asks for a name (prefilled) and a keyword, then adds the quicklink. A link that's already one isn't added twice.
+    func saveQuicklinkFlow(url: String, suggestedName: String) {
+        if let had = Settings.shared.data.quicklinks.first(where: { Importers.sameSearch($0.url, url) }) {
+            if panel.isVisible { showStatus("Already a quicklink: \(had.name)", .success) } else { HUD.show("Already a quicklink: \(had.name)") }
+            return
+        }
+        var fallback = suggestedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if fallback.isEmpty { fallback = BrowserTab.hostName(url) }
+        fallback = String(fallback.prefix(80))
+        if !panel.isVisible, testBrowserTab == nil, testLinkOpener == nil { show(mode: .root) }
+        ask("Quicklink name", initial: fallback) { [weak self] name in
+            self?.ask("Keyword (optional, e.g. gh)") { keyword in
+                let link = Self.newQuicklink(name: name.isEmpty ? fallback : name, url: url, keyword: keyword, existing: Settings.shared.data.quicklinks)
+                Settings.shared.data.quicklinks.append(link)
+                self?.reloadIndexes()
+                self?.hide()
+                HUD.show("Saved quicklink “\(link.name)”" + (link.keyword.isEmpty ? "" : " · \(link.keyword)"))
+            }
+        }
+    }
+
+    /// A quicklink from the prompts' answers: the keyword lower-case without spaces, dropped when another link has it.
+    static func newQuicklink(name: String, url: String, keyword: String, existing: [Quicklink]) -> Quicklink {
+        var key = keyword.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: " ", with: "")
+        if !key.isEmpty, existing.contains(where: { $0.keyword.caseInsensitiveCompare(key) == .orderedSame }) { key = "" }
+        return Quicklink(name: name.trimmingCharacters(in: .whitespaces), url: url.trimmingCharacters(in: .whitespaces), keyword: key)
+    }
+
+    /// A quicklink's own icon, when it has one: an emoji (drawn as a glyph) or an image file decoded off the main thread.
+    private func quicklinkIcon(_ link: Quicklink) -> (icon: NSImage?, glyph: String?)? {
+        if let emoji = link.iconEmoji { return (nil, emoji) }
+        if let file = link.iconFile { return Icons.imageFile(file) { [weak self] in self?.redrawRowsKeepingSelection() }.map { ($0, nil) } }
+        return nil
     }
 
     private func copyLogoPNG(_ slug: String) {

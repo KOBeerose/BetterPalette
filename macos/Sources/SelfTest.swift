@@ -2,6 +2,7 @@
 // so behaviour can be checked without screen or input permissions.
 
 import AppKit
+import Carbon.HIToolbox
 import QuartzCore
 
 extension Palette {
@@ -174,6 +175,208 @@ extension Palette {
             }
         }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
+        // ROADMAP 5.8, 5.9, 5.15 (ported from Windows): the palette's flows, then the pure parts.
+        out["port"] = selfTestPortReport().merging(SelfTest.portReport()) { a, _ in a }
+        return out
+    }
+}
+
+// MARK: - Rich clipboard settings, quicklinks, browser tab, export and import (ROADMAP 5.8, 5.9, 5.15)
+
+extension SelfTest {
+    /// The parts with no palette in them, on Windows' test cases (SelfTestChecks.Extras.cs) adapted to the Mac.
+    static func portReport() -> [String: String] {
+        var out: [String: String] = [:]
+        func json(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] ?? [:] }
+        func decode<T: Decodable>(_ s: String, _: T.Type) -> T? { try? JSONDecoder().decode(T.self, from: Data(s.utf8)) }
+        func flat(_ v: Any) -> String { (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys, .withoutEscapingSlashes])).flatMap { String(data: $0, encoding: .utf8) } ?? "-" }
+        func key(_ s: Shortcut?) -> String {
+            guard let s else { return "nil" }
+            let m = Int(s.modifiers)
+            return (m & controlKey != 0 ? "⌃" : "") + (m & optionKey != 0 ? "⌥" : "") + (m & shiftKey != 0 ? "⇧" : "") + (m & cmdKey != 0 ? "⌘" : "") + "\(s.keyCode)"
+        }
+
+        // ---- Settings keys: Windows' names and values; unknown values fall back ----
+        if let odd = decode(#"{"clipboardPrimaryAction": "explode", "clipboardOcr": "fast", "clipboardKeepForever": true, "quicklinks": [{"name": "GH", "url": "https://github.com", "icon": "🐙"}]}"#, SettingsData.self) {
+            var d = odd
+            d.clipboardPrimaryAction = .copy
+            d.clipboardOcr = .off
+            let encoded = Exchange.json(d) as? [String: Any] ?? [:]
+            out["settings_keys"] = "\(odd.clipboardPrimaryAction.rawValue) \(odd.clipboardOcr.rawValue) \(odd.clipboardKeepForever) \(odd.quicklinks.first?.icon ?? "-") → "
+                + "\(encoded["clipboardPrimaryAction"] ?? "-") \(encoded["clipboardOcr"] ?? "-") \(encoded["clipboardKeepForever"] ?? "-") \(((encoded["quicklinks"] as? [[String: Any]])?.first?["icon"]) ?? "-")"
+        }
+
+        // ---- Retention: "keep forever" under a managed cap; settings.json keeps the user's own choice ----
+        let cap = ManagedPolicy(["ClipboardMaxDays": 14]), none = ManagedPolicy()
+        let rules = [none.clipboardRetention(30, forever: true) == nil, none.clipboardRetention(30) == 30, cap.clipboardRetention(30, forever: true) == 14,
+                     cap.clipboardRetention(30) == 14, cap.clipboardRetention(7) == 7,
+                     ClipboardHistory.pruneCutoff(now: Date(timeIntervalSince1970: 1_000_000), days: nil) == nil,
+                     ClipboardHistory.pruneCutoff(now: Date(timeIntervalSince1970: 1_000_000), days: 14) == 1_000_000 - 14 * 86400]
+        var user = SettingsData()
+        user.clipboardKeepForever = true
+        user.clipboardRetentionDays = 30
+        var effective = user
+        cap.apply(to: &effective)
+        var u = user, managed = effective, file = effective
+        file.showClock.toggle() // an unrelated change: what's written for the file
+        ManagedPolicy.preserveUserValues(&file, user: &u, managed: &managed)
+        var sneaky = effective
+        sneaky.clipboardKeepForever = true
+        cap.apply(to: &sneaky)
+        var picked = effective
+        picked.clipboardRetentionDays = 7 // the user picks 7 days under the policy: theirs now, forever is over
+        ManagedPolicy.preserveUserValues(&picked, user: &u, managed: &managed)
+        out["retention"] = rules.map { $0 ? "1" : "0" }.joined() + " effective \(effective.clipboardKeepForever) \(effective.clipboardRetentionDays) · file \(file.clipboardKeepForever) \(file.clipboardRetentionDays)"
+            + " · sneaky \(sneaky.clipboardKeepForever) · picked \(picked.clipboardKeepForever) \(picked.clipboardRetentionDays)"
+
+        // ---- Quicklink arguments and icons ----
+        let args = Quicklink(name: "a", url: "https://x.test/{argument name=\"a\" default=\"1\"}/{argument name=\"b\" options=\"x, y\"}/{argument name=\"a\"}", keyword: "").arguments
+        let target = Quicklink(name: "t", url: "https://x.test/{argument name=\"a\"}?b={argument name=\"b\" default=\"d\"}", keyword: "").target(arguments: ["a": "one two"])?.absoluteString ?? "-"
+        out["ql_arguments"] = "\(args.count) \(args.first?.defaultValue ?? "-") \(args.last?.options.joined(separator: "|") ?? "-") \(target)"
+
+        // ---- Browser tab: the address bar found without entering the page; addresses and titles ----
+        struct Fake { var node: BrowserTab.Node; var children: [Fake] = [] }
+        let firefox = Fake(node: .init(role: "AXWindow"), children: [
+            Fake(node: .init(role: "AXGroup"), children: [Fake(node: .init(role: "AXWebArea"), children: [Fake(node: .init(role: "AXTextField", domID: "urlbar-input", label: "decoy inside the page"))])]),
+            Fake(node: .init(role: "AXToolbar"), children: [Fake(node: .init(role: "AXButton", label: "Back")), Fake(node: .init(role: "AXComboBox"), children: [Fake(node: .init(role: "AXTextField", domID: "urlbar-input", label: "Search or enter address"))])]),
+        ])
+        var looked = 0
+        func describe(_ f: Fake) -> BrowserTab.Node { looked += 1; return f.node }
+        let found = BrowserTab.findAddressBar(firefox, children: { $0.children }, describe: describe)?.node.label ?? "nothing"
+        let notes = Fake(node: .init(role: "AXWindow"), children: [Fake(node: .init(role: "AXTextField", label: "Note"))])
+        let wide = Fake(node: .init(role: "AXWindow"), children: (0..<5000).map { _ in Fake(node: .init(role: "AXGroup")) })
+        looked = 0
+        let budget = BrowserTab.findAddressBar(wide, children: { $0.children }, describe: describe, budget: 100) == nil && looked <= 101
+        looked = 0
+        let deadline = BrowserTab.findAddressBar(firefox, children: { $0.children }, describe: describe, expired: { true }) == nil && looked <= 1
+        let urls: [(String, String?)] = [
+            ("https://example.com/a?b=1", "https://example.com/a?b=1"), ("example.com/path", "https://example.com/path"), ("docs.example.org", "https://docs.example.org"),
+            ("localhost:3000/app", "http://localhost:3000/app"), ("192.168.1.10/admin", "http://192.168.1.10/admin"), ("http://plain.example.com", "http://plain.example.com"),
+            ("how to cook rice", nil), ("", nil), ("about:blank", nil), ("chrome://settings", nil), ("favorites://", nil), ("rice", nil), ("mailto:a@b.co", nil),
+        ]
+        let titles = [("GitHub - torvalds/linux - Google Chrome", "GitHub - torvalds/linux"), ("Inbox (3) — Mozilla Firefox", "Inbox (3)"),
+                      ("Docs and 3 more pages - Personal - Microsoft\u{200B} Edge", "Docs"), ("Plain title", "Plain title"), ("Bank — Mozilla Firefox Private Browsing", "Bank")]
+        let badURL = urls.filter { BrowserTab.normalizeURL($0.0) != $0.1 }.map(\.0), badTitle = titles.filter { BrowserTab.cleanTitle($0.0) != $0.1 }.map(\.0)
+        let browsers = BrowserTab.isBrowser("com.apple.Safari") && BrowserTab.isBrowser("company.thebrowser.Browser") && BrowserTab.isBrowser("org.mozilla.firefox") && !BrowserTab.isBrowser("com.apple.TextEdit") && !BrowserTab.isBrowser(nil)
+        let scripts = BrowserTab.script(bundleID: "com.apple.Safari", kind: .safari).contains("current tab of front window") && BrowserTab.script(bundleID: "com.google.Chrome", kind: .chromium).contains("active tab of front window")
+        out["browser_tab"] = "\(found) notes:\(BrowserTab.findAddressBar(notes, children: { $0.children }, describe: describe) == nil) budget:\(budget) deadline:\(deadline) urls:\(badURL) titles:\(badTitle) browsers:\(browsers) scripts:\(scripts) host:\(BrowserTab.hostName("https://www.example.com/x"))"
+
+        // ---- Export: snippets, quicklinks and settings, with no secrets ----
+        let settingsFile = json(#"{"aiProvider": "openai", "aiBaseURL": "https://user:URLSECRET@gateway.example.com/v1", "apiKey": "KEYSECRET", "mcpServers": [{"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "name": "files", "command": "npx", "args": ["-y", "x"], "env": {"TOKEN": "ENVSECRET"}}], "someWindowsOnly": {"token": "TOKENSECRET", "keep": 1}, "keywords": {"clipboard": ["cb"]}, "quicklinks": [{"name": "GH", "url": "https://github.com", "keyword": "gh", "icon": "🐙"}]}"#)
+        let snippetList = Exchange.json([Snippet(name: "Sig", keyword: ";sig", text: "Best,\nTaha", tags: ["mail"], pinned: true)]) as? [Any] ?? []
+        let all = json(String(data: Exchange.export(.settings, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let allText = flat(all)
+        let leaked = ["URLSECRET", "KEYSECRET", "TOKENSECRET", "ENVSECRET", "apiKey"].filter(allText.contains)
+        let s = all["settings"] as? [String: Any] ?? [:]
+        let kept = s["aiBaseURL"] as? String == "https://gateway.example.com/v1" && (s["someWindowsOnly"] as? [String: Any])?["keep"] as? Int == 1 && (s["mcpServers"] as? [[String: Any]])?.first?["command"] as? String == "npx" && s["keywords"] != nil
+        let links = json(String(data: Exchange.export(.quicklinks, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let snips = json(String(data: Exchange.export(.snippets, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let shapes = all[Exchange.marker] as? String == "settings" && all["version"] as? Int == 1 && all["snippets"] == nil
+            && links[Exchange.marker] as? String == "quicklinks" && ((links["quicklinks"] as? [[String: Any]])?.first?["icon"] as? String) == "🐙" && links["settings"] == nil
+            && ((snips["snippets"] as? [[String: Any]])?.first?["keyword"] as? String) == ";sig" && ((snips["snippets"] as? [[String: Any]])?.first?["pinned"] as? Bool) == true
+        let scrubbed = flat(Exchange.scrub(json(#"{"a": {"env": {"X": "1"}, "list": [{"password": "p", "name": "n"}]}, "token": "t", "extensionPreferences": {}, "hotkey": "h", "keywords": {"clipboard": []}}"#)))
+        out["export"] = "leaked:\(leaked) kept:\(kept) shapes:\(shapes) scrub:\(scrubbed) name:\(Exchange.defaultFileName(.settings, now: Date(timeIntervalSince1970: 1_791_200_000)))"
+
+        // ---- Import: BetterPalette files merge and skip duplicates (from this Mac or Windows) ----
+        var here = SettingsData()
+        here.defaultCurrency = "CAD"
+        here.hideOnBlur = true
+        here.quicklinks = [Quicklink(name: "GitHub", url: "https://www.github.com/", keyword: "gh")]
+        here.aliases["cmd:emoji"] = "em"
+        let optCmdC = Shortcut(keyCode: UInt32(kVK_ANSI_C), modifiers: UInt32(cmdKey | optionKey))
+        here.commandHotkeys["cmd:clipboard"] = optCmdC
+        var there = SettingsData()
+        there.defaultCurrency = "EUR"
+        there.hideOnBlur = false
+        there.clipboardPrimaryAction = .copy
+        there.palettePosition = [0.1, 0.9]
+        there.quicklinks = [Quicklink(name: "GH again", url: "github.com", keyword: "g"),                                      // the same link: skipped
+                            Quicklink(name: "Docs", url: "https://docs.example.org/{argument}", keyword: "gh", icon: "📚")]  // keyword taken: dropped
+        there.aliases = ["cmd:emoji": "theirs", "cmd:settings": "prefs"]
+        there.commandHotkeys = ["cmd:emoji": optCmdC, "cmd:settings": Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | optionKey))] // ⌥⌘C is in use here: skipped
+        there.hiddenApps = ["/Applications/X.app"]
+        there.keywords["clipboard"] = ["cb", "pb"]
+        var thereFile = Exchange.json(there) as? [String: Any] ?? [:]
+        thereFile["windowsHotkey"] = "Alt+Space" // the Windows build's own keys travel along
+        thereFile["windowsCommandHotkeys"] = ["cmd:emoji": "Ctrl+Alt+E"]
+        let mine = [Snippet(name: "Mine", keyword: ";sig", text: "my signature")]
+        let theirs = Exchange.json([Snippet(name: "Dup", keyword: "", text: "my signature"), Snippet(name: "New", keyword: ";sig", text: "another\r\ntext", tags: ["t"], pinned: true)]) as? [Any] ?? []
+        let disk: [String: Any] = ["windowsHotkey": "Ctrl+Space"] // this Mac's settings.json already has one
+        func run(_ data: Data, _ current: SettingsData, file: [String: Any] = disk) -> Exchange.Result? { Exchange.importData(data, settings: current, file: file, snippets: mine, catalog: []) }
+        var steps: [String] = []
+        if let r1 = run(Exchange.export(.snippets, settings: thereFile, snippets: theirs), here) {
+            let added = r1.snippets?.first { $0.name == "New" }
+            steps.append("\(r1.outcome.detail) settings:\(r1.settings == nil) new:\(added.map { "[\($0.keyword)] \($0.text.replacingOccurrences(of: "\n", with: "⏎")) \($0.pinned) \($0.tags)" } ?? "-")")
+        }
+        if let r2 = run(Exchange.export(.quicklinks, settings: thereFile, snippets: theirs), here) {
+            let docs = r2.settings?.quicklinks.last
+            steps.append("\(r2.outcome.detail) \(docs.map { "\($0.name) [\($0.keyword)] \($0.icon)" } ?? "-") live:\(here.quicklinks.count)")
+        }
+        var afterSettings = here
+        if let r3 = run(Exchange.export(.settings, settings: thereFile, snippets: theirs), here), let s3 = r3.settings {
+            afterSettings = s3
+            steps.append("\(s3.defaultCurrency) \(s3.hideOnBlur) \(s3.clipboardPrimaryAction.rawValue) aliases:\(s3.aliases["cmd:emoji"] ?? "-"),\(s3.aliases["cmd:settings"] ?? "-")"
+                + " hotkeys:\(key(s3.commandHotkeys["cmd:emoji"])),\(key(s3.commandHotkeys["cmd:settings"])),\(key(s3.commandHotkeys["cmd:clipboard"]))"
+                + " hidden:\(s3.hiddenApps.contains("/Applications/X.app")) clipboard:\((s3.keywords["clipboard"] ?? []).joined(separator: ",")) position:\(s3.palettePosition == nil)"
+                + " docs:\(s3.quicklinks.filter { $0.name == "Docs" }.count) again:\(s3.quicklinks.contains { $0.name == "GH again" })"
+                + " extra:\(flat(r3.extra))")
+            // Twice is the same as once (the first one's Windows keys are in settings.json by then).
+            let written = disk.merging(r3.extra) { _, new in new }
+            if let r4 = run(Exchange.export(.settings, settings: thereFile, snippets: theirs), s3, file: written) { steps.append("twice:\(r4.outcome.status) \(r4.settings == nil) \(r4.extra.isEmpty)") }
+        }
+        let notOurs = run(Data(#"{"SearchSources": []}"#.utf8), here) == nil && run(Data("[1]".utf8), here) == nil
+        let planted = run(Data(#"{"betterPalette": "settings", "settings": {"apiKey": "PLANTED", "bangs": false}}"#.utf8), here)
+        let plantedOK = planted?.settings?.bangs == false && !flat(Exchange.json(planted?.settings ?? here) ?? [:]).contains("PLANTED") && !flat(planted?.extra ?? [:]).contains("PLANTED")
+        out["import"] = steps.joined(separator: " | ") + " | not ours:\(notOurs) planted:\(plantedOK) mine:\(afterSettings.quicklinks.count)"
+
+        // ---- Raycast aliases and hotkeys (both export shapes); key codes are the Mac's own ----
+        out["raycast_keys"] = ["Command-Option-9", "Option-45", "Command-8", "Command-Shift-8", "Control-96", "Control-Command-9", "Control-9", "Option-999", "nonsense"]
+            .map { "\($0)=\(key(RaycastCustomizations.decodeClassic($0)))" }.joined(separator: " ")
+        let catalog = [Hit(kind: .app, title: "TextEdit", subtitle: "", action: "/System/Applications/TextEdit.app"),
+                       Hit(kind: .app, title: "Visual Studio Code", subtitle: "", action: "/Applications/Visual Studio Code.app"),
+                       Hit(kind: .command, title: "Clipboard History", subtitle: "", action: "cmd:clipboard")]
+        let classic = #"""
+            {"builtin_package_rootSearch": {"rootSearch": [
+                {"key": "builtin_command_clipboardHistory", "hotkey": "Command-Option-11", "alias": "cb2"},
+                {"key": "app_textedit", "path": "/System/Applications/TextEdit.app", "hotkey": "Option-45", "searchTerms": "np"},
+                {"key": "app_code", "path": "/Applications/Visual Studio Code.app", "hotkey": "Command-8"},
+                {"key": "extension_foo.bar", "hotkey": "Option-8", "alias": "fb"},
+                {"key": "app_other", "path": "/Applications/Other.app"}]},
+             "builtin_package_quicklinks": {"quicklinks": [{"name": "Search Wiki", "link": "https://wiki.example.org/?q={Query}"}]},
+             "builtin_package_snippets": {"snippets": [{"name": "Addr", "text": "1 Main St", "keyword": "!addr"}]}}
+            """#
+        var rcHere = SettingsData()
+        rcHere.aliases["cmd:clipboard"] = "mine"
+        if let r = Exchange.importData(Data(classic.utf8), settings: rcHere, file: [:], snippets: [], catalog: catalog), let s = r.settings {
+            out["raycast_classic"] = "\(r.outcome.detail) | aliases:\(s.aliases["cmd:clipboard"] ?? "-"),\(s.aliases["/System/Applications/TextEdit.app"] ?? "-")"
+                + " hotkeys:\(key(s.commandHotkeys["cmd:clipboard"])),\(key(s.commandHotkeys["/System/Applications/TextEdit.app"])) n=\(s.commandHotkeys.count)"
+                + " wiki:\(s.quicklinks.contains { $0.url == "https://wiki.example.org/?q={argument}" && $0.keyword == "wiki" }) addr:\(r.snippets?.contains { $0.keyword == "!addr" } == true)"
+        } else { out["raycast_classic"] = "nothing imported" }
+        let newer = #"""
+            {"settings": {"commands": [
+                {"id": "c:r:applications::*::application::=::/System/Applications/TextEdit.app", "alias": "note",
+                 "macosHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Control"}, {"modifier": "Option"}], "key": {"type": "LayoutIndependent", "code": 45}}}}},
+                {"id": "c:r:quicklinks::*::quicklink::=::ql-1", "alias": "wk",
+                 "macosHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Cmd"}, {"modifier": "Option"}], "key": {"type": "LayoutIndependent", "code": 13}}}}},
+                {"id": "c:r:applications::*::application::=::/Applications/Visual Studio Code.app",
+                 "windowsHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Ctrl"}, {"modifier": "Alt"}], "key": {"type": "LayoutIndependent", "code": 9}}}}},
+                {"id": "c:r:applications::*::application::=::/Applications/Other.app", "macosHotkey": {"kind": {"type": "MultiStep"}}},
+                {"id": "c:r:something::else", "alias": "zz"}]},
+             "quicklinks": {"quicklinks": [{"id": "ql-1", "name": "Wiki", "link": "https://wiki2.example.org"}]}}
+            """#
+        if let r = Exchange.importData(Data(newer.utf8), settings: SettingsData(), file: [:], snippets: [], catalog: catalog), let s = r.settings,
+           let wiki = s.quicklinks.first(where: { $0.name == "Wiki" }) {
+            let action = "quicklink:" + wiki.id.uuidString
+            out["raycast_newer"] = "\(r.outcome.detail) | wiki:\(s.aliases[action] ?? "-") \(key(s.commandHotkeys[action])) textedit:\(s.aliases["/System/Applications/TextEdit.app"] ?? "-") \(key(s.commandHotkeys["/System/Applications/TextEdit.app"]))"
+                + " code:\(key(s.commandHotkeys["/Applications/Visual Studio Code.app"]))"
+        } else { out["raycast_newer"] = "nothing imported" }
+        // The same hotkey for two commands: the first keeps it; the palette's own hotkey is never given away.
+        let optN = Shortcut(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(optionKey))
+        var clash = SettingsData()
+        let applied = RaycastCustomizations.apply([RaycastCustomization(key: "builtin_command_clipboardHistory", path: "", alias: nil, hotkey: optN, hotkeyGiven: true),
+                                                   RaycastCustomization(key: "builtin_command_searchEmoji", path: "", alias: nil, hotkey: optN, hotkeyGiven: true),
+                                                   RaycastCustomization(key: "builtin_command_lockScreen", path: "", alias: nil, hotkey: clash.hotkey, hotkeyGiven: true)], to: &clash, catalog: catalog)
+        out["raycast_clash"] = "\(applied.hotkeys.added) \(applied.hotkeys.existing)"
         return out
     }
 }
@@ -429,6 +632,11 @@ enum Snapshot {
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
+            // ROADMAP 5.8 and 5.9: a formatted item, the Email filter, a quicklink's second argument, an emoji icon.
+            for (n, extra) in ["clipboard-rich", "clipboard-emails", "quicklink-args", "quicklink-icon"].enumerated() {
+                p.prepareSnapshotExtras(extra)
+                p.snapshot(.root, query: "", dark: true, prepare: false, to: "\(dir)/\(47 + n)-\(extra).png")
+            }
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
@@ -1027,8 +1235,8 @@ enum ManagedTest {
         r["ai_endpoint"] = endpoint.base + " " + endpoint.model
         // Clipboard: ignored apps (user's + managed) and the retention cap reach capture and cleanup.
         r["clipboard_ignored"] = ["com.corp.secrets", "com.user.app", "com.apple.TextEdit"].filter(ClipboardHistory.isIgnored)
-        r["clipboard_retention_days"] = ClipboardHistory.retentionDays
-        r["clipboard_cutoff_days"] = Int(((Date().timeIntervalSince1970 - ClipboardHistory.pruneCutoff()) / 86400).rounded())
+        r["clipboard_retention_days"] = ClipboardHistory.retentionDays.map { $0 as Any } ?? NSNull()
+        r["clipboard_cutoff_days"] = ClipboardHistory.pruneCutoff().map { Int(((Date().timeIntervalSince1970 - $0) / 86400).rounded()) as Any } ?? NSNull()
         r["clipboard_capture_allowed"] = policy.clipboardHistoryEnabled != false
         // Extensions: blocked ones refuse to start (whatever path launched them), with the reason.
         let fake = ExtensionCommand(name: "index", title: "Probe", subtitle: "", mode: "view", keywords: [], icon: nil, manifest: [:])

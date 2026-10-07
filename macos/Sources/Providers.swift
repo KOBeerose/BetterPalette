@@ -120,6 +120,7 @@ enum Providers {
                       keywords: ([s.keyword] + s.tags.map { "#" + $0 } + [String(s.text.prefix(80))]).joined(separator: " "))
         }
         index.add(.command, "Search Files", "BetterPalette", "cmd:files", keywords: "find spotlight documents finder")
+        index.add(.command, "Create Quicklink from Browser Tab", "BetterPalette · Safari, Chrome, Arc, Firefox", Palette.quicklinkFromTab, keywords: "quicklink bookmark save tab url link browser page add new")
         index.add(.command, "Search Selection", "BetterPalette · selected text or files", "cmd:selection", keywords: "selected text finder files highlight")
         index.add(.command, "Copy Text from Screen", "BetterPalette · OCR", "cmd:ocr-screen", keywords: "ocr read recognize text image screenshot capture extract")
         index.add(.command, "Scan QR Code on Screen", "BetterPalette", "cmd:qr-screen", keywords: "qr barcode decode scan code reader")

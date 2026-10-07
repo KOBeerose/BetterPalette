@@ -22,6 +22,7 @@ enum Icons {
             if hit.action.hasPrefix("aicmd:") { return symbol(Settings.shared.data.aiCommands.first { "aicmd:" + $0.id.uuidString == hit.action }?.symbol ?? "sparkles") }
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
+            case "cmd:quicklink-tab": return symbol("link.badge.plus")
             case "cmd:emoji": return symbol("face.smiling")
             case "cmd:snippets": return symbol("text.quote")
             case "cmd:menu": return symbol("filemenu.and.selection")
@@ -232,6 +233,36 @@ enum Icons {
         let bitmap = thumbnail(image, points: points)
         cache[key] = bitmap
         return bitmap
+    }
+
+    private static var imageFiles: [String: NSImage] = [:]
+    private static var imageFilesAsked: Set<String> = []
+
+    /// An image file at row size (a quicklink's own icon): decoded off the main thread the first time, so
+    /// nil until then (and for a file that can't be read, which isn't retried); `loaded` redraws the list.
+    static func imageFile(_ path: String, loaded: @escaping () -> Void) -> NSImage? {
+        if let image = imageFiles[path] { return image }
+        guard imageFilesAsked.insert(path).inserted else { return nil }
+        let pixels = Int(size * (NSScreen.main?.backingScaleFactor ?? 2))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+                           kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
+            let cg = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+            DispatchQueue.main.async {
+                guard let cg else { return }
+                // Fitted into the square, not stretched.
+                let w = CGFloat(cg.width), h = CGFloat(cg.height), side = size
+                let fit = NSSize(width: w >= h ? side : side * w / h, height: h >= w ? side : side * h / w)
+                let image = NSImage(size: NSSize(width: side, height: side))
+                image.addRepresentation(NSBitmapImageRep(cgImage: cg))
+                imageFiles[path] = thumbnail(NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
+                    image.draw(in: NSRect(x: r.midX - fit.width / 2, y: r.midY - fit.height / 2, width: fit.width, height: fit.height))
+                    return true
+                }) // rasterised once, not redrawn from the handler on every frame
+                loaded()
+            }
+        }
+        return nil
     }
 
     static func thumbnail(_ image: NSImage, points: CGFloat = size) -> NSImage {
