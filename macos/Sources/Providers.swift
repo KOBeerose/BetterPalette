@@ -101,7 +101,11 @@ enum Providers {
         index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
         index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
         index.add(.command, "Search Brand Icons", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
-        index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
+        index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet teams webex")
+        index.add(.command, "Create Event", "Calendar", "cmd:create-event", keywords: "calendar new add event meeting appointment schedule")
+        for span in Availability.Span.allCases {
+            index.add(.command, "Copy Availability for \(span.title)", "Calendar", span.action, keywords: "calendar free slots availability available busy share times")
+        }
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
         index.add(.command, "Switch Windows", "BetterPalette", "cmd:windows", keywords: "window switcher focus raise minimise minimize close tab alt")

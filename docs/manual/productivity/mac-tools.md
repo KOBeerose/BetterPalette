@@ -145,9 +145,42 @@ Run **Search Contacts** and search by name, company, email or phone. The first t
 
 ## My Schedule
 
-Type `cal` or `schedule` and a space, or run **My Schedule**. You see today's and tomorrow's events from the accounts in the Calendar app.
+Type `cal` or `schedule` and a space, or run **My Schedule**. You see today's and tomorrow's events from the accounts in the Calendar app, from the calendars switched on in **Settings → Calendar**.
 
-- [[↵]] joins the meeting when the event has a Zoom, Meet, Teams, Webex or Chime link; otherwise it opens the event in Calendar.
-- [[⌘↵]] copies the meeting link. [[⌘K]] also has Copy Details.
+- [[↵]] joins the meeting when the event has a link (the row says which: **Join Zoom**); otherwise it opens the event in Calendar.
+- [[⌘↵]] copies the meeting link. [[⌘K]] also has **Open in Calendar** and **Copy Details**.
 
 Once Calendar access is granted, the next meeting is also on the empty search (**Up Next**) and in the menu-bar icon's menu.
+
+**Meeting links.** Join finds links in the event's URL, location and notes: Zoom (and ZoomGov, and `zoommtg://`), Google Meet, Microsoft Teams, Webex, Amazon Chime, Slack huddles, Around, Whereby, Jitsi Meet, GoTo Meeting, BlueJeans, RingCentral, FaceTime, Skype, Zoho Meeting, Dialpad, Livestorm, Gather, Pop, Tuple, Cal Video, Lifesize and Discord. Links Outlook wrapped in Safe Links are unwrapped first.
+
+### Create an event
+
+Type the event in My Schedule, in plain words: `cal lunch with Sam tomorrow 1pm`. The first row becomes **Create “Lunch with Sam”** with the day and time it read; [[↵]] lists your calendars (the default first, then the others that take new events) and **Cancel**. Nothing is added until you pick a calendar. **Create Event** in root search opens the same thing.
+
+| You type | You get |
+|---|---|
+| `lunch with Sam tomorrow 1pm` | Tomorrow 1:00–2:00 PM (the length set in Settings → Calendar) |
+| `standup friday 9:30am for 15 min` | Friday 9:30–9:45 AM |
+| `design review tomorrow 4pm for 1.5 hours` | Tomorrow 4:00–5:30 PM |
+| `review tomorrow from 2pm to 4pm` | Tomorrow 2:00–4:00 PM |
+| `dentist friday`, `offsite 12 nov` | An all-day event |
+| `call mom 6pm` | Today at 6 PM, or tomorrow if 6 PM has passed |
+
+The first time you create an event, macOS asks for Calendar access if My Schedule hasn't already.
+
+### Invitations
+
+Events you're invited to and haven't answered show **Invited** (and **Maybe** or **Declined** once you have). macOS doesn't let apps accept or decline invitations: EventKit, the API every Mac app uses for calendars, can read your answer but not change it. So [[⌘K]] → **Respond to Invitation in Calendar** ([[⌘R]]) opens the event in Calendar, where you answer. Declined meetings don't show as Up Next.
+
+### Copy Availability
+
+**Copy Availability for Today**, **for Tomorrow** and **for This Week** (Monday to Friday; on a weekend, next week) put your free slots on the clipboard as text to paste into a message:
+
+```
+Thu, Oct 8: 9:00 – 11:30 AM, 1:00 – 5:00 PM
+Fri, Oct 9: 10:00 AM – 12:00 PM
+(times in EDT)
+```
+
+They're in root search, and on My Schedule's empty search (type `free` there too). The working day, and the shortest slot worth listing, are in Settings → Calendar (9:00 to 17:00 and 30 minutes unless you change them). Today starts at the next quarter hour. Events marked free, cancelled ones and invitations you declined don't count as busy; all-day events count only when they're marked busy (an out-of-office day, not a birthday).

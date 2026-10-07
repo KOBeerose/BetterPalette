@@ -49,9 +49,9 @@ These work on Windows today and aren't on the Mac yet.
 
 **Fallback commands.** The rows under "Use … with…" at the bottom of root search are yours to choose and order in Settings → General → Fallback commands: Search Files, Ask AI, the web search, and any quicklink that takes an `{argument}`.
 
-**Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
+**Shortcut conflicts** (on the Mac too since 2026-10-07). Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
-**Double-taps and left/right hotkeys.** Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
+**Double-taps and left/right hotkeys** (on the Mac too since 2026-10-07, with its own names: `Cmd Cmd`, `RightCmd`, `RightOption+Space`; see [Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)). Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
 
 | Press in the box | Recorded as | Goes off when |
 |---|---|---|
@@ -92,7 +92,7 @@ The settings file can be shared with a Mac: Windows keeps its own hotkeys (`wind
 
 These arrived on Windows first; the Mac will follow.
 
-**Script commands**
+**Script commands** (both since 2026-10-07; the Mac's are in Commands & Hotkeys → Script Commands)
 - More folders: Settings → Keywords & Aliases → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
 

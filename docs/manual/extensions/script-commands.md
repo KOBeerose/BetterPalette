@@ -8,9 +8,13 @@ summary: Turn any shell, Python or other script into a palette command by adding
 
 ## How it works
 
-Any executable file in the scripts folder with `@raycast.*` comment lines near the top becomes a command in root search. Existing Raycast script commands work without changes.
+Any executable file in a scripts folder with `@raycast.*` comment lines near the top becomes a command in root search. Existing Raycast script commands work without changes.
 
-The folder is `~/Library/Application Support/BetterPalette/scripts`. Point it somewhere else in **Settings → Commands & Hotkeys → Script Commands → Change Folder…**; **Show in Finder** in the same menu opens it.
+The main folder is `~/Library/Application Support/BetterPalette/scripts`. Point it somewhere else in **Settings → Commands & Hotkeys → Script Commands → Change Folder…**; **Show in Finder** in the same menu opens it.
+
+**Add Folder…** in the same menu adds more folders, such as a clone of your team's scripts or Raycast's `script-commands` repo; each one is listed there with **Show in Finder** and **Remove from BetterPalette** (the folder itself is left alone). Only the files directly in each folder count, not subfolders. A script in two folders shows once. In `settings.json` they're `scriptsDirectories`, a list of paths (`~` works), the same key the Windows build uses.
+
+Every folder is watched: a script you add, save, rename, make executable or delete shows up (or goes) in search on its own, about half a second later. Nothing else is rebuilt when a save doesn't change what search shows.
 
 The first time the folder is created, BetterPalette puts an example in it, `hello.sh` ("Say Hello"). Edit it or delete it.
 
@@ -28,7 +32,7 @@ The first time the folder is created, BetterPalette puts an example in it, `hell
 git -C ~/Projects/site push staging "${1:-main}" && echo "Deployed ${1:-main}"
 ```
 
-Make it executable with `chmod +x`, then run **Reload BetterPalette** or reopen the palette.
+Make it executable with `chmod +x`, and it's in search.
 
 | Header | Meaning |
 |---|---|

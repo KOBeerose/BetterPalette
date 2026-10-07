@@ -10,7 +10,7 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 ## Using it
 
-**Opening it:** ⌃⌥Space opens the palette (or double-tap a modifier: Settings → General). ⌃⌥V opens clipboard history; pressing the palette hotkey twice does too. Settings: ⌘, or the menu-bar icon. The menu bar also has the next meeting, recent copies and Caffeinate.
+**Opening it:** ⌃⌥Space opens the palette (or double-tap a modifier: Settings → General; any hotkey can also be a double-tap like ⌘ ⌘, a lone right-hand tap like Right⌘, or a left/right chord like Right⌥ Space, and Settings flags hotkeys that clash). ⌃⌥V opens clipboard history; pressing the palette hotkey twice does too. Settings: ⌘, or the menu-bar icon. The menu bar also has the next meeting, recent copies and Caffeinate.
 
 **The palette:** Raycast 2 style. Results swap instantly as you type, with answer cards for calculations and conversions. Palette size (Compact / Comfortable / Large), close-on-click-outside, Esc behaviour and "reopen with what you last typed" are in Settings → General → Palette.
 
@@ -65,7 +65,7 @@ Type `keyboard shortcuts` in the palette for the full list.
 - **Fonts.** Each family drawn in its own font.
 - **Screenshots.** Search by the text in them; OCR runs in the background and stays in memory.
 - **Menu Items of the front app.** Pin items with ⌘⇧P; pinned items also appear on the empty search while that app is in front.
-- **Running Apps, My Schedule** (join meetings), **Calculator History, Display Resolution**.
+- **Running Apps, My Schedule** (join meetings from 20+ providers, create events typed in plain words, invitations marked, Copy Availability; calendars chosen in Settings → Calendar), **Calculator History, Display Resolution**.
 - **Copy Text from Screen** (OCR), **Scan QR Code on Screen**, plus the same two for the clipboard image.
 - **Pick Color, Caffeinate, Quit All Applications, Quit All Except Frontmost**, and system commands such as Lock, Sleep, volume, media keys and Show Desktop. **Switch Windows** (`win`) searches every window of every app.
 - **Search Selection.** Give it a hotkey. Selected text becomes the search; Finder files become results.
@@ -85,7 +85,7 @@ Tools, skills, memory and images need Anthropic, OpenAI-compatible or Ollama, no
 
 ### More
 
-- **Script commands:** executable scripts with Raycast's `@raycast.*` headers in `~/Library/Application Support/BetterPalette/scripts` (or the folder set in Settings → Commands).
+- **Script commands:** executable scripts with Raycast's `@raycast.*` headers in `~/Library/Application Support/BetterPalette/scripts` (or the folder set in Settings → Commands), plus any more folders added there; new and changed scripts show up on their own.
   - Modes: `silent` and `compact` show the last line in a HUD; `fullOutput` shows everything in the palette.
   - `argument1` asks for an argument first.
   - They run as you.

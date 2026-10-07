@@ -28,10 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Installed, updated or uninstalled from Settings → Extensions: index the new set of commands.
         ExtensionStore.onInstalledChange = { [unowned self] in palette.reloadIndexes() }
         palette.reloadIndexes()
+        // Clash messages name commands as search shows them ("already the hotkey for Safari").
+        let extensionTitle = HotkeyClashes.titleOf
+        HotkeyClashes.titleOf = { [unowned self] action in palette.commandCatalog.first { $0.action == action }?.title ?? extensionTitle(action) }
         registerHotkeys()
+        // Script commands appear, change and go as their files do (FSEvents; test runs watch their own folders).
+        ScriptWatcher.shared.onChange = { [unowned self] in palette.reloadScriptsIfChanged() }
+        ScriptWatcher.shared.watch(ScriptCommands.directories)
         if !Settings.isTestRun { AutoQuit.shared.start() }
-        DoubleTap.shared.onFire = { [unowned self] in if self.inhibitedBy == nil { self.palette.primaryHotkey() } }
-        if !Settings.isTestRun { DoubleTap.shared.configure(DoubleTap.Key(rawValue: Settings.shared.data.doubleTap) ?? .none) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] note in
             self.updateInhibit(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
         }
@@ -71,9 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func apply(_ new: SettingsData) {
         let old = applied
         applied = new
-        if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys { registerHotkeys() }
+        if new.hotkey != old.hotkey || new.clipboardHotkey != old.clipboardHotkey || new.commandHotkeys != old.commandHotkeys
+            || new.modifierHotkeys != old.modifierHotkeys || new.doubleTap != old.doubleTap || new.clipboardHistory != old.clipboardHistory { registerHotkeys() }
         if new.paletteScale != old.paletteScale { palette.applyScale() }
-        if new.doubleTap != old.doubleTap { DoubleTap.shared.configure(DoubleTap.Key(rawValue: new.doubleTap) ?? .none) }
         if new.hiddenApps != old.hiddenApps { palette.reloadIndexes() }
         if new.disabledCommands != old.disabledCommands { palette.rootIndex.setHidden(Set(new.disabledCommands)) }
         if new.inhibitApps != old.inhibitApps { updateInhibit(NSWorkspace.shared.frontmostApplication, force: true) }
@@ -84,7 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if new.clipboardRetentionDays != old.clipboardRetentionDays || new.clipboardKeepForever != old.clipboardKeepForever { ClipboardHistory.shared.prune() }
         if new.clipboardOcr != old.clipboardOcr { ClipboardHistory.shared.recognizeWhenIdle() } // images copied while it was off
         if new.snippetExpansion != old.snippetExpansion { new.snippetExpansion ? startExpander() : SnippetExpander.shared.stop() }
-        if new.aiCommands != old.aiCommands || new.agents != old.agents || new.customLayouts != old.customLayouts || new.favorites != old.favorites || new.scriptsDirectory != old.scriptsDirectory { palette.reloadIndexes() }
+        if new.aiCommands != old.aiCommands || new.agents != old.agents || new.customLayouts != old.customLayouts || new.favorites != old.favorites || new.scriptsDirectory != old.scriptsDirectory
+            || new.scriptsDirectories != old.scriptsDirectories { palette.reloadIndexes() }
+        if new.scriptsDirectory != old.scriptsDirectory || new.scriptsDirectories != old.scriptsDirectories { ScriptWatcher.shared.watch(ScriptCommands.directories) }
+        if new.hiddenCalendars != old.hiddenCalendars, !Settings.isTestRun { CalendarAgenda.shared.refresh() }
         if new.bangs != old.bangs || new.systemSettings != old.systemSettings || new.windowCommands != old.windowCommands || new.systemCommands != old.systemCommands { palette.reloadIndexes() }
     }
 
@@ -121,18 +128,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return "\(before) → \(during) (snippets paused: \(snippets)) → \(Hotkeys.shared.registeredCount)"
     }
 
+    /// Carbon takes the plain hotkeys; double-taps, lone taps and left/right chords (`modifierHotkeys`, `doubleTap`)
+    /// go to the monitor (ModifierHotkeys.swift). An entry there replaces the plain hotkey with the same id.
     private func registerHotkeys() {
         let s = Settings.shared.data
+        ModifierHotkeyMonitor.shared.setInhibited(inhibitedBy != nil)
         if inhibitedBy != nil { Hotkeys.shared.unregisterAll(); updateStatusItem(); return }
-        if !Hotkeys.shared.register(id: 1, s.hotkey, action: { [unowned self] _ in _ = Onboarding.shared.hotkeyPressed(); palette.primaryHotkey() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
+        let monitored = s.modifierHotkeys.filter { ModifierHotkey.parse($0.value) != nil }
+        let openPalette: () -> Void = { [unowned self] in _ = Onboarding.shared.hotkeyPressed(); palette.primaryHotkey() }
+        if monitored[HotkeyClashes.mainID] != nil { Hotkeys.shared.unregister(id: 1) }
+        else if !Hotkeys.shared.register(id: 1, s.hotkey, action: { _ in openPalette() }), ProcessInfo.processInfo.environment["BP_HOME"] == nil {
             HUD.show("\(s.hotkey.label) is taken by another app. Pick another in Settings")
         }
-        Hotkeys.shared.register(id: 2, s.clipboardHistory ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }
+        Hotkeys.shared.register(id: 2, s.clipboardHistory && monitored[HotkeyClashes.clipboardID] == nil ? s.clipboardHotkey : nil) { [unowned self] _ in palette.toggle(mode: .clipboard) }
         // Per-command hotkeys (Settings → Commands), ids 1000+.
         for id in UInt32(1000)..<UInt32(1000 + 200) { Hotkeys.shared.unregister(id: id) }
-        for (i, (action, shortcut)) in s.commandHotkeys.sorted(by: { $0.key < $1.key }).prefix(200).enumerated() {
+        for (i, (action, shortcut)) in s.commandHotkeys.filter({ monitored[$0.key] == nil }).sorted(by: { $0.key < $1.key }).prefix(200).enumerated() {
             Hotkeys.shared.register(id: 1000 + UInt32(i), shortcut) { [unowned self] _ in palette.runFromHotkey(action) }
         }
+        // The monitor's, in the same order (the first of two equal ones wins). Each checks the VM pause again:
+        // a press can land between the app switch and the pause.
+        var bindings: [(ModifierHotkey, () -> Void)] = []
+        func bind(_ keys: ModifierHotkey?, _ fire: @escaping () -> Void) {
+            if let keys { bindings.append((keys, { [weak self] in if self?.inhibitedBy == nil { fire() } })) }
+        }
+        bind(monitored[HotkeyClashes.mainID].flatMap(ModifierHotkey.parse), openPalette)
+        bind(ModifierHotkey.fromDoubleTap(s.doubleTap)) { [unowned self] in palette.primaryHotkey() }
+        if s.clipboardHistory { bind(monitored[HotkeyClashes.clipboardID].flatMap(ModifierHotkey.parse)) { [unowned self] in palette.toggle(mode: .clipboard) } }
+        for (action, text) in monitored.filter({ !$0.key.hasPrefix("hotkey:") }).sorted(by: { $0.key < $1.key }) {
+            bind(ModifierHotkey.parse(text)) { [unowned self] in palette.runFromHotkey(action) }
+        }
+        ModifierHotkeyMonitor.shared.configure(bindings)
         updateStatusItem()
     }
 
@@ -149,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.appearsDisabled = false
         item.button?.title = ""
         if Caffeinate.isOn { item.length = NSStatusItem.variableLength; item.button?.title = "☕"; item.button?.imagePosition = .imageLeft } else { item.length = NSStatusItem.squareLength }
-        item.button?.toolTip = "BetterPalette (\(Settings.shared.data.hotkey.label))"
+        item.button?.toolTip = "BetterPalette (\(Settings.shared.data.mainHotkeyLabel))"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -180,9 +206,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let s = Settings.shared.data
-        menu.addItem(withTitle: "Open BetterPalette    \(s.hotkey.label)", action: #selector(openPalette), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open BetterPalette    \(s.mainHotkeyLabel)", action: #selector(openPalette), keyEquivalent: "").target = self
         if s.clipboardHistory {
-            menu.addItem(withTitle: "Clipboard History    \(s.clipboardHotkey?.label ?? "")", action: #selector(openClipboard), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Clipboard History    \(s.hotkeyValue(HotkeyClashes.clipboardID)?.label ?? "")", action: #selector(openClipboard), keyEquivalent: "").target = self
         }
         // Quick access: the next meeting, recent copies, Caffeinate.
         if CalendarAgenda.shared.authorized, let next = CalendarAgenda.shared.next() {

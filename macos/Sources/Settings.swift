@@ -224,6 +224,10 @@ struct SettingsData: Codable, Equatable {
     /// A search pinned to a result: typing exactly this (lowercased) puts that action first.
     var queryPins: [String: String] = [:]
     var commandHotkeys: [String: Shortcut] = [:]
+    /// Hotkeys Carbon can't register (ModifierHotkeys.swift): id → "Cmd Cmd", "RightCmd", "RightOption+Space".
+    /// Ids are commands' actions, "hotkey:main" (the palette) and "hotkey:clipboard"; an entry here replaces the
+    /// plain hotkey with the same id (`hotkey`, `clipboardHotkey`, `commandHotkeys`).
+    var modifierHotkeys: [String: String] = [:]
     var onboardingDone = false
     /// Where the user dragged the palette: its top-centre as fractions of the screen's visible frame.
     var palettePosition: [Double]? = nil
@@ -231,6 +235,17 @@ struct SettingsData: Codable, Equatable {
     var favorites: [RecentItem] = []
     /// Folder with Raycast-format script commands; empty = Application Support/BetterPalette/scripts.
     var scriptsDirectory = ""
+    /// More script-command folders, on top of `scriptsDirectory` (the same key as Windows).
+    var scriptsDirectories: [String] = []
+    /// My Schedule, Up Next and availability leave these calendars out (EKCalendar identifiers).
+    var hiddenCalendars: [String] = []
+    /// Where Create Event puts new events (an EKCalendar identifier; empty = Calendar's default) and how long they are.
+    var newEventCalendar = ""
+    var newEventMinutes: Double = 60
+    /// Copy Availability: the working day (hours, 9 = 9:00, 17.5 = 17:30) and the shortest free slot worth listing.
+    var availabilityStart: Double = 9
+    var availabilityEnd: Double = 17
+    var availabilityMinimum: Double = 30
     /// AI commands on selected text; the prompt gets the selection appended.
     var aiCommands: [AICommand] = AICommand.defaults
     var aiProvider = AIProvider.none
@@ -304,10 +319,18 @@ struct SettingsData: Codable, Equatable {
         logLatency = try c.decodeIfPresent(Bool.self, forKey: .logLatency) ?? d.logLatency
         aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases
         commandHotkeys = try c.decodeIfPresent([String: Shortcut].self, forKey: .commandHotkeys) ?? d.commandHotkeys
+        modifierHotkeys = try c.decodeIfPresent([String: String].self, forKey: .modifierHotkeys) ?? d.modifierHotkeys
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
         palettePosition = try c.decodeIfPresent([Double].self, forKey: .palettePosition) ?? d.palettePosition
         favorites = try c.decodeIfPresent([RecentItem].self, forKey: .favorites) ?? d.favorites
         scriptsDirectory = try c.decodeIfPresent(String.self, forKey: .scriptsDirectory) ?? d.scriptsDirectory
+        scriptsDirectories = try c.decodeIfPresent([String].self, forKey: .scriptsDirectories) ?? d.scriptsDirectories
+        hiddenCalendars = try c.decodeIfPresent([String].self, forKey: .hiddenCalendars) ?? d.hiddenCalendars
+        newEventCalendar = try c.decodeIfPresent(String.self, forKey: .newEventCalendar) ?? d.newEventCalendar
+        newEventMinutes = try c.decodeIfPresent(Double.self, forKey: .newEventMinutes) ?? d.newEventMinutes
+        availabilityStart = try c.decodeIfPresent(Double.self, forKey: .availabilityStart) ?? d.availabilityStart
+        availabilityEnd = try c.decodeIfPresent(Double.self, forKey: .availabilityEnd) ?? d.availabilityEnd
+        availabilityMinimum = try c.decodeIfPresent(Double.self, forKey: .availabilityMinimum) ?? d.availabilityMinimum
         aiCommands = try c.decodeIfPresent([AICommand].self, forKey: .aiCommands) ?? d.aiCommands
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL

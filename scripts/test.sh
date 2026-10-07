@@ -97,6 +97,39 @@ checks = [
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
+    ("hotkey grammar: double-taps, lone taps, sided chords parse to canonical text; plain chords and nonsense don't (%s)" % d["modifier_hotkeys"]["parse"],
+     d["modifier_hotkeys"]["parse"] == "Cmd Cmd | RightOption RightOption | RightCmd | - | RightOption+Space | LeftCtrl+Shift+K | Cmd Cmd | RightOption+Space | - | - | - | Cmd Cmd | RightOption+Space | -"
+     and d["modifier_hotkeys"]["labels"] == "⌘ ⌘ | Right⌥ Right⌥ | Right⌘ | Right⌥+Space | Left⌃+⇧+Space" and d["modifier_hotkeys"]["plain_label"] == "⌃⌥Space same"),
+    ("monitor matcher: ⌘⌘ either side, lone Right⌥, Right⌥+Space swallowed (repeat and up too); ⌥Space, slow, held, ⌘-click, paused don't fire",
+     d["modifier_hotkeys"]["matcher"] == "fire0@0.3, fire1@1.1, down→fire2 swallowed, down(repeat) swallowed, up swallowed, down, up, down, up"),
+    ("hotkey boxes record Right⌘ after 0.4 s, ⌘ ⌘, Right⌥ Right⌥, Right⌥+Space, plain chords and F-keys; refuse and keep recording",
+     d["modifier_hotkeys"]["recorder"] == "RightCmd | - | - | Cmd Cmd | RightOption RightOption | Cmd Cmd | RightOption+Space | plain:⌥Space | Ctrl+RightShift+K | - | plain:F5"
+     and d["modifier_hotkeys"]["engine"] == "refused ⌥Space, Right⌥+Space"),
+    ("hotkey clashes: overlaps across forms, duplicates, refused by macOS; owners named; one hotkey per id",
+     d["modifier_hotkeys"]["clash_problems"].count(" // ") == 3 and "Right⌥+Space (Search Emoji) overlap" in d["modifier_hotkeys"]["clash_problems"]
+     and "Right⌘ (Brand Icons) overlap" in d["modifier_hotkeys"]["clash_problems"] and "Only Clipboard History gets it" in d["modifier_hotkeys"]["clash_problems"]
+     and "F19 (Search Snippets) is in use by another app or by macOS" in d["modifier_hotkeys"]["clash_problems"]
+     and d["modifier_hotkeys"]["clash_owner"] == "Open BetterPalette | Open BetterPalette | Search Files | Brand Icons | -"
+     and d["modifier_hotkeys"]["set_hotkey"] == "true Right⌘+K | true ⌃⌥⌘V | main kept true" and d["modifier_hotkeys"]["settings_roundtrip"] == "ok"),
+    ("modifier-hotkey tap never installs in a test run (%s)" % d["modifier_hotkeys"]["monitor_in_test_run"], d["modifier_hotkeys"]["monitor_in_test_run"] == "true count=1 → 0 (was 0)"),
+    ("script folders: scriptsDirectories indexed and watched; ~ expands, relative skipped, each once",
+     d["script_folders"]["extra_indexed"].startswith("BP Extra Folder Script") and d["script_folders"]["watched"] == "$TEST/scripts,$TEST/scripts-extra"
+     and d["script_folders"]["directories"] == "$TEST/scripts,~/bp-a,/tmp/bp-b,/tmp/bp-c" and d["script_folders"]["relevant"] == "ynnn"),
+    ("script live reload (FSEvents): a new script appears, chmod -x removes it", d["script_folders"]["live_added"].startswith("BP Live Reload Script") and d["script_folders"]["live_removed"] == "gone"),
+    ("meeting links: Zoom, Meet, Teams (Safe Links unwrapped), Webex, Chime, Slack huddles, Around, Whereby, GoTo, Jitsi, zoommtg, ZoomGov, FaceTime (%s)" % d["calendar"]["meeting_links"],
+     d["calendar"]["meeting_links"] == "Zoom,Google Meet,Microsoft Teams,Webex,Amazon Chime,Slack Huddle,Around,Whereby,Microsoft Teams,-,Whereby,GoTo Meeting,Jitsi Meet,Zoom,Zoom,FaceTime"
+     and d["calendar"]["meeting_urls"].split(" ")[0] == "https://us02web.zoom.us/j/81234567890?pwd=abc" and d["calendar"]["meeting_urls"].endswith("19%3ameeting_X%40thread.v2/0")),
+    ("typed events: title, day, time, 'for 15 min', '1.5 hours', all day, ranges; dates alone and plain words aren't events (%s)" % d["calendar"]["parse"],
+     d["calendar"]["parse"] == "Lunch with sam|+1|13:00|60 ; Standup|+1|09:30|15 ; Design review|+1|16:00|90 ; Dentist|Fri|all day ; Call mom|+1|12:00|60 ; - ; - ; -"
+     and d["calendar"]["parse_range"] == "Review|+1|14:00|120"),
+    ("availability: busy merged, short gaps dropped, from the next quarter hour, workdays of the week",
+     d["calendar"]["availability_text"] == "Mon, Mar 16: 9:00 – 9:30 AM, 11:00 AM – 12:00 PM, 1:30 – 4:45 PM\nTue, Mar 17: no free time\n(times in GMT)"
+     and d["calendar"]["availability_now"] == "Mon, Mar 16: 11:00 AM – 12:00 PM, 1:30 – 4:45 PM\n(times in GMT)"
+     and d["calendar"]["availability_days"] == "Wed Thu Fri | Mon Tue Wed Thu Fri | Tue" and d["calendar"]["draft_when"] == "Mon, Mar 16 · 1:00 – 2:00 PM / Mon, Mar 16 – Tue, Mar 17 · All day"),
+    ("Create Event in My Schedule: the row, the calendar choice (default first), recorded not saved; 'free tomorrow' offers availability",
+     d["calendar"]["create_row"] == "calendar:create Create “Lunch with sam”" and d["calendar"]["confirm"].startswith("prompt Add to Work,Add to Home,Cancel | Lunch with sam · ")
+     and d["calendar"]["confirm"].endswith(" · default") and d["calendar"]["created"].startswith("Lunch with sam|fixture-work|") and d["calendar"]["created"].endswith("|false")
+     and d["calendar"]["availability_rows"] == "cmd:calendar-access,cmd:availability:tomorrow" and d["calendar"]["empty_rows"].endswith("cmd:availability:today,cmd:availability:tomorrow,cmd:availability:week")),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("Switch Windows (fixture): 40 windows, current Space first, sections, search, ↵ unminimises and focuses, ⌘↵ minimises",
      d["interactions"].get("switch_windows") == "40 first=BetterPalette — Pull Request #42 sections=Current Space/Minimised and Hidden/Other Spaces raycast=Raycast Manual — Window Management log=focus 204 unminimised,minimise 202"),
@@ -455,6 +488,7 @@ check "snapshots: formatted clipboard item, Email filter, quicklink argument pro
   "( for s in 47-clipboard-rich 48-clipboard-emails 49-quicklink-args 50-quicklink-icon; do [ -s '$TMP/shots/'\$s.png ] || exit 1; done )"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
+check "calendar snapshots: create row, calendar choice, availability; Settings → Calendar and the conflicts list" "test -s '$TMP/shots/51-calendar-create.png' && test -s '$TMP/shots/52-calendar-confirm.png' && test -s '$TMP/shots/53-calendar-availability.png' && test -s '$TMP/settings/settings-10-calendar.png' && test -s '$TMP/settings/settings-general-conflicts.png'"
 
 echo "==> memory (fresh profile, idle)"
 mkdir -p "$TMP/home"

@@ -141,7 +141,7 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 ForEach([Shortcut.commandSpace, .controlOptionSpace, .optionSpace], id: \.self) { s in
                     let on = settings.data.hotkey == s
-                    Button { settings.data.hotkey = s } label: {
+                    Button { settings.data.setHotkey(HotkeyClashes.mainID, .plain(s)) } label: {
                         HStack(spacing: 4) { ForEach(ShortcutKeys.parts(s).map { $0.word.isEmpty ? ($0.symbol.isEmpty ? "Space" : $0.symbol) : $0.symbol }, id: \.self) { KeyCap(text: $0) } }
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(on ? 0.1 : 0.04)))
@@ -149,7 +149,8 @@ struct OnboardingView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ShortcutRecorder(shortcut: Binding(get: { nil }, set: { if let s = $0 { settings.data.hotkey = s } }), allowsNone: true, plain: true)
+                ShortcutRecorder(id: HotkeyClashes.mainID, value: Binding(get: { nil }, set: { if case .plain(let s)? = $0 { settings.data.setHotkey(HotkeyClashes.mainID, .plain(s)) } }),
+                                 allowsNone: true, plain: true, allowsModifierHotkeys: false)
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))

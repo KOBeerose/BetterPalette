@@ -7,12 +7,12 @@ import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, commands, keywords, importing, privacy, about
-    case ai, clipboard, snippets, quicklinks, extensions
+    case ai, clipboard, snippets, quicklinks, calendar, extensions
     var id: String { rawValue }
 
     /// Sidebar groups, Raycast style: app-wide pages, then one entry per feature.
     static let appPages: [SettingsPage] = [.general, .commands, .keywords, .importing, .privacy, .about]
-    static let featurePages: [SettingsPage] = [.ai, .clipboard, .snippets, .quicklinks, .extensions]
+    static let featurePages: [SettingsPage] = [.ai, .clipboard, .snippets, .quicklinks, .calendar, .extensions]
 
     var title: String {
         switch self {
@@ -22,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "Clipboard History"
         case .snippets: "Snippets"
         case .quicklinks: "Quicklinks"
+        case .calendar: "Calendar"
         case .keywords: "Keywords"
         case .ai: "AI"
         case .importing: "Import & Export"
@@ -37,6 +38,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "list.clipboard.fill"
         case .snippets: "text.quote"
         case .quicklinks: "link"
+        case .calendar: "calendar"
         case .keywords: "character.cursor.ibeam"
         case .ai: "sparkles"
         case .importing: "square.and.arrow.down.fill"
@@ -57,6 +59,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: (Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 0.9, green: 0.4, blue: 0.1))
         case .snippets: (Color(red: 1.0, green: 0.8, blue: 0.25), Color(red: 0.9, green: 0.6, blue: 0.05))
         case .quicklinks: (Color(red: 0.25, green: 0.65, blue: 1.0), Color(red: 0.1, green: 0.45, blue: 0.9))
+        case .calendar: (Color(red: 1.0, green: 0.36, blue: 0.33), Color(red: 0.86, green: 0.16, blue: 0.2))
         case .extensions: (Color(red: 0.7, green: 0.45, blue: 1.0), Color(red: 0.5, green: 0.25, blue: 0.85))
         }
     }
@@ -72,6 +75,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "Encrypted history of what you copy, with OCR for images. Password managers are skipped."
         case .snippets: "Reusable text with placeholders, searchable from the palette or expanded as you type."
         case .quicklinks: "Keyword searches and links for the sites you use most."
+        case .calendar: "My Schedule's calendars, new events typed in plain words, and the hours Copy Availability shares."
         case .extensions: "Raycast extensions built from source, each in its own sandbox."
         }
     }
@@ -88,6 +92,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "clipboard history ignore apps retention forever unlimited ocr images primary action paste copy rich text html rtf formatting"
         case .snippets: "snippet expansion text placeholder"
         case .quicklinks: "quicklink link url search site icon emoji arguments browser tab"
+        case .calendar: "calendar schedule events meeting join zoom teams meet availability free slots working hours create event invitation"
         case .extensions: "extension raycast preferences install sandbox"
         }
     }
@@ -293,6 +298,7 @@ struct SettingsView: View {
         case .clipboard: ClipboardPage()
         case .snippets: SnippetsPage()
         case .quicklinks: QuicklinksPage()
+        case .calendar: CalendarPage()
         case .keywords: KeywordsPage()
         case .ai: AIPage()
         case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList(); ExportCard() }.padding(20) }
@@ -387,15 +393,15 @@ private struct GeneralPage: View {
     var body: some View {
         Form {
             Section("Hotkeys") {
-                LabeledContent("Open BetterPalette") {
-                    ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
-                }
-                LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                LabeledContent("Open BetterPalette") { ShortcutRecorder(id: HotkeyClashes.mainID, value: settings.hotkeyBinding(HotkeyClashes.mainID)) }
+                LabeledContent("Clipboard History") { ShortcutRecorder(id: HotkeyClashes.clipboardID, value: settings.hotkeyBinding(HotkeyClashes.clipboardID), allowsNone: true) }
                 Picker("Double-tap to open", selection: $settings.data.doubleTap) {
                     ForEach(DoubleTap.Key.allCases) { Text($0.label).tag($0.rawValue) }
                 }
-                Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
+                Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight. Every hotkey box also takes a double-tap (⌘ ⌘), a lone tap of a right-hand modifier (Right⌘) and keys with a right-hand modifier (Right⌥ Space).")
+                MonitorPermissionNote(settings: settings)
             }
+            HotkeyConflictsSection()
             Section("Palette") {
                 Picker("Size", selection: $settings.data.paletteScale) {
                     Text("Compact").tag(1.0)
@@ -590,7 +596,7 @@ private struct CommandsPage: View {
         let hits = (catalog + extensionHits).filter { seen.insert($0.action).inserted }
             .filter { [.app, .command, .system, .window, .snippet, .quicklink].contains($0.kind) }
             .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (settings.data.aliases[$0.action] ?? "").contains(q) }
-            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.commandHotkeys[$0.action] != nil }
+            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.hotkeyValue($0.action) != nil }
         let byGroup = Dictionary(grouping: hits, by: Self.group)
         let order = ["BetterPalette", "AI Commands", "System", "Window Management", "Script Commands"]
         return byGroup.keys.sorted { a, b in
@@ -622,15 +628,7 @@ private struct CommandsPage: View {
                 .frame(maxWidth: 300)
                 Toggle("Only with alias or hotkey", isOn: $onlyConfigured).toggleStyle(.checkbox)
                 Spacer()
-                Menu {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
-                    Button("Change Folder…") {
-                        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
-                        if panel.runModal() == .OK, let url = panel.url { settings.data.scriptsDirectory = url.path }
-                    }
-                } label: { Label("Script Commands", systemImage: "terminal") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                ScriptFoldersMenu(settings: settings)
             }
             Table(of: CommandNode.self) {
                 TableColumn("Name") { node in
@@ -658,9 +656,7 @@ private struct CommandsPage: View {
                 .width(min: 80, ideal: 100, max: 140)
                 TableColumn("Hotkey") { node in
                     if let hit = node.hit {
-                        ShortcutRecorder(shortcut: Binding(
-                            get: { settings.data.commandHotkeys[hit.action] },
-                            set: { settings.data.commandHotkeys[hit.action] = $0 }), allowsNone: true, plain: true)
+                        ShortcutRecorder(id: hit.action, value: settings.hotkeyBinding(hit.action), allowsNone: true, plain: true)
                     }
                 }
                 .width(min: 120, ideal: 150, max: 190)
@@ -671,10 +667,58 @@ private struct CommandsPage: View {
                     }
                 }
             }
-            Hint("An alias, typed exactly, puts the command first (\"sf\" → Safari). A hotkey runs it from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
+            if !HotkeyClashes.problems(settings.data, titleOf: HotkeyClashes.titleOf).isEmpty {
+                Label("Some hotkeys clash or are taken by another app: see Settings → General → Shortcut conflicts.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            Hint("An alias, typed exactly, puts the command first (\"sf\" → Safari). A hotkey runs it from anywhere: apps open, system and window commands run, modes and extensions open the palette. Hotkeys can also be a double-tap (⌘ ⌘), a lone right-hand tap (Right⌘) or keys with a right-hand modifier (Right⌥ Space); keys another command has are refused.")
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
+    }
+}
+
+/// Commands & Hotkeys → Script Commands: the main folder and the more folders (`scriptsDirectories`). Scripts
+/// in any of them show up in search as you add, edit or remove them (ScriptWatcher).
+private struct ScriptFoldersMenu: View {
+    @ObservedObject var settings: Settings
+
+    private static func short(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
+
+    private func pick() -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url.map { Self.short($0.path) } : nil
+    }
+
+    var body: some View {
+        let main = ScriptCommands.directory.path
+        let extra = settings.data.scriptsDirectories
+        Menu {
+            Section("Main Folder: \(Self.short(main))") {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
+                Button("Change Folder…") { if let folder = pick() { settings.data.scriptsDirectory = (folder as NSString).expandingTildeInPath } }
+            }
+            Section(extra.isEmpty ? "More Folders" : "More Folders (\(extra.count))") {
+                ForEach(extra, id: \.self) { folder in
+                    Menu(folder) {
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)])
+                        }
+                        Button("Remove from BetterPalette") { settings.data.scriptsDirectories.removeAll { $0 == folder } }
+                    }
+                }
+                Button("Add Folder…") {
+                    guard let folder = pick() else { return }
+                    let all = ScriptCommands.directories.map(\.path)
+                    if !all.contains(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.path) { settings.data.scriptsDirectories.append(folder) }
+                }
+            }
+        } label: { Label("Script Commands", systemImage: "terminal") }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help(([main] + extra).map(Self.short).joined(separator: "\n") + "\nNew and changed scripts show up on their own.")
     }
 }
 
@@ -704,6 +748,97 @@ extension Kind {
     }
 }
 
+// MARK: - Calendar
+
+/// Settings → Calendar (ROADMAP 5.11): which calendars My Schedule, Up Next and availability use, where Create
+/// Event puts events, the working day Copy Availability shares, and which meeting links Join knows.
+private struct CalendarPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var calendars: [CalendarInfo] = []
+    @State private var loaded = false
+    @State private var authorized = Settings.isTestRun || CalendarAgenda.shared.authorized
+
+    private static let hours: [Double] = stride(from: 5.0, through: 23.0, by: 0.5).map { $0 }
+
+    private static func hourLabel(_ h: Double) -> String {
+        let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(h * 3600)
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func shown(_ c: CalendarInfo) -> Binding<Bool> {
+        Binding(get: { !settings.data.hiddenCalendars.contains(c.id) }, set: { on in
+            if on { settings.data.hiddenCalendars.removeAll { $0 == c.id } } else if !settings.data.hiddenCalendars.contains(c.id) { settings.data.hiddenCalendars.append(c.id) }
+        })
+    }
+
+    private func load() {
+        authorized = Settings.isTestRun || CalendarAgenda.shared.authorized
+        CalendarAgenda.shared.calendars { list in calendars = list; loaded = true }
+    }
+
+    var body: some View {
+        Form {
+            if !authorized {
+                Section {
+                    HStack {
+                        Label("BetterPalette can't see your calendars yet.", systemImage: "calendar.badge.exclamationmark")
+                        Spacer()
+                        Button("Allow Calendar Access…") { CalendarAgenda.shared.requestAccess { _ in load() } }
+                    }
+                    Hint("Events stay on this Mac. Access is asked for once; it lets My Schedule read your events and Create Event add them.")
+                }
+            }
+            Section("Shown in My Schedule") {
+                if loaded && calendars.isEmpty {
+                    Text(authorized ? "No calendars in the Calendar app yet." : "Your calendars show here once access is allowed.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(Dictionary(grouping: calendars, by: \.account).keys.sorted()), id: \.self) { account in
+                    if !account.isEmpty { Text(account).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                    ForEach(calendars.filter { $0.account == account }) { c in
+                        Toggle(isOn: shown(c)) {
+                            HStack(spacing: 7) {
+                                Circle().fill(Color(nsColor: c.color)).frame(width: 9, height: 9)
+                                Text(c.title)
+                                if !c.writable { Text("Read-only").font(.caption).foregroundStyle(.tertiary) }
+                            }
+                        }
+                    }
+                }
+                Hint("Switched-off calendars are left out of My Schedule, Up Next on the empty search, the menu bar and Copy Availability.")
+            }
+            Section("New events") {
+                Picker("Add to", selection: $settings.data.newEventCalendar) {
+                    Text("Calendar's default").tag("")
+                    ForEach(calendars.filter(\.writable)) { c in Text(c.account.isEmpty ? c.title : "\(c.title) (\(c.account))").tag(c.id) }
+                }
+                Picker("Length", selection: $settings.data.newEventMinutes) {
+                    ForEach([15.0, 30, 45, 60, 90, 120], id: \.self) { m in Text(m < 60 ? "\(Int(m)) minutes" : m == 60 ? "1 hour" : m == 90 ? "1½ hours" : "2 hours").tag(m) }
+                }
+                Hint("Type an event in My Schedule (cal ↩) or Create Event: “lunch with Sam tomorrow 1pm”, “standup friday 9:30 for 15 min”, “offsite 12 nov” (all day). ↵ shows the calendars to pick from; nothing is added until you pick one.")
+            }
+            Section("Copy Availability") {
+                Picker("Day starts", selection: $settings.data.availabilityStart) {
+                    ForEach(Self.hours.filter { $0 < settings.data.availabilityEnd }, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
+                }
+                Picker("Day ends", selection: $settings.data.availabilityEnd) {
+                    ForEach(Self.hours.filter { $0 > settings.data.availabilityStart }, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
+                }
+                Picker("Shortest slot", selection: $settings.data.availabilityMinimum) {
+                    ForEach([15.0, 30, 45, 60], id: \.self) { Text("\(Int($0)) minutes").tag($0) }
+                }
+                Hint("Copy Availability for Today, Tomorrow or This Week (Monday to Friday) puts your free slots on the clipboard as text, one line per day, with your time zone. Events marked free and invitations you declined don't count.")
+            }
+            Section("Meeting links") {
+                Text(verbatim: MeetingLinks.providers.map(\.name).joined(separator: ", ") + ".")
+                    .fixedSize(horizontal: false, vertical: true)
+                Hint("↵ joins the meeting when the event's URL, location or notes has one of these links (Outlook's Safe Links are unwrapped). Invitations you haven't answered are marked Invited: macOS doesn't let apps accept or decline them, so ⌘K → Respond to Invitation in Calendar opens the event in Calendar to answer.")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: load)
+    }
+}
+
 // MARK: - Extensions
 
 // ExtensionsPage (the outline of installed extensions, their details) and the Store: ExtensionsSettings.swift.
@@ -725,7 +860,7 @@ private struct ClipboardPage: View {
                 }
                 if let cap = policy.clipboardMaxDays { ManagedNote("unpinned items are kept \(cap) days at most") }
                 else { Hint(settings.data.clipboardKeepForever ? "Nothing is deleted for its age; pinned items stay either way. At most 1,000 items." : "Older items are deleted (pinned ones stay). At most 1,000 items.") }
-                LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                LabeledContent("Open with") { ShortcutRecorder(id: HotkeyClashes.clipboardID, value: settings.hotkeyBinding(HotkeyClashes.clipboardID), allowsNone: true) }
             }
             Section {
                 Picker("Primary action", selection: $settings.data.clipboardPrimaryAction) {
@@ -1467,6 +1602,14 @@ enum SettingsSnapshot {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
             }
+            // General with hotkey conflicts (the isolated test profile; put back after): a sided chord over the
+            // palette's ⌃⌥Space, a lone tap over a double-tap, and the same keys twice.
+            let before = Settings.shared.data
+            Settings.shared.data.doubleTap = "command"
+            Settings.shared.data.modifierHotkeys = ["cmd:emoji": "RightCtrl+Option+Space", "cmd:logos": "RightCmd"]
+            Settings.shared.data.commandHotkeys["cmd:files"] = Settings.shared.data.clipboardHotkey
+            capture(SettingsView(page: .general, summary: summary, catalog: catalog, permissions: permissions), "settings-general-conflicts", wait: 0.1)
+            Settings.shared.data = before
             // Extension pages: BP_SNAPSHOT_EXT=a,b, or the one with the most preferences and the one with the most commands.
             let installed = ExtensionsLibrary.shared.installed
             let prefs = { (e: InstalledExtension) in ExtensionRegistry.declaredPreferences(e, nil).count }
