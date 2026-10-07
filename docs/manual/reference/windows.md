@@ -51,6 +51,17 @@ These work on Windows today and aren't on the Mac yet.
 
 **Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
+**Double-taps and left/right hotkeys.** Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
+
+| Press in the box | Recorded as | Goes off when |
+|---|---|---|
+| A modifier twice, alone | `Ctrl Ctrl` | you tap either Ctrl twice quickly |
+| A right-hand modifier twice | `RightAlt RightAlt` | you tap right Alt twice; the left one does nothing |
+| A right-hand modifier once, then wait | `RightCtrl` | you tap right Ctrl alone |
+| Keys with a right-hand modifier | `RightAlt+Space` | right Alt and Space; left Alt+Space stays the app's |
+
+A left-hand modifier records as either side, because that's what hands do without thinking; type `LeftCtrl+K` or `LeftAlt LeftAlt` in `settings.json` for the left side only. AltGr counts as right Alt. These need a low-level keyboard hook, which is on only while one of them is set; it looks only at which key went down or up, and keeps nothing. Conflicts understand them: `RightAlt+Space` clashes with `Alt+Space`, and `RightCtrl` with `Ctrl Ctrl`.
+
 **Root search keys:**
 
 | Keys | What it does |
@@ -59,6 +70,9 @@ These work on Windows today and aren't on the Mac yet.
 | [[Shift+Esc]] | Back to root search from any mode. Raycast's ⌘Esc; [[Ctrl+Esc]] is the Start menu on Windows |
 | [[Alt+J]] [[Alt+K]] | Next / previous row, like [[Ctrl+N]] [[Ctrl+P]]. Raycast's ⌃J ⌃K; [[Ctrl+K]] is the action panel here |
 | [[Ctrl+Alt+↑]] [[Ctrl+Alt+↓]] | Move a favorite up or down, on the empty search |
+| [[Ctrl+Y]] | **Quick Look**: the selected file or clipboard item, large, over the list. Raycast's ⌘Y |
+
+Quick Look works on files anywhere they're listed (root search, Search Files, Recent Files, Search Screenshots) and on clipboard items: pictures at the size they fit, text files' first 256 KB, a folder's contents, Explorer's thumbnail for everything else (a PDF's first page), and copied text, images and colours. [[↑]] [[↓]] move the selection and it follows; [[PgUp]] [[PgDn]] scroll a text; [[Ctrl+Y]] or [[Esc]] close it. [[Ctrl+Y]] is also Redo in a text field: right after [[Ctrl+Z]] in the search it still redoes ([[Ctrl+Shift+Z]] always does).
 
 [[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
 

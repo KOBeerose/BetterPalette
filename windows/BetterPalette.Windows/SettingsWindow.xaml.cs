@@ -624,32 +624,25 @@ public partial class SettingsWindow : Window
         box.PreviewKeyDown += (_, ev) =>
         {
             ev.Handled = true;
-            if (box.DataContext is not AliasRow row) return;
+            if (box.DataContext is not AliasRow) return;
             var key = ev.Key == Key.System ? ev.SystemKey : ev.Key;
-            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
             if (key == Key.Escape) { Keyboard.ClearFocus(); return; }
-            string text = "";
-            if (Keyboard.Modifiers == ModifierKeys.None && key is Key.Back or Key.Delete) text = "";
-            else
-            {
-                uint mods = 0;
-                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) mods |= Win32.MOD_CONTROL;
-                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) mods |= Win32.MOD_ALT;
-                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) mods |= Win32.MOD_SHIFT;
-                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)) mods |= Win32.MOD_WIN;
-                if (mods == 0) return; // a global hotkey needs a modifier
-                text = Hotkey.Format(mods, key);
-                if (Hotkey.Parse(text) == null) return;
-                // One hotkey, one command: the main and clipboard hotkeys and other commands keep theirs.
-                var s = Settings.Data;
-                var owner = text == s.Hotkey ? "Open BetterPalette" : text == s.ClipboardHotkey ? "Clipboard History"
-                    : s.CommandHotkeys.FirstOrDefault(k => k.Value == text && k.Key != row.Action) is { Key: not null } other ? aliasRows.FirstOrDefault(r => r.Action == other.Key)?.Title ?? other.Key : null;
-                if (owner != null) { box.Text = $"Used by {owner}"; return; }
-            }
+            if (Keyboard.Modifiers == ModifierKeys.None && key is Key.Back or Key.Delete) { Accept(""); return; }
+            // A chord; modifiers alone are followed for double-taps (SettingsWindow.Hotkeys.cs).
+            if (RecordDown(box, key, ev.Timestamp) is { } text) Accept(text);
+        };
+        WireTapRecording(box, Accept);
+
+        void Accept(string text)
+        {
+            if (box.DataContext is not AliasRow row) return;
+            // One hotkey, one command: the main and clipboard hotkeys and other commands keep theirs (overlaps too:
+            // "RightAlt+K" against "Alt+K", "RightCtrl" against "Ctrl Ctrl").
+            if (text.Length > 0 && HotkeyClashes.Owner(Settings.Data, text, row.Action, CommandTitle) is { } owner) { box.Text = $"Used by {owner}"; return; }
             row.Hotkey = text;
             Change(s => { if (text.Length == 0) s.CommandHotkeys.Remove(row.Action); else s.CommandHotkeys[row.Action] = text; });
             Keyboard.ClearFocus();
-        };
+        }
     }
 
     private void OnRemoveLayout(object sender, RoutedEventArgs e)
@@ -774,22 +767,20 @@ public partial class SettingsWindow : Window
         {
             e.Handled = true;
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
             if (key == Key.Escape) { box.Text = before; Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); return; }
-            uint mods = 0;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) mods |= Win32.MOD_CONTROL;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) mods |= Win32.MOD_ALT;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) mods |= Win32.MOD_SHIFT;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)) mods |= Win32.MOD_WIN;
-            if (mods == 0) return; // a global hotkey needs a modifier
-            var text = Hotkey.Format(mods, key);
-            if (Hotkey.Parse(text) == null) return;
+            // A chord (a global hotkey needs a modifier); modifiers alone are followed for double-taps (SettingsWindow.Hotkeys.cs).
+            if (RecordDown(box, key, e.Timestamp) is { } text) Accept(text);
+        };
+        WireTapRecording(box, Accept);
+
+        void Accept(string text)
+        {
             if (RefuseClash(box, text)) return; // another BetterPalette command has these keys (SettingsWindow.Phase5.cs)
             box.Text = text;
             before = text;
             set(text);
             Keyboard.ClearFocus();
-        };
+        }
     }
 
     private void Change(Action<SettingsData> edit)

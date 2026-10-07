@@ -27,6 +27,9 @@ struct Item {
     action: String,
     title_m: matcher::Prepared,
     keywords_m: Option<matcher::Prepared>,
+    /// The subtitle in lower case when the title is a symbol with no letters (an emoji): the item's name, ranked by
+    /// `name_tier` instead of the title's tiers.
+    name: Option<String>,
 }
 
 struct Bang {
@@ -85,6 +88,7 @@ impl Core {
             action: action.to_string(),
             title_m: matcher::Prepared::new(title),
             keywords_m: (!keywords.is_empty()).then(|| matcher::Prepared::new(keywords)),
+            name: (!title.chars().any(char::is_alphanumeric) && !subtitle.is_empty()).then(|| subtitle.to_lowercase()),
         });
     }
 
@@ -258,7 +262,11 @@ impl Core {
                 Some(&count) => (count * 20).min(60) as i32,
                 None => 0,
             };
-            let score = base + tier_bonus(&lower, lower_len, &item.title) + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + taught + alias;
+            // An emoji is ranked on its name: the name's tier replaces the fuzzy score, so "heart" finds ❤️ (red heart)
+            // before 💘 (heart with arrow), whose keywords merely start with it.
+            let named = item.name.as_deref().map_or(0, |name| name_tier(&lower, name));
+            let ranked_base = if named > 0 { named } else { base + tier_bonus(&lower, lower_len, &item.title) };
+            let score = ranked_base + kind_weight(item.kind) + self.frecency_bonus(&item.action, t) + taught + alias;
             ranked.push((score, index));
         }
         let keep = limit.min(ranked.len());
@@ -353,6 +361,29 @@ fn tier_bonus(q: &str, q_len: usize, title: &str) -> i32 {
         0
     };
     tier + coverage
+}
+
+/// The tiers of an item named by its subtitle (an emoji): the exact name, then every query word a whole word of the
+/// name ("heart" in "red heart"), then every query word starting a word; 0 leaves it to the fuzzy score. Within a
+/// tier the name the query covers most wins: "red heart" over "heart with arrow", "cat" over "cat face".
+fn name_tier(q: &str, name: &str) -> i32 {
+    let split = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let (q_words, words) = (split(q), split(name));
+    if q_words.is_empty() {
+        return 0;
+    }
+    let tier = if q_words == words {
+        500
+    } else if q_words.iter().all(|w| words.contains(w)) {
+        350
+    } else if q_words.iter().all(|w| words.iter().any(|n| n.starts_with(w.as_str()))) {
+        200
+    } else {
+        return 0;
+    };
+    let covered: usize = q_words.iter().map(|w| w.chars().count()).sum();
+    let letters: usize = words.iter().map(|w| w.chars().count()).sum();
+    tier + (100 * covered / letters.max(1)) as i32
 }
 
 fn initials(title: &str) -> String {
@@ -626,6 +657,40 @@ mod tests {
         let mut c = core();
         c.add_item(KIND_APP, "Bluetooth File Exchange", "", "bfe", "");
         assert_eq!(c.query("blue", 5)[0].title, "Bluetooth");
+    }
+
+    #[test]
+    fn emoji_ranked_by_name() {
+        let mut c = Core::default();
+        // emoji-test.txt order: the hearts with more words come first in the file.
+        for (emoji, name, keywords) in [
+            ("💘", "heart with arrow", "emotion heart smileys"),
+            ("💖", "sparkling heart", "emotion heart smileys"),
+            ("❤️‍🔥", "heart on fire", "emotion heart smileys"),
+            ("❤️", "red heart", "emotion heart smileys"),
+            ("🩵", "light blue heart", "emotion heart smileys"),
+            ("😍", "smiling face with heart-eyes", "affection emotion face smileys"),
+            ("♥️", "heart suit", "activities game"),
+            ("🐱", "cat face", "animal animals nature"),
+            ("🐈", "cat", "animal animals nature"),
+            ("😺", "grinning cat", "cat face smileys"),
+        ] {
+            c.add_item(101, emoji, name, &format!("emoji:{emoji}"), &format!("{name} {keywords}"));
+        }
+        let first = |q: &str| c.query(q, 20).into_iter().next().map(|h| h.subtitle).unwrap_or_default();
+        assert_eq!(first("heart"), "red heart");
+        assert_eq!(first("Heart"), "red heart");
+        assert_eq!(first("cat"), "cat");
+        assert_eq!(first("heart eyes"), "smiling face with heart-eyes");
+        assert_eq!(first("hear"), "red heart"); // a word start: still the shortest name
+        assert_eq!(first("heart arrow"), "heart with arrow");
+        assert_eq!(first("sparkl"), "sparkling heart");
+        assert_eq!(first("blue heart"), "light blue heart");
+        // Matched only by its group words: still found, below the named ones.
+        let smileys = c.query("smileys", 20);
+        assert!(smileys.iter().any(|h| h.subtitle == "grinning cat"));
+        // Apps are untouched: a title with letters keeps its own tiers.
+        assert_eq!(core().query("blue", 5)[0].title, "Bluetooth");
     }
 
     #[test]

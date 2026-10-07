@@ -94,7 +94,7 @@
 
                         <TextBlock Text="Activation" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
                         <local:SettingsCard Header="Open BetterPalette" Icon="&#xE765;" Keywords="hotkey shortcut keyboard activation"
-                                            Description="Click the box and press a new shortcut. Pressed twice on an empty search, it opens Clipboard History.">
+                                            Description="Click the box and press a new shortcut, or tap a modifier twice (Ctrl Ctrl). A right-hand modifier counts on its own side only (RightAlt+Space). Pressed twice on an empty search, it opens Clipboard History.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBox x:Name="HotkeyBox" Width="190" IsReadOnly="True" IsReadOnlyCaretVisible="False" TextAlignment="Center" />
                                 <Button x:Name="HotkeyReset" Content="Reset" Margin="8,0,0,0" MinWidth="72" />
@@ -461,7 +461,7 @@
                         <StackPanel x:Name="KeywordCards" />
                         <TextBlock Text="Aliases" Style="{StaticResource GroupHeader}" />
                         <local:SettingsCard Header="Aliases and hotkeys" Icon="&#xE8AC;" Keywords="alias shortcut abbreviation rename command hotkey global"
-                                            Description="Typing an alias exactly ranks its command first. A hotkey runs the command from anywhere: click its box and press the keys; Backspace clears it.">
+                                            Description="Typing an alias exactly ranks its command first. A hotkey runs the command from anywhere: click its box and press the keys; Backspace clears it. Tap a modifier twice for a double-tap (Ctrl Ctrl); hold a right-hand modifier for that side only (RightAlt+K), or tap one alone (RightCtrl).">
                             <Grid Width="240">
                                 <TextBox x:Name="AliasFilter" />
                                 <TextBlock x:Name="AliasPlaceholder" Text="Filter commands" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
