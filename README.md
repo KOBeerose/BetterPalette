@@ -70,11 +70,14 @@ Type `keyboard shortcuts` in the palette for the full list.
 ### AI
 
 Settings → AI. Pick Apple Intelligence (on-device), Ollama (local), OpenAI-compatible or Anthropic.
-- **Ask AI:** type `ai ` or press ⇥. ⌘↵ copies the answer, ⇧↵ pastes it, ⌘N starts a new chat.
-- **AI commands** on selected text, such as fixing spelling or translating.
+- **Ask AI:** type `ai ` or press ⇥. ⌘↵ copies the answer, ⇧↵ pastes it, ⌘N starts a new chat, ⌘R asks again, ⌘⇧C copies a code block.
+- **Saved chats:** "AI Chats" or ⌘H in a chat: search, open, rename (⌘R), pin (⌘P), delete (⌃X). Owner-only files in `ai-chats/`, never in settings backups; the same files as Windows.
+- **Models and providers:** ⌘M in a chat picks the model: more models of your provider, Apple Intelligence, and other providers with their own address, models and key (`model@Name` in agents and AI commands). Settings → AI → Check sends one tiny request.
+- **AI commands** on selected text, such as fixing spelling or translating: `{argument}`s asked first, a model per command, `{clipboard}`-only prompts need no selection, "Create AI Command" and "Save Question as AI Command…".
+- **Translator:** "Translate" and "Translate Selection": on-device first, else your AI provider; ⇥ next language, ⌘L every language.
 - **Agents:** each has its own instructions and model, and is a command with an alias or hotkey.
 - **Skills:** SKILL.md folders such as `~/.claude/skills`, loaded on demand.
-- **MCP servers:** stdio, or imported from Claude Desktop. Each tool call asks first: ↵ allow · ⌘↵ always · Esc deny. Env tokens are kept in `secrets.json`.
+- **MCP servers:** stdio, imported from Claude Desktop, or remote (streamable HTTP with the HTTP+SSE fallback, headers, OAuth sign-in). Each tool call asks first: ↵ allow · ⌘↵ always · Esc deny. Env values, headers and tokens are kept in `secrets.json`.
 - **Screen awareness:** "Ask AI About Screen Area / Front Window / Screen".
 - **Personalization:** "About you", plus an opt-in memory ("remember that…").
 

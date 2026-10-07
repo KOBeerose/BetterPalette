@@ -38,18 +38,56 @@ Open **Settings → AI** and pick a **Provider**:
 | [[⌘↵]] | Copy the answer |
 | [[⇧↵]] | Paste the answer into the app you were in |
 | [[⌘N]] | New chat |
+| [[⌘R]] | Ask again (regenerate the last answer) |
+| [[⌘H]] | Your earlier chats |
+| [[⌘M]] | Pick the model for this chat |
+| [[⌘⇧C]] | Copy a code block |
 
 Answers stream in as they're written. The bottom-left pill shows which provider is answering.
 
-## Saved chats, models and the translator (Windows)
+## Saved chats
 
-These are on Windows first; the Mac will follow.
+When an answer ends, the conversation is saved on your computer, readable by you only: in `ai-chats` in BetterPalette's data folder on the Mac (owner-only files), in `%LOCALAPPDATA%\BetterPalette\ai-chats` on Windows. Chats are never in settings backups, and screenshots aren't kept (the chat says one was sent). The files are the same on both, so a chat folder copied from one opens on the other.
 
-- **Chats are kept.** When an answer ends, the conversation is saved on the PC, for your account only (`%LOCALAPPDATA%\BetterPalette\ai-chats`, never in settings backups; screenshots aren't kept). **AI Chats**, or Ctrl+H in a chat, lists them: type to search, ↵ opens one, Ctrl+R renames, Ctrl+P pins, Ctrl+D deletes, Ctrl+N starts a new chat. At most 200 are kept; the oldest unpinned go first. Turn it off in Settings → AI → Keep chat history.
-- **Ask again and copy code.** Ctrl+R regenerates the last answer. Code blocks are numbered ("code 1 · python"); Ctrl+Shift+C copies the block, or lets you choose when there are several.
-- **Pick a model.** Ctrl+M in a chat lists the default model, the other models you named in Settings → AI → More models, and the models of your other providers (Settings → AI → Other providers: each has its own address, models and key). You can also type any model name. In an agent's or an AI command's Model box, write a model of another provider as `model@Name`.
-- **Check the connection.** Settings → AI → Check sends one tiny request and says whether the address, the model and the key work, or shows the provider's error.
-- **Translate.** The **Translate** command opens a translator: type or paste text and its translation appears when you pause. ↵ copies it, Ctrl+↵ pastes it into the app you were in, Tab goes through your languages, Ctrl+L lists every language, and ↵ on an empty field translates the clipboard. **Translate Selection** opens it on the text you selected. The text goes to your AI provider.
+- **AI Chats**, or [[⌘H]] in a chat (Ctrl+H on Windows), lists them, pinned first, then Today, Yesterday and Earlier, with the selected chat beside the list. Type to search titles, answers and agents.
+
+| Keys (Mac) | Windows | Action |
+|---|---|---|
+| [[↵]] | ↵ | Open the chat and carry on |
+| [[⌘R]] | Ctrl+R | Rename |
+| [[⌘P]] | Ctrl+P | Pin or unpin |
+| [[⌃X]] | Ctrl+D | Delete |
+| [[⌘N]] | Ctrl+N | New chat |
+| [[Esc]] | Esc | Back to the chat you came from |
+
+- At most 200 chats are kept, the oldest unpinned first, and 400 messages a chat. Turn saving off with **Settings → AI → Keep chat history**; **Delete All Chats…** is there too.
+- **Ask again.** [[⌘R]] in a chat (Ctrl+R) regenerates the last answer.
+- **Copy code.** Code blocks are numbered ("code 1 · python"). [[⌘⇧C]] (Ctrl+Shift+C) copies the block, or lists them when there are several.
+- **Save Question as AI Command…** in [[⌘K]] turns the chat's first question into an [AI command](#ai-commands-on-selected-text).
+
+## Models and providers
+
+- **Pick a model.** [[⌘M]] in a chat (Ctrl+M) lists the default model, the other models you named in **Settings → AI → More models**, Apple Intelligence when the Mac has it, and the models of your other providers. Type any other name to use it. The model you pick stays for the next chat.
+- **Other providers.** **Settings → AI → Add Provider**: each has a name, a kind (Ollama, OpenAI-compatible or Anthropic), its own address, its models and its own key, kept in `secrets.json`. A local Ollama next to a hosted one, or a work and a personal account.
+- In an agent's or an AI command's **Model** box, write a model of another provider as `model@Name` (`claude-sonnet-5-5@Work`), or `apple` for Apple's on-device model (Mac only).
+- **Check** sends one tiny request and says whether the address, the model and the key work, or shows the provider's error. Each other provider has its own **Check**.
+
+If your organization sets the provider, the endpoint or the model, the picker offers only what it allows ([Managed settings](../reference/managed-settings.md)).
+
+## Translator
+
+The **Translate** command opens a translator: type or paste text and its translation appears when you pause. **Translate Selection** opens it on the text you selected. On the Mac, Apple's on-device translation answers first (languages from System Settings → General → Language & Region → Translation Languages), then your AI provider; on Windows, your AI provider.
+
+| Keys (Mac) | Windows | Action |
+|---|---|---|
+| [[↵]] | ↵ | Copy the translation; on an empty field, translate the clipboard |
+| [[⌘↵]] | Ctrl+↵ | Paste it into the app you were in |
+| [[⇥]] | Tab | Next of your languages |
+| [[⌘L]] | Ctrl+L | Every language; the one you pick comes first next time |
+| [[⌘⇧V]] | Ctrl+Shift+V | Translate the clipboard |
+| [[⌘⇧C]] | Ctrl+Shift+C | Copy the original and the translation |
+
+Your languages are `translatorLanguages` in the settings file, shared by both apps.
 
 ## AI commands on selected text
 
@@ -59,7 +97,10 @@ The defaults are Fix Spelling and Grammar, Improve Writing, Make Shorter, Make M
 
 Instructions can use [snippet placeholders](../core-features/snippets.md#placeholders) such as `{clipboard}` or `{date}`. Put `{selection}` where the selected text should go (`Reply to this email: {selection}`); without it, the text is added after the instructions.
 
-On Windows, `{argument name=tone options="formal, casual"}` asks you in the palette before the command runs, each command can have its own model (its **Model** box in Settings), an instruction that reads `{clipboard}` and not `{selection}` runs without a selection, and **Create AI Command** adds a command from the palette: a name, then the instruction.
+- `{argument name=tone options="formal, casual"}` asks you in the palette before the command runs (and before the selection is read): options are rows, a `default=` is filled in.
+- Each command can have its own model: its **Model** box in Settings, empty for the default, `model@Name` for [another provider](#models-and-providers).
+- An instruction that reads `{clipboard}` and not `{selection}` runs without a selection (`Summarize {clipboard}`).
+- **Create AI Command** adds a command from the palette: a name, then the instruction.
 
 ## Agents
 
@@ -85,7 +126,7 @@ Ask AI sees each skill's name and description, and loads the full file only when
 
 ## MCP servers
 
-MCP servers give Ask AI tools: reading files, querying a service, and so on. BetterPalette supports local (stdio) servers.
+MCP servers give Ask AI tools: reading files, querying a service, and so on. BetterPalette supports local (stdio) servers and [remote ones](#remote-servers).
 
 - **Add Server**, then set its command (`npx`, `uvx`, `node` or a path), arguments and environment, and switch it on.
 - **Import from Claude Desktop** copies the servers from Claude Desktop's config.
@@ -102,21 +143,21 @@ Before each tool call, the palette asks:
 
 **Ask before each tool call** can be switched off, and **Reset** clears the tools you always allowed.
 
-> **Note:** Servers asking the client for things such as sampling aren't supported. On the Mac, neither are remote (HTTP) servers.
+> **Note:** Servers asking the client for things such as sampling aren't supported.
 
-### Remote servers (Windows)
+### Remote servers
 
-**Add remote server** takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.dat`, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and its tools.
+**Add Remote Server** (Windows: **Add remote server**) takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Redirects aren't followed. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.json` on the Mac and `secrets.dat` on Windows, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and a line for each tool.
 
 #### Signing in (OAuth)
 
-Some servers ask you to sign in instead of taking a token in a header. When one does, its card says **Needs sign-in**. Click **Sign in**: your browser opens on the server's sign-in page, and once you approve, Windows hands the answer back to BetterPalette (allow it to open). The card then says **Signed in**, and the status line "Connected · … · signed in".
+Some servers ask you to sign in instead of taking a token in a header. When one does, its row says **Needs sign-in**. Click **Sign In**: your browser opens on the server's sign-in page, and once you approve, the browser hands the answer back to BetterPalette (allow it to open). The row then says **Signed in**, and the status line "Connected · … · signed in".
 
-- BetterPalette registers itself with the server, so there's nothing to set up. A server that doesn't allow that needs a client ID you registered yourself: type it (and its secret, if it has one) under **OAuth client ID** on the card. Register the redirect `betterpalette://oauth/mcp`, or `http://127.0.0.1/callback` and tick **127.0.0.1 redirect**.
-- The sign-in is renewed by itself. If the server stops accepting it, the card says **Needs sign-in** again.
-- **Sign out** forgets the sign-in on this PC and tells the server to cancel it.
-- Tokens are kept in `secrets.dat`, encrypted for your Windows account. They're never in `settings.json`, in an export or in a settings backup, and they're sent only to that server's address.
-- If your organization limits which MCP servers you can use, a server that isn't allowed can't be signed in to.
+- BetterPalette registers itself with the server, so there's nothing to set up. A server that doesn't allow that needs a client ID you registered yourself: type it (and its secret, if it has one) in **Client ID** on the row. Register the redirect `betterpalette://oauth/mcp`, or `http://127.0.0.1/callback` (any port) and tick **127.0.0.1 redirect**.
+- The sign-in is renewed by itself. If the server stops accepting it, the row says **Needs sign-in** again.
+- **Sign Out** forgets the sign-in on this computer and tells the server to cancel it.
+- Tokens are kept in the secret store: `secrets.json` (owner-only) on the Mac, `secrets.dat` (encrypted for your account) on Windows. They're never in `settings.json`, in an export or in a settings backup, and they're sent only to that server's address.
+- If your organization limits which MCP servers you can use (`AllowedMCPServers`, matched against a remote server's URL), a server that isn't allowed can't connect or be signed in to.
 
 ## Screen awareness
 
