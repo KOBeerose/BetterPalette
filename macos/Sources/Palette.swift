@@ -52,7 +52,7 @@ enum Mode: Equatable, CaseIterable {
         case .ai: "Ask anything…"
         case .menu: "Search menu items…"
         case .running: "Search running apps…"
-        case .calendar: "Search today's and tomorrow's events…"
+        case .calendar: "Search today's and tomorrow's events, or type one to add it…"
         case .scriptArgument: "Argument…"
         case .scriptOutput: ""
         case .prompt: ""
@@ -143,6 +143,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let chat = AIChat()
     private var menuCommands: [MenuCommand] = []
     private var agenda: [AgendaEvent] = []
+    /// What My Schedule's text reads as an event, for its Create row.
+    private var calendarDraft: EventDraft?
     private var scripts: [ScriptCommand] = []
     private var pendingScript: ScriptCommand?
     /// `inline` scripts: last output line per script, and when it ran.
@@ -186,6 +188,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var pendingPrompt: (title: String, submit: (String) -> Void)?
     /// Choices for the prompt (a snippet's {argument options=…}), listed as rows to pick from.
     private var promptOptions: [String] = []
+    /// Per option: a line under it and an icon (Create Event's calendars: the event, the calendar's colour).
+    private var promptDetails: [String: String] = [:]
+    private var promptIcons: [String: NSImage] = [:]
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
@@ -247,6 +252,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         ExtensionRegistry.prewarmIcons()
         // Parsed JSON is autoreleased: release pages once the current pool has drained.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
+    }
+
+    /// Live reload (ScriptWatcher): re-reads the script folders' headers and rebuilds the index only when what
+    /// search shows changed (a saved script body, or a file that isn't a script, costs a scan and nothing else).
+    func reloadScriptsIfChanged() {
+        guard ScriptCommands.signature(ScriptCommands.scan()) != ScriptCommands.signature(scripts) else { return }
+        reloadIndexes()
     }
 
     var indexSummary: [String: Int] { loadLogos(); return loaded } // Settings → About shows every count
@@ -920,8 +932,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let title = pendingPrompt?.title ?? ""
             let options = promptOptions.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
             if !options.isEmpty {
-                hits = options.map { Hit(kind: .command, title: $0, subtitle: "", action: "prompt:option:" + $0) }
-                results.rows = hits.map { Row(title: $0.title, subtitle: "", icon: Icons.symbol("list.bullet")) }
+                hits = options.map { Hit(kind: .command, title: $0, subtitle: promptDetails[$0] ?? "", action: "prompt:option:" + $0) }
+                results.rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle, icon: promptIcons[$0.title] ?? Icons.symbol("list.bullet")) }
                 break
             }
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
@@ -1006,27 +1018,51 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                                                      attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor]), scrollToEnd: false)
         case .calendar:
             let q = query.lowercased()
+            var list: [(Hit, Row)] = []
+            // Typed an event ("lunch with sam tomorrow 1pm"): adding it comes first; ↵ asks which calendar.
+            calendarDraft = q.isEmpty ? nil : EventParser.parse(query, minutes: Settings.shared.data.newEventMinutes)
+            if let draft = calendarDraft {
+                var row = Row(title: "Create “\(draft.title)”", subtitle: draft.when(), accessory: "↵ Add to Calendar", icon: Icons.symbol("calendar.badge.plus"))
+                row.section = "New Event"
+                list.append((Hit(kind: .command, title: row.title, subtitle: row.subtitle, action: "calendar:create"), row))
+            }
             let events = agenda.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.calendar.lowercased().contains(q) || $0.location.lowercased().contains(q) }
-            hits = events.map { Hit(kind: .command, title: $0.title, subtitle: CalendarAgenda.timeLabel($0), action: "event:\($0.id)") }
             if !CalendarAgenda.shared.authorized {
-                hits = [Hit(kind: .command, title: "Allow Calendar access to see your schedule", subtitle: "Privacy & Security → Calendars", action: "cmd:calendar-access")]
-                results.rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("calendar.badge.exclamationmark"))]
-            } else if events.isEmpty {
-                results.rows = [Row(title: q.isEmpty ? "Nothing left today or tomorrow" : "No matching events", subtitle: "", icon: Icons.symbol("calendar"))]
+                let hit = Hit(kind: .command, title: "Allow Calendar access to see your schedule", subtitle: "Privacy & Security → Calendars", action: "cmd:calendar-access")
+                list.append((hit, Row(title: hit.title, subtitle: hit.subtitle, icon: Icons.symbol("calendar.badge.exclamationmark"))))
+            } else if events.isEmpty && calendarDraft == nil {
+                list.append((Hit(kind: .command, title: "", subtitle: "", action: "shortcut:none"),
+                             Row(title: q.isEmpty ? "Nothing left today or tomorrow" : "No matching events", subtitle: q.isEmpty ? "" : "Type a time to add one: “\(query) tomorrow 3pm”", icon: Icons.symbol("calendar"))))
             } else {
                 let cal = Calendar.current
-                var rows: [Row] = []
                 var last: String?
                 for e in events {
                     let section = cal.isDateInToday(e.start) || e.start < Date() ? "Today" : cal.isDateInTomorrow(e.start) ? "Tomorrow" : e.start.formatted(.dateTime.weekday(.wide))
-                    let dot = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in e.color.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 7, dy: 7)).fill(); return true }
                     var row = Row(title: e.title, subtitle: CalendarAgenda.timeLabel(e) + (e.location.isEmpty || e.meetingURL != nil ? "" : " · \(e.location)"),
-                                  accessory: e.meetingURL != nil ? "↵ Join" : e.calendar, icon: dot)
+                                  accessory: e.meeting.map { "↵ Join \($0.provider)" } ?? e.calendar, icon: Self.colorDot(e.color))
+                    switch e.invitation {
+                    case .pending: row.badges = ["Invited"]
+                    case .declined: row.badges = ["Declined"]
+                    case .tentative: row.badges = ["Maybe"]
+                    default: break
+                    }
                     if section != last { row.section = section; last = section }
-                    rows.append(row)
+                    list.append((Hit(kind: .command, title: e.title, subtitle: CalendarAgenda.timeLabel(e), action: "event:\(e.id)"), row))
                 }
-                results.rows = rows
             }
+            // Copy Availability: on the empty search, or when the words ask for it ("free tomorrow").
+            let words = q.split(separator: " ")
+            var first = true
+            for span in Availability.Span.allCases {
+                let vocabulary = ("copy availability available free time slots share when " + span.title).lowercased().split(separator: " ")
+                guard calendarDraft == nil, q.isEmpty || words.allSatisfy({ w in vocabulary.contains { $0.hasPrefix(w) } }) else { continue }
+                var row = Row(title: "Copy Availability for \(span.title)", subtitle: span == .week ? "Free slots, Monday to Friday" : "Free slots as text, to paste in a message",
+                              icon: Icons.symbol("calendar.badge.clock"))
+                if first { row.section = "Share When You're Free"; first = false }
+                list.append((Hit(kind: .command, title: row.title, subtitle: row.subtitle, action: span.action), row))
+            }
+            hits = list.map(\.0)
+            results.rows = list.map(\.1)
         case .windows: refreshWindows(keepingSelection: false)
         case .running:
             let q = query.lowercased()
@@ -1783,7 +1819,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)") + (pasteStack.isEmpty ? "" : " · stack \(pasteStack.count)")
-        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) twice for Clipboard" : ""
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.mainHotkeyLabel) twice for Clipboard" : ""
         case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         case .emoji:
@@ -1943,11 +1979,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if let hit = selectedHit, hit.action.hasPrefix("event:"), let e = agenda.first(where: { "event:" + $0.id == hit.action }) {
             var list: [PaletteAction] = []
-            if let url = e.meetingURL {
-                list.append(PaletteAction(title: "Join Meeting", shortcut: "↵") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
-                list.append(PaletteAction(title: "Copy Meeting Link", shortcut: "⌘↵") { [unowned self] in self.copy(url.absoluteString) })
+            if let link = e.meeting {
+                list.append(PaletteAction(title: "Join \(link.provider) Meeting", shortcut: "↵") { [unowned self] in self.hide(); NSWorkspace.shared.open(link.url) })
+                list.append(PaletteAction(title: "Copy Meeting Link", shortcut: "⌘↵") { [unowned self] in self.copy(link.url.absoluteString) })
             }
-            list.append(PaletteAction(title: "Open Calendar", shortcut: e.meetingURL == nil ? "↵" : "") { [unowned self] in self.hide(); CalendarAgenda.openInCalendar(e) })
+            // Answering happens in Calendar: EventKit can't change your reply (CalendarActions.swift).
+            if e.invitation != .none {
+                list.append(PaletteAction(title: e.invitation == .pending ? "Respond to Invitation in Calendar" : "Change Your Reply in Calendar", shortcut: "⌘R") { [unowned self] in
+                    self.hide(); CalendarAgenda.openInCalendar(e)
+                })
+            }
+            list.append(PaletteAction(title: "Open in Calendar", shortcut: e.meetingURL == nil ? "↵" : "⌘O") { [unowned self] in self.hide(); CalendarAgenda.openInCalendar(e) })
             list.append(PaletteAction(title: "Copy Details", shortcut: "") { [unowned self] in
                 self.copy("\(e.title)\n\(CalendarAgenda.timeLabel(e))\(e.location.isEmpty ? "" : "\n" + e.location)\(e.meetingURL.map { "\n" + $0.absoluteString } ?? "")")
             })
@@ -2158,6 +2200,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                         PaletteAction(title: "Configure Extension", shortcut: "⌘↵") { [unowned self] in self.openExtension(hit.action, configure: true) }]
                     + ExtensionMenuBar.paletteActions(for: hit.action)
             }
+            if hit.action == "calendar:create" { return [PaletteAction(title: "Add to Calendar…", shortcut: "↵") { [unowned self] in self.open(hit) }] }
+            if hit.action.hasPrefix("cmd:availability:") { return [PaletteAction(title: "Copy Availability", shortcut: "↵") { [unowned self] in self.open(hit) }] }
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
     }
@@ -2336,9 +2380,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Asks for one line of text in the search field itself (no modal window). `initial` is prefilled
     /// and selected (typing replaces it); with `options` the rows are the choices, `initial` preselected.
-    private func ask(_ title: String, initial: String = "", options: [String] = [], submit: @escaping (String) -> Void) {
+    private func ask(_ title: String, initial: String = "", options: [String] = [], details: [String: String] = [:], icons: [String: NSImage] = [:],
+                     submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
         promptOptions = options
+        promptDetails = details
+        promptIcons = icons
         enter(.prompt)
         modeChip.stringValue = title
         layoutContent()
@@ -2598,6 +2645,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             renderChat()
             return
         }
+        if hit.action == "calendar:create", let draft = calendarDraft {
+            confirmEvent(draft)
+            return
+        }
+        if hit.action.hasPrefix("cmd:availability:"), let span = Availability.Span(rawValue: String(hit.action.dropFirst(17))) {
+            copyAvailability(span)
+            return
+        }
+        if hit.action == "cmd:create-event" {
+            enter(.calendar)
+            field.placeholderString = "Describe it: lunch with Sam tomorrow 1pm, dentist friday…"
+            return
+        }
         if hit.action.hasPrefix("cmd:ai:") {
             leaveAgent()
             enter(.ai)
@@ -2693,6 +2753,89 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         } else if let url = URL(string: hit.action) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: Calendar actions (ROADMAP 5.11)
+
+    static func colorDot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in color.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 7, dy: 7)).fill(); return true }
+    }
+
+    /// Create Event's confirm step, in the field: one row per calendar that takes new events (the default first),
+    /// and Cancel. Calendar access is asked for here the first time, and nowhere else for writing.
+    private func confirmEvent(_ draft: EventDraft) {
+        let agenda = CalendarAgenda.shared
+        agenda.writableCalendars { [weak self] calendars in
+            guard let self else { return }
+            if calendars.isEmpty && !agenda.authorized && !Settings.isTestRun {
+                agenda.requestAccess { [weak self] granted in
+                    if granted { self?.confirmEvent(draft) } else { HUD.show("BetterPalette needs Calendar access to add events (Privacy & Security → Calendars)") }
+                }
+                return
+            }
+            guard !calendars.isEmpty else { HUD.show("None of your calendars takes new events"); return }
+            let titles = Dictionary(grouping: calendars, by: \.title)
+            func label(_ c: CalendarInfo) -> String { "Add to \(c.title)" + ((titles[c.title]?.count ?? 0) > 1 ? " (\(c.account))" : "") }
+            var details: [String: String] = [:], icons: [String: NSImage] = [:]
+            for c in calendars {
+                details[label(c)] = "\(draft.title) · \(draft.when())" + (c.id == calendars.first?.id ? " · default" : "")
+                icons[label(c)] = Self.colorDot(c.color)
+            }
+            details["Cancel"] = "Don't add it"
+            icons["Cancel"] = Icons.symbol("xmark.circle")
+            self.ask("Create Event", options: calendars.map(label) + ["Cancel"], details: details, icons: icons) { [weak self] choice in
+                guard let c = calendars.first(where: { label($0) == choice }) else { return } // Cancel
+                agenda.create(draft, in: c.id) { error in
+                    if let error { HUD.show(error); return }
+                    self?.hide()
+                    HUD.show("Added “\(draft.title)” to \(c.title) · \(draft.when())")
+                }
+            }
+        }
+    }
+
+    /// Copy Availability: the free slots in your working day (Settings → Calendar) as text on the clipboard.
+    private func copyAvailability(_ span: Availability.Span) {
+        let agenda = CalendarAgenda.shared
+        guard agenda.authorized else {
+            guard !Settings.isTestRun else { return }
+            agenda.requestAccess { [weak self] granted in
+                if granted { self?.copyAvailability(span) } else { HUD.show("BetterPalette needs Calendar access to see when you're free") }
+            }
+            return
+        }
+        let s = Settings.shared.data
+        let now = Date(), calendar = Calendar.current
+        let days = Availability.days(span, now: now, calendar: calendar)
+        guard let first = days.first, let last = days.last, let end = calendar.date(byAdding: .day, value: 1, to: last) else { return }
+        agenda.busy(from: first, to: end) { [weak self] busy in
+            let slots = days.map { day in
+                (day: day, slots: Availability.freeSlots(busy: busy, day: day, from: s.availabilityStart, to: s.availabilityEnd, minimum: s.availabilityMinimum, now: now, calendar: calendar))
+            }
+            let n = slots.reduce(0) { $0 + $1.slots.count }
+            let when = span == .week ? "this week" : span.title.lowercased()
+            self?.copy(Availability.text(slots), label: n == 0 ? "No free time \(when): copied that" : "Copied \(n) free slot\(n == 1 ? "" : "s") for \(when)")
+        }
+    }
+
+    /// Snapshots: ↵ on the first row (Create Event's confirm step).
+    func openFirstHitForSnapshot() { if let hit = hits.first { open(hit) } }
+
+    /// Self-test: My Schedule's rows for a typed event and for "free", and Create Event through its confirm step
+    /// (fixture calendars; the event is recorded, not saved).
+    func calendarSelfTest() -> [String: String] {
+        var out: [String: String] = [:]
+        prepareSnapshot(mode: .calendar, query: "lunch with sam tomorrow 1pm", actions: false)
+        out["create_row"] = hits.first.map { "\($0.action) \($0.title)" } ?? "-"
+        if let hit = hits.first { open(hit) }
+        out["confirm"] = "\(mode == .prompt ? "prompt" : "\(mode)") " + hits.map(\.title).joined(separator: ",") + " | " + (hits.first?.subtitle ?? "")
+        if let add = hits.first { open(add) }
+        out["created"] = CalendarAgenda.shared.createdInTest.last ?? "-"
+        prepareSnapshot(mode: .calendar, query: "free tomorrow", actions: false)
+        out["availability_rows"] = hits.map(\.action).joined(separator: ",")
+        prepareSnapshot(mode: .calendar, query: "", actions: false)
+        out["empty_rows"] = hits.map(\.action).joined(separator: ",")
+        return out
     }
 
     /// Runs an AI command on the selection in the app you were in; the answer can replace it (⇧↵).

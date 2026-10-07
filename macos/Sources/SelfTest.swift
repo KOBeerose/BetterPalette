@@ -2,6 +2,7 @@
 // so behaviour can be checked without screen or input permissions.
 
 import AppKit
+import Carbon.HIToolbox
 import QuartzCore
 
 extension Palette {
@@ -149,16 +150,22 @@ extension Palette {
         out["auto_quit"] = AutoQuit.due(rules: ["a": 30, "b": 30, "c": 30], lastActive: ["a": now.addingTimeInterval(-3600), "b": now.addingTimeInterval(-60), "c": now.addingTimeInterval(-3600)],
                                         running: [("a", false), ("b", false), ("c", true), ("d", false)], now: now)
         // Double-tap ⌥: two quick taps fire; a slow pair, a held key, or ⌥ with a letter don't.
-        func run(_ events: [(NSEvent.ModifierFlags, Double, Bool)]) -> Bool {
-            var d = DoubleTap.Detector(key: .option)
-            return events.map { d.feed(flags: $0.0, at: $0.1, other: $0.2) }.contains(true)
+        // (true = ⌥ down, false = ⌥ up, nil = another key), through the monitor's matcher (ModifierHotkeys.swift).
+        func run(_ events: [(Bool?, Double)]) -> Bool {
+            var m = ModifierMatcher()
+            let keys = [ModifierHotkey.fromDoubleTap("option")!]
+            return events.map { down, t in
+                guard let down else { return m.key(keys, keyCode: kVK_ANSI_K, down: true, heldNow: 4).index != nil }
+                return m.modifier(keys, keyCode: kVK_Option, down: down, at: t) != nil
+            }.contains(true)
         }
         out["double_tap"] = [
-            "quick": run([(.option, 0, false), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
-            "slow": run([(.option, 0, false), ([], 0.1, false), (.option, 0.8, false), ([], 0.9, false)]),
-            "held": run([(.option, 0, false), ([], 0.5, false), (.option, 0.6, false), ([], 1.2, false)]),
-            "chord": run([(.option, 0, false), (.option, 0.05, true), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
+            "quick": run([(true, 0), (false, 0.1), (true, 0.2), (false, 0.3)]),
+            "slow": run([(true, 0), (false, 0.1), (true, 0.8), (false, 0.9)]),
+            "held": run([(true, 0), (false, 0.5), (true, 0.6), (false, 1.2)]),
+            "chord": run([(true, 0), (nil, 0.05), (false, 0.1), (true, 0.2), (false, 0.3)]),
         ]
+        out["modifier_hotkeys"] = SelfTest.modifierHotkeyReport()
         // OCR + QR in one Vision pass: a generated QR code next to known text.
         if let qr = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data("https://example.com/bp-qr".utf8), "inputCorrectionLevel": "M"])?.outputImage?
             .transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let qrCG = CIContext().createCGImage(qr, from: qr.extent) {
@@ -302,6 +309,7 @@ enum SelfTest {
         let inline = ScriptCommands.directory.appendingPathComponent("inline.sh")
         FileManager.default.createFile(atPath: inline.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Inline Script\n# @raycast.mode inline\n# @raycast.refreshTime 1h\necho first\necho inline ok\n".utf8), attributes: [.posixPermissions: 0o755])
         delegate.palette.reloadIndexes()
+        startScriptFolderTest(delegate.palette)
         delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
@@ -349,6 +357,8 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
+            report["script_folders"] = scriptFolderReport(delegate.palette)
+            report["calendar"] = calendarReport(delegate.palette)
             report["managed"] = Settings.shared.policy.isActive // no profile or BP_MANAGED_JSON in a plain run
             report["vision"] = visionChat.lastAnswer
             report["emoji_ai"] = delegate.palette.aiEmojiForTests("celebrating a launch").joined()
@@ -429,6 +439,11 @@ enum Snapshot {
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
+            // Calendar actions (no Calendar access in a test run: fixture calendars, nothing saved).
+            p.snapshot(.calendar, query: "lunch with sam tomorrow 1pm", dark: true, to: "\(dir)/47-calendar-create.png")
+            p.openFirstHitForSnapshot()
+            p.snapshot(.prompt, query: "", dark: true, prepare: false, to: "\(dir)/48-calendar-confirm.png")
+            p.snapshot(.calendar, query: "free", dark: true, to: "\(dir)/49-calendar-availability.png")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
