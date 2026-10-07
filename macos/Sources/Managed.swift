@@ -32,7 +32,8 @@ struct ManagedPolicy: Equatable {
     var extensionAllowList: [String]?
     var extensionSandboxRequired: Bool?
     var mcpEnabled: Bool?
-    /// Command lines MCP servers may run ("npx -y @modelcontextprotocol/server-github", a trailing * matches any rest). nil = any.
+    /// Command lines MCP servers may run ("npx -y @modelcontextprotocol/server-github"), or remote servers' URLs
+    /// ("https://mcp.example.com/*"); a trailing * matches any rest. nil = any.
     var allowedMCPServers: [String]?
     /// Where the values came from: "profile", "BP_MANAGED_JSON", or both.
     var source = ""
@@ -205,7 +206,7 @@ struct ManagedPolicy: Equatable {
     func mcpBlockReason(_ config: MCPServerConfig) -> String? {
         if mcpEnabled == false { return "MCP servers are turned off by your organization." }
         guard let list = allowedMCPServers else { return nil }
-        let line = ([config.command] + config.args).joined(separator: " ")
+        let line = config.commandLine // a remote server's URL, or the command and its arguments
         let ok = list.contains { pattern in
             pattern.hasSuffix("*") ? line.hasPrefix(String(pattern.dropLast())) : line == pattern
         }

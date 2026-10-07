@@ -20,7 +20,7 @@ enum JSONPassthrough {
     static let quicklink = Shape(optional: ["openWith"])
     static let settings = Shape(optional: ["clipboardHotkey", "palettePosition"], records: [
         "quicklinks": quicklink, "aiCommands": Shape(), "agents": Shape(), "mcpServers": Shape(), "customLayouts": Shape(),
-        "snippetOptions": Shape(),
+        "snippetOptions": Shape(), "aiProviders": Shape(),
     ])
     static let snippet = Shape()
 
@@ -99,7 +99,7 @@ enum SettingsPassthroughTest {
         // A null written by the other build means the same as no key (Swift leaves nil optionals out).
         var lost: [String] = before.filter { after[$0.key] == nil && !($0.value is NSNull) }.map(\.key).sorted()
         // Fields inside the records, by id.
-        for key in ["quicklinks", "aiCommands", "agents", "mcpServers", "customLayouts"] {
+        for key in ["quicklinks", "aiCommands", "agents", "mcpServers", "customLayouts", "aiProviders"] {
             let a = Dictionary((after[key] as? [[String: Any]] ?? []).compactMap { e in (e["id"] as? String).map { ($0.uppercased(), e) } }) { x, _ in x }
             for e in before[key] as? [[String: Any]] ?? [] {
                 guard let id = (e["id"] as? String)?.uppercased() else { continue }

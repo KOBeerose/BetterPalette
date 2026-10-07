@@ -33,7 +33,7 @@ For IT teams rolling BetterPalette out with an MDM such as Jamf, Kandji or Intun
 | `ExtensionAllowList` | Array of strings | Extension names, the folder name under `extensions/`, such as `svgl` or `github`. Only these run and install. The others drop out of search, refuse to start with an explanation, and say why in Settings → Raycast Extensions. |
 | `ExtensionSandboxRequired` | Boolean | `true` keeps the per-extension macOS sandbox on and locks the switch. |
 | `MCPEnabled` | Boolean | `false` stops every MCP server. Ask AI still works, without tools. |
-| `AllowedMCPServers` | Array of strings | Command lines MCP servers may run: the command and its arguments joined by spaces, such as `npx -y @modelcontextprotocol/server-github`. A trailing `*` matches anything after it, so `npx -y @yourcompany/*` allows one package scope. Servers that aren't listed never start. |
+| `AllowedMCPServers` | Array of strings | Command lines MCP servers may run: the command and its arguments joined by spaces, such as `npx -y @modelcontextprotocol/server-github`. A trailing `*` matches anything after it, so `npx -y @yourcompany/*` allows one package scope. A remote server is matched by its URL (`https://mcp.yourcompany.com/*`). Servers that aren't listed never start or connect, and can't be signed in to. |
 
 Unknown keys are ignored and logged to Console.
 

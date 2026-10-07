@@ -542,6 +542,9 @@ final class DetailView: NSView {
     }
 
     /// Rich text filling the whole pane (AI chat); no image or metadata block.
+    /// What the pane shows as text (the self-test).
+    var textForTests: String { textView.string }
+
     func showAttributed(_ text: NSAttributedString, scrollToEnd: Bool) {
         imageView.isHidden = true
         scroll.isHidden = false

@@ -209,6 +209,42 @@ for name, good in checks:
 sys.exit(0 if ok else 1)
 PY
 
+echo "==> AI: saved chats, models and providers, AI commands, translator, remote MCP and its OAuth (mocks on 127.0.0.1)"
+# --ai-test (macos/Sources/SelfTestAI.swift) in its own BP_HOME: ai_tools_mock.py answers chats, checks, translations
+# and the tool loop; mcp_http_mock.py is a remote MCP server (streamable HTTP, SSE replies, HTTP+SSE);
+# mcp_oauth_mock.py is one behind an OAuth sign-in. No browser opens; the selection is a stub.
+mkdir -p "$TMP/aihome"
+python3 -u "$ROOT/scripts/fixtures/ai_tools_mock.py" >"$TMP/ai2.port" 2>/dev/null &
+AI2=$!
+python3 -u "$ROOT/scripts/fixtures/mcp_http_mock.py" >"$TMP/mcphttp.port" 2>/dev/null &
+MCPHTTP=$!
+python3 -u "$ROOT/scripts/fixtures/mcp_oauth_mock.py" >"$TMP/mcpoauth.port" 2>/dev/null &
+MCPOAUTH=$!
+sleep 1
+BP_HOME="$TMP/aihome" BP_AI_TEST_AI="http://127.0.0.1:$(cat "$TMP/ai2.port")/v1" BP_AI_TEST_MCP="http://127.0.0.1:$(cat "$TMP/mcphttp.port")" \
+  BP_AI_TEST_OAUTH="http://127.0.0.1:$(cat "$TMP/mcpoauth.port")" BP_AI_TEST_FIXTURE="$ROOT/scripts/fixtures/settings-windows.json" \
+  "$BIN" --ai-test "$TMP/aitest.json" >/dev/null 2>&1
+{ kill $AI2 $MCPHTTP $MCPOAUTH && wait $AI2 $MCPHTTP $MCPOAUTH; } 2>/dev/null
+python3 - "$TMP/aitest.json" "$ROOT" <<'PY' || FAILS=$((FAILS + 1))
+import json, os, re, sys
+try: d = json.load(open(sys.argv[1]))
+except Exception: d = {"checks": {"--ai-test wrote no report": "no report"}}
+checks = d.get("checks", {})
+want = 9  # every check ran: the three mocks were up
+ok = len(checks) == want
+for name, result in sorted(checks.items()):
+    good = result == "ok"
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name + ("" if good else " · " + result[:300]))
+    ok &= good
+if len(checks) != want: print("  \033[31m✗\033[0m %d of %d AI checks ran" % (len(checks), want))
+# Chats live in ai-chats/, which the settings backup never copies (it names its files).
+backup = open(os.path.join(sys.argv[2], "scripts/backup-settings.sh")).read()
+files = re.search(r"for f in ([^;]+); do", backup).group(1).split()
+good = "ai-chats" not in backup and all(not f.startswith("ai-") for f in files)
+print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "saved chats (ai-chats/) are never in a settings backup (it copies %s)" % ", ".join(files))
+sys.exit(0 if ok and good else 1)
+PY
+
 echo "==> Raycast extension (svgl, built from source)"
 if [[ -d "$HOME/Library/Application Support/BetterPalette/extensions/svgl" ]]; then
   rm -f "$HOME/Library/Caches/BetterPalette/ext-render/svgl__index.json"
@@ -486,6 +522,8 @@ echo "==> snapshots render"
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
 check "snapshots: formatted clipboard item, Email filter, quicklink argument prompt, emoji quicklink icon" \
   "( for s in 47-clipboard-rich 48-clipboard-emails 49-quicklink-args 50-quicklink-icon; do [ -s '$TMP/shots/'\$s.png ] || exit 1; done )"
+check "Ask AI snapshots: a chat with code blocks, AI Chats, the model picker, the translator, its languages, the chat's actions" \
+  "( for f in 54-ai-chat-code 55-ai-chats 56-ai-model 57-translator 58-translate-languages 59-ai-chat-actions; do test -s '$TMP/shots/'\$f.png || exit 1; done )"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
 check "calendar snapshots: create row, calendar choice, availability; Settings → Calendar and the conflicts list" "test -s '$TMP/shots/51-calendar-create.png' && test -s '$TMP/shots/52-calendar-confirm.png' && test -s '$TMP/shots/53-calendar-availability.png' && test -s '$TMP/settings/settings-10-calendar.png' && test -s '$TMP/settings/settings-general-conflicts.png'"

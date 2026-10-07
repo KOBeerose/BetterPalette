@@ -18,6 +18,9 @@ enum Icons {
         case .command:
             if hit.action.hasPrefix("ext:") { return ExtensionRegistry.icon(for: hit.action) }
             if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
+            if hit.action == "cmd:ai-chats" { return symbol("bubble.left.and.bubble.right") }
+            if hit.action == "cmd:aicmd-create" { return symbol("plus.bubble") }
+            if hit.action.hasPrefix("cmd:translate") { return symbol("character.bubble") }
             if hit.action.hasPrefix("cmd:ai") { return symbol("sparkles") }
             if hit.action.hasPrefix("aicmd:") { return symbol(Settings.shared.data.aiCommands.first { "aicmd:" + $0.id.uuidString == hit.action }?.symbol ?? "sparkles") }
             switch hit.action {

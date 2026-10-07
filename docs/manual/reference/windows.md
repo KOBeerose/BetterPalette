@@ -19,7 +19,7 @@ The Windows version is a WPF app on .NET 10 over the same Rust core as the Mac a
 - **Windows and apps:** Switch Windows, Running Applications, window commands and layouts, Quit All, Auto Quit, Caffeinate.
 - **System:** lock, sleep, sign out, restart, shut down, volume and media keys, microphone mute, Show Desktop, dark mode, hidden files, Copy Text from Screen and Pick Color.
 - **Commands:** aliases and a hotkey per command, Hide from Search, favourites, pins, `betterpalette://` links.
-- **Ask AI** with Ollama, an OpenAI-compatible server or Anthropic: saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats-models-and-the-translator-windows)).
+- **Ask AI** with Ollama, an OpenAI-compatible server or Anthropic: saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats); the Mac has them too).
 
 What's still Mac-only or not ported is tracked in `windows/PARITY.md`. Some things have no Windows equivalent: QR codes and HEIC output (no decoder or encoder built into Windows), Apple Intelligence, and Calendar and Contacts (Windows only shares them with packaged apps).
 

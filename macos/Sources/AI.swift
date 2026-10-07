@@ -1,6 +1,7 @@
 // Ask AI: bring your own provider. Off until configured in Settings → AI.
 // Ollama runs locally (nothing leaves the Mac); OpenAI-compatible and Anthropic send the chat to
-// that provider. API keys live in secrets.json (owner-only), never in settings.json.
+// that provider. API keys live in secrets.json (owner-only), never in settings.json. A chat, AI command or
+// agent can use another model or one of your other providers (AI+Models.swift: AIChat.resolve).
 
 import Foundation
 #if canImport(FoundationModels)
@@ -52,6 +53,8 @@ struct ChatMessage {
     var content: String
     /// PNGs sent with this message (screen awareness); base64 on the wire.
     var images: [Data] = []
+    /// Screenshots a saved chat had (ChatStore keeps only how many).
+    var missingImages = 0
 
     /// This message in a provider's format, images included.
     func wire(_ provider: AIProvider) -> [String: Any] {
@@ -79,6 +82,10 @@ final class AIChat {
     var agent: AIAgent?
     /// Screenshots waiting to go with the next question ("Ask AI About Screen…").
     var attachments: [Data] = []
+    /// This chat's model (the picker, ⌘M): "" for the agent's or the default, else a reference (AI+Models.swift).
+    var model = "" { didSet { if model != oldValue { appleSession = nil } } }
+    /// The saved conversation this chat is (ChatStore.swift), once it has been saved or reopened.
+    var saved: SavedChat?
 
     /// A tool call waiting for your OK (shown in the chat; ↵ allow · ⌘↵ always · Esc deny).
     struct PendingApproval { let title: String; let detail: String; fileprivate let resolve: (Bool, Bool) -> Void }
@@ -92,6 +99,24 @@ final class AIChat {
         task = nil
         messages = []
         appleSession = nil
+        model = ""
+        saved = nil
+    }
+
+    /// A saved conversation back in the chat: its messages (screenshots weren't kept).
+    func load(_ messages: [ChatMessage]) {
+        reset()
+        self.messages = messages
+    }
+
+    /// Asks the last question again: its answer (and anything after it) is dropped, screenshots go again.
+    func regenerate(update: @escaping () -> Void) {
+        guard !isStreaming, let at = messages.lastIndex(where: { $0.role == "user" }) else { return }
+        let question = messages[at]
+        messages.removeSubrange(at...)
+        attachments = question.images
+        appleSession = nil // Apple's session keeps its own transcript, with the old answer in it
+        send(question.content, update: update)
     }
 
     /// Apple's session keeps its own transcript, so follow-up questions have context.
@@ -99,22 +124,21 @@ final class AIChat {
 
     /// Sends `prompt`, streaming the answer. `update` runs on the main queue for every chunk and at the end.
     func send(_ prompt: String, override: (provider: AIProvider, base: String, model: String)? = nil, update: @escaping () -> Void) {
-        var s = Settings.shared.data
-        if let override { s.aiProvider = override.provider; s.aiBaseURL = override.base; s.aiModel = override.model }
-        if let agent, !agent.model.isEmpty { s.aiModel = agent.model }
-        (s.aiBaseURL, s.aiModel) = Settings.shared.policy.aiEndpoint(base: s.aiBaseURL, model: s.aiModel)
-        guard s.aiProvider != .none || Settings.shared.policy.aiEnabled == false else { return }
+        let s = Settings.shared.data
+        // The chat's model, the agent's or the default; another provider for "model@Name" (AI+Models.swift).
+        let e = Self.resolve(s, model: model, agent: agent, override: override)
+        guard e.provider != .none || e.blocked != nil else { return }
         answerApproval(false)
         task?.cancel()
         messages.append(ChatMessage(role: "user", content: prompt, images: attachments))
         attachments = []
         // Managed settings: nothing goes to a provider the organization turned off or didn't allow.
-        if let why = Settings.shared.policy.aiBlockReason(s.aiProvider) {
+        if let why = e.blocked {
             messages.append(ChatMessage(role: "assistant", content: "⚠️ \(why)"))
             update()
             return
         }
-        if s.aiProvider == .apple, !(messages.last?.images.isEmpty ?? true) {
+        if e.provider == .apple, !(messages.last?.images.isEmpty ?? true) {
             messages.append(ChatMessage(role: "assistant", content: "⚠️ Apple's on-device model can't see images. Pick Anthropic, an OpenAI-compatible provider or an Ollama vision model in Settings → AI."))
             update()
             return
@@ -124,13 +148,13 @@ final class AIChat {
         var system = self.system
         if let agent, !agent.instructions.isEmpty { system += "\n\nYou are \(agent.name). " + agent.instructions }
         system += AIMemory.systemAddition()
-        if s.aiProvider == .apple {
-            sendApple(prompt, system: system, update: update)
+        if e.provider == .apple {
+            sendApple(prompt, system: system, history: history.dropLast(), update: update)
             return
         }
         let useMCP = (agent?.useMCP ?? true) && !MCPHub.runnable.isEmpty
         let skills = (agent?.useSkills ?? true) ? Skills.enabled : []
-        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(s.aiProvider) && (useMCP || !skills.isEmpty || s.aiMemory)
+        let useTools = override == nil && [.anthropic, .openai, .ollama].contains(e.provider) && (useMCP || !skills.isEmpty || s.aiMemory)
         // Runs on the main actor: network waits suspend it, and all chat state stays on one thread.
         task = Task { @MainActor [weak self] in
             var last = Date.distantPast
@@ -141,15 +165,13 @@ final class AIChat {
                     if !skills.isEmpty { tools.append(Skills.tool(for: skills)) }
                     if s.aiMemory { tools.append(AIMemory.tool) }
                     if !tools.isEmpty {
-                        try await self?.runToolLoop(s, tools: tools, system: system, history: history, update: update)
+                        try await self?.runToolLoop(e, tools: tools, system: system, history: history, update: update)
                         self?.task = nil
                         update()
                         return
                     }
                 }
-                let request = try Self.request(provider: s.aiProvider, base: s.aiBaseURL.isEmpty ? s.aiProvider.defaultBaseURL : s.aiBaseURL,
-                                               model: s.aiModel.isEmpty ? s.aiProvider.defaultModel : s.aiModel,
-                                               system: system, history: history)
+                let request = try Self.request(provider: e.provider, base: e.base, model: e.model, system: system, history: history, key: e.key)
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     var body = ""
@@ -157,7 +179,7 @@ final class AIChat {
                     throw NSError(domain: "AI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode): \(body.prefix(300))"])
                 }
                 for try await line in bytes.lines {
-                    guard let chunk = Self.parse(line: line, provider: s.aiProvider), !chunk.isEmpty else { continue }
+                    guard let chunk = Self.parse(line: line, provider: e.provider), !chunk.isEmpty else { continue }
                     self?.appendToAnswer(chunk)
                     // Redraw at most ~30 times a second while streaming.
                     if Date().timeIntervalSince(last) > 0.033 { last = Date(); update() }
@@ -171,12 +193,19 @@ final class AIChat {
         }
     }
 
-    private func sendApple(_ prompt: String, system: String, update: @escaping () -> Void) {
+    private func sendApple(_ prompt: String, system: String, history: ArraySlice<ChatMessage>, update: @escaping () -> Void) {
         #if canImport(FoundationModels)
         if #available(macOS 26, *) {
+            // A new session (a reopened or regenerated chat, another model before) gets the conversation so far
+            // in its instructions, since its own transcript is empty.
+            var instructions = system
+            if appleSession == nil, !history.isEmpty {
+                let earlier = history.map { ($0.role == "user" ? "User: " : "You: ") + $0.content }.joined(separator: "\n\n")
+                instructions += "\n\nThe conversation so far:\n" + String(earlier.suffix(6000))
+            }
             // A session answering already (a previous, cancelled question) traps if asked again: start a fresh one.
-            var session = (appleSession as? LanguageModelSession) ?? LanguageModelSession(instructions: system)
-            if session.isResponding { session = LanguageModelSession(instructions: system) }
+            var session = (appleSession as? LanguageModelSession) ?? LanguageModelSession(instructions: instructions)
+            if session.isResponding { session = LanguageModelSession(instructions: instructions) }
             appleSession = session
             task = Task { @MainActor [weak self] in
                 var last = Date.distantPast
@@ -215,10 +244,9 @@ final class AIChat {
     /// One question, one answer, no history or streaming (translation and other quick helpers).
     @MainActor
     static func quick(_ prompt: String, system: String = "You are a precise assistant. Follow the instruction exactly.") async throws -> String {
-        var s = Settings.shared.data
-        if let why = Settings.shared.policy.aiBlockReason(s.aiProvider) { throw MCPError.failed(why) }
-        (s.aiBaseURL, s.aiModel) = Settings.shared.policy.aiEndpoint(base: s.aiBaseURL, model: s.aiModel)
-        if s.aiProvider == .apple {
+        let e = resolve(Settings.shared.data)
+        if let why = e.blocked { throw MCPError.failed(why) }
+        if e.provider == .apple {
             #if canImport(FoundationModels)
             if #available(macOS 26, *) {
                 return try await LanguageModelSession(instructions: system).respond(to: prompt).content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -226,11 +254,10 @@ final class AIChat {
             #endif
             throw MCPError.failed("Apple Intelligence needs macOS 26")
         }
-        let request = try toolRequest(provider: s.aiProvider, base: s.aiBaseURL.isEmpty ? s.aiProvider.defaultBaseURL : s.aiBaseURL,
-                                      model: s.aiModel.isEmpty ? s.aiProvider.defaultModel : s.aiModel, system: system,
-                                      wire: [["role": "user", "content": prompt]], tools: [])
+        let request = try toolRequest(provider: e.provider, base: e.base, model: e.model, system: system,
+                                      wire: [["role": "user", "content": prompt]], tools: [], key: e.key)
         let (data, _) = try await URLSession.shared.data(for: request)
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], let turn = parseToolTurn(json, provider: s.aiProvider) else {
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], let turn = parseToolTurn(json, provider: e.provider) else {
             throw MCPError.failed("Unexpected response")
         }
         return turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -242,16 +269,14 @@ final class AIChat {
     struct ToolTurn { let text: String; let calls: [ToolCall]; let assistantMessage: [String: Any] }
 
     @MainActor
-    private func runToolLoop(_ s: SettingsData, tools: [MCPTool], system: String, history: [ChatMessage], update: @escaping () -> Void) async throws {
-        let provider = s.aiProvider
-        let base = s.aiBaseURL.isEmpty ? provider.defaultBaseURL : s.aiBaseURL
-        let model = s.aiModel.isEmpty ? provider.defaultModel : s.aiModel
+    private func runToolLoop(_ e: AIEndpoint, tools: [MCPTool], system: String, history: [ChatMessage], update: @escaping () -> Void) async throws {
+        let (provider, base, model) = (e.provider, e.base, e.model)
         var wire: [[String: Any]] = history.map { $0.wire(provider) }
         let byName = Dictionary(tools.map { ($0.qualified, $0) }, uniquingKeysWith: { a, _ in a })
         let toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found."
         for _ in 0..<8 {
             try Task.checkCancellation()
-            let request = try Self.toolRequest(provider: provider, base: base, model: model, system: toolSystem, wire: wire, tools: tools)
+            let request = try Self.toolRequest(provider: provider, base: base, model: model, system: toolSystem, wire: wire, tools: tools, key: e.key)
             let (data, response) = try await URLSession.shared.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                 throw MCPError.failed("HTTP \(http.statusCode): \(String(decoding: data.prefix(300), as: UTF8.self))")
@@ -325,7 +350,7 @@ final class AIChat {
         }
     }
 
-    static func toolRequest(provider: AIProvider, base: String, model: String, system: String, wire: [[String: Any]], tools: [MCPTool]) throws -> URLRequest {
+    static func toolRequest(provider: AIProvider, base: String, model: String, system: String, wire: [[String: Any]], tools: [MCPTool], key: String) throws -> URLRequest {
         let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
         var headers = ["Content-Type": "application/json"]
         let functions = tools.map { ["type": "function", "function": ["name": $0.qualified, "description": String($0.description.prefix(1024)), "parameters": $0.schema]] as [String: Any] }
@@ -336,13 +361,13 @@ final class AIChat {
             url = URL(string: trimmed + "/v1/messages")
             body = ["model": model, "max_tokens": 4096, "system": system, "messages": wire]
             if !tools.isEmpty { body["tools"] = tools.map { ["name": $0.qualified, "description": String($0.description.prefix(1024)), "input_schema": $0.schema] as [String: Any] } }
-            headers["x-api-key"] = SecretStore.get("ai-api-key") ?? ""
+            headers["x-api-key"] = key
             headers["anthropic-version"] = "2023-06-01"
         case .openai:
             url = URL(string: trimmed + "/chat/completions")
             body = ["model": model, "messages": [["role": "system", "content": system]] + wire]
             if !tools.isEmpty { body["tools"] = functions }
-            headers["Authorization"] = "Bearer \(SecretStore.get("ai-api-key") ?? "")"
+            headers["Authorization"] = "Bearer \(key)"
         case .ollama:
             url = URL(string: trimmed + "/api/chat")
             body = ["model": model, "stream": false, "messages": [["role": "system", "content": system]] + wire]
@@ -390,7 +415,7 @@ final class AIChat {
 
     // MARK: Wire formats
 
-    private static func request(provider: AIProvider, base: String, model: String, system: String, history: [ChatMessage]) throws -> URLRequest {
+    private static func request(provider: AIProvider, base: String, model: String, system: String, history: [ChatMessage], key: String) throws -> URLRequest {
         let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
         let turns = history.map { $0.wire(provider) }
         var body: [String: Any]
@@ -403,11 +428,11 @@ final class AIChat {
         case .openai:
             url = URL(string: trimmed + "/chat/completions")
             body = ["model": model, "stream": true, "messages": [["role": "system", "content": system]] + turns]
-            headers["Authorization"] = "Bearer \(SecretStore.get("ai-api-key") ?? "")"
+            headers["Authorization"] = "Bearer \(key)"
         case .anthropic:
             url = URL(string: trimmed + "/v1/messages")
             body = ["model": model, "stream": true, "max_tokens": 2048, "system": system, "messages": turns]
-            headers["x-api-key"] = SecretStore.get("ai-api-key") ?? ""
+            headers["x-api-key"] = key
             headers["anthropic-version"] = "2023-06-01"
         case .none, .apple:
             throw NSError(domain: "AI", code: 0, userInfo: [NSLocalizedDescriptionKey: "AI is off"])

@@ -8,7 +8,11 @@ import AppKit
 import ApplicationServices
 
 enum Selection {
+    /// The self-test's selection: nothing is read from the app in front (and no ⌘C is sent).
+    static var testStub: (() -> String?)?
+
     static func text(from app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication, completion: @escaping (String?) -> Void) {
+        if let testStub { completion(testStub()); return }
         if let t = viaAccessibility(app), !t.isEmpty { completion(t); return }
         viaCopy { text, _ in completion(text) }
     }

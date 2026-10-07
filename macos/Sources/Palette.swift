@@ -103,6 +103,28 @@ struct AICommand: Codable, Equatable, Hashable, Identifiable {
     var name: String
     var symbol: String = "sparkles"
     var prompt: String
+    /// Empty: the model from Settings → AI. Otherwise a model's name, "model@Name" for one of the other
+    /// providers, or "apple" for the on-device model (AI+Models.swift).
+    var model = ""
+
+    init(id: UUID = UUID(), name: String, symbol: String = "sparkles", prompt: String, model: String = "") {
+        self.id = id; self.name = name; self.symbol = symbol; self.prompt = prompt; self.model = model
+    }
+
+    // Tolerant: files from before `model` keep loading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "sparkles"
+        prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+    }
+
+    /// The selection is needed unless the prompt reads the clipboard instead ("Summarize {clipboard}").
+    static func needsSelection(_ prompt: String) -> Bool {
+        Placeholders.uses("selection", in: prompt, snippet: SnippetStore.lookup) || !Placeholders.uses("clipboard", in: prompt, snippet: SnippetStore.lookup)
+    }
 
     static let defaults: [AICommand] = [
         AICommand(name: "Fix Spelling and Grammar", symbol: "checkmark.bubble", prompt: "Fix the spelling and grammar of the text below. Keep its meaning, tone and formatting. Reply with the corrected text only."),
@@ -118,14 +140,14 @@ struct AICommand: Codable, Equatable, Hashable, Identifiable {
 
 final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let panel: LauncherPanel
-    private let field = NSTextField()
-    private let modeChip = NSTextField(labelWithString: "")
-    private let results = ResultsView()
+    let field = NSTextField()
+    let modeChip = NSTextField(labelWithString: "")
+    let results = ResultsView()
     private let grid = ExtGridView() // extension Grid views; mirrors results.selected
     private let emojiGrid = GlyphGrid() // the emoji mode's tiles; mirrors results.selected
-    private let detail = DetailView()
-    private let actionPanel = ActionPanelView()
-    private let footer = FooterView()
+    let detail = DetailView()
+    let actionPanel = ActionPanelView()
+    let footer = FooterView()
     /// Date and time in the search bar's top-right corner on the empty search (Settings → General → Palette).
     private let clock = NSTextField(labelWithString: "")
     private var clockTimer: Timer?
@@ -139,8 +161,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var emojiAll: [Hit] = []
     private var logoMeta: [String: Providers.Logo] = [:]
     private var logoAll: [Hit] = []
-    private var hits: [Hit] = []
-    private let chat = AIChat()
+    var hits: [Hit] = []
+    let chat = AIChat()
     private var menuCommands: [MenuCommand] = []
     private var agenda: [AgendaEvent] = []
     /// What My Schedule's text reads as an event, for its Create row.
@@ -552,9 +574,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.invalidateShadow()
     }
 
-    private func layoutContent() {
+    func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
+        let aiPane = mode == .ai && !aiView.isList // the conversation or the translator; the chat list previews beside itself
         let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || mode == .screenshots || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+            || (mode == .ai && aiView == .history)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -572,10 +596,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
         grid.frame = results.frame
         grid.isHidden = !extGrid
-        results.isHidden = mode == .ai || mode == .scriptOutput || mode == .emoji || extDetail || extGrid
+        results.isHidden = aiPane || mode == .scriptOutput || mode == .emoji || extDetail || extGrid
         emojiGrid.isHidden = mode != .emoji
         emojiGrid.frame = NSRect(x: 4, y: 4, width: width - 8, height: h - 8)
-        if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
+        if aiPane || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
         let clockWidth: CGFloat = clock.isHidden ? 0 : ceil(clock.attributedStringValue.size().width) + 8
@@ -762,7 +786,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func enter(_ newMode: Mode) {
+    func enter(_ newMode: Mode) {
         historyCursor = nil
         if newMode == .displays { displayOptions = [] }
         if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
@@ -773,6 +797,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         defer { updateAskHint() }
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
+        // Ask AI opens on the conversation (its other views are PaletteAI.swift's).
+        aiView = .chat
+        aiViewBack = nil
+        chatPreview = nil
+        translateTimer?.cancel()
         if newMode == .menu { loadMenus() }
         if newMode == .windows { loadWindows() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
@@ -836,9 +865,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return Mode.allCases.first { $0 != .root && (keywords[$0.id] ?? []).contains(word) }
     }
 
-    private var query: String { field.stringValue }
+    var query: String { field.stringValue }
 
-    private func refresh() {
+    func refresh() {
         switch mode {
         case .root: refreshRoot()
         case .clipboard: refreshClipboard()
@@ -900,9 +929,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
             if q.trimmingCharacters(in: .whitespaces).count < 2 { hits = []; results.rows = [] }
         case .ai:
-            hits = []
-            results.rows = []
-            renderChat()
+            refreshAI() // the conversation, the chat list, the model picker or the translator (PaletteAI.swift)
         case .menu:
             let appName = menuApp?.localizedName ?? "the app"
             if menuDenied {
@@ -1992,7 +2019,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func relative(_ date: Date) -> String {
+    func relative(_ date: Date) -> String {
         let s = Date().timeIntervalSince(date)
         if s < 60 { return "now" }
         if s < 3600 { return "\(Int(s / 60))m" }
@@ -2002,14 +2029,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Selection and detail
 
-    private var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
+    var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
     private var selectedClip: ClipItem? {
         if mode == .clipboard { return clips.indices.contains(results.selected) ? clips[results.selected] : nil }
         guard let hit = selectedHit, hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)) else { return nil }
         return inlineClips[id]
     }
 
-    private func selectionChanged() {
+    func selectionChanged() {
         if mode == .clipboard, let c = selectedClip {
             var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.isEmail ? "Email" : c.kind.rawValue.capitalized)]
             if c.rich != 0 { meta.append(("Formats", "Text, " + RichClip.label(c.rich))) }
@@ -2048,6 +2075,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if ext.isDetailView || ext.showsSideDetail {
                 detail.showAttributed(ext.detailAttributed(at: results.selected, width: detail.bounds.width - 32), scrollToEnd: false)
             }
+        } else if mode == .ai, aiView == .history {
+            showChatPreview()
         } else if mode == .fonts, let hit = selectedHit {
             detail.showAttributed(Self.fontSample(hit.title), scrollToEnd: false)
         } else if mode == .screenshots {
@@ -2068,14 +2097,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         updateFooter()
     }
 
-    private func updateFooter() {
+    func updateFooter() {
         let primary = actions().first?.title ?? ""
         switch mode {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)") + (pasteStack.isEmpty ? "" : " · stack \(pasteStack.count)")
         case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.mainHotkeyLabel) twice for Clipboard" : ""
-        case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
+        case .ai: footer.left = aiFooter
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         case .emoji:
             footer.left = selectedHit.map { $0.kind == .emoji ? ($0.subtitle.isEmpty ? $0.title : $0.subtitle.capitalizedFirst) : $0.title } ?? ""
@@ -2106,7 +2135,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Actions
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
-    private func actions() -> [PaletteAction] {
+    func actions() -> [PaletteAction] {
         var list = baseActions()
         // Any command-like result can be pinned to the empty search.
         if mode == .root, let hit = selectedHit, [.app, .setting, .command, .system, .window, .quicklink, .snippet].contains(hit.kind),
@@ -2287,15 +2316,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let text = scriptOutputText
             return [PaletteAction(title: "Copy Output", shortcut: "↵") { [unowned self] in self.copy(text) }]
         }
-        if mode == .ai {
-            let answer = chat.lastAnswer
-            return [
-                PaletteAction(title: "Send", shortcut: "↵") { [unowned self] in self.sendAI(self.query) },
-                PaletteAction(title: "Copy Answer", shortcut: "⌘↵") { [unowned self] in if !answer.isEmpty { self.copy(answer) } },
-                PaletteAction(title: aiReplacesSelection ? "Replace Selection" : "Paste Answer", shortcut: "⇧↵") { [unowned self] in if !answer.isEmpty { self.paste(answer) } },
-                PaletteAction(title: "New Chat", shortcut: "⌘N") { [unowned self] in self.chat.reset(); self.renderChat() },
-            ]
-        }
+        if mode == .ai { return aiActions() } // the chat, the chat list, the model picker, the translator (PaletteAI.swift)
         if mode == .clipboard || selectedHit?.kind == .clipboard {
             guard let c = selectedClip else { return [] }
             // "Paste to Claude": the app you were in is still frontmost (the palette doesn't activate).
@@ -2478,7 +2499,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func runAction(_ index: Int) {
+    func runAction(_ index: Int) {
         let list = actions()
         guard list.indices.contains(index) else { return }
         if mode == .root { rememberQuery(query) }
@@ -2643,16 +2664,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
-    /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
-    private func leaveAgent() {
-        guard chat.agent != nil else { return }
-        chat.reset()
-        chat.agent = nil
-    }
-
     /// Asks for one line of text in the search field itself (no modal window). `initial` is prefilled
     /// and selected (typing replaces it); with `options` the rows are the choices, `initial` preselected.
-    private func ask(_ title: String, initial: String = "", options: [String] = [], details: [String: String] = [:], icons: [String: NSImage] = [:],
+    func ask(_ title: String, initial: String = "", options: [String] = [], details: [String: String] = [:], icons: [String: NSImage] = [:],
                      submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
         promptOptions = options
@@ -2694,7 +2708,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func collectArguments(_ args: ArraySlice<Placeholders.Argument>, values: [String: String], done: @escaping ([String: String]) -> Void) {
+    func collectArguments(_ args: ArraySlice<Placeholders.Argument>, values: [String: String], done: @escaping ([String: String]) -> Void) {
         guard let a = args.first else { done(values); return }
         ask(a.name.capitalizedFirst, initial: a.defaultValue, options: a.options) { [weak self] value in
             var values = values
@@ -2725,7 +2739,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         ("↑ ↓ / ⌃P ⌃N", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
         ("⇥", "Open a mode (cb, e, f…) or complete a bang"), ("⇧⇥", "Put the selected title in the search"),
         ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
-        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
+        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"),
+        ("⌘H", "AI chat: your earlier chats"), ("⌘M", "AI chat: pick the model"), ("⌘R", "AI chat: ask again; in AI Chats, rename"),
+        ("⌘⇧C", "AI chat: copy a code block"), ("⌘L", "Translator: every language; ⇥ the next one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
         ("Esc", "Clear, then go back, then close"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
         ("Drop files", "Act on the dropped files"),
     ]
@@ -2945,6 +2961,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
+        if openAIExtra(hit.action) { return } // AI Chats, Translate, Translate Selection, Create AI Command
         if hit.action.hasPrefix("cmd:") {
             switch hit.action {
             case "cmd:clipboard": enter(.clipboard)
@@ -2973,6 +2990,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     capture { [weak self] image in
                         guard let self, let image, let png = ImageText.png(image) else { return }
                         self.show(mode: .ai)
+                        self.enterChat()
                         self.chat.attachments = [png]
                         self.field.placeholderString = "Ask about this screenshot…"
                         self.renderChat()
@@ -3113,29 +3131,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return out
     }
 
-    /// Runs an AI command on the selection in the app you were in; the answer can replace it (⇧↵).
-    private func runAICommand(_ command: AICommand) {
-        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); HUD.show("Pick an AI provider first (Apple Intelligence works on-device)"); return }
-        let app = NSWorkspace.shared.frontmostApplication
-        Selection.text(from: app) { [weak self] text in
-            guard let self else { return }
-            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                HUD.show("Select some text in \(app?.localizedName ?? "an app") first")
-                return
-            }
-            self.chat.reset()
-            self.aiReplacesSelection = true
-            self.enter(.ai)
-            self.modeChip.stringValue = command.name
-            self.layoutContent()
-            // Placeholders work in prompts; {selection} puts the text there instead of after the prompt.
-            let prompt = Placeholders.expand(command.prompt, .live(selection: text)).text
-            self.chat.send(Placeholders.uses("selection", in: command.prompt) ? prompt : "\(prompt)\n\n---\n\(text)") { [weak self] in self?.renderChat() }
-            self.renderChat()
-        }
-    }
-
-    private var aiReplacesSelection = false
+    /// The chat came from an AI command: ⇧↵ replaces the selection rather than pasting (PaletteAI.swift).
+    var aiReplacesSelection = false
+    /// Ask AI's other views (PaletteAI.swift): which one is up, where Esc goes back to, and what was typed there.
+    var aiView = AIView.chat
+    var aiViewBack: AIView?
+    var aiDraft = ""
+    /// The Translator: its target, the text the translation on screen is of, text from the clipboard or the
+    /// selection rather than the field, and the pause before translating what's typed.
+    var translateTarget = "en"
+    var translateSource = ""
+    var translatePasted: String?
+    var translateTimer: DispatchWorkItem?
+    /// The chat list's preview of the selected chat (read from its file once).
+    var chatPreview: (id: UUID, updated: Date, text: NSAttributedString)?
 
     /// `inline` scripts show their last output line as the row's subtitle; run again when stale.
     private func refreshInline(_ script: ScriptCommand) {
@@ -3177,50 +3186,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func sendAI(_ text: String) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
-        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); return }
-        field.stringValue = ""
-        chat.send(prompt) { [weak self] in self?.renderChat() }
-        renderChat()
-    }
-
-    private func renderChat() {
-        let out = NSMutableAttributedString()
-        let body = NSFont.systemFont(ofSize: 13)
-        let para = NSMutableParagraphStyle()
-        para.paragraphSpacing = 6
-        if chat.messages.isEmpty {
-            let provider = Settings.shared.data.aiProvider
-            var hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
-                : "Ask anything with \(provider.label). ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N starts over."
-            if let agent = chat.agent { hint = "\(agent.name)\(agent.model.isEmpty ? "" : " · " + agent.model)\n\(agent.instructions.prefix(300))\n\n" + hint }
-            if !chat.attachments.isEmpty { hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint }
-            out.append(NSAttributedString(string: hint, attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
-        }
-        for m in chat.messages {
-            let who = m.role == "user" ? "You" : "AI"
-            out.append(NSAttributedString(string: who + (m.images.isEmpty ? "" : " · 📎 screenshot") + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
-            let text = m.content.isEmpty && m.role == "assistant" ? "…" : m.content
-            let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
-                ?? NSMutableAttributedString(string: text)
-            md.addAttributes([.foregroundColor: NSColor.labelColor, .paragraphStyle: para], range: NSRange(location: 0, length: md.length))
-            md.enumerateAttribute(.font, in: NSRange(location: 0, length: md.length)) { value, range, _ in
-                if value == nil { md.addAttribute(.font, value: body, range: range) }
-            }
-            out.append(md)
-            out.append(NSAttributedString(string: "\n\n"))
-        }
-        if let ask = chat.pendingApproval {
-            out.append(NSAttributedString(string: "Allow \(ask.title)?\n", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.systemOrange]))
-            out.append(NSAttributedString(string: ask.detail + "\n", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor]))
-            out.append(NSAttributedString(string: "↵ Allow · ⌘↵ Always allow this tool · Esc Deny", attributes: [.font: body, .foregroundColor: NSColor.labelColor]))
-        }
-        detail.showAttributed(out, scrollToEnd: chat.isStreaming || chat.pendingApproval != nil)
-        updateFooter()
-    }
-
     private func snippet(for hit: Hit) -> Snippet? {
         let id = hit.action.dropFirst(8)
         return SnippetStore.shared.snippets.first { $0.id.uuidString == id }
@@ -3236,21 +3201,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func remember(_ hit: Hit) {
         guard [.app, .setting, .command, .window, .quicklink, .system].contains(hit.kind) else { return }
         // Internal rows (prompts, toggles, one-off answers) aren't things to come back to.
-        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:", "cmd:snippet-create"].contains(where: { hit.action.hasPrefix($0) }) else { return }
+        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:", "cmd:snippet-create", "cmd:aicmd-create", "chat:", "model:", "lang:"].contains(where: { hit.action.hasPrefix($0) }) else { return }
         recents.removeAll { $0.action == hit.action }
         recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
         recents = Array(recents.prefix(12))
         try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
     }
 
-    private func copy(_ text: String, label: String = "Copied to clipboard") {
+    func copy(_ text: String, label: String = "Copied to clipboard") {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         hide()
         HUD.show(label)
     }
 
-    private func paste(_ text: String) {
+    func paste(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         hide()
@@ -3446,7 +3411,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
-    private func openActions() {
+    func openActions() {
         let list = actions()
         guard !list.isEmpty else { return }
         actionPanel.all = list
@@ -3460,7 +3425,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.07; actionPanel.animator().alphaValue = 1 }
     }
 
-    private func closeActions() { actionPanel.isHidden = true }
+    func closeActions() { actionPanel.isHidden = true }
 
     private func runActionFromPanel(_ i: Int) {
         let list = actionPanel.actions
@@ -3496,7 +3461,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.sendEvent(e)
     }
 
-    private func handleKey(_ event: NSEvent) -> Bool {
+    func handleKey(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         let key = Int(event.keyCode)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
@@ -3528,10 +3493,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
 
         // An MCP tool call waiting for your OK.
-        if mode == .ai, chat.pendingApproval != nil {
+        if mode == .ai, aiView == .chat, chat.pendingApproval != nil {
             if key == kVK_Return || key == kVK_ANSI_KeypadEnter { chat.answerApproval(true, always: flags == .command); renderChat(); return true }
             if key == kVK_Escape { chat.answerApproval(false); renderChat(); return true }
         }
+
+        // Ask AI's views: ⌘M picks the model, ⇥ changes the translator's language, Esc leaves a list (PaletteAI.swift).
+        if let handled = handleAIKey(key, flags) { return handled }
 
         // The emoji grid: arrows move in two dimensions.
         if mode == .emoji, flags.isEmpty, !actionsOpen, let next = emojiGrid.neighbor(of: results.selected, keyCode: key) {
@@ -3569,7 +3537,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_UpArrow: move(-1); return true
         case kVK_ANSI_N where flags == .control: move(1); return true
         case kVK_ANSI_P where flags == .control: move(-1); return true
-        case kVK_Return where mode == .ai && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && flags.isEmpty:
+        case kVK_Return where mode == .ai && aiView == .chat && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && aiView == .chat && flags.isEmpty:
             sendAI(query)
             return true
         case kVK_Return where mode == .extensionCommand && flags == .shift, kVK_ANSI_KeypadEnter where mode == .extensionCommand && flags == .shift:
@@ -3654,7 +3622,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "w": hide(); return true
             case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
             case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
-            case "n" where mode == .ai: chat.reset(); aiReplacesSelection = false; renderChat(); return true
+            case "n" where mode == .ai && aiView == .chat: newChat(); return true
             default:
                 // ⌘1…⌘9 count from the first visible row, matching the hints shown while ⌘ is held.
                 if let n = Int(chars), (1...9).contains(n) {
