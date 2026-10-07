@@ -158,6 +158,7 @@ public partial class PaletteWindow
         chat.Reset();
         chat.Agent = null;
         chat.Model = command.Model.Trim(); // the command's own model, if it has one (else the default)
+        chat.FeatureModel = AiFeatures.ModelFor(AiFeatures.Commands, Settings.Data); // else AI commands' default (AI.Tuning.cs)
         EnterChat();
         aiReplacesSelection = true;
         ModeChipText.Text = command.Name;
@@ -253,8 +254,9 @@ public partial class PaletteWindow
         aiView != AiView.Chat ? AiViewFooter()
         : chat.PendingApproval != null ? "AI · waiting for your OK to run a tool"
         : chat.IsStreaming ? "AI · answering…"
-        : chat.Model.Trim().Length > 0 ? $"AI · {AiModels.Describe(chat.Model, Settings.Data)}" // a model picked for this chat
-        : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
+        : (chat.Model.Trim().Length > 0 ? $"AI · {AiModels.Describe(chat.Model, Settings.Data)}" // a model picked for this chat
+           : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}")
+          + (AiTuning.Describe(chat.Creativity, chat.Reasoning) is { Length: > 0 } tuning ? " · " + tuning : "");
 
     /// <summary>A tool call waiting for approval: ↵ allows, Ctrl+↵ always allows that tool, Esc denies.</summary>
     private bool HandleApprovalKey(Key key, ModifierKeys mods)
@@ -305,6 +307,8 @@ public partial class PaletteWindow
         LeaveAgent();
         chat.Reset();
         chat.Attachments.Clear();
+        chat.Chips.Clear();
+        historyFilter = ChatStore.Filter.Active;
         Enter(Mode.Root);
     }
 

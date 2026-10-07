@@ -21,7 +21,7 @@ namespace BetterPalette;
 public partial class PaletteWindow
 {
     private int? historyCursor;
-    private readonly AiChat chat = new();
+    private AiChat chat = new(); // not readonly: Move to Chat Window hands it over (ChatWindow.cs)
     /// <summary>Start Menu shortcut → its exe (built with the index), so Ctrl+K never resolves a .lnk on the UI thread.</summary>
     private Dictionary<string, string> appTargets = new(StringComparer.OrdinalIgnoreCase);
     private List<FontEntry> fontShown = new();
@@ -152,9 +152,9 @@ public partial class PaletteWindow
 
     private void NewChat()
     {
-        var model = chat.Model; // the model you picked stays for the next chat
+        var (model, creativity, reasoning) = (chat.Model, chat.Creativity, chat.Reasoning); // what you picked stays for the next chat
         chat.Reset();
-        chat.Model = model;
+        (chat.Model, chat.Creativity, chat.Reasoning) = (model, creativity, reasoning);
         aiReplacesSelection = false;
         RenderChat();
     }
@@ -172,6 +172,7 @@ public partial class PaletteWindow
             case Key.PageUp: ChatScroll.PageUp(); return true;
             case Key.PageDown: ChatScroll.PageDown(); return true;
             case Key.N when mods == ModifierKeys.Control: NewChat(); return true;
+            case Key.Back when mods == ModifierKeys.None && Query.Length == 0 && RemoveLastChip(): return true; // PaletteWindow.AiContext.cs
             default: return false;
         }
     }
@@ -189,6 +190,7 @@ public partial class PaletteWindow
         }
         EnterChat();
         SetQuery("");
+        chat.FeatureModel = AiFeatures.ModelFor(aiReplacesSelection ? AiFeatures.Commands : AiFeatures.QuickAi, Settings.Data); // AI.Tuning.cs
         chat.Send(prompt, ChatUpdate);
         RenderChat();
     }
@@ -196,7 +198,7 @@ public partial class PaletteWindow
     /// <summary>Redraws the conversation (on each streamed chunk, at most ~30 times a second, never per keystroke).</summary>
     private void RenderChat()
     {
-        if (aiView != AiView.Chat) { RenderAiView(); return; } // the translator draws here; the lists don't
+        if (aiView is not (AiView.Chat or AiView.Edit or AiView.Find)) { RenderAiView(); return; } // the translator draws here; the lists don't
         var inlines = ChatText.Inlines;
         inlines.Clear();
         var secondary = (Brush)FindResource("Secondary");
@@ -217,7 +219,7 @@ public partial class PaletteWindow
         }
         foreach (var m in chat.Messages)
         {
-            inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + (m.Images.Count > 0 ? " · 📎 screenshot" : m.MissingImages > 0 ? " · 📎 screenshot (not kept)" : "")) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
+            inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + MessageAttachments(m)) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary }); // PaletteWindow.AiContext.cs
             inlines.Add(new LineBreak());
             if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary); // fenced blocks, numbered
             else AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content);
@@ -233,8 +235,10 @@ public partial class PaletteWindow
             inlines.Add(new LineBreak());
             inlines.Add(new Run("↵ Allow · Ctrl+↵ Always allow this tool · Esc Deny"));
         }
+        AddChipsToChat(inlines, secondary); // context waiting for the next question (PaletteWindow.AiContext.cs)
         ChatScroll.ScrollToEnd();
         UpdateFooter();
+        DecorateChat(); // Find's highlights (PaletteWindow.ChatDepth.cs)
     }
 
     private static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas");

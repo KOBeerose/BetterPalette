@@ -37,7 +37,7 @@ internal static partial class SelfTestChecks
             if (!File.Exists(file) || !File.Exists(Path.Combine(ChatStore.Folder, "index.json"))) return "files";
             if (Path.GetFileNameWithoutExtension(file) != saved.Id.ToString().ToUpperInvariant()) return "file name " + file;
             var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-            if (string.Join(",", json["chat"]!.AsObject().Select(p => p.Key)) != "id,title,renamed,pinned,created,updated,model,agent,agentName,preview,count") return "keys " + string.Join(",", json["chat"]!.AsObject().Select(p => p.Key));
+            if (string.Join(",", json["chat"]!.AsObject().Select(p => p.Key)) != "id,title,renamed,pinned,created,updated,model,agent,agentName,preview,count,archived,deleted,creativity,reasoning") return "keys " + string.Join(",", json["chat"]!.AsObject().Select(p => p.Key));
             if (json["chat"]!["updated"]!.GetValue<double>() < 8e8 || json["messages"]![0]!["images"]!.GetValue<int>() != 1 || File.ReadAllText(file).Contains("iVBOR", StringComparison.Ordinal)) return "dates or images";
             foreach (var path in new[] { file, Path.Combine(ChatStore.Folder, "index.json") })
             {
@@ -67,8 +67,10 @@ internal static partial class SelfTestChecks
             store.Unload();
             if (store.List().SingleOrDefault() is not { Pinned: true, Title: "What is BP?" }) return "rebuilt index";
             if (store.Search("launcher").Count != 1 || store.Search("editor bp").Count != 1 || store.Search("zebra").Count != 0) return "search";
-            store.Delete(again.Id);
-            return store.Count == 0 && !File.Exists(file) ? null : "delete";
+            store.Delete(again.Id); // to Recently Deleted: the file stays until it's purged
+            if (store.Count != 0 || !File.Exists(file) || store.Find(again.Id)?.IsDeleted != true) return "delete";
+            store.DeletePermanently(again.Id);
+            return store.Find(again.Id) == null && !File.Exists(file) ? null : "delete permanently";
         });
 
         Check("chat store: bounded (200 chats, 400 messages, long messages cut)", () =>
@@ -213,6 +215,8 @@ internal static partial class SelfTestChecks
         McpOAuthChecks(Check); // SelfTestChecks.McpOAuth.cs: OAuth sign-in for remote servers
 
         Check("ai: saved chats, regenerate, code blocks, model picker, key check, AI commands, translator (against the mock)", () => ChatsAgainstMock(palette));
+
+        ChatDepthChecks(Check, palette); // SelfTestChecks.ChatDepth.cs: edit, branch, find, archive, Recently Deleted, tuning, feature models
     }
 
     private static T PumpResult<T>(Task<T> task, int seconds = 40)
@@ -429,7 +433,7 @@ internal static partial class SelfTestChecks
             if (palette.TestAiRows().Count != 1) return "search: " + Rows();
             palette.TestSelect(0);
             var listActions = string.Join(", ", palette.TestAiActions());
-            if (listActions != "Open Chat [↵], Rename… [Ctrl+R], Pin [Ctrl+P], Delete [Ctrl+D], New Chat [Ctrl+N], Delete All Unpinned Chats [Ctrl+Shift+D]") return "list actions: " + listActions;
+            if (listActions != "Open Chat [↵], Rename… [Ctrl+R], Pin [Ctrl+P], Archive [Ctrl+E], Delete [Ctrl+D], New Chat [Ctrl+N], Delete All Unpinned Chats [Ctrl+Shift+D], Show Archived and Recently Deleted") return "list actions: " + listActions;
             palette.TestKey(Key.P, ModifierKeys.Control);
             palette.TestType("");
             if (!palette.TestAiRows()[0].StartsWith("Pinned> first question", StringComparison.Ordinal) || !palette.TestAiRows()[1].StartsWith("Today> another topic", StringComparison.Ordinal)) return "pin: " + Rows();
@@ -454,7 +458,7 @@ internal static partial class SelfTestChecks
             palette.TestType("another");
             palette.TestSelect(0);
             palette.TestKey(Key.D, ModifierKeys.Control);
-            if (store.Count != 1 || store.Find(second) != null || File.Exists(ChatStore.FileFor(second))) return "delete";
+            if (store.Count != 1 || store.Find(second)?.IsDeleted != true || !File.Exists(ChatStore.FileFor(second))) return "delete (to Recently Deleted)";
             // The root command, and history switched off: nothing new is written.
             if (palette.TestQuery("ai chats").FirstOrDefault()?.Action != "cmd:ai-chats") return "no AI Chats command";
             palette.TestLeaveAi();
