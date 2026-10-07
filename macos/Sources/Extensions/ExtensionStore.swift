@@ -352,6 +352,7 @@ enum ExtensionStore {
         var s = Settings.shared.data
         s.aliases = s.aliases.filter { !$0.key.hasPrefix(prefix) }
         s.commandHotkeys = s.commandHotkeys.filter { !$0.key.hasPrefix(prefix) }
+        s.modifierHotkeys = s.modifierHotkeys.filter { !$0.key.hasPrefix(prefix) }
         s.disabledCommands.removeAll { $0.hasPrefix(prefix) }
         Settings.shared.data = s
         ExtensionRegistry.forgetIcons(name)
