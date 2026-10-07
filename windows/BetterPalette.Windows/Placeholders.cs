@@ -2,6 +2,9 @@
 //   {cursor} {clipboard} {clipboard offset=1} {selection} {uuid}
 //   {date} {time} {datetime} {day}, each with format="yyyy-MM-dd", locale="fr-FR", offset="+3d -2h"
 //   {argument name="tone" default="happy" options="happy, sad"} {snippet name="Signature"}
+//   {calculator "2*(3+4)"} (also {calculator 2*(3+4)} and {calculator expression="…"}; a bare {calculator} evaluates
+//   the clipboard), through the core's calculator; {browser-tab format="markdown|text|html|url"}, the front browser
+//   tab, read as the extensions' BrowserExtension reads it (Windows first; Calculator.cs, BrowserTabPlaceholder.cs)
 //   modifiers after pipes: {clipboard | trim | uppercase}, lowercase, percent-encode, json-stringify, raw
 // Shared by snippets (paste and keyword expansion) and quicklink links.
 // Pure functions over a Context: the caller supplies the clock, the clipboard, the selection and the
@@ -22,7 +25,7 @@ namespace BetterPalette;
 
 internal static partial class Placeholders
 {
-    public static readonly HashSet<string> Names = new() { "cursor", "clipboard", "selection", "uuid", "date", "time", "datetime", "day", "argument", "snippet" };
+    public static readonly HashSet<string> Names = new() { "cursor", "clipboard", "selection", "uuid", "date", "time", "datetime", "day", "argument", "snippet", "calculator", "browser-tab" };
 
     /// <summary>One `{name key="value" | modifier}` in a text: [Start, End) in UTF-16 units.</summary>
     public sealed record Token(int Start, int End, string Name, Dictionary<string, string> Attributes, List<string> Modifiers);
@@ -49,6 +52,10 @@ internal static partial class Placeholders
         public Func<string, string>? Encode { get; init; }
         /// <summary>Previews (Settings, the palette's detail pane): show ‹clipboard› and ‹argument› instead of reading them.</summary>
         public bool Preview { get; init; }
+        /// <summary>{calculator}: the answer to an expression, or null when it isn't one (the core's calculator by default).</summary>
+        public Func<string, string?> Calculate { get; init; } = Calculator.Evaluate;
+        /// <summary>{browser-tab}: the front browser tab in a format (markdown, text, html, url); "" when there's none to read.</summary>
+        public Func<string, string> BrowserTab { get; init; } = _ => "";
     }
 
     public readonly record struct Result(string Text, int? Cursor)
@@ -181,6 +188,13 @@ internal static partial class Placeholders
                 return ctx.Preview ? "‹selection›" : ctx.Selection();
             case "uuid":
                 return ctx.Uuid();
+            case "calculator":
+                var expression = t.Attributes.GetValueOrDefault("expression") ?? (ctx.Preview ? "" : ctx.Clipboard(0));
+                if (ctx.Preview && expression.Length == 0) return "‹calculator›";
+                return ctx.Calculate(expression) ?? expression.Trim(); // not a sum: as typed
+            case "browser-tab":
+                var format = (t.Attributes.GetValueOrDefault("format") ?? "markdown").Trim().ToLowerInvariant();
+                return ctx.Preview ? $"‹browser tab{(format == "markdown" ? "" : " " + format)}›" : ctx.BrowserTab(format);
             case "argument":
                 var key = ArgumentKey(t, walk);
                 if (ctx.Arguments.TryGetValue(key, out var v)) return v;
@@ -493,7 +507,14 @@ internal static partial class Placeholders
         if (!Names.Contains(name)) return null;
         var rest = head[length..];
         if (rest.Length > 0 && rest[0] != ' ') return null;
-        if (Attributes(rest) is not { } attributes) return null;
+        if (Attributes(rest) is not { } attributes)
+        {
+            // {calculator "2*(3+4)"} or {calculator 2*(3+4)}: the rest is the expression.
+            if (name != "calculator" || rest.Trim().Length == 0) return null;
+            var e = rest.Trim();
+            if (e.Length >= 2 && IsQuote(e[0]) && IsQuote(e[^1])) e = e[1..^1];
+            attributes = new Dictionary<string, string> { ["expression"] = e };
+        }
         var modifiers = parts.Skip(1).Select(p => p.Trim(' ', '\t').ToLowerInvariant()).Where(p => p.Length > 0).ToList();
         return new Token(start, end, name, attributes, modifiers);
     }

@@ -59,6 +59,12 @@ Placeholders use Raycast's syntax, so snippets imported from Raycast keep workin
 | `{uuid}` | A new lowercase UUID |
 | `{argument name="tone"}` | A value you're asked for when the snippet is inserted (see below) |
 | `{snippet name="Signature"}` | Another snippet's text, with its own placeholders filled in |
+| `{calculator "2*(3+4)"}` | The answer, as the [calculator](calculator.md) gives it: `14`. Units work too (`{calculator "5 km to mi"}`). On its own, `{calculator}` works out the sum on the clipboard. Windows for now |
+| `{browser-tab}` | The page in the front browser tab, as Markdown. `format="text"` for plain text, `format="html"`, or `format="url"` for its address. Windows for now: see below |
+
+### The browser tab (Windows)
+
+`{browser-tab}` reads the browser window that's in front (Edge, Chrome, Brave, Vivaldi, Arc or Firefox) the way [Raycast extensions](../extensions/extensions.md) read it: through Windows' accessibility interface, without switching tabs or clicking anything. Private windows (InPrivate, Incognito, Private Browsing) are never read. With no browser open, a private window in front or a page that takes longer than 8 seconds, the placeholder is left empty and a note says why. `selector=` (part of a page) isn't available on Windows. It works in snippets, quicklinks (`https://web.archive.org/save/{browser-tab format="url" | raw}`) and AI commands (`Summarize this page: {browser-tab}`, which then needs no selection).
 
 ### Dates
 

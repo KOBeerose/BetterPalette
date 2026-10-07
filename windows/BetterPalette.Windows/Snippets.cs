@@ -200,6 +200,7 @@ internal static class SnippetContext
         Selection = () => selection,
         Snippet = SnippetStore.Lookup,
         Arguments = arguments ?? new Dictionary<string, string>(),
+        BrowserTab = format => BrowserTabPlaceholder.Read(format), // read only when a text has {browser-tab}
     };
 
     /// <summary>Settings and the palette's detail pane: nothing is read; ‹clipboard› and ‹argument› show instead.</summary>

@@ -449,6 +449,13 @@ Checks: `SelfTestChecks.Grids.cs` (3): Brand Icons (layout, arrows, filtering, t
 - **settings.json:** the Mac's `AIProvider` enum would fail on an unknown value, so a CLI choice is written as `windowsAiProvider` (`claude-code` | `codex`) and `aiProvider` keeps the last provider the Mac knows. The Mac reads the file unchanged.
 - **Settings → AI:** the provider list has both; with one picked, the Base URL card gives way to a card saying where the CLI was found (or how to install and sign in) and what it may do; **Check the connection** asks it "Reply with OK." and says how long it took. Other providers (`aiProviders`) can be of these kinds too, for the model picker (`sonnet@Claude`).
 
+## Placeholders, rich snippets and small extras (2026-10-07)
+
+Windows first (raycast-manual-gap §8, §15, §18, §24).
+
+- **`{calculator}`** (`Placeholders.cs`, `Calculator.cs`): `{calculator "2*(3+4)"}`, `{calculator 2*(3+4)}` or `{calculator expression="…"}` → the answer the calculator row would show, from the Rust core (a core instance of its own with no items: `calc.rs` and the unit converter, no currency rates); a bare `{calculator}` evaluates the clipboard; anything that isn't a sum stays as typed. Previews evaluate it (nothing is read).
+- **`{browser-tab}`** (`BrowserTabPlaceholder.cs`): `format=` `markdown` (default, as Raycast), `text`, `html` or `url`, read with the extensions' BrowserExtension code (`ExtensionBrowser.Content`, `Pick`, `Scan`): UI Automation only, the front browser window (or the one under the palette), private windows refused. No browser, a private window, an unknown format or no answer within 8 s: empty, and a HUD note says why. `selector=` isn't supported (no DOM). The read runs on a worker thread but the expansion waits for it (at most 8 s). In snippets, quicklinks and AI command prompts (an AI command whose prompt has `{browser-tab}` or `{calculator}` needs no selection). The snippet editor's Insert placeholder menu lists both.
+
 ## Raycast extensions
 
 **Status (2026-10-07, PARITY item 28):** the Mac's extension host, ported. Raycast extensions built from source at a pinned commit run in the palette, each command in its own Node process inside an AppContainer and a Job object. Every host API the Mac answers has a Windows answer except native `swift:`/`rust:` modules and FileSearch (see [Gaps](#gaps-against-the-mac)): lists, details, forms (with Form.FilePicker), grids as tiles, `AI.ask`, OAuth, menu-bar commands in the tray, `getSelectedFinderItems` from Explorer, WindowManagement, `runInTerminal`, BrowserExtension (read-only UI Automation), the Store (palette command, Store window, update checks) and uninstall. svgl is installed and runs; the rest is verified against the fixture extension (`windows/fixtures/extensions/bp-fixture`) and local mocks. Still for a person on the PC: a real Store install, and real extensions for the browser, OAuth and window APIs (checklist steps 56, 58 and 60).
@@ -1011,3 +1018,9 @@ All of the following compiles; none of it has run:
     - Repeat with **Codex CLI (your subscription)**. Note the Codex version (`codex --version`); if a question makes it start a command, the chat must say it was stopped and no process stays behind.
     - With `AIAllowedProviders` = `anthropic` set by policy (registry or `BP_MANAGED_JSON`), the two CLI providers are refused with the organization's message; with `AIBaseURL` set they're refused too.
     - Open `%APPDATA%\BetterPalette\settings.json`: `aiProvider` still holds a Mac provider (or "none") and `windowsAiProvider` holds `claude-code`; copy the file to the Mac: it loads.
+63. **`{calculator}` and `{browser-tab}` placeholders (2026-10-07; checked only by `--selftest` against the fake browsers):**
+    - Settings → Snippets → Add: Insert placeholder → Calculation: the preview shows 14. Save as `;calc`, type `;calc` in Notepad (expansion on): 14.
+    - With Edge open on a normal page, a snippet `{browser-tab format="url"}` pasted into Notepad gives the page's address; `{browser-tab}` its text as Markdown (headings, links, lists); `format="text"` plain text. The tab you're on stays selected, nothing flickers.
+    - With an InPrivate window in front: the paste is empty and a note says private windows aren't read. With no browser open: empty, "No supported browser has a window open".
+    - A quicklink `https://web.archive.org/save/{browser-tab format="url" | raw}` over Edge opens the archive page for the current tab.
+    - An AI command "Summarize this page: {browser-tab}" runs over Edge with nothing selected and answers about the page.

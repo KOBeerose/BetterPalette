@@ -20,6 +20,8 @@ internal static class SnippetDialog
         ("Custom date (in 3 days)", "{date format=\"yyyy-MM-dd\" offset=\"+3d\"}"), ("Argument", "{argument name=\"name\" default=\"\"}"),
         ("Argument with options", "{argument name=\"tone\" options=\"friendly, formal\"}"), ("Another snippet", "{snippet name=\"\"}"),
         ("UUID", "{uuid}"), ("Clipboard, trimmed and uppercased", "{clipboard | trim | uppercase}"),
+        ("Calculation", "{calculator \"2*(3+4)\"}"), ("Browser tab (Markdown)", "{browser-tab}"), ("Browser tab (text)", "{browser-tab format=\"text\"}"),
+        ("Browser tab address", "{browser-tab format=\"url\"}"),
     };
 
     /// <summary>The edited copy of `snippet` when saved, else null.</summary>
