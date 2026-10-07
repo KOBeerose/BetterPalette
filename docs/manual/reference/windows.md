@@ -45,10 +45,6 @@ Two differences: in Clipboard History and Snippets, delete is [[Ctrl+D]], becaus
 
 These work on Windows today and aren't on the Mac yet.
 
-**Files in root search.** Type three letters or more and up to five files show under **Files**, after apps and commands. The search runs in Windows Search a moment after you stop typing, so typing never waits for it. The empty search lists your five most recent files under **Recent Files**. Settings → General → Files and fallbacks switches either off, chooses the folders to search (your home folder if none) and includes hidden files.
-
-**Fallback commands.** The rows under "Use … with…" at the bottom of root search are yours to choose and order in Settings → General → Fallback commands: Search Files, Ask AI, the web search, and any quicklink that takes an `{argument}`.
-
 **Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
 **Double-taps and left/right hotkeys.** Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
@@ -62,7 +58,7 @@ These work on Windows today and aren't on the Mac yet.
 
 A left-hand modifier records as either side, because that's what hands do without thinking; type `LeftCtrl+K` or `LeftAlt LeftAlt` in `settings.json` for the left side only. AltGr counts as right Alt. These need a low-level keyboard hook, which is on only while one of them is set; it looks only at which key went down or up, and keeps nothing. Conflicts understand them: `RightAlt+Space` clashes with `Alt+Space`, and `RightCtrl` with `Ctrl Ctrl`.
 
-**Root search keys:**
+**Root search keys** (on the Mac too, with its own keys: [[⌘⇧D]], [[⌘Esc]], [[⌃J]] [[⌃K]], [[⌥⌘↑]] [[⌥⌘↓]], [[⌘Y]] with the real Quick Look):
 
 | Keys | What it does |
 |---|---|

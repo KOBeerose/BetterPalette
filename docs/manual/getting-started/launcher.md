@@ -22,6 +22,7 @@ Before you type anything, the list shows, in order:
 - **Favorites:** anything you added with [[⌘⇧F]].
 - **Up Next:** your next meeting, once Calendar access is granted ([[↵]] joins it when it has a meeting link).
 - Menu items you pinned for the app in front. See [Mac Tools](../productivity/mac-tools.md#menu-items-and-pins).
+- **Recent Files:** the last five files you opened. See [Files](../core-features/files.md#files-in-root-search).
 - **Commands:** Clipboard History, Search Emoji, Search Brand Icons and Settings.
 
 The date and time sit in the top-right corner of the search bar.
@@ -33,7 +34,8 @@ The date and time sit in the top-right corner of the search bar.
 Type and the list swaps on every keystroke; nothing animates. Results come in sections:
 
 - **Results:** apps, System Settings panes, commands, extension commands, snippets and quicklinks, ranked by how well they match and how often you pick them.
-- **Use "your text" with…:** fallbacks at the bottom: Search Files (Spotlight), Ask AI when a provider is set up, and a web search.
+- **Files:** up to five files whose names match, once you've typed three letters. They arrive a moment later; typing never waits for them.
+- **Use "your text" with…:** fallbacks at the bottom: Search Files (Spotlight), Ask AI when a provider is set up, and a web search, or the ones you chose in Settings → General → Fallback Commands.
 
 Matching is fuzzy, but the first letter you type has to start a word unless the letters are next to each other in the title. So `saf` finds Safari but not "Ask AI About Front Window".
 
@@ -62,7 +64,7 @@ Every result has a main action and usually a few more. The footer pill on the ri
 [[⌘K]] opens a panel over the right side of the list, titled with the selected item. Each action shows its own shortcut as keycaps.
 
 - Type to filter the actions; the search line is at the bottom of the panel.
-- [[↑]] [[↓]] or [[⌃N]] [[⌃P]] move, [[↵]] runs, [[Esc]] closes it.
+- [[↑]] [[↓]], [[⌃N]] [[⌃P]] or [[⌃J]] [[⌃K]] move, [[↵]] runs, [[Esc]] closes it.
 - Each action's shortcut also works straight from the list, without opening the panel.
 
 ![⌘K on Safari](../images/launcher/action-panel.png)
@@ -75,6 +77,8 @@ Actions that most results share:
 - **Pin to "your text"**: typing exactly that again puts this result first.
 - **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys).
 - **Reset Ranking**: forgets how often you picked it.
+- **Copy Deeplink**: a `betterpalette://run?action=…` link that runs it.
+- **Disable Command** ([[⌘⇧D]]): takes it out of search. See [Search, Keywords & Favorites](search.md#hiding-and-resetting).
 
 On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder ([[⌘I]]), Show Package Contents ([[⌥⌘I]]), and for running apps Quit ([[⌘Q]]), Hide ([[⌘H]]) and Force Quit ([[⌥⌘Q]]). Then Auto Quit, Uninstall… and Hide from Search. See [Mac Tools](../productivity/mac-tools.md).
 
@@ -86,7 +90,7 @@ On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder (
 
 | Keys | What it does |
 |---|---|
-| [[↑]] [[↓]] or [[⌃P]] [[⌃N]] | Move the selection |
+| [[↑]] [[↓]], [[⌃P]] [[⌃N]] or [[⌃K]] [[⌃J]] | Move the selection |
 | [[⌥↑]] [[⌥↓]] | Jump to the previous or next section |
 | Hold [[⌘]] | Shows [[⌘1]] to [[⌘9]] on the visible rows |
 | [[⌘1–9]] | Runs that row's main action |
@@ -94,6 +98,9 @@ On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder (
 | [[⇥]] | Opens the mode a keyword names, completes a bang, or sends the text to AI |
 | [[⇧⇥]] | Puts the selected title in the search |
 | [[⌫]] on an empty search | Leaves a mode and goes back to root search |
+| [[⌘Esc]] | Back to root search from any mode, with the search cleared |
+| [[⌥⌘↑]] [[⌥⌘↓]] | Moves a favorite up or down, on the empty search |
+| [[⌘Y]] | Quick Look the selected file or clipboard item |
 
 The numbers count from the first row you can see, not the first row in the list.
 

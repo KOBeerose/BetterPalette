@@ -59,7 +59,9 @@ In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to sea
 | [[⌘I]] | Show Info in Finder |
 | [[⌥⌘I]] | Show Package Contents |
 | [[⌘Q]] / [[⌘H]] / [[⌥⌘Q]] | Quit / hide / force quit a running app |
-| [[⌘⇧C]] | Copy Name |
+| [[⌘⇧C]] | Copy Name; on an answer, Copy Question and Answer |
+| [[⌘⇧D]] | Disable the command (hide an app) |
+| [[⌘Y]] | Quick Look a file or clipboard item |
 | [[⌘⇧P]] | Pin a menu item for the front app |
 | [[⌘S]] | Save the current display resolutions as a preset |
 

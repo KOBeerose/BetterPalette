@@ -23,20 +23,24 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | `2*(3+4)`, `15% of 80`, `25% off 399`, `399 + 13%` | Calculator and discount cards |
 | `100 usd`, `$20 to eur`, `5 km to mi`, `72 f to c` | Currency (ECB rates, default CAD) and units |
 | `days until 25 dec`, `days since 1 jan`, `friday + 10 days`, `in 45 days`, `3 weeks ago` | Date maths |
+| `workdays until 25 dec`, `business days between 1 mar and 30 jun`, `today + 10 workdays` | Workdays (Monday to Friday) |
 | `time in tokyo`, `3pm paris in tokyo`, `paris vs tokyo`, `diff new york paris` | Time-zone cards |
 | `#ff8800`, `rgb(255 136 0)`, `hsl(32, 100%, 50%)` | Colour formats to copy (HEX, RGB, HSL, SwiftUI, AppKit, CSS) |
 | `hello in french`, `translate merci to english` | Translation (on-device on macOS 26, else your AI provider) |
 | `google.com`, `ddg <text>`, a quicklink keyword | URLs and quicklinks (web, app deep links, files, folders) |
 | `~/Projects/`, `/Applications` | Browses that folder; ⇥ steps in |
+| A file name, three letters or more | Up to five files under "Files" (Spotlight, a moment later; typing never waits). The empty search lists Recent Files |
 | A mode keyword plus a space: `cb `, `e `, `logo `, `f `, `sn `, `ai ` | Jumps into that mode |
-| Anything, then ⇥ | Asks AI about it |
+| Anything, then ⇥ | Asks AI about it. The fallbacks at the bottom (Search Files, Ask AI, web, quicklinks) are yours to pick and order in Settings → General |
 
 ### Keys
 
 | Key | Action |
 |---|---|
 | ↵ / ⌘↵ / ⇧↵ | Main, second and third action |
-| ⌘K or right-click | All actions. Type to filter, ⌃N/⌃P to move; each action's own shortcut works from the list too |
+| ⌘K or right-click | All actions. Type to filter, ⌃N/⌃P or ⌃J/⌃K to move; each action's own shortcut works from the list too |
+| ⌘Y | Quick Look the selected file or clipboard item (the real one; it follows the selection) |
+| ⌘Esc | Back to root search from any mode |
 | ⌘M | Native context menu: Open With, Show in Finder, Share, Move to Trash… |
 | Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs one |
 | ↑ on an empty search | Past searches |
@@ -48,7 +52,8 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 Type `keyboard shortcuts` in the palette for the full list.
 
 **On a result (⌘K):**
-- "Pin to “query”", "Set Alias…", "Set Hotkey…", "Reset Ranking", "Add to Favorites" (⌘⇧F).
+- "Pin to “query”", "Set Alias…", "Set Hotkey…", "Reset Ranking", "Add to Favorites" (⌘⇧F; ⌥⌘↑/↓ reorders them), "Copy Deeplink", "Disable Command" (⇧⌘D; Settings → Commands & Hotkeys enables it again).
+- On answers: "Copy Question and Answer" (⇧⌘C): `2*(3+4) = 14`.
 - On apps: Show Info (⌘I), Show Package Contents, Quit (⌘Q), Hide (⌘H), Force Quit, Uninstall… (the app and its `~/Library` leftovers go to the Trash), Hide from Search.
 - On images: Copy Text (OCR), Scan QR Code, Convert to PNG/JPEG/HEIC/TIFF, Resize to 50%.
 
