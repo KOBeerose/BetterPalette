@@ -160,6 +160,8 @@ public partial class SettingsWindow : Window
         BuildDesktopCards();
         BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
         BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
+        BuildRunCards(); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
+        BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -415,6 +417,7 @@ public partial class SettingsWindow : Window
         ("running", "Running Applications", "", "\"ra\" lists the apps with windows, to switch or quit"),
         ("snippets", "Search Snippets", "", "\"sn sig\" finds your signature"),
         ("menu", "Search Menu Items", "", "\"m save\" runs File › Save in the app you were in"),
+        ("run", "Run", "", "\"run regedit\" runs it, as Win+R does; \">\" typed first works too"),
     };
 
     private void BuildKeywordCards(SettingsData s)
@@ -835,5 +838,7 @@ public partial class SettingsWindow : Window
             SnapshotExtras(dir, page.Id); // the script cards, below the fold too
         }
         SnapshotPhase5(dir);
+        SnapshotRun(dir);
+        SnapshotRootOptions(dir);
     }
 }

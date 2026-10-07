@@ -78,6 +78,42 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 **Brand Icons as a grid.** Brand Icons shows logo tiles, six to a line with the name under each, like the svgl grid. The arrow keys move around it; the bottom-left pill shows the selected logo's colour and slug. [[↵]], [[Ctrl+↵]], [[Shift+↵]] and [[Ctrl+K]] do what they do on the Mac.
 
+**Root search options.**
+- **Search sensitivity** (Settings → General → Search): **Low** shows every match, letters in order anywhere (`chrm` finds Chrome); **Medium** wants runs of letters or word starts (`clhi` finds Clipboard History, `fari` Safari); **High** only word starts and initials (`vsc`, `wm`). An alias you type always finds its command.
+- **Compact mode** (Settings → Palette): only the search bar until you type. [[↓]] shows the list without typing.
+- **More folders for apps** (Settings → General → Apps): shortcuts and programs in these folders, and two levels below, are found as apps. Installers and updaters are left out.
+- **An app's shortcut hides it when it's in front** (Settings → General → Apps, on): the hotkey you gave an app minimizes it when it's already the app in front, so you're back where you were.
+- In [[Ctrl+K]], actions that delete, remove, quit or reset something are red.
+
+## Run
+
+Win+R in the palette, as on Raycast's Windows Run page. Only on Windows.
+
+**From root search.** Type something that reads as a command and a **Run** row appears:
+
+| You type | The Run row |
+|---|---|
+| `services.msc`, `ncpa.cpl`, `regedit.exe`, `build.ps1`, `deploy.cmd --prod` | First |
+| `%temp%`, `%APPDATA%\Microsoft`, `shell:startup`, `shell:appsfolder` | First, with the folder it expands to |
+| A program on PATH with arguments: `ping 1.1.1.1`, `cmd /k dir`, `code .` | First |
+| A program on PATH alone: `cmd`, `regedit`, `notepad`, `control` | After the results, before "Use … with…" |
+| `\\server\share`, `C:\Tools\x.exe --help` | First in Files, where paths go |
+
+Plain words after a program (`calc history`, `control panel`) are more likely a search, so their Run row comes after the results. The list of programs on PATH is read in the background the first time you search, never at startup.
+
+| Keys on a Run row | What it does |
+|---|---|
+| [[↵]] | Run it, as Win+R does |
+| [[Ctrl+↵]] | Copy the command |
+| [[Shift+↵]] | Run it in a console that stays open (`cmd /k`), to read the output |
+| [[Ctrl+Shift+↵]] | Run as administrator: Windows shows its own UAC prompt |
+
+**The Run mode.** The **Run** command, the `run` keyword (`run regedit`), or `>` typed first opens it: what you type is the first row, then what you ran before from BetterPalette (**History**), what you ran from Win+R (**Win+R**, read only), and your run commands. [[Tab]] puts the selected line in the field; [[Ctrl+D]] removes a line from BetterPalette's history. BetterPalette never writes Win+R's own list.
+
+**Run commands.** Settings → General → Run → Run commands → **Add…**: a name, a command line, a shell (none, Command Prompt, Windows PowerShell or PowerShell 7), "Keep the window open" and an alias. Each is a root entry, so it also takes a hotkey in Keywords & Aliases.
+
+`%VARIABLES%` come from your own environment. A `.ps1` runs in Windows PowerShell under your execution policy, instead of opening in Notepad.
+
 ## Settings
 
 Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI and About.

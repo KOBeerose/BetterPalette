@@ -46,6 +46,7 @@ public partial class PaletteWindow
         {
             hits = FileSearch.Browse(text).Select(FileHit).ToList();
             rows = hits.Select(FileRow).ToList();
+            AddPathRunRow(text); // \\server\share, C:\…\app.exe [arguments] (PaletteWindow.Run.cs)
             if (rows.Count == 0) rows.Add(new Row { Title = Directory.Exists(FileSearch.Expand(text)) ? "Empty folder" : "No such folder", Glyph = GlyphFile });
             return;
         }
