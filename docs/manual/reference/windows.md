@@ -23,7 +23,7 @@ The Windows version is a WPF app on .NET 10 over the same Rust core as the Mac a
 
 What's still Mac-only or not ported is tracked in `windows/PARITY.md`. Some things have no Windows equivalent: QR codes and HEIC output (no decoder or encoder built into Windows), Apple Intelligence, and Calendar and Contacts (Windows only shares them with packaged apps).
 
-Raycast extensions are a first milestone: installed with `windows\install-extension.ps1`, run sandboxed in an AppContainer, without the Store, sign-in, AI or menu-bar commands yet (see [Raycast Extensions](../extensions/extensions.md)).
+Raycast extensions run sandboxed in an AppContainer, one Node process per command. Install them from the **Extension Store** command or Settings → Raycast Extensions → Browse Store; grids, AI, sign-in (OAuth), menu-bar commands (in the tray menu), window management, the browser's tabs and `runInTerminal` work as on the Mac. Native Swift modules don't exist on Windows (see [Raycast Extensions](../extensions/extensions.md)).
 
 ## Keys
 

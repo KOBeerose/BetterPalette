@@ -25,12 +25,12 @@ Not wanted are features that replace other apps: dictation, typing practice, foc
 
 ---
 
-## Status (2026-10-05)
+## Status (2026-10-07)
 
 | Area | State |
 |---|---|
 | **macOS app** | Daily-driver ready. v0.9.x, installed from source, `scripts/test.sh` green. |
-| **Windows shell (WPF)** | Runs on the PC (.NET 10). `windows/test.ps1` green: 162 checks plus perf gates (hotkey to first frame p95 ≤ 30 ms, ~2.5 ms measured; keystroke p95 ≤ 16 ms, ~9; mode open ≤ 40 ms; hidden ≤ 60 MB, ~50). Parity items 1–29 done; Raycast extensions at the second milestone (grids as tiles, AI, OAuth, menu-bar commands, Explorer selection, uninstall; svgl runs). Since 2026-10-05 Windows leads on most of Phase 5 (see the table and `windows/PARITY.md` → "the Mac to port"). `--verify-live` checks the shell against the real PC. What's left for a person on the PC is the checklist in `windows/README.md`. |
+| **Windows shell (WPF)** | Runs on the PC (.NET 10). `windows/test.ps1` green: 196 checks plus perf gates (hotkey to first frame p95 ≤ 30 ms, ~3 ms measured; keystroke p95 ≤ 16 ms, ~7; mode open ≤ 40 ms; hidden private working set ≤ 48 MB at start, ~43, and ≤ 55 after every mode, ~49). Parity items 1–29 done, Raycast extensions included (every host API but native modules and FileSearch). Since 2026-10-05 Windows leads on most of Phase 5 (see the table and `windows/PARITY.md` → "the Mac to port"). `--verify-live` checks the shell against the real PC. What's left for a person on the PC is the checklist in `windows/README.md`. |
 | **Raycast extensions** | 20+ built from source and sandboxed; installable from Settings (Browse Store) since 2026-10-02; WindowManagement, BrowserExtension, `runInTerminal` and 7 native Swift modules added 2026-10-01 (SCOPE "M3b, round 2"). Gaps: EventKit modules (Apple Reminders), BrowserExtension untried against a real browser, Form.FilePicker. |
 | **Settings window** | Redesigned Raycast-style on 2026-10-01: custom sidebar with search, icon tiles, page headers, back/forward, and a grouped commands table. |
 
