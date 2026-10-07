@@ -278,7 +278,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test", "--settings-passthrough"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }
@@ -303,6 +303,7 @@ final class Settings: ObservableObject {
     private init() {
         try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
         let decoded = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SettingsData.self, from: $0) }
+        if decoded == nil { JSONPassthrough.setAside(file) }
         var effective = decoded ?? SettingsData()
         policy.apply(to: &effective)
         userValues = decoded ?? SettingsData()
@@ -314,9 +315,8 @@ final class Settings: ObservableObject {
     private func save() {
         var out = data
         ManagedPolicy.preserveUserValues(&out, user: &userValues, managed: &managedValues)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(out).write(to: file, options: .atomic)
+        // Keys and fields only another build (Windows, a newer Mac) knows are kept (SettingsPassthrough.swift).
+        try? JSONPassthrough.write(out, to: file, shape: JSONPassthrough.settings)
     }
 
     var launchAtLogin: Bool {

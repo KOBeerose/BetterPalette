@@ -209,6 +209,8 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 
 ## Log
 
+- **2026-10-07 (settings shared with Windows):** a Mac save dropped 26 of the 77 keys a Windows build writes (every `windows…` key, so the Windows hotkey too, plus AI models and providers, translator languages, clipboard options, script folders) and fields inside items (quicklink icons, AI commands' models, remote MCP URLs), found by compiling Windows' `Settings*.cs` on the Mac, writing a used file and loading it into the Mac app. Now settings.json and snippets.json saves re-read the file and keep what this build doesn't know (`SettingsPassthrough.swift`); a file that doesn't decode is kept beside it instead of being overwritten by defaults. `test.sh`: "a Mac save keeps the Windows build's keys and fields".
+
 - **2026-10-06 (Windows, the last Phase 5 gaps):**
   - Remote MCP OAuth (5.7): discovery (RFC 9728, RFC 8414), dynamic registration, PKCE S256 with `resource`, `betterpalette://oauth/mcp` or a loopback redirect, tokens only in the secret store, refresh, sign-out with revocation; servers that don't list S256 are refused (2025-11-25 spec).
   - Extensions: BrowserExtension through UI Automation (read-only; background tabs have no URL; private windows never read), so every Raycast API the Mac answers now has a Windows answer except native `swift:`/`rust:` modules.

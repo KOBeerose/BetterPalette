@@ -107,6 +107,7 @@ final class SnippetStore: ObservableObject {
         if let data = try? Data(contentsOf: file), let list = try? JSONDecoder().decode([Snippet].self, from: data) {
             snippets = list
         } else {
+            JSONPassthrough.setAside(file)
             snippets = [
                 Snippet(name: "Today's date", keyword: ";date", text: "{date}"),
                 Snippet(name: "Shrug", keyword: ";shrug", text: "¯\\_(ツ)_/¯"),
@@ -116,9 +117,7 @@ final class SnippetStore: ObservableObject {
     }
 
     private func save() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(snippets).write(to: file, options: .atomic)
+        try? JSONPassthrough.write(snippets, to: file, shape: JSONPassthrough.snippet) // keeps fields another build added
     }
 
     @discardableResult

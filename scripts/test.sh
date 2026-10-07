@@ -293,6 +293,22 @@ print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "sample p
 sys.exit(0 if good else 1)
 PY
 
+echo "==> settings.json shared with Windows"
+# scripts/fixtures/settings-windows.json was written by the Windows build's own SettingsData (its Settings*.cs
+# compiled on this Mac) after using its Windows-first features: windows* keys, AI providers and models, remote
+# MCP, quicklink icons, per-command models. A Mac save must keep every key and field it doesn't know.
+mkdir -p "$TMP/passthrough"
+cp "$ROOT/scripts/fixtures/settings-windows.json" "$TMP/passthrough/settings.json"
+BP_HOME="$TMP/passthrough" "$BIN" --settings-passthrough "$TMP/passthrough.json" >/dev/null 2>&1
+python3 - "$TMP/passthrough.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+try: d = json.load(open(sys.argv[1]))
+except Exception: d = {"lost": ["(no report)"], "keys_before": 0, "keys_after": 0, "alias_cleared": False}
+good = not d["lost"] and d["alias_cleared"] and d["keys_before"] > 60
+print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "a Mac save keeps the Windows build's keys and fields (%d keys)" % d["keys_after"] + ("" if good else " · lost: %s" % d["lost"][:12]))
+sys.exit(0 if good else 1)
+PY
+
 echo "==> settings window speed"
 # --perf-settings: each page's first frame and redraw after a settings change; then the Extensions pages'
 # real interactions (typing in the overview's search, opening an extension's page, scrolling it, a command

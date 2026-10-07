@@ -1,0 +1,287 @@
+{
+  "aiCommands": [
+    {
+      "id": "CCEF5604-E3DC-44D0-8509-0658384149C6",
+      "name": "Fix Spelling and Grammar",
+      "symbol": "checkmark.bubble",
+      "prompt": "Fix the spelling and grammar of the text below. Keep its meaning, tone and formatting. Reply with the corrected text only.",
+      "model": "gpt-x@Work"
+    },
+    {
+      "id": "7353D43E-04B9-4BF1-9E79-EE8C43E2B232",
+      "name": "Improve Writing",
+      "symbol": "wand.and.stars",
+      "prompt": "Rewrite the text below to be clearer and more concise, keeping its meaning and tone. Reply with the rewritten text only.",
+      "model": ""
+    },
+    {
+      "id": "B3C45F3F-D227-49B3-9F3D-0625132F5879",
+      "name": "Make Shorter",
+      "symbol": "arrow.down.right.and.arrow.up.left",
+      "prompt": "Shorten the text below to about half its length, keeping the key points. Reply with the shorter text only.",
+      "model": ""
+    },
+    {
+      "id": "4041F79D-CAF7-4A6F-90B7-C31B0DDE815D",
+      "name": "Make More Professional",
+      "symbol": "briefcase",
+      "prompt": "Rewrite the text below in a professional, friendly tone. Reply with the rewritten text only.",
+      "model": ""
+    },
+    {
+      "id": "042C2612-AE7D-4A07-A67F-25DDEC0328E9",
+      "name": "Summarize",
+      "symbol": "text.append",
+      "prompt": "Summarize the text below in 3 short bullet points.",
+      "model": ""
+    },
+    {
+      "id": "2905497D-D992-47B8-BD6D-3D4DAE789651",
+      "name": "Explain",
+      "symbol": "questionmark.bubble",
+      "prompt": "Explain the text below simply, in a few sentences.",
+      "model": ""
+    },
+    {
+      "id": "F742E6CF-A0C8-4ED1-BBF2-FD87313FBCCC",
+      "name": "Translate to English",
+      "symbol": "character.bubble",
+      "prompt": "Translate the text below to English. Reply with the translation only.",
+      "model": ""
+    },
+    {
+      "id": "3437BCB6-036E-4D5D-B1ED-28B43DD8FE0E",
+      "name": "Translate to French",
+      "symbol": "character.bubble",
+      "prompt": "Translate the text below to French. Reply with the translation only.",
+      "model": ""
+    }
+  ],
+  "agents": [
+    {
+      "id": "F5269344-7F7B-4683-9059-C4700B0C5725",
+      "name": "Helper",
+      "symbol": "person.crop.circle.badge.sparkles",
+      "instructions": "Be brief",
+      "model": "gpt-x@Work",
+      "useSkills": true,
+      "useMCP": true
+    }
+  ],
+  "mcpServers": [
+    {
+      "id": "17B8B478-BABC-44AA-9AA0-F851A8D36886",
+      "name": "Remote",
+      "command": "",
+      "args": [],
+      "enabled": true,
+      "url": "https://mcp.example.com/mcp"
+    },
+    {
+      "id": "15131B62-29D4-4EB6-A92D-6054B27C7C8D",
+      "name": "Local",
+      "command": "npx",
+      "args": [
+        "-y",
+        "some-server"
+      ],
+      "enabled": true,
+      "url": ""
+    }
+  ],
+  "mcpConfirm": true,
+  "mcpAlwaysAllow": [],
+  "skillFolders": [
+    "~/.claude/skills"
+  ],
+  "disabledSkills": [],
+  "aiProfile": "",
+  "aiMemory": false,
+  "aiModels": [
+    "gpt-x@Work"
+  ],
+  "aiProviders": [
+    {
+      "id": "83228D1E-CE49-44B5-B884-597497D5A717",
+      "name": "Work",
+      "provider": "openai",
+      "baseURL": "https://llm.example.com/v1",
+      "models": [
+        "gpt-x"
+      ]
+    }
+  ],
+  "aiChatHistory": true,
+  "translatorLanguages": [
+    "French"
+  ],
+  "windowsHotkey": "Ctrl+Space",
+  "windowsClipboardHotkey": "Ctrl+Alt+V",
+  "showMenuBarIcon": true,
+  "defaultCurrency": "CAD",
+  "searchEngine": "duckduckgo",
+  "bangs": true,
+  "systemSettings": true,
+  "systemCommands": true,
+  "clipboardHistory": true,
+  "hideOnBlur": true,
+  "paletteScale": 1.15,
+  "keepQuery": true,
+  "keepQueryFor": 0,
+  "escapeCloses": false,
+  "windowsTranslucency": true,
+  "windowsGpuRendering": false,
+  "windowsCommandHotkeys": {},
+  "hiddenApps": [],
+  "showOnActiveScreen": false,
+  "showClock": true,
+  "inhibitApps": [],
+  "aliases": {
+    "app:notepad": "np"
+  },
+  "clipboardRetentionDays": 30,
+  "clipboardIgnoredApps": [],
+  "quicklinks": [
+    {
+      "id": "EA12E69B-56E9-49A7-B45B-966B3B2ED122",
+      "name": "Search DuckDuckGo",
+      "url": "https://duckduckgo.com/?q={argument}",
+      "keyword": "ddg",
+      "openWith": null,
+      "tags": [],
+      "icon": ""
+    },
+    {
+      "id": "6B06E714-824B-4F31-9452-614071E466B0",
+      "name": "Search Google",
+      "url": "https://google.com/search?q={argument}",
+      "keyword": "google",
+      "openWith": null,
+      "tags": [],
+      "icon": ""
+    },
+    {
+      "id": "5829F832-CBDA-4A9F-AC61-26BF0E2A7919",
+      "name": "Jira",
+      "url": "https://jira.example.com/browse/{argument name=\"Ticket\" default=\"BP-1\"}",
+      "keyword": "jira",
+      "openWith": null,
+      "tags": [],
+      "icon": "\uD83C\uDFAB"
+    }
+  ],
+  "keywords": {
+    "clipboard": [
+      "cb",
+      "clip"
+    ],
+    "emoji": [
+      "e",
+      "emoji"
+    ],
+    "ai": [
+      "ai",
+      "ask"
+    ],
+    "files": [
+      "f",
+      "find"
+    ],
+    "logos": [
+      "logo",
+      "brand",
+      "icons"
+    ],
+    "windows": [
+      "win"
+    ],
+    "running": [
+      "ra",
+      "running",
+      "quit"
+    ],
+    "snippets": [
+      "sn",
+      "snip"
+    ],
+    "menu": [
+      "m",
+      "menu"
+    ]
+  },
+  "palettePosition": null,
+  "queryPins": {},
+  "favorites": [
+    {
+      "kind": 1,
+      "title": "Notepad",
+      "subtitle": "App",
+      "action": "app:C:\\Windows\\notepad.exe"
+    }
+  ],
+  "doubleTap": "",
+  "autoQuit": {
+    "notepad": 15
+  },
+  "aiProvider": "none",
+  "aiBaseURL": "",
+  "aiModel": "",
+  "windowCommands": false,
+  "windowGap": 0,
+  "customLayouts": [
+    {
+      "id": "6C2E39A0-0D0D-4F56-9485-650800E35107",
+      "name": "Left 60",
+      "x": 0,
+      "y": 0,
+      "width": 0.5,
+      "height": 1
+    }
+  ],
+  "quitExcludedApps": [],
+  "snippetExpansion": false,
+  "snippetOptions": {
+    "mode": "immediately",
+    "withinWords": true,
+    "disabledApps": [
+      "com.1password.1password",
+      "com.agilebits.onepassword7",
+      "com.apple.keychainaccess",
+      "com.bitwarden.desktop"
+    ],
+    "delay": 0
+  },
+  "onboardingDone": false,
+  "scriptsDirectory": "",
+  "privateDomains": [
+    "lyft",
+    "!lyft.com"
+  ],
+  "appStats": true,
+  "menuPins": {
+    "notepad": [
+      "File > Save"
+    ]
+  },
+  "windowsDisplayPresets": {},
+  "disabledCommands": [],
+  "extensionPins": {},
+  "sandboxExtensions": true,
+  "searchEngineLabel": "DuckDuckGo",
+  "clipboardKeepForever": true,
+  "clipboardPrimaryAction": "copy",
+  "clipboardOcr": "idle",
+  "scriptsDirectories": [
+    "C:\\scripts"
+  ],
+  "windowsRootFileSearch": true,
+  "windowsRecentFiles": true,
+  "windowsFileSearchScopes": [],
+  "windowsFileSearchHidden": false,
+  "windowsFallbackCommands": null,
+  "windowsEmojiSkinTone": "",
+  "windowsEmojiSkinTones": {},
+  "windowsEmojiPins": [],
+  "windowsEmojiKeywords": {},
+  "windowsScreenshotFolders": []
+}
