@@ -129,6 +129,23 @@ checks = [
     ("emoji typing: worst keystroke + draw %.1f ms < 16 ms" % d["perf_modes_ms"]["emoji_typing_worst"], d["perf_modes_ms"]["emoji_typing_worst"] < 16),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
+# ROADMAP Phase 5 on the Mac (Palette.phase5Report): every check is "ok" or says what went wrong.
+p5 = d.get("phase5", {})
+names = {"root_files": "files in root search: Files before the fallbacks, 5 rows, narrowed as you type, none for sums/bangs/2 letters, switches, Recent Files",
+         "root_files_keystroke": "files in root search: a keystroke's share < 1 ms p95 (%s)" % p5.get("root_files_keystroke_ms", "-"),
+         "file_scopes_hidden": "folders to search (~, duplicates), hidden files and ~/Library, browsing, settings keys",
+         "fallbacks": "fallback commands: default, order, quicklinks, none, Settings' list, fallbackCommands unset by default",
+         "disable_deeplink": "⇧⌘D disables a command (search and empty search), Enable brings it back, not Settings or apps; Copy Deeplink round-trips",
+         "favorites_keys_history": "⌥⌘↑/↓ favourites order, ⌃J/⌃K, ⌘Esc to root (also with Esc closes), Reset Search History, shortcut sheet",
+         "quick_look": "⌘Y: a clipboard item as a private file (0600 in a 0700 folder), removed after; nothing shown off screen",
+         "workdays": "workdays until / between / + n workdays / in n working days (Mon–Fri), Fri→Mon is 1",
+         "copy_question_answer": "Copy Question and Answer (⇧⌘C) on sums, conversions and date cards, root search only"}
+for key, label in names.items():
+    v = p5.get(key, "missing")
+    checks.append(("Phase 5 · " + label + ("" if v == "ok" else " · " + v), v == "ok"))
+pipe = d.get("phase5_pipeline", "-")
+checks.append(("Phase 5 · root files end to end (temp folder): typing waits for nothing, rows land with the selection kept, typing on narrows (%s)" % pipe,
+               pipe == "before=none selected=cmd:files:zzwalk files=zzwalk beta.md,zzwalk alpha.md kept=cmd:files:zzwalk section=true narrowed=zzwalk beta.md after=zzwalk beta.md"))
 ok = True
 for name, good in checks:
     print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
@@ -391,7 +408,7 @@ cat > "$TMP/live.py" <<'PY'
 import json, sys
 quiet = sys.argv[1] == "-q"
 runs = [json.load(open(p)) for p in sys.argv[2:] if open(p).read().strip()]
-best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0]}
+best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0] if isinstance(runs[0][k], dict) and "cpu_worst" in runs[0][k]}
 bad = []
 for k, v in sorted(best.items()):
     if k.endswith("_open"): limit = ("cpu_worst", 40)       # hotkey to first frame: 30 ms budget, some slack
@@ -407,12 +424,18 @@ if ! python3 "$TMP/live.py" -q "$TMP/live1.json" "$TMP/live2.json"; then
   BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live3.json" >/dev/null 2>&1
 fi
 python3 "$TMP/live.py" - "$TMP"/live[0-9].json || FAILS=$((FAILS + 1))
+# ⌘Y on the on-screen palette: the real QLPreviewPanel, the palette as its controller, following ↓, closed by ⌘Y.
+QL="$(python3 -c "import json;print(json.load(open('$TMP/live1.json')).get('quicklook','-'))" 2>/dev/null)"
+check "Quick Look on ⌘Y: real panel, palette is its controller, follows the selection, ⌘Y closes ($QL)" \
+  "[ '$QL' = 'open=true controller=true item=look one.txt follows=look two.txt closed=true' ]"
 
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
+check "Phase 5 snapshots: root files, recent files, workdays card, ⇧⌘C; Files and Fallback Commands, Disabled Commands" \
+  "( for f in shots/60-root-files shots/61-recent-files shots/62-workdays-card shots/63-copy-question-answer settings/settings-general-files-fallbacks settings/settings-commands-disabled; do test -s '$TMP/'\$f.png || exit 1; done )"
 
 echo "==> memory (fresh profile, idle)"
 mkdir -p "$TMP/home"
