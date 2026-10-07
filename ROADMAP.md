@@ -209,6 +209,12 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 
 ## Log
 
+- **2026-10-06 (Windows, the last Phase 5 gaps):**
+  - Remote MCP OAuth (5.7): discovery (RFC 9728, RFC 8414), dynamic registration, PKCE S256 with `resource`, `betterpalette://oauth/mcp` or a loopback redirect, tokens only in the secret store, refresh, sign-out with revocation; servers that don't list S256 are refused (2025-11-25 spec).
+  - Extensions: BrowserExtension through UI Automation (read-only; background tabs have no URL; private windows never read), so every Raycast API the Mac answers now has a Windows answer except native `swift:`/`rust:` modules.
+  - Hotkeys (5.10): double-tap, lone taps and left/right-specific modifiers for any command, one low-level hook only while one is set, clash detection across the forms. Root (5.22): Ctrl+Y preview for files and clipboard items. Core: emoji ranked by name, so `heart` finds ❤️ first (both shells).
+  - `windows/test.ps1` with perf: keystroke p95 7.2 ms, hidden 43 MB at start, 49 MB after every mode.
+
 - **2026-10-05 (Windows, Phase 5 first):**
   - Five parallel worktrees merged: files in root search, fallback commands, hotkey clashes, root ergonomics, emoji extras, screenshot filters (5.5, 5.10, 5.17, 5.19, 5.22, 5.24); rich clipboard, quicklinks 2.0, export/import, script folders with live reload (5.8, 5.9, 5.15, 5.21); saved AI chats, models and providers, AI command arguments, remote MCP, the translator view (5.3, 5.6, 5.7, 5.12, 5.18); extensions second milestone; `--verify-live`, which ran real checks on the PC and found eight bugs (menus, scripts, the OCR thread, uninstall matching, app dedupe, emoji, settings), all fixed.
   - Core: per-query work moved out of the ranking loop; `!` alone lists the popular bangs instead of spending 18 ms scoring all 13,000.
