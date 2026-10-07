@@ -43,6 +43,7 @@ A keyword followed by a space (or [[⇥]]) jumps into a mode, and the rest of wh
 | Running Apps | `ra`, `running`, `quit` |
 | My Schedule | `cal`, `schedule` |
 | Switch Windows | `win` |
+| Run (Windows only) | `run`, or `>` typed first ([Run](../reference/windows.md#run)) |
 | Fonts, Screenshots, Contacts | none by default |
 
 Change them in **Settings → Keywords** (comma-separated). A keyword on its own, before the space, previews the mode's first few items in the list.
