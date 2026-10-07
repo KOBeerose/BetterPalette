@@ -223,7 +223,18 @@
                                     <DockPanel>
                                         <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Keycaps, Mode=OneTime}" ItemTemplate="{StaticResource CapTemplate}"
                                                       ItemsPanel="{StaticResource HorizontalPanel}" Focusable="False" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Title, Mode=OneTime}" FontSize="13.5" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                        <!-- Destructive actions (Delete, Remove, Quit…) in red: PaletteAction.Destructive. -->
+                                        <TextBlock Text="{Binding Title, Mode=OneTime}" FontSize="13.5" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Destructive, Mode=OneTime}" Value="True">
+                                                            <Setter Property="Foreground" Value="#FF6B63" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </DockPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

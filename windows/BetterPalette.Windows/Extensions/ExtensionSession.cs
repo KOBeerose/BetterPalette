@@ -326,7 +326,7 @@ internal sealed class ExtensionSession
         // reached through Ctrl+K only, so the panel doesn't show a shortcut that won't fire.
         static string Label(ExtShortcut? s) => s == null || PaletteWindow.IsEditingChord(s.Key, s.Modifiers) ? "" : s.Label;
         var list = own.Select((a, i) => new PaletteAction(a.Submenu == null ? a.Title : a.Title + " ›",
-            i == 0 ? "↵" : i == 1 ? "Ctrl+↵" : Label(a.Shortcut), () => Run(a, itemId))).ToList();
+            i == 0 ? "↵" : i == 1 ? "Ctrl+↵" : Label(a.Shortcut), () => Run(a, itemId)) { Danger = string.Equals(a.Style, "destructive", StringComparison.OrdinalIgnoreCase) ? true : null }).ToList();
         // The current toast's actions (Toast.primaryAction / secondaryAction), after the item's own.
         list.AddRange(Host.ToastActions.Select(t => new PaletteAction(t.Title, t.Shortcut?.Label ?? "", () => Host.RunToastAction(t))));
         if (Item(index) is { } item && Current?.Kind is "list" or "grid" && stack.Count == 1)

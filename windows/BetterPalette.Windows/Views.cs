@@ -121,6 +121,10 @@ public sealed record PaletteAction(string Title, string Shortcut, Action Run)
     /// <summary>One keycap per key: "Ctrl+Shift+D" → Ctrl, Shift, D.</summary>
     public IReadOnlyList<string> Keycaps => Shortcut.Length == 0 ? Array.Empty<string>() : Shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries);
 
+    /// <summary>Drawn in red in Ctrl+K: set for an extension's Action.Style.Destructive, else decided by the title (DestructiveActions.cs).</summary>
+    public bool? Danger { get; init; }
+    public bool Destructive => Danger ?? DestructiveActions.Looks(Title);
+
     /// <summary>Whether this key chord is the action's shortcut. Shift/Ctrl/Alt must match exactly.</summary>
     public bool Matches(Key key, ModifierKeys mods)
     {

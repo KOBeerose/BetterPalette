@@ -161,6 +161,7 @@ public partial class SettingsWindow : Window
         BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
         BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
         BuildRunCards(); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
+        BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -838,5 +839,6 @@ public partial class SettingsWindow : Window
         }
         SnapshotPhase5(dir);
         SnapshotRun(dir);
+        SnapshotRootOptions(dir);
     }
 }

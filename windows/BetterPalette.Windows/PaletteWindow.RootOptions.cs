@@ -18,11 +18,12 @@ namespace BetterPalette;
 public partial class PaletteWindow
 {
     private bool compactApplied, compactPeek;
+    private DateTime compactPeekAt;
 
     /// <summary>Refresh's hook: compact (only the search bar) while the root search is empty and the setting is on.</summary>
     private void ApplyCompact()
     {
-        if (!shown || Mode != Mode.Root || Query.Length > 0) compactPeek = false;
+        if (compactPeekAt < hiddenAt || Mode != Mode.Root || Query.Length > 0) compactPeek = false; // closing the palette ends it
         bool want = Settings.Data.CompactMode && Mode == Mode.Root && Query.Length == 0 && !compactPeek && !ActionsOpen;
         if (want != compactApplied) SetCompact(want);
     }
@@ -47,10 +48,25 @@ public partial class PaletteWindow
     private bool CompactKey(Key key, ModifierKeys mods)
     {
         if (!compactApplied) return false;
-        if (mods == ModifierKeys.None && key is Key.Down or Key.PageDown) { compactPeek = true; ApplyCompact(); return true; }
-        if (mods == ModifierKeys.Control && key == Key.K) { compactPeek = true; ApplyCompact(); }
+        if (mods == ModifierKeys.None && key is Key.Down or Key.PageDown) { ShowCompactList(); return true; }
+        if (mods == ModifierKeys.Control && key == Key.K) ShowCompactList();
         return false;
     }
+
+    /// <summary>The list under the bar, its first row selected (the hidden list may have lost its selection).</summary>
+    private void ShowCompactList()
+    {
+        compactPeek = true;
+        compactPeekAt = DateTime.UtcNow;
+        ApplyCompact();
+        Results.ItemsSource = rows;
+        if (Results.SelectedIndex < 0 && rows.Count > 0) { Select(0); SelectionChanged(); }
+    }
+
+    /// <summary>The self-test: "compact 66" or "full 480" (Root's height in layout units).</summary>
+    internal string TestCompact => $"{(compactApplied ? "compact" : "full")} {Root.Height}";
+    internal bool TestActionsOpen => ActionsOpen;
+    internal bool TestHideAppIfFront(Hit app) => HideAppIfFront(app);
 
     // ---- An app's hotkey hides it when it's in front ------------------------------------------------------------
 
