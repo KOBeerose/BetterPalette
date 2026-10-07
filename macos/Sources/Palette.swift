@@ -310,6 +310,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.animationBehavior = .none
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
+        footer.onClick = { [unowned self] in self.press($0.keys) }
         panel.onInput = { [unowned self] event in InputLatency.shared.record(event, in: self.panel.contentView ?? self.results) }
 
         let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -1729,6 +1730,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             switch c.kind {
             case .image:
                 meta.append(("Dimensions", "\(c.width) × \(c.height)"))
+                // Whether text was found in it (on-device OCR): what Copy OCR Text and searching it rely on.
+                let words = c.ocr.split { $0.isWhitespace || $0.isNewline }.count
+                meta.append(("Text (OCR)", !c.ocr.isEmpty ? "\(words) word\(words == 1 ? "" : "s") detected" : c.ocrPending ? "Detecting…" : "None found"))
             case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
             default:
                 let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
@@ -1803,7 +1807,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if selectedFileURL != nil { hints.append(.init(label: "Context Menu", keys: ["⌘", "M"])) }
         // Clipboard: the next most useful action is one glance away, as in Wox's footer.
         if mode == .clipboard, let c = selectedClip {
-            if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy Text", keys: ["⌘", "⇧", "C"])) }
+            // Hovering it shows the text that was found.
+            if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy OCR Text", keys: ["⌘", "⇧", "C"], preview: String(c.ocr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)))) }
             else { hints.append(.init(label: "Copy", keys: ["⌘", "↵"])) }
         }
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
@@ -2020,7 +2025,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
             if c.kind == .image, !c.ocr.isEmpty {
-                list.append(PaletteAction(title: "Copy Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
+                list.append(PaletteAction(title: "Copy OCR Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
             }
             let stacked = pasteStack.contains(c.id)
             list.append(PaletteAction(title: stacked ? "Remove from Paste Stack" : "Add to Paste Stack", shortcut: "⌘⇧↵") { [unowned self] in
@@ -2891,6 +2896,27 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Action panel
 
     private var actionsOpen: Bool { !actionPanel.isHidden }
+    var footerHintsForTests: [FooterView.Hint] { footer.hints }
+    var actionsOpenForTests: Bool { actionsOpen }
+    func clickFooterForTests(_ hint: FooterView.Hint) { footer.onClick?(hint) }
+    /// `--snapshot`: the footer alone, these hints, one hovered.
+    func snapshotFooter(_ hints: [FooterView.Hint], hovered: Int, to path: String) {
+        let f = FooterView(frame: NSRect(x: 0, y: 0, width: 760, height: footer.frame.height > 0 ? footer.frame.height : 44))
+        f.appearance = NSAppearance(named: .darkAqua)
+        f.scale = footer.scale
+        f.onClick = { _ in }
+        f.hints = hints
+        f.hoverForSnapshot(hovered)
+        guard let rep = f.bitmapImageRepForCachingDisplay(in: f.bounds) else { return }
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSColor(white: 0.12, alpha: 1).setFill(); f.bounds.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            f.cacheDisplay(in: f.bounds, to: rep)
+        }
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
 
     private func openActions() {
         let list = actions()
@@ -2915,6 +2941,32 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     // MARK: Keys
+
+    /// A footer hint clicked: its keys pressed, through the panel like a real key, so a click does
+    /// exactly what the shortcut does in every mode.
+    private func press(_ keys: [String]) {
+        var flags: NSEvent.ModifierFlags = []
+        var key: (code: UInt16, chars: String)?
+        for k in keys {
+            switch k {
+            case "⌘": flags.insert(.command)
+            case "⇧": flags.insert(.shift)
+            case "⌥": flags.insert(.option)
+            case "⌃": flags.insert(.control)
+            case "↵": key = (UInt16(kVK_Return), "\r")
+            case "⇥": key = (UInt16(kVK_Tab), "\t")
+            case "⎋": key = (UInt16(kVK_Escape), "\u{1b}")
+            default:
+                let letters: [String: Int] = ["A": kVK_ANSI_A, "C": kVK_ANSI_C, "D": kVK_ANSI_D, "E": kVK_ANSI_E, "K": kVK_ANSI_K, "M": kVK_ANSI_M,
+                                              "N": kVK_ANSI_N, "O": kVK_ANSI_O, "P": kVK_ANSI_P, "R": kVK_ANSI_R, "Y": kVK_ANSI_Y]
+                if let code = letters[k.uppercased()] { key = (UInt16(code), k.lowercased()) }
+            }
+        }
+        guard let key, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: panel.windowNumber, context: nil, characters: key.chars,
+                                                charactersIgnoringModifiers: key.chars, isARepeat: false, keyCode: key.code) else { return }
+        panel.sendEvent(e)
+    }
 
     private func handleKey(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])

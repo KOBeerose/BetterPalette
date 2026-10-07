@@ -65,6 +65,8 @@ checks = [
     ("no managed settings in a plain test run (a real profile is ignored)", d.get("managed") is False),
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
+    ("clipboard image: Copy OCR Text in the footer, the text as its hover preview", any(h.startswith("Copy OCR Text [") and "4271" in h for h in d.get("clipboard_ocr_footer", []))),
+    ("a click on a footer hint does what its keys do (Actions opens the panel)", d.get("footer_click_opens_actions") is True),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
     ("translation: parse + on-device or AI fallback (%s)" % d["translation"], d["translation_parse"] == "good morning|fr" and d["translation"] not in ("pending", "") and not d["translation"].startswith("⚠️")),

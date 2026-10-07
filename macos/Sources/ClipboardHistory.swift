@@ -27,6 +27,8 @@ struct ClipItem {
     var truncated: Bool = false
     /// Text recognised in an image (Vision, on-device), so screenshots are searchable.
     var ocr: String = ""
+    /// An image whose text hasn't been looked for yet (the background OCR pass is behind).
+    var ocrPending: Bool = false
     /// A name you gave it (Rename…), shown instead of the content; encrypted like the rest.
     var title: String = ""
 }
@@ -162,6 +164,7 @@ final class ClipboardHistory {
                 width: Int(sqlite3_column_int64(stmt, 9)), height: Int(sqlite3_column_int64(stmt, 10)),
                 truncated: sqlite3_column_int(stmt, 3) != 0,
                 ocr: columnBlob(stmt, 4).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? "",
+                ocrPending: sqlite3_column_type(stmt, 4) == SQLITE_NULL,
                 title: columnBlob(stmt, 11).flatMap(open).flatMap { String(data: $0, encoding: .utf8) } ?? ""))
         }
         cache = out

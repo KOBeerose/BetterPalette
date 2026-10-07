@@ -54,6 +54,12 @@ extension Palette {
         if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = { let r = Importers.maccy.run(); return "\(r.status): \(r.detail)" }() }
         out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
         out["ocr_search_invoice"] = ClipboardHistory.shared.items(query: "invoice 4271").map { "\($0.kind.rawValue): \($0.ocr)" }
+        // The footer on that image: Copy OCR Text with the text as its hover preview; a click on Actions opens them.
+        prepareSnapshot(mode: .clipboard, query: "invoice 4271", actions: false)
+        out["clipboard_ocr_footer"] = footerHintsForTests.map { $0.label + ($0.preview.map { " [\($0)]" } ?? "") }
+        if let actions = footerHintsForTests.first(where: { $0.label == "Actions" }) { clickFooterForTests(actions) }
+        out["footer_click_opens_actions"] = actionsOpenForTests
+        prepareSnapshot(mode: .root, query: "", actions: false)
         // Performance: query + row build for typed prefixes (what one keystroke costs, minus drawing).
         var times: [Double] = []
         var slow: [String] = []
@@ -414,6 +420,8 @@ enum Snapshot {
             p.snapshot(.root, query: "cl", dark: true, numbers: true, to: "\(dir)/31-cmd-numbers.png")
             p.snapshot(.running, query: "", dark: true, to: "\(dir)/32-running-stats.png")
             p.snapshot(.windows, query: "o", dark: true, to: "\(dir)/46-switch-windows.png") // SwitchWindows.FakeWorld, not your windows
+            p.snapshotFooter([.init(label: "Paste to Claude", keys: ["↵"]), .init(label: "Copy OCR Text", keys: ["⌘", "⇧", "C"], preview: "text"), .init(label: "Actions", keys: ["⌘", "K"])],
+                             hovered: 1, to: "\(dir)/47-footer-hover.png")
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
