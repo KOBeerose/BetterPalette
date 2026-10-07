@@ -210,6 +210,8 @@ internal static partial class SelfTestChecks
 
         Check("mcp: remote servers against the mock (streamable HTTP, SSE replies, HTTP+SSE fallback, headers, tool loop)", () => RemoteMcpAgainstMock());
 
+        McpOAuthChecks(Check); // SelfTestChecks.McpOAuth.cs: OAuth sign-in for remote servers
+
         Check("ai: saved chats, regenerate, code blocks, model picker, key check, AI commands, translator (against the mock)", () => ChatsAgainstMock(palette));
     }
 
