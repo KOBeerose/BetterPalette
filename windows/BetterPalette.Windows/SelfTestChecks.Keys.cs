@@ -3,6 +3,7 @@
 // Quick Look preview on Ctrl+Y, and emoji ranked by name in the real emoji index. No hook is installed, no key is sent.
 
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using BetterPalette.Core;
 using BetterPalette.Native;
 
@@ -163,12 +164,95 @@ internal static partial class SelfTestChecks
             {
                 if (got != want) return $"{name}: {got}, wanted {want}";
             }
-            // Every recorded form reads back as the same hotkey.
+            // Every recorded form reads back as the same hotkey ("RightCtrl RightCtrl" included).
             foreach (var text in new[] { "Ctrl Ctrl", "RightCtrl RightCtrl", "RightCtrl", "RightAlt+Space" })
             {
                 if (HotkeyClashes.Parse(text)?.Keys.Label != text) return "doesn't read back: " + text;
             }
             return null;
         });
+
+        // ---- 5.22 Quick Look on Ctrl+Y ------------------------------------------------------------------
+        Check("quick look: files, folders, clipboard; Ctrl+Y, Esc, arrows, redo", () =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "bp-quicklook-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "sub"));
+            try
+            {
+                var text = Path.Combine(dir, "notes.txt");
+                File.WriteAllText(text, "hello quick look\nline two\n");
+                var picture = Path.Combine(dir, "picture.png");
+                WriteTestPng(picture, 64, 48);
+                var binary = Path.Combine(dir, "data.bin");
+                File.WriteAllBytes(binary, new byte[] { 1, 0, 2, 0, 3 });
+                var big = Path.Combine(dir, "big.log");
+                File.WriteAllText(big, new string('x', QuickLook.MaxText + 10));
+
+                // What it reads, off the UI.
+                var t = QuickLook.FromPath(text, 512);
+                if (t.Text?.StartsWith("hello quick look", StringComparison.Ordinal) != true || t.Image != null) return "text file: " + t;
+                var p = QuickLook.FromPath(picture, 512);
+                if (p.Image is not BitmapSource { PixelWidth: 64 } || !p.Info.Contains("64 × 48", StringComparison.Ordinal)) return "picture: " + p.Info;
+                if (QuickLook.FromPath(binary, 512).Text != null) return "a binary file read as text";
+                if (QuickLook.FromPath(big, 512).Text is not { } long_ || long_.Length != QuickLook.MaxText + 2 || !long_.EndsWith('…')) return "a long file isn't cut at 256 KB";
+                var f = QuickLook.FromPath(dir, 512);
+                if (f.Text?.Split('\n').FirstOrDefault() != "sub\\" || !f.Text.Contains("notes.txt", StringComparison.Ordinal) || !f.Info.StartsWith("Folder · 5 items", StringComparison.Ordinal)) return "folder: " + f.Info + " / " + f.Text;
+
+                // In the palette: Files browsing the folder.
+                palette.TestEnter(Mode.Files, dir + "\\");
+                if (!palette.TestActionsOn(text).Contains("Quick Look [Ctrl+Y]")) return "no Quick Look in Ctrl+K: " + string.Join(", ", palette.TestActionsOn(text));
+                if (!palette.TestKeyOn(text, Key.Y, ModifierKeys.Control) || palette.TestQuickLookState != "open|notes.txt|") return "Ctrl+Y: " + palette.TestQuickLookState;
+                int at = palette.TestHits.ToList().FindIndex(h => h.Action == text);
+                palette.TestKeyOn(text, at == 0 ? Key.Down : Key.Up, ModifierKeys.None);
+                var moved = palette.TestQuickLookState;
+                var next = palette.TestHits[at == 0 ? 1 : at - 1].Title;
+                if (moved != $"open|{next}|") return $"it didn't follow the selection to {next}: {moved}";
+                if (!palette.TestKeyOn(null, Key.Escape, ModifierKeys.None) || palette.TestQuickLookState != "closed" || !palette.TestState.StartsWith("files|", StringComparison.Ordinal)) return "Esc: " + palette.TestQuickLookState + " " + palette.TestState;
+                palette.TestKeyOn(text, Key.Y, ModifierKeys.Control);
+                if (!palette.TestKeyOn(null, Key.Y, ModifierKeys.Control) || palette.TestQuickLookState != "closed") return "Ctrl+Y again: " + palette.TestQuickLookState;
+                palette.TestKeyOn(text, Key.Y, ModifierKeys.Control);
+                palette.TestKeyOn(null, Key.Home, ModifierKeys.None);
+                if (palette.TestQuickLookState != "closed") return "another key left it open";
+                // Right after an undo, Ctrl+Y is left to the field's Redo.
+                palette.TestRedoPending = true;
+                try
+                {
+                    if (palette.TestKeyOn(text, Key.Y, ModifierKeys.Control) || palette.TestQuickLookState != "closed") return "Ctrl+Y took the redo";
+                }
+                finally { palette.TestRedoPending = false; }
+
+                // A command has nothing to show; a clipboard item does.
+                palette.TestEnter(Mode.Root, "calculator history");
+                if (palette.TestKeyOn("cmd:calc-history", Key.Y, ModifierKeys.Control) || palette.TestQuickLookState != "closed") return "Ctrl+Y on a command";
+                palette.TestSelectClip(new ClipItem { Id = -301, Kind = ClipKind.Text, Text = "a copied line\nand another", Created = DateTime.UtcNow, AppName = "Notepad" });
+                if (!palette.TestKeyOn("clip:-301", Key.Y, ModifierKeys.Control) || palette.TestQuickLookState != "open|Text|text") return "clipboard: " + palette.TestQuickLookState;
+                palette.TestEnter(Mode.Root, "");
+                return palette.TestQuickLookState == "closed" ? null : "still open in another mode";
+            }
+            finally
+            {
+                palette.TestEnter(Mode.Root, "");
+                try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+            }
+        });
+    }
+
+    /// <summary>A small PNG (a gradient) for Quick Look's checks and snapshots.</summary>
+    internal static void WriteTestPng(string path, int width, int height)
+    {
+        var pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = ((byte)(255 * y / height), (byte)(120 + 100 * x / width), (byte)(255 - 200 * x / width), 255);
+            }
+        }
+        var image = BitmapSource.Create(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, width * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 }

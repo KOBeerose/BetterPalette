@@ -700,7 +700,8 @@ internal static partial class SelfTestChecks
             var (unread, _, _) = palette.TestClipActions(fresh);
             if (!unread.Contains("Copy Text (OCR)") || unread.Any(a => a.StartsWith("Copy Text [", StringComparison.Ordinal))) return "unread image: " + string.Join(", ", unread);
             // Never a text-editing chord: those stay with the search field.
-            var editing = new[] { "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z" };
+            // (Ctrl+Y is Quick Look's while the field has nothing to redo: PaletteWindow.QuickLook.cs.)
+            var editing = new[] { "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Shift+Z" };
             var clash = text.Concat(image).Concat(unread).FirstOrDefault(a => editing.Any(e => a.EndsWith($"[{e}]", StringComparison.Ordinal)));
             return clash == null ? null : "uses an editing chord: " + clash;
         });

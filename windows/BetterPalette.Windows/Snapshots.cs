@@ -51,6 +51,7 @@ internal static partial class Snapshots
         await RunPhase5(palette, dispatcher, dir, only); // Snapshots.Phase5.cs
         await RunExtras(palette, dispatcher, dir, only); // quicklink arguments, rich clipboard, emails: Snapshots.Extras.cs
         await RunGrids(palette, dispatcher, dir, only); // Brand Icons and Screenshots as tile grids: Snapshots.Grids.cs
+        await RunQuickLook(palette, dispatcher, dir, only); // Ctrl+Y on a text file, a picture, a folder: Snapshots.Keys.cs
     }
 
     private static void Save(PaletteWindow palette, string file)

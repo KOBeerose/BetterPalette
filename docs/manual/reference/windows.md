@@ -70,6 +70,9 @@ A left-hand modifier records as either side, because that's what hands do withou
 | [[Shift+Esc]] | Back to root search from any mode. Raycast's ⌘Esc; [[Ctrl+Esc]] is the Start menu on Windows |
 | [[Alt+J]] [[Alt+K]] | Next / previous row, like [[Ctrl+N]] [[Ctrl+P]]. Raycast's ⌃J ⌃K; [[Ctrl+K]] is the action panel here |
 | [[Ctrl+Alt+↑]] [[Ctrl+Alt+↓]] | Move a favorite up or down, on the empty search |
+| [[Ctrl+Y]] | **Quick Look**: the selected file or clipboard item, large, over the list. Raycast's ⌘Y |
+
+Quick Look works on files anywhere they're listed (root search, Search Files, Recent Files, Search Screenshots) and on clipboard items: pictures at the size they fit, text files' first 256 KB, a folder's contents, Explorer's thumbnail for everything else (a PDF's first page), and copied text, images and colours. [[↑]] [[↓]] move the selection and it follows; [[PgUp]] [[PgDn]] scroll a text; [[Ctrl+Y]] or [[Esc]] close it. [[Ctrl+Y]] is also Redo in a text field: right after [[Ctrl+Z]] in the search it still redoes ([[Ctrl+Shift+Z]] always does).
 
 [[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
 

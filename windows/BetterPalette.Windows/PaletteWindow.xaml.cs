@@ -363,6 +363,7 @@ public partial class PaletteWindow : Window
     {
         CloseActions();
         HideHints();
+        CloseQuickLook();
         if (!shown) return;
         shown = false;
         hiddenAt = DateTime.UtcNow;
@@ -565,6 +566,7 @@ public partial class PaletteWindow : Window
         aiView = AiView.Chat; // Ask AI opens on the conversation; its lists and the translator are views inside it (PaletteWindow.Chats.cs)
         maskedInput = null; // a password prompt's hidden text never outlives it
         CloseActions();
+        CloseQuickLook();
         // Clipboard, Snippets, Files and Fonts split into list | preview; Ask AI swaps the list for the conversation. Brand
         // Icons and Screenshots are tile grids (PaletteWindow.Grids.cs).
         bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Snippets;
@@ -1186,6 +1188,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
         if (Mode == Mode.Snippets) ShowSnippetDetail();
         if (Mode == Mode.Extension) ExtensionSelectionChanged();
+        QuickLookSelectionChanged();
         UpdateFooter();
     }
 
@@ -1347,6 +1350,7 @@ public partial class PaletteWindow : Window
         AddDesktopActions(list);
         AddPhase5Actions(list); // disable, Copy Deeplink, favourites order (PaletteWindow.Ergonomics.cs)
         AddLinkActions(list); // Save as Quicklink (PaletteWindow.Quicklinks.cs)
+        AddQuickLookAction(list); // Ctrl+Y (PaletteWindow.QuickLook.cs)
         return list;
     }
 
@@ -1871,6 +1875,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
+        if (HandleQuickLookKey(key, mods)) return true; // Ctrl+Y (PaletteWindow.QuickLook.cs)
         if (HandlePhase5Key(key, mods)) return true; // Shift+Esc, Alt+J/K, Ctrl+Alt+↑↓, Ctrl+Shift+D on an app
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;

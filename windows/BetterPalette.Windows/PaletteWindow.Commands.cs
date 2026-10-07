@@ -24,6 +24,7 @@ public partial class PaletteWindow
         ("Right-click a row", "All actions"), ("Ctrl+W", "Close"),
         ("Ctrl+M", "Context menu (Open with, Send to, Properties…)"), ("Drag a row", "Drag the app or file out"), ("Drop files", "Act on the dropped files"),
         ("Shift+Esc", "Back to root search from any mode"), ("Alt+J Alt+K", "Next / previous row (also Ctrl+N Ctrl+P)"), ("Ctrl+Shift+D", "Disable the command, or hide the app"), ("Ctrl+Alt+↑ Ctrl+Alt+↓", "Reorder a favorite"),
+        ("Ctrl+Y", "Quick Look: the selected file or clipboard item, large"),
     };
 
     private void RefreshShortcuts()
