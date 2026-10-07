@@ -2,10 +2,16 @@
 // hierarchies or Auto Layout, which cost 2-3 frames per keystroke in the spike.
 
 import AppKit
+import QuickLookUI
 
 final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// ⌘Y's Quick Look (QuickLook.swift): the window is in its own responder chain, so QLPreviewPanel finds its controller here.
+    var quickLook: QuickLookController?
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { quickLook != nil }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook?.begin(panel) }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook?.end(panel) }
     /// Sees every key before the field editor; returns true when it handled the key.
     var keyHandler: ((NSEvent) -> Bool)?
     var onInput: ((NSEvent) -> Void)?

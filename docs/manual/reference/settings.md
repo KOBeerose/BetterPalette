@@ -27,12 +27,14 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 | Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
 | Startup | Launch at login, the menu-bar icon, which screen the palette opens on, and resetting its position |
 | Search | Default currency, web search fallback, and switches for bangs, System Settings panes, CPU and memory pills, system commands and window commands |
+| Files | Files in root search, recent files on the empty search, hidden files, and the folders to search. See [Files](../core-features/files.md#files-in-root-search) |
+| Fallback Commands | Which rows end root search and in what order: Search Files, Ask AI, the web search, quicklinks with an `{argument}`. See [Search](../getting-started/search.md#what-root-search-finds) |
 | Quit All Applications leaves these running | Apps that Quit All and Quit All Except Frontmost skip (shown while system commands are on). See [Mac Tools](../productivity/mac-tools.md#system-commands) |
 | Window layouts | The gap between tiled windows, and custom layouts (shown while window commands are on). See [Mac Tools](../productivity/mac-tools.md#window-commands) |
 
 ## Commands & Hotkeys
 
-Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. A hotkey box refuses keys another command already has and says whose they are. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the main scripts folder, and adds or removes more folders.
+Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. A hotkey box refuses keys another command already has and says whose they are. **Only with alias or hotkey** shows just the ones you've set. **Disabled Commands**, above the table while there are any, lists what you switched off with [[⌘⇧D]], each with **Enable**. The **Script Commands** menu at the top right shows or changes the main scripts folder, and adds or removes more folders.
 
 ![Settings → Commands & Hotkeys](../images/settings/commands.jpg)
 

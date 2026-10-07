@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow.summary = { [unowned self] in palette.indexSummary }
         settingsWindow.catalog = { [unowned self] in palette.commandCatalog }
         Exchange.catalog = { [unowned self] in palette.commandCatalog } // Raycast aliases and hotkeys find this Mac's commands
+        CommandLookup.install { [unowned self] action in palette.rootIndex.everything.first { $0.action == action } }
         Onboarding.shared.onFinish = { [unowned self] in settingsWindow.show(page: .general) }
         // Installed, updated or uninstalled from Settings → Extensions: index the new set of commands.
         ExtensionStore.onInstalledChange = { [unowned self] in palette.reloadIndexes() }

@@ -18,7 +18,7 @@ enum JSONPassthrough {
     }
 
     static let quicklink = Shape(optional: ["openWith"])
-    static let settings = Shape(optional: ["clipboardHotkey", "palettePosition"], records: [
+    static let settings = Shape(optional: ["clipboardHotkey", "palettePosition", "fallbackCommands"], records: [
         "quicklinks": quicklink, "aiCommands": Shape(), "agents": Shape(), "mcpServers": Shape(), "customLayouts": Shape(),
         "snippetOptions": Shape(), "aiProviders": Shape(),
     ])

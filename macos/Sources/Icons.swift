@@ -38,6 +38,7 @@ enum Icons {
             case "cmd:settings": return symbol("gearshape")
             case "cmd:store": return symbol("bag")
             case "cmd:quit": return symbol("power")
+            case "cmd:reset-history": return symbol("clock.arrow.circlepath")
             default: return symbol("arrow.clockwise")
             }
         case .window:

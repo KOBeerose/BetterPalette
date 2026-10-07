@@ -163,6 +163,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var logoAll: [Hit] = []
     var hits: [Hit] = []
     let chat = AIChat()
+    /// Files in root search and recent files (RootFiles.swift), Quick Look on ⌘Y (QuickLook.swift).
+    let rootFiles = RootFilesState()
+    let quickLook = QuickLookController()
     private var menuCommands: [MenuCommand] = []
     private var agenda: [AgendaEvent] = []
     /// What My Schedule's text reads as an event, for its Create row.
@@ -227,6 +230,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         buildWindow()
         recents = (try? JSONDecoder().decode([RecentItem].self, from: Data(contentsOf: recentsFile))) ?? []
         fileSearch.onResults = { [unowned self] in if self.mode == .files { self.showFiles() } }
+        panel.quickLook = quickLook
+        quickLook.level = panel.level
+        quickLook.item = { [unowned self] in self.quickLookURL() }
+        quickLook.keyHandler = { [unowned self] in self.handleKey($0) }
+        quickLook.sourceFrame = { [unowned self] in
+            guard let r = self.results.rect(of: self.results.selected) else { return .zero }
+            return self.panel.convertToScreen(self.results.convert(NSRect(x: r.minX + 10, y: r.minY + 4, width: r.height - 8, height: r.height - 8), to: nil))
+        }
+    }
+
+    /// What ⌘Y previews: a clipboard item (as a file), or a file row (root search's files, Recent Files, Files, Screenshots).
+    func quickLookURL() -> URL? {
+        if let c = selectedClip { return quickLook.file(for: c) }
+        if let hit = selectedHit, hit.kind == .file { return URL(fileURLWithPath: hit.action) }
+        return nil
     }
 
     // MARK: Indexes
@@ -476,7 +494,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             mods.insert(flag)
             key = key.replacingOccurrences(of: symbol, with: "")
         }
-        let keys = ["↵": "\r", "⌫": "\u{8}", "⇥": "\t"]
+        let keys = ["↵": "\r", "⌫": "\u{8}", "⇥": "\t", "↑": "\u{F700}", "↓": "\u{F701}"]
         if let k = keys[key] ?? (key.count == 1 ? key.lowercased() : nil) {
             item.keyEquivalent = k
             item.keyEquivalentModifierMask = mods
@@ -687,6 +705,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         hiddenAt = Date()
         footer.status = nil
         closeActions()
+        quickLook.close()
+        recentFilesOnHide()
         numbersWork?.cancel()
         results.showNumbers = false
         panel.orderOut(nil)
@@ -709,6 +729,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         numbersWork?.cancel()
         results.showNumbers = false
+        // Quick Look's panel takes the key window as it opens (or when clicked): that isn't leaving the palette.
+        // The palette takes the keyboard back, so typing and ↑ ↓ stay its own; anything else is a real blur.
+        if quickLook.isOpen {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                if let ql = QuickLookController.existing, ql.isKeyWindow { self.panel.makeKey(); return }
+                if !self.panel.isKeyWindow, Settings.shared.data.hideOnBlur { self.hide() }
+            }
+            return
+        }
         if Settings.shared.data.hideOnBlur { hide() }
     }
 
@@ -788,6 +818,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func enter(_ newMode: Mode) {
         historyCursor = nil
+        quickLook.close()
         if newMode == .displays { displayOptions = [] }
         if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
         if newMode == .screenshots {
@@ -1129,8 +1160,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         updateFooter()
     }
 
-    private func refreshRoot() {
+    /// `keeping`: rows that changed under the user (files arrived, a favourite moved) keep this result selected and the scroll.
+    func refreshRoot(keeping: String? = nil) {
         let s = Settings.shared.data
+        func show(_ rows: [Row]) {
+            if let keeping { results.setRows(rows, keepingSelection: hits.firstIndex { $0.action == keeping } ?? results.selected) } else { results.rows = rows }
+        }
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
             hits = glanceHits()
             var rows: [Row] = []
@@ -1141,7 +1176,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if section != lastSection { row.section = section; lastSection = section }
                 rows.append(row)
             }
-            results.rows = rows
+            show(rows)
             return
         }
         var found = root.query(query)
@@ -1176,13 +1211,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if let i = found.firstIndex(where: { $0.action == action }) { found.insert(found.remove(at: i), at: 0) }
             else if let pinned = root.catalog.first(where: { $0.action == action }) { found.insert(pinned, at: 0) }
         }
-        if query.trimmingCharacters(in: .whitespaces).count >= 2 {
-            let fallbackAt = found.firstIndex { $0.kind == .web } ?? found.endIndex
-            if s.aiProvider != .none {
-                found.insert(Hit(kind: .command, title: "Ask AI “\(query)”", subtitle: s.aiProvider.label, action: "cmd:ai:\(query)"), at: fallbackAt)
-            }
-            found.insert(Hit(kind: .command, title: "Search Files for “\(query)”", subtitle: "Spotlight", action: "cmd:files:\(query)"), at: fallbackAt)
-        }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        addRootFiles(&found, trimmed)       // "Files": what Spotlight returned for this search, never waited for (RootFiles.swift)
+        applyFallbacks(&found, trimmed, s)  // Search Files, Ask AI, the web search, chosen quicklinks, in your order (Fallbacks.swift)
         hits = found.map { hit in
             guard hit.kind == .web else { return hit }
             return Hit(kind: .web, title: hit.title, subtitle: s.searchEngine.label, action: s.searchEngine.url(for: query))
@@ -1203,13 +1234,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
             rows.append(r)
         }
-        results.rows = rows
+        labelRootFiles(&rows)
+        show(rows)
         updateAskHint()
-    }
-
-    /// Search the web, search files, ask AI: shown last under "Use “q” with…".
-    private func isFallback(_ hit: Hit) -> Bool {
-        hit.kind == .web || hit.action.hasPrefix("cmd:files:") || hit.action.hasPrefix("cmd:ai:")
     }
 
     private static let unitNames: [String: String] = [
@@ -1354,12 +1381,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 out.append(h)
             }
         }
+        out += recentFileHits() // Spotlight's last-opened files, read off the main thread (RootFiles.swift)
         for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search Brand Icons", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
         where !recents.prefix(6).contains(where: { $0.action == action }) && !favoriteActions.contains(action) {
             var h = Hit(kind: .command, title: title, subtitle: "", action: action)
             h.detail = "Commands"
             out.append(h)
         }
+        // Commands switched off with ⇧⌘D (Ergonomics.swift) are never listed.
+        let disabled = Settings.shared.data.disabledCommands
+        if !disabled.isEmpty { out.removeAll { disabled.contains($0.action) } }
         return out
     }
 
@@ -1386,6 +1417,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
         }
         if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
+        // Root search's files and Recent Files: the icon is made when the row is drawn, not per keystroke.
+        if hit.kind == .file { let path = hit.action; return Row(title: hit.title, subtitle: hit.subtitle, accessory: "File", lazyIcon: { Icons.file(path) }) }
         if hit.action.hasPrefix("menupin:") {
             let parent = hit.subtitle.components(separatedBy: " › ").dropLast().joined(separator: " › ")
             return Row(title: hit.title, subtitle: parent, accessory: "Menu Item", icon: NSWorkspace.shared.frontmostApplication?.icon.map { Icons.thumbnail($0) })
@@ -1432,6 +1465,38 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         field.stringValue = text
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     }
+
+    /// Self-test: the ⌘K list for the row with this action, as "Title [Shortcut]" (nil: no such row).
+    func actionTitlesForTest(on action: String) -> [String]? {
+        guard let i = hits.firstIndex(where: { $0.action == action }) else { return nil }
+        results.selected = i
+        return actions().map { $0.shortcut.isEmpty ? $0.title : "\($0.title) [\($0.shortcut)]" }
+    }
+
+    /// Self-test: runs the action titled `title` (or starting with it) on the row with this action.
+    func runActionForTest(on action: String, titled title: String) -> Bool {
+        guard let i = hits.firstIndex(where: { $0.action == action }) else { return false }
+        results.selected = i
+        guard let a = actions().first(where: { $0.title.hasPrefix(title) }) else { return false }
+        a.run()
+        return true
+    }
+
+    /// Self-test: a key pressed on the row with this action (nil: the selection as it is), through handleKey.
+    func keyForTest(_ keyCode: Int, _ flags: NSEvent.ModifierFlags = [], chars: String, on action: String? = nil) -> Bool {
+        if let action {
+            guard let i = hits.firstIndex(where: { $0.action == action }) else { return false }
+            results.selected = i
+        }
+        let arrows = [kVK_UpArrow, kVK_DownArrow, kVK_LeftArrow, kVK_RightArrow].contains(keyCode)
+        guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags.union(arrows ? [.numericPad, .function] : []), timestamp: 0,
+                                       windowNumber: panel.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                                       isARepeat: false, keyCode: UInt16(keyCode)) else { return false }
+        return handleKey(e)
+    }
+
+    /// Mode, search text and selected row: "root||0".
+    var stateForTest: String { "\(mode.id)|\(query)|\(results.selected)" }
 
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
@@ -2030,13 +2095,14 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Selection and detail
 
     var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
-    private var selectedClip: ClipItem? {
+    var selectedClip: ClipItem? {
         if mode == .clipboard { return clips.indices.contains(results.selected) ? clips[results.selected] : nil }
         guard let hit = selectedHit, hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)) else { return nil }
         return inlineClips[id]
     }
 
     func selectionChanged() {
+        defer { quickLook.selectionChanged() } // an open preview follows the selection
         if mode == .clipboard, let c = selectedClip {
             var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.isEmail ? "Email" : c.kind.rawValue.capitalized)]
             if c.rich != 0 { meta.append(("Formats", "Text, " + RichClip.label(c.rich))) }
@@ -2203,7 +2269,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.refresh()
             })
         }
+        ergonomicActions(&list) // favourites order, Copy Deeplink, Disable Command (Ergonomics.swift)
+        if mode != .extensionCommand, selectedClip != nil || selectedHit?.kind == .file || quickLook.isOpen { // (the file for a clip is only written on ⌘Y)
+            list.append(PaletteAction(title: quickLook.isOpen ? "Close Quick Look" : "Quick Look", shortcut: "⌘Y") { [unowned self] in self.toggleQuickLook() })
+        }
         return list
+    }
+
+    /// ⌘Y: the real Quick Look panel for the selection (QuickLook.swift); only while the palette is on screen.
+    func toggleQuickLook() {
+        if quickLook.isOpen { quickLook.close(); return }
+        guard panel.isVisible else { return }
+        closeActions()
+        quickLook.level = panel.level
+        quickLook.open()
     }
 
     private func baseActions() -> [PaletteAction] {
@@ -2414,7 +2493,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if Uninstaller.canUninstall(hit.action) {
                     list.append(PaletteAction(title: "Uninstall \(hit.title)…", shortcut: "") { [unowned self] in self.startUninstall(hit) })
                 }
-                list.append(PaletteAction(title: "Hide from Search", shortcut: "") { [unowned self] in
+                list.append(PaletteAction(title: "Hide from Search", shortcut: "⌘⇧D") { [unowned self] in
                     Settings.shared.data.hiddenApps.append(hit.action)
                     HUD.show("\(hit.title) hidden from search (Settings → General to undo)")
                     self.reloadIndexes()
@@ -2426,10 +2505,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return list
         case .calc, .convert, .glance:
             let value = hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
-            return [
+            var list = [
                 PaletteAction(title: "Copy \(value)", shortcut: "↵") { [unowned self] in self.copy(value) },
                 PaletteAction(title: "Paste \(value)", shortcut: "⌘↵") { [unowned self] in self.paste(value) },
             ]
+            // "2*(3+4) = 14", "100 usd = 136.11 CAD": the question and its answer, for a note or a chat.
+            let question = query.trimmingCharacters(in: .whitespaces)
+            if mode == .root, !question.isEmpty {
+                list.append(PaletteAction(title: "Copy Question and Answer", shortcut: "⌘⇧C") { [unowned self] in
+                    if hit.kind != .glance || hit.detail?.hasPrefix("card\u{1f}") == true { self.rememberCalculation(expression: question, result: hit.title) }
+                    self.copy(Self.questionAndAnswer(question, value))
+                })
+            }
+            return list
         case .emoji:
             return [
                 PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.rememberEmoji(hit.title); self.paste(hit.title) },
@@ -2497,6 +2585,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if hit.action.hasPrefix("cmd:availability:") { return [PaletteAction(title: "Copy Availability", shortcut: "↵") { [unowned self] in self.open(hit) }] }
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
+    }
+
+    /// What Copy Question and Answer copies: "2*(3+4) = 14".
+    static func questionAndAnswer(_ question: String, _ answer: String) -> String { "\(question) = \(answer)" }
+
+    /// The value an answer row copies (its "copy:" action, or its title), for the self-test.
+    func answerValueForTest() -> String? {
+        guard let hit = hits.first, [.calc, .convert, .glance].contains(hit.kind) else { return nil }
+        return hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
     }
 
     func runAction(_ index: Int) {
@@ -2736,13 +2833,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     static let shortcutSheet: [(String, String)] = [
         ("↵", "Run the main action"), ("⌘↵", "Second action"), ("⇧↵", "Third action"), ("⌘K", "All actions (type to filter)"),
         ("⌘M", "Context menu (Open With, Show in Finder, Share…)"), ("⌘1–9", "Run a visible row (hold ⌘ to see numbers)"),
-        ("↑ ↓ / ⌃P ⌃N", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
+        ("↑ ↓ / ⌃P ⌃N / ⌃K ⌃J", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
         ("⇥", "Open a mode (cb, e, f…) or complete a bang"), ("⇧⇥", "Put the selected title in the search"),
-        ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
+        ("⌘⇧F", "Add to / remove from Favorites"), ("⌥⌘↑ ⌥⌘↓", "Move a favorite up / down (empty search)"), ("⌘⇧D", "Disable the command (hide the app from search)"),
+        ("⌘Y", "Quick Look the file or clipboard item"), ("⌘⇧C on an answer", "Copy the question and answer"),
+        ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
         ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"),
         ("⌘H", "AI chat: your earlier chats"), ("⌘M", "AI chat: pick the model"), ("⌘R", "AI chat: ask again; in AI Chats, rename"),
         ("⌘⇧C", "AI chat: copy a code block"), ("⌘L", "Translator: every language; ⇥ the next one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
-        ("Esc", "Clear, then go back, then close"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
+        ("Esc", "Clear, then go back, then close"), ("⌘Esc", "Back to root search from any mode"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
         ("Drop files", "Act on the dropped files"),
     ]
 
@@ -2790,6 +2889,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private lazy var queryHistory: [String] = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: queryHistoryFile))) ?? []
     private let queryHistoryFile = Settings.directory.appendingPathComponent("query-history.json")
     private var historyCursor: Int?
+    /// One writer, in order: a clear written after a search can't be overtaken by it.
+    private let historyWrites = DispatchQueue(label: "BetterPalette query history", qos: .utility)
 
     private func rememberQuery(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespaces)
@@ -2798,7 +2899,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         queryHistory.insert(q, at: 0)
         if queryHistory.count > 50 { queryHistory.removeLast(queryHistory.count - 50) }
         let snapshot = queryHistory, file = queryHistoryFile
-        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+        historyWrites.async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+    }
+
+    /// Reset Search History (Ergonomics.swift): nothing left for ↑ to recall.
+    func clearQueryHistory() {
+        queryHistory = []
+        historyCursor = nil
+        let file = queryHistoryFile
+        historyWrites.async { try? JSONEncoder().encode([String]()).write(to: file, options: .atomic) }
+    }
+
+    var queryHistoryForTest: [String] { queryHistory }
+    func rememberQueryForTest(_ q: String) { rememberQuery(q) }
+
+    /// A command that was disabled leaves the empty search's Recent too.
+    func forgetRecent(_ action: String) {
+        guard recents.contains(where: { $0.action == action }) else { return }
+        recents.removeAll { $0.action == action }
+        try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
     }
 
     /// ↑ on the first row of an empty (or recalled) root search steps back through past queries.
@@ -2973,6 +3092,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:snippet-create": createSnippet()
             case Self.quicklinkFromTab: createQuicklinkFromTab()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
+            case "cmd:reset-history": resetSearchHistory()
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
             case "cmd:selection": searchSelection()
@@ -3466,9 +3586,23 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let key = Int(event.keyCode)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
+        // ⌘Esc: back to root search from any mode, the action panel and Quick Look included (Ergonomics.swift).
+        if key == kVK_Escape, flags == .command { closeActions(); quickLook.close(); return handleErgonomicKey(key, flags) }
+        // Quick Look (⌘Y): ⌘Y or Esc close it; moving the selection keeps it (it follows); any other key closes
+        // it and then does what it does.
+        if quickLook.isOpen {
+            if (key == kVK_ANSI_Y && flags == .command) || (key == kVK_Escape && flags.isEmpty) { quickLook.close(); return true }
+            let moves = (flags.isEmpty && [kVK_UpArrow, kVK_DownArrow, kVK_LeftArrow, kVK_RightArrow].contains(key))
+                || (flags == .control && [kVK_ANSI_N, kVK_ANSI_P, kVK_ANSI_J, kVK_ANSI_K].contains(key))
+            if !moves { quickLook.close() }
+        } else if key == kVK_ANSI_Y, flags == .command, mode != .extensionCommand, selectedClip != nil || selectedHit?.kind == .file {
+            toggleQuickLook()
+            return true
+        }
+
         if actionsOpen {
-            let down = key == kVK_DownArrow || (key == kVK_ANSI_N && flags == .control)
-            let up = key == kVK_UpArrow || (key == kVK_ANSI_P && flags == .control)
+            let down = key == kVK_DownArrow || (flags == .control && (key == kVK_ANSI_N || key == kVK_ANSI_J))
+            let up = key == kVK_UpArrow || (flags == .control && (key == kVK_ANSI_P || key == kVK_ANSI_K))
             if down { actionPanel.selected = max(0, min(actionPanel.selected + 1, actionPanel.actions.count - 1)); return true }
             if up { actionPanel.selected = max(actionPanel.selected - 1, 0); return true }
             switch key {
@@ -3513,6 +3647,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         }
 
+        if handleErgonomicKey(key, flags) { return true } // ⌃J ⌃K, ⌥⌘↑ ⌥⌘↓ (Ergonomics.swift)
+
         switch key {
         case kVK_Escape:
             // Esc clears everything at once (text and mode: cb, svg…), then closes; or closes at once (Settings).
@@ -3522,10 +3658,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             else if mode != .root || !query.isEmpty { enter(.root) }
             else { hide() }
             return true
+        case kVK_UpArrow where flags == .option: jumpSection(-1); return true
+        case kVK_DownArrow where flags == .option: jumpSection(1); return true // before plain ↓, which took ⌥↓ too
         case kVK_DownArrow: move(1); return true
         case kVK_UpArrow where flags.isEmpty: if !recallOlderQuery() { move(-1) }; return true
-        case kVK_UpArrow where flags == .option: jumpSection(-1); return true
-        case kVK_DownArrow where flags == .option: jumpSection(1); return true
         case kVK_Tab where flags == .shift && (mode == .root || mode == .files):
             // ⇧⇥ puts the selected result's title in the search, to refine from there.
             if let hit = selectedHit, !hit.title.isEmpty, hit.kind != .glance {
@@ -3665,7 +3801,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func move(_ delta: Int) {
+    func move(_ delta: Int) {
         guard !results.rows.isEmpty else { return }
         results.selected = min(max(0, results.selected + delta), results.rows.count - 1)
     }

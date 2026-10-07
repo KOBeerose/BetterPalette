@@ -21,7 +21,8 @@ final class CoreIndex {
     private let core = lc_new()!
     /// Every command-like item added (not bangs, emoji or logos), for Settings → Commands.
     private(set) var catalog: [Hit] = []
-    private var everything: [Hit] = []
+    /// The catalog with the hidden (disabled) commands too: Settings names the ones it lists to enable again.
+    private(set) var everything: [Hit] = []
     private var hidden: Set<String> = []
     private static let catalogKinds: Set<Kind> = [.app, .setting, .command, .system, .window, .quicklink, .snippet]
 

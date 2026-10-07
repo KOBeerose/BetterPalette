@@ -4,6 +4,7 @@
 import AppKit
 import Carbon.HIToolbox
 import QuartzCore
+import Carbon.HIToolbox
 
 extension Palette {
     func selfTestReport() -> [String: Any] {
@@ -130,6 +131,8 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        out["phase5"] = phase5Report()
+        out["phase5_pipeline"] = SelfTest.rootFilesPipeline
         // System commands and window geometry: pure parts only (nothing plays, mutes or moves).
         out["system_commands"] = SystemCommands.all.map(\.id)
         out["system_commands_root"] = ["play pause", "next track", "volume up", "mute", "microphone", "show desktop", "hide others", "unhide", "trash"]
@@ -391,6 +394,247 @@ extension SelfTest {
         out["raycast_clash"] = "\(applied.hotkeys.added) \(applied.hotkeys.existing)"
         return out
     }
+
+}
+
+extension Palette {
+    /// ROADMAP Phase 5 on the Mac (5.5 files in root search, 5.17 fallbacks, 5.22 root ergonomics, 5.25 workdays
+    /// and Copy Question and Answer), as Windows' SelfTestChecks.Phase5.cs checks them: each check is "ok" or
+    /// what went wrong. Root file rows come from a fixed list or a temp folder (Spotlight and your files are never
+    /// asked), nothing is copied or pasted, no Quick Look panel opens (the palette is off screen; --perf-live
+    /// opens the real one).
+    func phase5Report() -> [String: String] {
+        var out: [String: String] = [:]
+        let saved = Settings.shared.data
+        func check(_ name: String, _ body: () -> String?) { out[name] = body() ?? "ok" }
+        func set(_ edit: (inout SettingsData) -> Void) { var d = Settings.shared.data; edit(&d); Settings.shared.data = d }
+        func encodedKeys() -> [String: Any] {
+            (try? JSONEncoder().encode(Settings.shared.data)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        }
+        let docs = "/Users/me/Documents/"
+
+        // ---- 5.5 Files in root search ----
+        check("root_files") {
+            let paths = ["Zzreport Q1.docx", "Zzreport Q2.docx", "zzreport-notes.txt", "Old zzreport.pdf", "zzreport final.xlsx", "zzreport draft.md", "zzreport 7.txt"].map { docs + $0 }
+            defer { set { $0.rootFileSearch = true; $0.recentFiles = true }; useRootFilesForTest(query: "", paths: [], recent: nil) }
+            useRootFilesForTest(query: "zzreport", paths: paths, recent: [docs + "Recent One.txt", docs + "Recent Two.txt"])
+            let rows = rootRowsForTest("zzreport")
+            guard let files = rows.firstIndex(of: "§Files"), let fallback = rows.firstIndex(where: { $0.hasPrefix("§Use “zzreport”") }), fallback > files else { return "no Files section before the fallbacks: " + rows.joined(separator: " / ") }
+            let listed = Array(rows[(files + 1)..<fallback])
+            guard listed.count == 5, listed.allSatisfy({ $0.hasSuffix("[File]") }) else { return "file rows: " + listed.joined(separator: " / ") }
+            guard listed[0] == "Zzreport Q1.docx [File]" else { return "first file row: " + listed[0] }
+            // Typing on: the rows we have stay only while their names still match; nothing is searched here.
+            let narrowed = rootRowsForTest("zzreport q").filter { $0.hasSuffix("[File]") }
+            guard narrowed == ["Zzreport Q1.docx [File]", "Zzreport Q2.docx [File]"] else { return "narrowed: " + narrowed.joined(separator: ",") }
+            if rootRowsForTest("zzrepoxx").contains("§Files") { return "rows that no longer match were kept" }
+            if rootRowsForTest("zz").contains("§Files") { return "file rows for a two-letter search" }
+            if rootRowsForTest("2*(3+4)").contains("§Files") { return "file rows under a calculation" }
+            if rootRowsForTest("!yt zzreport").contains("§Files") { return "file rows under a bang" }
+            _ = rootRowsForTest("zzreport")
+            let actions = actionTitlesForTest(on: paths[0]) ?? []
+            for want in ["Open [↵]", "Show in Finder [⌘↵]", "Copy Path [⇧↵]", "Quick Look [⌘Y]"] where !actions.contains(want) { return "file actions: " + actions.joined(separator: ", ") }
+            guard quickLookURL()?.path == paths[0] else { return "Quick Look's item: \(quickLookURL()?.path ?? "none")" }
+            set { $0.rootFileSearch = false }
+            if rootRowsForTest("zzreport").contains("§Files") { return "file rows with rootFileSearch off" }
+            set { $0.rootFileSearch = true }
+            let empty = rootRowsForTest("")
+            guard let recent = empty.firstIndex(of: "§Recent Files"), empty.indices.contains(recent + 1), empty[recent + 1] == "Recent One.txt [File]" else { return "empty search: " + empty.joined(separator: " / ") }
+            set { $0.recentFiles = false }
+            if rootRowsForTest("").contains("§Recent Files") { return "recent files with recentFiles off" }
+            return nil
+        }
+        _ = timeRootFilesForTest(rounds: 50) // warm up
+        let cost = timeRootFilesForTest(rounds: 400)
+        out["root_files_keystroke_ms"] = String(format: "median %.3f, p95 %.3f, worst %.3f (60 cached paths, filtered by the words typed)", cost.median, cost.p95, cost.worst)
+        check("root_files_keystroke") { cost.p95 < 1 ? nil : String(format: "p95 %.3f ms", cost.p95) }
+        check("file_scopes_hidden") {
+            let home = NSHomeDirectory()
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-hidden-\(UUID().uuidString)")
+            defer { set { $0.fileSearchScopes = []; $0.fileSearchHidden = false }; try? FileManager.default.removeItem(at: dir) }
+            guard Settings.shared.data.fileScopes.map(\.path) == [home] else { return "default scope: \(Settings.shared.data.fileScopes)" }
+            set { $0.fileSearchScopes = ["/Volumes/Work", "~/Docs", "/volumes/work", "not a path", "~/Docs/", " ~/It's here "] }
+            let scopes = Settings.shared.data.fileScopes.map(\.path)
+            guard scopes == ["/Volumes/Work", home + "/Docs", home + "/It's here"] else { return "scopes: " + scopes.joined(separator: "|") }
+            set { $0.fileSearchScopes = [] }
+            if FileSearch.useful(home + "/.config/a.txt", hidden: false) || !FileSearch.useful(home + "/.config/a.txt", hidden: true) { return "dot folders" }
+            if FileSearch.useful(home + "/Library/Caches/a.txt", hidden: false) || !FileSearch.useful(home + "/Library/Mail/a.txt", hidden: true) { return "~/Library with hidden off / on" }
+            if FileSearch.useful("/p/node_modules/a.js", hidden: true) || FileSearch.useful("/p/.git/config", hidden: true) || !FileSearch.useful(home + "/Documents/a.txt", hidden: false) { return "noise with hidden on" }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for name in ["seen.txt", ".dot.txt", "secret.txt"] { FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data()) }
+            var secret = dir.appendingPathComponent("secret.txt")
+            var values = URLResourceValues()
+            values.isHidden = true
+            try? secret.setResourceValues(values)
+            let plain = FileSearch.browse(dir.path + "/").map(\.lastPathComponent).joined(separator: ",")
+            set { $0.fileSearchHidden = true }
+            let all = FileSearch.browse(dir.path + "/").map(\.lastPathComponent).joined(separator: ",")
+            guard plain == "seen.txt", all == ".dot.txt,secret.txt,seen.txt" else { return "browse: \(plain) | \(all)" }
+            // The tests' stand-in for Spotlight walks the fixture with the same rules.
+            let walked = RootFileSearch.walk([dir], words: ["txt"], hidden: false).map { ($0 as NSString).lastPathComponent }
+            guard walked == ["seen.txt"] else { return "walk: \(walked)" }
+            let keys = encodedKeys()
+            for k in ["rootFileSearch", "recentFiles", "fileSearchScopes", "fileSearchHidden"] where keys[k] == nil { return "no key " + k }
+            return nil
+        }
+
+        // ---- 5.17 Fallback commands ----
+        check("fallbacks") {
+            let q = "zzqq words"
+            func tail() -> String {
+                prepareSnapshot(mode: .root, query: q, actions: false)
+                return hits.compactMap { h -> String? in
+                    if h.kind == .web { return "web" }
+                    if h.kind == .quicklink { return "link" }
+                    if h.action.hasPrefix("cmd:ai:") { return "ai" }
+                    return h.action.hasPrefix("cmd:files:") ? "files" : nil
+                }.joined(separator: ",")
+            }
+            defer { set { $0.fallbackCommands = nil; $0.aiProvider = saved.aiProvider } }
+            set { $0.fallbackCommands = nil; $0.aiProvider = .none }
+            guard tail() == "files,web" else { return "default: " + tail() }
+            set { $0.aiProvider = .ollama }
+            guard tail() == "files,ai,web" else { return "default with AI: " + tail() }
+            guard let link = Settings.shared.data.quicklinks.first(where: \.takesArgument) else { return "no quicklink with an {argument}" }
+            let id = "quicklink:" + link.id.uuidString
+            set { $0.fallbackCommands = ["web", id.lowercased(), "ai", "files", "quicklink:00000000-0000-0000-0000-000000000000"] }
+            guard tail() == "web,link,ai,files" else { return "custom order: " + tail() }
+            guard let hit = hits.first(where: { $0.kind == .quicklink }), hit.action == id + "\u{1f}" + q, hit.title == "\(link.name): \(q)" else { return "quicklink fallback: \(hits.map(\.action))" }
+            let rows = rootRowsForTest(q)
+            guard let header = rows.firstIndex(of: "§Use “\(q)” with…"), rows.count - header == 5, !rows[(header + 1)...].contains(where: { $0.hasPrefix("§") }) else { return "one header over the four: " + rows.joined(separator: " / ") }
+            if !link.keyword.isEmpty {
+                prepareSnapshot(mode: .root, query: "\(link.keyword) cats", actions: false)
+                if hits.filter({ $0.kind == .quicklink && $0.action.hasPrefix(id + "\u{1f}") }).count != 1 { return "the typed quicklink is listed twice" }
+            }
+            set { $0.fallbackCommands = ["files"] }
+            guard tail() == "files" else { return "files only: " + tail() }
+            set { $0.fallbackCommands = [] }
+            guard tail() == "" else { return "none: " + tail() }
+            set { $0.fallbackCommands = ["web", "files"] }
+            let items = FallbackCatalog.items(Settings.shared.data)
+            let summary = items.prefix(3).map { $0.id + ($0.on ? "+" : "-") }.joined(separator: ",")
+            guard summary == "web+,files+,ai-" else { return "catalog: " + summary }
+            guard items.contains(where: { $0.id == id && !$0.on }) else { return "quicklinks with an argument aren't offered" }
+            guard FallbackCatalog.setting(items) == ["web", "files"], FallbackCatalog.setting(FallbackCatalog.items(SettingsData())) == nil else { return "to setting" }
+            guard (encodedKeys()["fallbackCommands"] as? [String])?.count == 2 else { return "fallbackCommands not written" }
+            set { $0.fallbackCommands = nil }
+            return encodedKeys()["fallbackCommands"] == nil ? nil : "the default is written instead of left unset"
+        }
+
+        // ---- 5.22 Root ergonomics ----
+        check("disable_deeplink") {
+            defer { set { $0.disabledCommands = saved.disabledCommands }; rootIndex.setHidden(Set(saved.disabledCommands)) }
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            let actions = actionTitlesForTest(on: "cmd:calc-history") ?? []
+            guard actions.contains("Disable Command [⌘⇧D]"), actions.contains("Copy Deeplink") else { return "actions: " + actions.joined(separator: ", ") }
+            guard keyForTest(kVK_ANSI_D, [.command, .shift], chars: "d", on: "cmd:calc-history") else { return "⇧⌘D wasn't handled" }
+            guard Settings.shared.data.disabledCommands.contains("cmd:calc-history") else { return "not in disabledCommands" }
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            if hits.contains(where: { $0.action == "cmd:calc-history" }) { return "a disabled command is still found" }
+            set { $0.disabledCommands.append("cmd:emoji") }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            if hits.contains(where: { $0.action == "cmd:emoji" }) { return "a disabled command is on the empty search" }
+            set { $0.disabledCommands = [] }
+            rootIndex.setHidden([])
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            guard hits.contains(where: { $0.action == "cmd:calc-history" }) else { return "not back after enabling" }
+            prepareSnapshot(mode: .root, query: "betterpalette settings", actions: false)
+            if (actionTitlesForTest(on: "cmd:settings") ?? []).contains(where: { $0.hasPrefix("Disable") }) { return "Settings can be disabled" }
+            prepareSnapshot(mode: .root, query: "safari", actions: false)
+            if let app = hits.first(where: { $0.kind == .app }) {
+                let appActions = actionTitlesForTest(on: app.action) ?? []
+                if appActions.contains(where: { $0.hasPrefix("Disable") }) || !appActions.contains("Hide from Search [⌘⇧D]") { return "an app's ⇧⌘D: " + appActions.joined(separator: ", ") }
+            }
+            for action in ["sys:lock", "cmd:clipboard", "/Applications/A & B/app 1.app", "quicklink:0F8FAD5B-D9CB-469F-A165-70867728950E", "ext:svgl/index"] {
+                let link = Self.deepLink(for: action)
+                guard let url = URL(string: link), url.host == "run",
+                      URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "action" })?.value == action else { return "deeplink \(link)" }
+            }
+            return Self.deepLink(for: "sys:lock") == "betterpalette://run?action=sys%3Alock" ? nil : Self.deepLink(for: "sys:lock")
+        }
+        check("favorites_keys_history") {
+            defer { set { $0.favorites = saved.favorites; $0.escapeCloses = saved.escapeCloses }; prepareSnapshot(mode: .root, query: "", actions: false) }
+            set { $0.favorites = [RecentItem(kind: Kind.command.rawValue, title: "Search Emoji", subtitle: "", action: "cmd:emoji"),
+                                  RecentItem(kind: Kind.command.rawValue, title: "Search Fonts", subtitle: "", action: "cmd:fonts"),
+                                  RecentItem(kind: Kind.command.rawValue, title: "Search Files", subtitle: "", action: "cmd:files")] }
+            func order() -> String { Settings.shared.data.favorites.map { String($0.action.dropFirst(4)) }.joined(separator: ",") }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            let first = actionTitlesForTest(on: "cmd:emoji") ?? []
+            guard !first.contains(where: { $0.hasPrefix("Move Up") }), first.contains("Move Down in Favorites [⌥⌘↓]") else { return "first favourite's actions: " + first.joined(separator: ", ") }
+            guard keyForTest(kVK_DownArrow, [.command, .option], chars: "\u{F701}", on: "cmd:emoji"), order() == "fonts,emoji,files" else { return "⌥⌘↓: " + order() }
+            guard selectedHit?.action == "cmd:emoji" else { return "the moved favourite isn't selected" }
+            guard runActionForTest(on: "cmd:files", titled: "Move Up in Favorites"), order() == "fonts,files,emoji" else { return "Move Up: " + order() }
+            _ = keyForTest(kVK_UpArrow, [.command, .option], chars: "\u{F700}", on: "cmd:fonts") // already first
+            guard order() == "fonts,files,emoji" else { return "moved past the top: " + order() }
+            // ⌃J / ⌃K move the selection; ⌘Esc goes back to root from a mode, with the search cleared.
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            guard keyForTest(kVK_ANSI_J, .control, chars: "j", on: hits.first?.action), stateForTest.hasSuffix("|1") else { return "⌃J: " + stateForTest }
+            guard keyForTest(kVK_ANSI_K, .control, chars: "k"), stateForTest.hasSuffix("|0") else { return "⌃K: " + stateForTest }
+            prepareSnapshot(mode: .emoji, query: "heart", actions: false)
+            guard keyForTest(kVK_Escape, .command, chars: "\u{1b}"), stateForTest.hasPrefix("root||") else { return "⌘Esc from Emoji: " + stateForTest }
+            set { $0.escapeCloses = true }
+            prepareSnapshot(mode: .fonts, query: "ar", actions: false)
+            _ = keyForTest(kVK_Escape, .command, chars: "\u{1b}")
+            guard stateForTest.hasPrefix("root||") else { return "⌘Esc with escapeCloses: " + stateForTest }
+            // Reset Search History: a root command; ↑ has nothing to recall afterwards.
+            rememberQueryForTest("zz one")
+            rememberQueryForTest("zz two")
+            guard rootIndex.catalog.contains(where: { $0.action == "cmd:reset-history" }) else { return "no Reset Search History command" }
+            runFromHotkey("cmd:reset-history")
+            guard queryHistoryForTest.isEmpty else { return "\(queryHistoryForTest.count) searches left" }
+            let sheet = Self.shortcutSheet.map(\.0).joined(separator: "|")
+            return sheet.contains("⌘Esc") && sheet.contains("⌃K ⌃J") && sheet.contains("⌘Y") && sheet.contains("⌘⇧D") ? nil : "the shortcut sheet doesn't list them"
+        }
+        check("quick_look") {
+            ClipboardHistory.shared.importItem(SQLiteRead.MaccyItem(text: "bp quick look text", png: nil, app: "", date: Date(), pinned: false))
+            ClipboardHistory.shared.reloadNow()
+            defer { quickLook.removeTemporaryFiles(); prepareSnapshot(mode: .root, query: "", actions: false) }
+            prepareSnapshot(mode: .clipboard, query: "bp quick look text", actions: false)
+            guard let clip = selectedClip else { return "no clipboard item" }
+            defer { ClipboardHistory.shared.delete(clip.id) }
+            guard let url = quickLookURL() else { return "no file for the clipboard item" }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let folder = try? FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().deletingLastPathComponent().path)
+            guard (try? String(contentsOf: url, encoding: .utf8)) == "bp quick look text", (attrs?[.posixPermissions] as? Int) == 0o600, (folder?[.posixPermissions] as? Int) == 0o700 else { return "the clip's file: \(url.lastPathComponent) \(String(describing: attrs?[.posixPermissions]))" }
+            guard url.lastPathComponent == "Copied Text.txt" else { return "named \(url.lastPathComponent)" }
+            // Off screen, ⌘Y is the palette's (not the field's) but shows nothing.
+            guard keyForTest(kVK_ANSI_Y, .command, chars: "y"), !quickLook.isOpen else { return "⌘Y off screen" }
+            quickLook.removeTemporaryFiles()
+            return FileManager.default.fileExists(atPath: url.path) ? "the clip's file outlived the preview" : nil
+        }
+
+        // ---- 5.25 Workdays, Copy Question and Answer ----
+        check("workdays") {
+            let cal = Calendar.current
+            func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d))! }
+            let monday = day(2026, 10, 5)
+            guard DateMath.workdays(day(2026, 10, 9), day(2026, 10, 12)) == 1, DateMath.workdays(day(2026, 10, 12), day(2026, 10, 9)) == 1,
+                  DateMath.workdays(monday, monday) == 0, DateMath.workdays(day(2026, 10, 10), day(2026, 10, 11)) == 0 else { return "workdays()" }
+            guard DateMath.addWorkdays(1, to: day(2026, 10, 9)) == day(2026, 10, 12), DateMath.addWorkdays(-1, to: day(2026, 10, 12)) == day(2026, 10, 9),
+                  DateMath.addWorkdays(10, to: monday) == day(2026, 10, 19), DateMath.addWorkdays(0, to: monday) == monday else { return "addWorkdays()" }
+            for (q, want) in [("workdays until 25 dec 2026", "59 workdays"), ("business days between 1 mar 2027 and 30 jun 2027", "87 workdays"),
+                              ("working days between 9 oct 2026 and 12 oct 2026", "1 workday"),
+                              ("today + 10 workdays", DateMath.label(day(2026, 10, 19))), ("in 5 working days", DateMath.label(day(2026, 10, 12))),
+                              ("in 5 business days", DateMath.label(day(2026, 10, 12))), ("today - 1 workday", DateMath.label(day(2026, 10, 2))),
+                              ("days until 25 dec 2026", "81 days"), ("in 45 days", DateMath.label(day(2026, 11, 19)))] {
+                guard let h = DateMath.hit(for: q, today: monday), h.title == want, h.detail?.hasPrefix("card\u{1f}") == true else { return "“\(q)” → \(DateMath.hit(for: q, today: monday)?.title ?? "nothing") (want \(want))" }
+            }
+            return nil
+        }
+        check("copy_question_answer") {
+            defer { prepareSnapshot(mode: .root, query: "", actions: false) }
+            for (q, want) in [("2*(3+4)", "2*(3+4) = 14"), ("5 km to mi", "5 km to mi = 3.107 mi")] {
+                prepareSnapshot(mode: .root, query: q, actions: false)
+                guard let first = hits.first, let value = answerValueForTest(), (actionTitlesForTest(on: first.action) ?? []).contains("Copy Question and Answer [⌘⇧C]") else { return "no Copy Question and Answer on “\(q)”" }
+                guard Self.questionAndAnswer(q, value).hasPrefix(want) else { return "“\(q)”: " + Self.questionAndAnswer(q, value) }
+            }
+            prepareSnapshot(mode: .root, query: "workdays until 25 dec 2026", actions: false)
+            guard let card = hits.first, (actionTitlesForTest(on: card.action) ?? []).contains("Copy Question and Answer [⌘⇧C]") else { return "no Copy Question and Answer on a date card" }
+            prepareSnapshot(mode: .calcHistory, query: "", actions: false)
+            if let h = hits.first, (actionTitlesForTest(on: h.action) ?? []).contains(where: { $0.hasPrefix("Copy Question") }) { return "offered outside root search" }
+            return nil
+        }
+        return out
+    }
 }
 
 extension CGImage {
@@ -494,6 +738,36 @@ enum SelfTest {
     static let memoryChat2 = AIChat()
     static var memoryFollowUpStarted = false
     static var mcpApprovals = 0
+    static var rootFilesPipeline = "pending"
+
+    /// Root search's files end to end, before the report: a temp folder with a few files is the only folder to
+    /// search (test runs walk it instead of asking Spotlight); typing waits for nothing, the rows land later with
+    /// the selection kept, typing on narrows them at once, and the next answer replaces them.
+    static func rootFilesPipelineTest(_ p: Palette) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-rootfiles-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent("node_modules"), withIntermediateDirectories: true)
+        for (i, name) in ["zzwalk alpha.md", "zzwalk beta.md", ".hidden zzwalk.txt", "other.txt", "node_modules/zzwalk.js"].enumerated() {
+            FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data("x".utf8),
+                                           attributes: [.modificationDate: Date().addingTimeInterval(Double(i) * 60 - 3600)])
+        }
+        func fileRows() -> String { p.hits.filter { $0.kind == .file }.map(\.title).joined(separator: ",") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            Settings.shared.data.fileSearchScopes = [dir.path]
+            p.prepareSnapshot(mode: .root, query: "zzwalk", actions: false)
+            let before = "before=\(fileRows().isEmpty ? "none" : fileRows()) selected=\(p.selectedHit?.action ?? "-")"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                let landed = "files=\(fileRows()) kept=\(p.selectedHit?.action ?? "-") section=\(p.results.rows.contains { $0.section == "Files" })"
+                p.typeForTest("zzwalk be")
+                let narrowed = "narrowed=\(fileRows())"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    rootFilesPipeline = [before, landed, narrowed, "after=\(fileRows())"].joined(separator: " ")
+                    Settings.shared.data.fileSearchScopes = []
+                    try? FileManager.default.removeItem(at: dir)
+                    p.prepareSnapshot(mode: .root, query: "", actions: false)
+                }
+            }
+        }
+    }
 
     static func runIfRequested(_ delegate: AppDelegate) {
         if ExtTest.runIfRequested() { return }
@@ -524,6 +798,7 @@ enum SelfTest {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
         AppStats.shared.start() // CPU needs two samples
+        rootFilesPipelineTest(delegate.palette)
         // MCP end to end (scripts/test.sh): a mock OpenAI-style endpoint asks for a tool from a mock stdio server.
         let env = ProcessInfo.processInfo.environment
         if let base = env["BP_MCP_TEST_AI"], let server = env["BP_MCP_TEST_SERVER"] {
@@ -671,6 +946,19 @@ enum Snapshot {
             p.snapshot(.ai, query: "", dark: true, prepare: false, to: "\(dir)/59-ai-chat-actions.png")
             p.closeActions()
             ai("done")
+            // Files in root search and Recent Files: a temp folder's files, answered as if Spotlight had found them.
+            let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("bp-snapshot-files-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+            let names = ["Quarterly Report Q3.pdf", "Quarterly Report Q2.pdf", "report-notes.md", "Report Draft.docx", "report.csv", "Old Report.key"]
+            let files = names.map { fixture.appendingPathComponent($0).path }
+            for f in files { FileManager.default.createFile(atPath: f, contents: Data("BetterPalette snapshot\n".utf8)) }
+            p.useRootFilesForTest(query: "report", paths: files, recent: [files[3], files[0], files[2]])
+            p.snapshot(.root, query: "report", dark: true, to: "\(dir)/60-root-files.png")
+            p.snapshot(.root, query: "", dark: true, to: "\(dir)/61-recent-files.png")
+            p.useRootFilesForTest(query: "", paths: [], recent: nil)
+            try? FileManager.default.removeItem(at: fixture)
+            p.snapshot(.root, query: "workdays until 25 dec", dark: true, to: "\(dir)/62-workdays-card.png")
+            p.snapshot(.root, query: "2*(3+4)", actions: true, dark: true, to: "\(dir)/63-copy-question-answer.png")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
