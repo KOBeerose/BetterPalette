@@ -50,6 +50,7 @@ public partial class PaletteWindow
     {
         if (ModeInfo.ForCommand(action) is { } mode) { ShowPalette(mode); return; }
         if (root.Find(action) is not { } hit) { Hud.Show("That command isn't available any more"); return; }
+        if (HideAppIfFront(hit)) return; // its hotkey again, while it's in front: hidden (PaletteWindow.RootOptions.cs)
         var fg = Win32.GetForegroundWindow();
         if (fg != hwnd && fg != IntPtr.Zero) { previousForeground = fg; previousAppResolved = false; }
         Open(hit);

@@ -104,8 +104,14 @@ public sealed class CoreIndex
             var hit = new Hit(kind, title, subtitle, action);
             catalog.Add(hit);
             byAction.TryAdd(action, hit);
+            if (!string.IsNullOrEmpty(keywords)) keywordsByAction.TryAdd(action, keywords);
         }
     }
+
+    private readonly Dictionary<string, string> keywordsByAction = new(StringComparer.Ordinal);
+
+    /// <summary>The words an item was indexed with besides its title (root search sensitivity looks at them too).</summary>
+    public string KeywordsOf(string action) => keywordsByAction.GetValueOrDefault(action, "");
 
     /// <summary>The catalog entry for an action (query pins, Reset Ranking): a dictionary lookup, cheap per keystroke.</summary>
     public Hit? Find(string action) => byAction.GetValueOrDefault(action);

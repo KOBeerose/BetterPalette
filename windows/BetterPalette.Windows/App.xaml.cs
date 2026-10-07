@@ -193,7 +193,7 @@ public partial class App : Application
         if (palette == null || messages == null) return;
         if (now.Hotkey != old.Hotkey || now.ClipboardHotkey != old.ClipboardHotkey || now.ClipboardHistory != old.ClipboardHistory
             || !now.CommandHotkeys.OrderBy(k => k.Key).SequenceEqual(old.CommandHotkeys.OrderBy(k => k.Key))) RegisterHotkeys();
-        if (!now.HiddenApps.SequenceEqual(old.HiddenApps) || now.ScriptsDirectory != old.ScriptsDirectory) palette.ReloadIndexes();
+        if (!now.HiddenApps.SequenceEqual(old.HiddenApps) || now.ScriptsDirectory != old.ScriptsDirectory || !now.AppFolders.SequenceEqual(old.AppFolders)) palette.ReloadIndexes();
         if (!now.Aliases.OrderBy(k => k.Key).SequenceEqual(old.Aliases.OrderBy(k => k.Key))) palette.ApplyAliases();
         if (now.ShowTrayIcon != old.ShowTrayIcon) UpdateTray();
         if (now.DefaultCurrency != old.DefaultCurrency) palette.SetDefaultCurrency(now.DefaultCurrency);

@@ -286,6 +286,7 @@ public partial class PaletteWindow : Window
             clipThumbs.Clear();
             Refresh(keepSelection: true);
         }
+        ReapplyCompact();
     }
 
     /// <summary>The list's last row fades out over the footer (Raycast 2).</summary>
@@ -485,6 +486,7 @@ public partial class PaletteWindow : Window
             var sw = Stopwatch.StartNew();
             var linkTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             counts["apps"] = Providers.Apps(index, linkTargets, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            if (s.AppFolders.Count > 0) counts["apps"] += AppFolders.Scan(index, s.AppFolders, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase), linkTargets);
             if (s.SystemSettings) counts["settings"] = Providers.WindowsSettings(index);
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
             Providers.Commands(index, s);
@@ -674,6 +676,7 @@ public partial class PaletteWindow : Window
         Select(keepSelection ? Math.Min(Math.Max(keep, 0), Math.Max(rows.Count - 1, 0)) : 0);
         long t2 = Stopwatch.GetTimestamp();
         SelectionChanged();
+        ApplyCompact(); // only the search bar on the empty root search (PaletteWindow.RootOptions.cs)
         if (Perf.Trace is { } trace)
         {
             long t3 = Stopwatch.GetTimestamp();
@@ -751,6 +754,7 @@ public partial class PaletteWindow : Window
         var found = root.Query(Query);
         long r1 = Stopwatch.GetTimestamp();
         RemoveDisabled(found); // commands switched off with Ctrl+Shift+D (PaletteWindow.Ergonomics.cs)
+        RootSensitivity.Apply(found, trimmed, s, root); // Medium / High drop scattered matches (RootSensitivity.cs)
         var preview = KeywordPreview(Query);
         if (preview.Count > 0)
         {
@@ -1887,6 +1891,7 @@ public partial class PaletteWindow : Window
         HideHints();
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
+        if (CompactKey(key, mods)) return true; // ↓ shows the list in compact mode
         if (HandleQuickLookKey(key, mods)) return true; // Ctrl+Y (PaletteWindow.QuickLook.cs)
         if (HandlePhase5Key(key, mods)) return true; // Shift+Esc, Alt+J/K, Ctrl+Alt+↑↓, Ctrl+Shift+D on an app
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
