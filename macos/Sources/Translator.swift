@@ -2,6 +2,8 @@
 // Apple's on-device Translation (macOS 26, languages downloaded in System Settings → General →
 // Language & Region → Translation Languages) first; otherwise your AI provider; otherwise a hint.
 // Results are cached per (text, language); the card fills in when the translation arrives.
+// The same translations serve the Translator view (PaletteAI.swift: "Translate", "Translate Selection"),
+// whose target languages are `translatorLanguages` in settings.json (codes, shared with Windows).
 
 import Foundation
 import NaturalLanguage
@@ -46,6 +48,43 @@ enum Translator {
 
     static func languageName(_ code: String) -> String { Locale.current.localizedString(forLanguageCode: code)?.capitalized ?? code }
 
+    // MARK: The Translator view
+
+    /// Off in the self-test, which checks the AI path against its mock (the on-device one has its own check).
+    static var onDevice = true
+
+    /// A failed translation ("⚠️ …") isn't kept: asking again tries again.
+    static func forget(_ r: Request) { cache[r] = nil }
+
+    /// The translation if it's in already; never starts one.
+    static func cached(_ r: Request) -> String? { cache[r] }
+
+    /// For --snapshot: a translation as if it had come back.
+    static func seed(_ r: Request, _ text: String) { cache[r] = text }
+
+    /// Every two-letter language, by its name in your language: (code, name).
+    static let allLanguages: [(code: String, name: String)] = {
+        Locale.LanguageCode.isoLanguageCodes.map(\.identifier).filter { $0.count == 2 }
+            .compactMap { code in Locale.current.localizedString(forLanguageCode: code).map { (code: code, name: $0.capitalized) } }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }()
+
+    /// The view's target languages, the current one first: yours from settings (codes, or names Windows or a hand
+    /// edit put there), or else your Mac's language and a few common ones.
+    static func targets(_ s: SettingsData) -> [String] {
+        var seen = Set<String>()
+        let mine = s.translatorLanguages.compactMap { entry -> String? in
+            let t = entry.trimmingCharacters(in: .whitespaces).lowercased()
+            if t.count == 2 { return t }
+            return code(t)
+        }.filter { seen.insert($0).inserted }
+        if !mine.isEmpty { return mine }
+        let own = Locale.current.language.languageCode?.identifier ?? "en"
+        var out: [String] = []
+        for c in [own, "en", "fr", "es", "de", "it"] where c.count == 2 && !out.contains(c) { out.append(c) }
+        return Array(out.prefix(5))
+    }
+
     /// The cached translation, or nil after starting one (`done` runs on the main queue when it lands).
     static func translation(_ r: Request, done: @escaping () -> Void) -> String? {
         if let hit = cache[r] { return hit }
@@ -63,7 +102,7 @@ enum Translator {
     @MainActor
     private static func translate(_ r: Request) async -> String {
         #if canImport(Translation)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), onDevice {
             let target = Locale.Language(identifier: r.target)
             let source = NLLanguageRecognizer.dominantLanguage(for: r.text)?.rawValue ?? Locale.current.language.languageCode?.identifier ?? "en"
             let session = TranslationSession(installedSource: Locale.Language(identifier: source), target: target)

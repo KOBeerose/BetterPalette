@@ -481,8 +481,11 @@ final class ClipboardHistory {
 enum SecretStore {
     private static var file: URL { Settings.directory.appendingPathComponent("secrets.json") }
     private static var cache: [String: String]?
+    /// Remote MCP connections read their headers and OAuth tokens off the main thread.
+    private static let lock = NSRecursiveLock()
 
     private static func load() -> [String: String] {
+        lock.lock(); defer { lock.unlock() }
         if let cache { return cache }
         let values = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))) ?? [:]
         cache = values
@@ -492,6 +495,7 @@ enum SecretStore {
     static func get(_ name: String) -> String? { load()[name] }
 
     static func set(_ name: String, _ value: String?) {
+        lock.lock(); defer { lock.unlock() }
         var values = load()
         values[name] = (value?.isEmpty ?? true) ? nil : value
         cache = values

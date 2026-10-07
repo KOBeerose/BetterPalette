@@ -195,6 +195,14 @@ struct SettingsData: Codable, Equatable {
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
+    /// More models of the provider above, for the model picker (⌘M in a chat), beside its default.
+    var aiModels: [String] = []
+    /// Other providers whose models the picker, AI commands and agents can use ("model@Name"; AI+Models.swift).
+    var aiProviders: [AIProviderConfig] = []
+    /// Keep Ask AI conversations in ai-chats/ (ChatStore.swift), for the AI Chats list.
+    var aiChatHistory = true
+    /// The Translator's target languages, the current one first (codes: "fr"). Empty: your language, then a few common ones.
+    var translatorLanguages: [String] = []
     var clipboardRetentionDays = 30
     var clipboardIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess", "com.bitwarden.desktop"]
     var quicklinks = [
@@ -264,6 +272,10 @@ struct SettingsData: Codable, Equatable {
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
+        aiModels = try c.decodeIfPresent([String].self, forKey: .aiModels) ?? d.aiModels
+        aiProviders = try c.decodeIfPresent([AIProviderConfig].self, forKey: .aiProviders) ?? d.aiProviders
+        aiChatHistory = try c.decodeIfPresent(Bool.self, forKey: .aiChatHistory) ?? d.aiChatHistory
+        translatorLanguages = try c.decodeIfPresent([String].self, forKey: .translatorLanguages) ?? d.translatorLanguages
         clipboardRetentionDays = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionDays) ?? d.clipboardRetentionDays
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
@@ -278,7 +290,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test", "--settings-passthrough"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test", "--settings-passthrough", "--ai-test"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }
