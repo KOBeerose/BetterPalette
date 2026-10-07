@@ -84,7 +84,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .importing: "import raycast wox alfred maccy text replacements migrate"
         case .privacy: "favicon private domains sandbox accessibility input monitoring calendar permissions"
         case .about: "version index data folder logs"
-        case .ai: "ai provider ollama openai anthropic apple intelligence model key mcp tools servers claude commands"
+        case .ai: "ai provider ollama openai anthropic apple intelligence model models providers check connection key chat history chats mcp tools servers remote http sse url headers oauth sign in claude commands"
         case .clipboard: "clipboard history ignore apps retention ocr images"
         case .snippets: "snippet expansion text placeholder"
         case .quicklinks: "quicklink link url search site"
@@ -1029,9 +1029,50 @@ private struct AIPage: View {
                 case .none:
                     Hint(AIProvider.appleAvailable ? "Apple Intelligence is available on this Mac: pick it for private, instant answers." : "Pick a provider to enable Ask AI.")
                 }
+                if settings.data.aiProvider != .none {
+                    CheckRow(reference: { "" })
+                }
+            }
+            Section {
+                TextField("More models", text: Binding(get: { settings.data.aiModels.joined(separator: ", ") }, set: { settings.data.aiModels = AIModels.split($0) }),
+                          prompt: Text("gpt-4o, o3-mini"))
+                    .disabled(policy.locksAIModel || settings.data.aiProvider == .apple)
+                if policy.locksAIModel { ManagedNote("the model is set") }
+                ForEach($settings.data.aiProviders) { $p in
+                    AIProviderRow(provider: $p) {
+                        SecretStore.set(p.keyName, nil)
+                        settings.data.aiProviders.removeAll { $0.id == p.id }
+                    }
+                }
+                Button("Add Provider") {
+                    var n = 2
+                    while settings.data.aiProviders.contains(where: { $0.name.caseInsensitiveCompare("Provider \(n)") == .orderedSame }) { n += 1 }
+                    settings.data.aiProviders.append(AIProviderConfig(name: "Provider \(n)", provider: .openai))
+                }
+                .disabled(policy.locksAIProvider || policy.locksAIBaseURL)
+                if policy.locksAIProvider || policy.locksAIBaseURL { ManagedNote("only the provider above is used") }
+            } header: {
+                Text("Models and other providers")
+            } footer: {
+                Hint("More models are other models of the provider above, separated by commas. Other providers have their own address, models and key: a local Ollama next to a hosted one, or two accounts. ⌘M in a chat picks from all of them (Apple Intelligence too, when it's on this Mac); an AI command or an agent takes a model as model@Name.")
+            }
+            Section {
+                Toggle("Keep chat history", isOn: $settings.data.aiChatHistory)
+                HStack {
+                    Button("Delete All Chats…", role: .destructive) { deleteAllChats() }
+                    Button("Reveal Folder") {
+                        try? FileManager.default.createDirectory(at: ChatStore.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                        NSWorkspace.shared.activateFileViewerSelecting([ChatStore.folder])
+                    }
+                    Spacer()
+                }
+            } header: {
+                Text("Chat history")
+            } footer: {
+                Hint("Ask AI conversations are saved on this Mac, readable by you only, in ai-chats in the data folder (never in settings backups; screenshots aren't kept). ⌘H in a chat, or “AI Chats”, lists them. At most \(ChatStore.maxChats) are kept: the oldest unpinned go first.")
             }
             Section("Using it") {
-                Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat.")
+                Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat · ⌘R asks again · ⌘H earlier chats · ⌘M the model. “Translate” opens the translator.")
             }
             Section {
                 ForEach($settings.data.aiCommands) { $c in
@@ -1044,6 +1085,11 @@ private struct AIPage: View {
                                 .buttonStyle(.borderless)
                         }
                         TextField("", text: $c.prompt, prompt: Text("Instruction"), axis: .vertical).labelsHidden().textFieldStyle(.plain).lineLimit(2...4).font(.callout).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Image(systemName: "cpu").font(.caption).foregroundStyle(.tertiary)
+                            TextField("", text: $c.model, prompt: Text("Model: default (\(AIModels.defaultModel(settings.data))); model@Name for another provider"))
+                                .labelsHidden().textFieldStyle(.plain).font(.caption).foregroundStyle(.secondary).disabled(policy.locksAIModel)
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -1054,7 +1100,7 @@ private struct AIPage: View {
             } header: {
                 Text("AI Commands on selected text")
             } footer: {
-                Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it.")
+                Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it. {argument name=tone options=\"formal, casual\"} asks before the command runs; an instruction that reads {clipboard} and not {selection} needs no selection. “Create AI Command” adds one from the palette.")
             }
             Section {
                 ForEach($settings.data.agents) { $agent in AgentRow(agent: $agent) { settings.data.agents.removeAll { $0.id == agent.id } } }
@@ -1069,9 +1115,19 @@ private struct AIPage: View {
             PersonalizationSection()
             SkillsSection()
             Section {
-                ForEach($settings.data.mcpServers) { $server in MCPServerRow(server: $server) { settings.data.mcpServers.removeAll { $0.id == server.id } } }
+                ForEach($settings.data.mcpServers) { $server in
+                    MCPServerRow(server: $server) {
+                        // Everything about it goes: its environment, headers and sign-in.
+                        server.env = [:]
+                        server.headers = [:]
+                        MCPOAuth.forget(server.id)
+                        MCPHub.shared.stop(server.id)
+                        settings.data.mcpServers.removeAll { $0.id == server.id }
+                    }
+                }
                 HStack {
                     Button("Add Server") { settings.data.mcpServers.append(MCPServerConfig(name: "server", command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"], enabled: false)) }
+                    Button("Add Remote Server") { settings.data.mcpServers.append(MCPServerConfig(name: "remote", enabled: false, url: "https://")) }
                     Button("Import from Claude Desktop") {
                         let found = MCPHub.importFromClaudeDesktop().filter { f in !settings.data.mcpServers.contains { $0.name == f.0.name } }
                         for (config, env) in found { config.env = env; settings.data.mcpServers.append(config) }
@@ -1093,10 +1149,91 @@ private struct AIPage: View {
             } header: {
                 Text("MCP servers (tools for Ask AI)")
             } footer: {
-                Hint("Local (stdio) servers, started the first time Ask AI needs them. Works with Anthropic, OpenAI-compatible providers and Ollama; Apple's on-device model can't take tools found at runtime. Servers run as you, like in Claude Desktop. Environment values are kept in secrets.json, not in settings.")
+                Hint("Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop. Remote servers are a URL (streamable HTTP, or the older HTTP+SSE) with your own headers, or an OAuth sign-in when the server asks for one. Works with Anthropic, OpenAI-compatible providers and Ollama; Apple's on-device model can't take tools found at runtime. Environment values, headers and sign-ins are kept in secrets.json, not in settings. Connect shows a server's status and its tools.")
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func deleteAllChats() {
+        let alert = NSAlert()
+        alert.messageText = "Delete every saved chat, pinned ones too?"
+        alert.informativeText = "\(ChatStore.shared.count) chat\(ChatStore.shared.count == 1 ? "" : "s") in ai-chats. This can't be undone."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let gone = ChatStore.shared.deleteAll(keepPinned: false)
+        HUD.show(gone == 0 ? "There were no saved chats" : "Deleted \(gone) chat\(gone == 1 ? "" : "s")")
+    }
+}
+
+/// "Check": one tiny request to the endpoint a chat with `reference` would use ("" is the provider above).
+private struct CheckRow: View {
+    let reference: () -> String
+    @State private var result = ""
+    @State private var checking = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Button(checking ? "Checking…" : "Check") {
+                checking = true
+                result = ""
+                Task { @MainActor in
+                    let (ok, message) = await AIChat.check(reference())
+                    result = (ok ? "✓ " : "⚠️ ") + message
+                    checking = false
+                }
+            }
+            .disabled(checking)
+            Text(verbatim: result.isEmpty ? "One tiny request: says whether the address, the model and the key work." : result)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// One of the other providers: its name (models are "model@Name"), kind, address, models and key.
+private struct AIProviderRow: View {
+    @Binding var provider: AIProviderConfig
+    let remove: () -> Void
+    @State private var key = ""
+    @State private var hasKey = false
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            TextField("Name", text: Binding(get: { provider.name }, set: { provider.name = $0.replacingOccurrences(of: "@", with: "") }))
+            Picker("Kind", selection: Binding(get: { provider.kind == .none ? .openai : provider.kind }, set: { provider.provider = $0.rawValue })) {
+                ForEach([AIProvider.ollama, .openai, .anthropic]) { Text($0.label).tag($0) }
+            }
+            TextField("Base URL", text: $provider.baseURL, prompt: Text(provider.kind.defaultBaseURL))
+            TextField("Models", text: Binding(get: { provider.models.joined(separator: ", ") }, set: { provider.models = AIModels.split($0) }), prompt: Text(provider.kind.defaultModel))
+            if provider.kind.needsKey {
+                HStack {
+                    SecureField("API key", text: $key, prompt: Text(hasKey ? "A key is saved" : "No key saved yet"))
+                    Button("Save") { save() }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if hasKey { Button("Remove") { SecretStore.set(provider.keyName, nil); key = ""; hasKey = false } }
+                }
+            }
+            CheckRow(reference: { AIModels.reference(provider, provider.firstModel) })
+            HStack { Spacer(); Button("Remove Provider", role: .destructive, action: remove) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "server.rack").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(provider.name.isEmpty ? "Unnamed" : provider.name).font(.headline)
+                    Text(verbatim: "\(provider.kind.label) · " + (provider.models.isEmpty ? "no models yet" : provider.models.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .onAppear { hasKey = SecretStore.get(provider.keyName) != nil }
+    }
+
+    private func save() {
+        SecretStore.set(provider.keyName, key.trimmingCharacters(in: .whitespaces))
+        key = ""
+        hasKey = true
+        HUD.show("Key saved to secrets.json")
     }
 }
 
@@ -1108,7 +1245,7 @@ private struct AgentRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             TextField("Name", text: $agent.name)
-            TextField("Model", text: $agent.model, prompt: Text("Default (\(Settings.shared.data.aiModel.isEmpty ? Settings.shared.data.aiProvider.defaultModel : Settings.shared.data.aiModel))"))
+            TextField("Model", text: $agent.model, prompt: Text("Default (\(AIModels.defaultModel(Settings.shared.data))); model@Name for another provider"))
             TextField("Instructions", text: $agent.instructions, axis: .vertical).lineLimit(3...8)
             Toggle("Can load skills", isOn: $agent.useSkills)
             Toggle("Can use MCP tools", isOn: $agent.useMCP)
@@ -1225,19 +1362,63 @@ private struct SkillsSection: View {
 private struct MCPServerRow: View {
     @Binding var server: MCPServerConfig
     let remove: () -> Void
+    @ObservedObject private var hub = MCPHub.shared
     @State private var env = ""
     @State private var expanded = false
+    @State private var connecting = false
+    @State private var headerName = "Authorization"
+    @State private var headerValue = ""
+    @State private var headerNames: [String] = []
+    @State private var oauthLine = ""
+    @State private var signingIn = false
+    @State private var clientID = ""
+    @State private var clientSecret = ""
+    @State private var loopback = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             TextField("Name", text: $server.name)
-            TextField("Command", text: $server.command, prompt: Text("npx, uvx, node, /path/to/server"))
-            TextField("Arguments", text: Binding(get: { server.args.joined(separator: " ") },
-                                                 set: { server.args = $0.split(separator: " ").map(String.init) }), prompt: Text("-y @scope/server --flag"))
-            SecureField("Environment", text: $env, prompt: Text("KEY=value KEY2=value"))
-                .onSubmit { save() }
+            if server.isRemote {
+                TextField("URL", text: $server.url, prompt: Text("https://mcp.example.com/mcp")).font(.callout.monospaced())
+                Hint("Streamable HTTP; the older HTTP+SSE is tried when the server refuses it. Redirects aren't followed.")
+                HStack {
+                    TextField("Header", text: $headerName).frame(width: 190)
+                    SecureField("", text: $headerValue, prompt: Text("value (empty removes it)")).labelsHidden()
+                    Button("Set") { setHeader() }
+                }
+                Hint(headerNames.isEmpty ? "No headers. They're kept in secrets.json and sent to this server alone (Authorization: Bearer …)." : "Headers set: " + headerNames.joined(separator: ", "))
+                LabeledContent("OAuth") {
+                    HStack {
+                        Text(verbatim: oauthLine).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        Button(signingIn ? "Waiting for the browser…" : "Sign In") { signIn() }.disabled(signingIn)
+                        Button("Sign Out") { Task { @MainActor in await MCPOAuth.signOut(server); oauthLine = MCPOAuth.describe(server) } }
+                            .disabled(!MCPOAuth.isSignedIn(server))
+                    }
+                }
+                HStack {
+                    TextField("Client ID", text: $clientID, prompt: Text("only if the server doesn't register clients")).frame(minWidth: 220)
+                    SecureField("", text: $clientSecret, prompt: Text("secret (optional)")).labelsHidden().frame(width: 150)
+                    Toggle("127.0.0.1 redirect", isOn: $loopback).toggleStyle(.checkbox)
+                    Button("Set") {
+                        let keep = clientSecret.isEmpty ? MCPOAuth.configuredClient(server.id)?.clientSecret : clientSecret
+                        MCPOAuth.setConfiguredClient(server.id, clientId: clientID, secret: keep, loopback: loopback)
+                        clientSecret = ""
+                        HUD.show(clientID.trimmingCharacters(in: .whitespaces).isEmpty ? "BetterPalette registers itself" : "Client ID set")
+                    }
+                }
+                Hint("Register the redirect betterpalette://oauth/mcp, or http://127.0.0.1/callback (any port) with the box ticked.")
+            } else {
+                TextField("Command", text: $server.command, prompt: Text("npx, uvx, node, /path/to/server"))
+                TextField("Arguments", text: Binding(get: { server.args.joined(separator: " ") },
+                                                     set: { server.args = $0.split(separator: " ").map(String.init) }), prompt: Text("-y @scope/server --flag"))
+                SecureField("Environment", text: $env, prompt: Text("KEY=value KEY2=value"))
+                    .onSubmit { save() }
+            }
+            Text(verbatim: hub.statusText(server)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .id(hub.revision)
             HStack {
-                Button("Save Environment") { save() }
+                if !server.isRemote { Button("Save Environment") { save() } }
+                Button(connecting ? (server.isRemote ? "Connecting…" : "Starting…") : "Connect") { connect() }.disabled(connecting)
                 Spacer()
                 Button("Remove Server", role: .destructive, action: remove)
             }
@@ -1245,11 +1426,59 @@ private struct MCPServerRow: View {
             HStack {
                 Toggle("", isOn: $server.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 Text(server.name).font(.headline)
-                Text(([server.command] + server.args).joined(separator: " ")).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                if let error = MCPHub.shared.lastErrors[server.name] { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error) }
+                if server.isRemote { Text("remote").font(.caption2.weight(.medium)).padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: Capsule()) }
+                Text(server.commandLine).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let error = hub.lastErrors[server.name] { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error) }
             }
         }
-        .onAppear { env = server.env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") }
+        .onAppear {
+            env = server.env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            guard server.isRemote else { return }
+            headerNames = server.headers.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            if !headerNames.isEmpty { headerName = "" }
+            oauthLine = MCPOAuth.describe(server)
+            let client = MCPOAuth.configuredClient(server.id)
+            clientID = client?.clientId ?? ""
+            loopback = client?.loopback ?? false
+        }
+    }
+
+    private func connect() {
+        connecting = true
+        let config = server
+        Task { @MainActor in
+            _ = await MCPHub.shared.tools(only: config)
+            connecting = false
+            if config.isRemote { oauthLine = MCPOAuth.describe(config) }
+        }
+    }
+
+    private func setHeader() {
+        let key = headerName.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ":")).trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return }
+        var current = server.headers
+        if headerValue.isEmpty { current[key] = nil } else { current[key] = headerValue }
+        server.headers = current
+        MCPHub.shared.stop(server.id) // the next connection uses the new headers
+        headerValue = ""
+        headerNames = current.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private func signIn() {
+        signingIn = true
+        oauthLine = "Finish signing in in your browser…"
+        let config = server
+        Task { @MainActor in
+            do {
+                try await MCPOAuth.signIn(config)
+                MCPHub.shared.stop(config.id) // the next connection carries the token
+                _ = await MCPHub.shared.tools(only: config)
+                oauthLine = MCPOAuth.describe(config)
+            } catch {
+                oauthLine = "⚠️ " + error.localizedDescription
+            }
+            signingIn = false
+        }
     }
 
     private func save() {
@@ -1410,6 +1639,15 @@ enum SettingsSnapshot {
             }
         }
         // A run-loop timer, so the pages' own main-queue work (first selection, icons) lands before each capture.
+        // Made-up rows in the test run's own settings, so the AI page shows other providers, a remote MCP server and a command's own model.
+        var s = Settings.shared.data
+        s.aiProvider = .openai
+        s.aiModels = ["gpt-4o", "o3-mini"]
+        s.aiProviders = [AIProviderConfig(name: "Work", provider: .anthropic, models: ["claude-sonnet-5-5"]), AIProviderConfig(name: "Local", provider: .ollama, models: ["llama3.2"])]
+        s.mcpServers = [MCPServerConfig(name: "docs", enabled: true, url: "https://mcp.example.com/mcp"),
+                        MCPServerConfig(name: "files", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Notes"], enabled: false)]
+        if s.aiCommands.count > 1 { s.aiCommands[1].model = "llama3.2@Local" }
+        Settings.shared.data = s
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated {
             let permissions = { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) }
             for (n, page) in SettingsPage.allCases.enumerated() {

@@ -113,6 +113,10 @@ enum Providers {
         }
         index.add(.command, "Confetti", "BetterPalette", "cmd:confetti", keywords: "celebrate party 🎉")
         index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
+        index.add(.command, "AI Chats", "AI · saved conversations", "cmd:ai-chats", keywords: "chat history conversations previous past ask ai")
+        index.add(.command, "Translate", "AI · translator", "cmd:translate", keywords: "translator translation language french english spanish german")
+        index.add(.command, "Translate Selection", "AI · selected text", "cmd:translate-selection", keywords: "translator translation language selected text")
+        index.add(.command, "Create AI Command", "AI · selected text", "cmd:aicmd-create", keywords: "new add ai command prompt instruction")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")
         index.add(.command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", keywords: "new snippet add save text template")
         for s in SnippetStore.shared.snippets {
