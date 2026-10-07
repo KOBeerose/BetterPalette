@@ -153,7 +153,7 @@ Effort: S is 2 days or less, M about a week. Each one ships with a self-test che
 
 ## Phase 5: Raycast manual gaps (from `research/raycast-manual-gap.md`, 2026-10-02)
 
-The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). These are the top missing items, ranked for daily use and a company rollout. S ≤ 2 days, M ≈ a week, L more.
+The full comparison has 470 rows (on 2026-10-02: ✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35; refreshed per platform on 2026-10-07, see Phase 6). These are the top missing items, ranked for daily use and a company rollout. S ≤ 2 days, M ≈ a week, L more.
 
 | # | Item | Effort | Status |
 |---|---|---|---|
@@ -169,7 +169,7 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.10 | Hotkey clash detection between BetterPalette's own commands; per-command double-tap, left/right modifiers | S | ☐ Mac · Windows ✅ 2026-10-06: clash detection and refused hotkeys listed (2026-10-05); per-command double-tap, lone right-hand taps and left/right chords (`Ctrl Ctrl`, `RightCtrl`, `RightAlt+Space`) through one low-level hook, recorded in every hotkey box, overlaps flagged; the Mac to port |
 | 5.11 | Calendar actions: create event, accept/decline, copy availability, choose calendars, more meeting providers | M | ☐ |
 | 5.12 | AI commands: model per command, `{selection}`/`{argument}`/`{clipboard}` in prompts, Quick Fix in place, Create AI Command | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
-| 5.13 | In-app extension store: browse, install, update, uninstall | M | ✅ 2026-10-02: Settings → Raycast Extensions → Browse Store. Listing from Raycast's store API, source from GitHub at the listed commit (blob hashes checked), capability scan shown before building, then `install-extension.sh` (bundled). Update check, uninstall to the Trash, `betterpalette://store?q=`. Not yet: a palette "Store" command (needs Palette.swift) |
+| 5.13 | In-app extension store: browse, install, update, uninstall | M | ✅ 2026-10-02: Settings → Raycast Extensions → Browse Store. Listing from Raycast's store API, source from GitHub at the listed commit (blob hashes checked), capability scan shown before building, then `install-extension.sh` (bundled). Update check, uninstall to the Trash, `betterpalette://store?q=`, and the **Extension Store** command in the palette (`cmd:store`, 2026-10-02). Windows ✅ 2026-10-05 (palette mode, Store window, update checks) |
 | 5.14 | Snippet expansion options: after a delimiter or at once, inside words, per-app off list, delay; create/pin/edit/delete from the palette | S | ✅ 2026-10-02: Settings → Snippets → Expansion Options…; ⌘N ⌘P ⌘E ⌘D ⌃X in Search Snippets |
 | 5.15 | Export/import: snippets and quicklinks JSON, full settings file (no secrets), Raycast aliases and hotkeys | S | ☐ Mac · Windows ✅ 2026-10-05 (`Exchange.cs`); the Mac to port |
 | 5.16 | Window management without BetterModifiers: restore, fullscreen, previous display, cycle halves, gaps | M | ✅ 2026-10-02: Restore, Toggle Fullscreen, Previous Display; halves cycle ½ → ⅓ → ⅔; gap setting. Still off by default |
@@ -177,13 +177,68 @@ The full comparison has 470 rows (✅ 137 · 🟡 106 · ❌ 192 · ⛔ 35). The
 | 5.18 | Translator view (2.14 promised one; only the inline card exists) | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
 | 5.19 | Emoji extras: skin tones, pin, custom keywords, paste and keep open, copy code point | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port |
 | 5.20 | System commands: media keys, volume, mic mute, Show Desktop, Hide Others, Unhide All, Do Not Disturb, Open Trash, Quit All exclusions | S | ✅ 2026-10-02 except Do Not Disturb (no public API). Empty Trash removed (never delete outright) |
-| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port the folders and live reload |
+| 5.21 | Script commands: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, live reload, several folders | S | ☐ Mac · Windows ✅ 2026-10-05; the Mac to port all of it: `ScriptCommands.swift` reads only `placeholder` and `optional` and emoji icons, so password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons, more folders and live reload |
 | 5.22 | Root-search ergonomics: ⇧⌘D disable, Copy Deeplink, reorder favorites, Quick Look panel on ⌘Y, ⌘Esc to root, Reset Search History, ⌃J/⌃K | S | ☐ Mac · Windows ✅ 2026-10-06: Disable Command, Copy Deeplink, favourites order, Shift+Esc to root (Ctrl+Esc is Start), Reset Search History, Alt+J/K (Ctrl+K is the action panel) (2026-10-05); Quick Look on Ctrl+Y (files and clipboard items; Redo keeps it right after an undo) (see `windows/PARITY.md`); the Mac to port |
 | 5.23 | Corporate network for extensions: system proxy and keychain CAs passed to Node | S | ✅ static proxies and PAC → `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + `NODE_USE_ENV_PROXY=1` (the pinned Node 22.23.1's fetch and https honour it); admin/user trusted roots → `extra-ca-certs.pem` → `NODE_EXTRA_CA_CERTS`, readable in the sandbox (`CorporateNetwork.swift`). No proxy credentials, SOCKS or WPAD |
 | 5.24 | Screenshots: `name:` `text:` `date:` filters, Paste Latest Screenshot, grid view, extra folders | S | ☐ Mac · Windows ✅ 2026-10-05: filters, Paste Latest Screenshot, extra folders, a thumbnail grid; the Mac to port |
 | 5.25 | Calculator: hex/binary, timestamps, hyperbolic trig, px at a DPI, workdays, copy question and answer | M | 🟡 2026-10-03: in the core, so both shells have them: 0x/0b/0o literals and `in hex/binary/octal/decimal` (`radix.rs`), Unix timestamps both ways in UTC (`timestamp.rs`), sinh…atanh, px/points/picas/rem at 96 dpi. Windows also has workdays and Copy Question and Answer; the Mac to port them (`windows/PARITY.md`) |
 
 Docs drift found by the comparison: `docs/manual/extensions.md` still called BrowserExtension, `runInTerminal` and window management unsupported, and `script-commands.md` said inline mode wasn't supported (both fixed 2026-10-02). ROADMAP 2.12 overstated agents (no per-tool MCP choice yet).
+
+Docs drift found on 2026-10-07 (the full list is at the top of `research/raycast-manual-gap.md`): 5.13 said the Mac had no palette Store command (it has `cmd:store` since 2026-10-02; fixed above); 5.21 understated what the Mac's scripts lack (fixed above), and `windows/PARITY.md` points at a `Scripts.cs` that doesn't exist; Phase 3 said clipboard rename wasn't done (fixed below); SCOPE §5 still rules out a store UI that 5.13 built; `windows/README.md` still describes a `ListBox` results list, "standard light WPF controls" in Settings and extensions as "not ported yet"; `docs/manual/productivity/screen-tools.md` says Windows QR codes aren't supported "yet", though it's a decided skip.
+
+## Phase 6: the rest of the manual gap (from `research/raycast-manual-gap.md`, 2026-10-07)
+
+The gap list now has a Mac and a Windows column, 470 rows each: **Mac ✅ 176 · 🟡 107 · ❌ 147 · ⛔ 40**, **Windows ✅ 219 · 🟡 99 · ❌ 96 · ⛔ 56**. These items group what's still ❌ or 🟡, ranked for daily use and a company rollout. Windows is ahead because Phase 5 landed there first; the Mac's catch-up is 6.11. S ≤ 2 days, M ≈ a week, L more. ⛔ marks a platform where the item doesn't apply.
+
+On 2026-10-07 work started on Windows in three parallel tracks while the Mac is worked on by hand: **A** Run command and root search (6.1, 6.2); **B** AI chat depth, AI context and MCP extras (6.3, 6.4, 6.6); **C** the CLI provider, placeholders and snippets, and small extras (6.5, 6.7, 6.8, 6.9).
+
+**Tier 1: daily use and the rollout**
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 6.1 | **Run command** (Windows): `.exe`, `.cpl`, `.msc`, `%VAR%` and `shell:` targets typed in root search, Run as administrator (Ctrl+Shift+↵), Win+R's history (RunMRU), custom run commands with an alias and a shell | M | ⛔ Mac · ☐ Windows, track A since 2026-10-07 |
+| 6.2 | **Root search**: a sensitivity setting (Low/Medium/High in `core/src/matcher.rs`), compact window mode, destructive actions in red, extra app search folders, an app's hotkey hiding the app when it's already in front | M | ☐ Mac · ☐ Windows, track A since 2026-10-07 |
+| 6.3 | **AI chat depth**: edit a message and re-run, find in chat, branch, archive and Recently Deleted, temperature and reasoning effort, a default model per feature (Quick AI, translator, AI commands), regenerate with another model, previous/next chat, a separate chat window that stays open, headings and lists in answers | L | ☐ Mac (after 5.3) · ☐ Windows, track B since 2026-10-07 |
+| 6.4 | **AI context**: send a clipboard item, a file or a screenshot to a chat; screen awareness with the window's text (Accessibility / UI Automation), the browser tab's URL and content and the Finder/Explorer selection; built-in tools `@clipboard`, `@files`, `@snippets`, `@quicklinks`, `@calendar` (Mac), with @-mentions in the composer | L | ☐ Mac · ☐ Windows, track B since 2026-10-07 |
+| 6.5 | **Bring your own subscription**: Claude Code (`claude -p`, streamed JSON) and Codex CLI as AI providers, so a Claude or ChatGPT seat works without an API key | M | ☐ Mac · ☐ Windows, track C since 2026-10-07 |
+| 6.6 | **MCP extras**: a catalog of popular servers with prefilled forms, per-server instructions, "Ask <server>" root commands, Stop and Restart on the card | M | ☐ Mac (after 5.7) · ☐ Windows, track B since 2026-10-07 |
+| 6.7 | **Placeholders and snippets**: `{calculator}`, `{browser-tab}` (Mac `ExtensionBrowser.swift`, Windows `BrowserTab.cs`/`BrowserAutomation.cs`), rich-text snippets (HTML/RTF kept with the snippet), a primary action for Search Snippets (paste or copy) | M | ☐ Mac · ☐ Windows, track C since 2026-10-07 |
+| 6.8 | **Calculator**: decimals and thousands from the system locale (`3,5 + 1`), copy the unformatted answer | S | ☐ Mac · ☐ Windows, track C since 2026-10-07 |
+| 6.9 | **Translator extras**: word and character counts, swap languages, a source-language picker, continue in AI | S | ☐ Mac (after 5.18) · ☐ Windows, track C since 2026-10-07 |
+| 6.10 | **AI commands**: Quick Fix in place (replace the selection without opening the palette), creativity and reasoning per command, highlight what changed | S | ☐ Mac · ☐ Windows |
+| 6.11 | **The Mac's port list**: everything in `windows/PARITY.md` "Windows first" (5.3, 5.5–5.10, 5.12, 5.15, 5.17–5.19, 5.21, 5.22, 5.24, workdays, Copy Question and Answer), in that file's order, with the shared keys | L | ☐ Mac · ✅ Windows |
+| 6.12 | **Calendar actions** (5.11): create event, accept or decline, copy availability, email attendees, choose calendars, more meeting providers (Slack Huddles, FaceTime, Whereby, Jitsi), the Meet browser, auto-join with a confirmation, a countdown in the menu bar | M | ☐ Mac · ⛔ Windows (package identity) |
+
+**Tier 2: depth**
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 6.13 | **Projects**: chats grouped with instructions, memory and a working directory whose `AGENTS.md` / `CLAUDE.md` is read | M | ☐ Mac · ☐ Windows |
+| 6.14 | **Scheduled AI prompts** (once, hourly, daily) posted into a chat, run locally while the app runs | M | ☐ Mac · ☐ Windows |
+| 6.15 | **Extensions as AI tools** (Raycast's AI Extensions, the manifest's `tools`), @-mentioned in chat | L | ☐ Mac · ☐ Windows |
+| 6.16 | **Agents**: a per-tool MCP scope (2.12 promised it), switch agent mid-chat, reasoning effort, built-in agents | M | ☐ Mac · ☐ Windows |
+| 6.17 | **Clipboard**: group simultaneous copies, Paste as PNG, delete the last hour or day, send to AI, share an item | S | ☐ Mac · ☐ Windows |
+| 6.18 | **File search**: sort a folder by date or name (remembered per folder), Exclude from Index (our own ignore list), Open in Terminal, Save as Quicklink on files | S | ☐ Mac · ☐ Windows |
+| 6.19 | **Emoji**: `:` autocomplete in any text field (the snippet keyboard hook), a column count, a primary action | M | ☐ Mac · ☐ Windows |
+| 6.20 | **Auto Quit**: a default duration, a pause while media plays or a call records, never Finder, Explorer or BetterPalette | S | ☐ Mac · ☐ Windows |
+| 6.21 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; Secure Input and keyboard-hook checks. Nothing is sent anywhere (no telemetry) | S | ☐ Mac · ☐ Windows |
+| 6.22 | **Scheduled exports** (daily or weekly, old ones deleted), on top of 5.15 | S | ☐ Mac (after 5.15) · ☐ Windows |
+| 6.23 | **Script commands**: `description` and `author`, URL and dark icons, scripts as fallback commands, a "Create Script Command" template | S | ☐ Mac (after 5.21) · ☐ Windows |
+| 6.24 | **Quicklinks and keys**: Search Quicklinks, Prefer Existing Tab, Copy Name, sections in ⌘K, an inline hotkey recorder, Remove Alias / Remove Hotkey actions, ⇧⌘/ opens the manual | S | ☐ Mac · ☐ Windows |
+| 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ☐ Windows |
+| 6.26 | **Extensions**: proxy and CA for Node on Windows (the Mac's `CorporateNetwork.swift`), Form.FilePicker and date pickers on the Mac | S | ☐ Mac · ☐ Windows |
+
+**Tier 3: low priority**
+
+| # | Item | Effort | Status |
+|---|---|---|---|
+| 6.27 | **Window-management extras**: fourths and sixths, maximize height or width, move keeping the size, multi-app layouts. BetterModifiers' job; only for colleagues without it | M | ☐ Mac · ☐ Windows |
+| 6.28 | **Themes**: palette colours, a light palette | M | ☐ Mac · ☐ Windows |
+| 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ☐ Windows |
+| 6.30 | **Crypto rates** in the calculator: a new network source, opt-in | S | ☐ Mac · ☐ Windows |
+| 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · ☐ Windows |
+| 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ☐ Windows |
 
 ## Phase 4: documentation (for another agent)
 
@@ -196,7 +251,7 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ## Phase 3: the rest of the catalogue
 
 - ✅ File search by content and path browsing (`/Users/…/` lists children, ⇥ steps in).
-- ✅ Clipboard: edit entries (rename isn't done).
+- ✅ Clipboard: edit entries (rename followed in 2b.10).
 - ✅ Auto Quit for idle apps (Settings → General, or ⌘K on an app).
 - ✅ AI profile and memory (a local file, owner-only, opt-in).
 - ✅ More window layouts: thirds, two-thirds, quarters, center half, reasonable size, next display, plus custom layouts as screen percentages (Settings → General).
@@ -208,6 +263,8 @@ Docs drift found by the comparison: `docs/manual/extensions.md` still called Bro
 ---
 
 ## Log
+
+- **2026-10-07 (Phase 6):** `research/raycast-manual-gap.md` refreshed against the code of both shells, with a Mac and a Windows column (Mac ✅ 176 · 🟡 107 · ❌ 147 · ⛔ 40; Windows ✅ 219 · 🟡 99 · ❌ 96 · ⛔ 56), its docs drift listed; Phase 6 written from what's left. Windows work started in three tracks (A: Run command and root search; B: AI chat depth, context and MCP extras; C: CLI provider, placeholders, snippets and small extras). 5.13, 5.21 and Phase 3 corrected.
 
 - **2026-10-06 (Windows, the last Phase 5 gaps):**
   - Remote MCP OAuth (5.7): discovery (RFC 9728, RFC 8414), dynamic registration, PKCE S256 with `resource`, `betterpalette://oauth/mcp` or a loopback redirect, tokens only in the secret store, refresh, sign-out with revocation; servers that don't list S256 are refused (2025-11-25 spec).
