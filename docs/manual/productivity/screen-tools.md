@@ -34,14 +34,29 @@ When a QR code holds a web link, the palette opens with that link as the search,
 
 ## Search Screenshots
 
-**Search Screenshots** lists the screenshots in your screenshot folder, newest first. You can search them by name, by date and by the text in them.
+**Search Screenshots** shows your screenshots as a grid of thumbnails, four to a line with the name and date under each, newest first. You can search them by name, by date and by the text in them.
 
-- The folder is the one macOS saves screenshots to (the Desktop unless you changed it).
-- Text recognition runs in the background the first time you open it. The recognised text is kept in memory only and never written to disk, since screenshots can contain anything.
-- The preview shows the screenshot; [[↵]] opens it and the usual file actions apply.
+- The folder is the one macOS saves screenshots to (the Desktop unless you changed it); there, only files named like screenshots count. Settings → General → Screenshots → **Add Folder…** adds the folders other capture apps save to (CleanShot, Shottr, a shared folder), where every picture counts.
+- Text recognition runs in the background the first time you open it. The recognised text is kept in memory only and never written to disk, since screenshots can contain anything. The bottom-left pill says whether the selected screenshot has text.
+- The arrow keys move around the grid. [[↵]] opens a screenshot and the usual file actions apply; you can also drag a tile into another app.
+- [[⌘K]] adds **Paste Image**, **Copy Image** and **Copy Text in Screenshot**.
+
+Every word you type must be in the name, the text or the date. In front of a word, `name:`, `text:` and `date:` look in one place only, and quotes keep words together:
+
+| Search | Finds |
+|---|---|
+| `name:invoice` | "invoice" in the file name |
+| `text:"total due"` | Those words, together, in the screenshot |
+| `date:today`, `date:yesterday` | Taken today, yesterday |
+| `date:2026-10`, `date:2026-10-05` | That month, that day |
+| `date:october`, `date:friday` | Any October, any Friday |
+
+Thumbnails are made in the background as tiles come into view, kept in memory up to 24 MB, and dropped when the palette closes.
+
+**Paste Latest Screenshot** pastes the newest screenshot (from the same folders) as an image into the app you were in, without opening the palette. Give it a hotkey in Settings → Commands & Hotkeys.
 
 ::: windows
-> **Note:** On Windows, Search Screenshots is a grid of thumbnails, four to a line, with the name and date under each. The arrow keys move around the grid. `name:`, `text:` and `date:` search one place only (`text:"total due"`, `date:yesterday`). The bottom-left pill says whether the selected screenshot has text; [[Ctrl+K]] → Copy Text in Screenshot copies it.
+> **Note:** On Windows the screenshots are those in Windows' Screenshots folder (Win+PrtScn, the Snipping Tool), and [[Ctrl]] stands for [[⌘]].
 :::
 
 ## Pick Color

@@ -72,7 +72,7 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 [[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
 
-**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]).
+**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]). The Mac has the same (with [[⌘]]); the two keep the settings under different keys for now.
 
 **Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
 

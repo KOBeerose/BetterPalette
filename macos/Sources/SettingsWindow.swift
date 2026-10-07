@@ -82,7 +82,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Extra words for "Search settings…".
     var keywords: String {
         switch self {
-        case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause"
+        case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause emoji skin tone pinned keywords screenshots folders"
         case .commands: "alias hotkey shortcut script scripts raycast folder"
         case .keywords: "keyword mode jump prefix"
         case .importing: "import export backup json raycast aliases hotkeys wox alfred maccy text replacements migrate windows"
@@ -484,6 +484,7 @@ private struct GeneralPage: View {
                 }
                 Hint("Keys then reach the VM or remote Mac/PC: ⌥Space, ⌘Space and your command hotkeys work there instead.")
             }
+            EmojiAndScreenshotsSections(settings: settings)
             Section("Startup") {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
@@ -656,6 +657,67 @@ private struct DisabledCommandsList: View {
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+        }
+    }
+}
+
+/// General → Emoji and Screenshots: the default skin tone, the emoji you pinned, gave keywords or a tone
+/// of their own (⌘K in the grid), and more folders for Search Screenshots.
+private struct EmojiAndScreenshotsSections: View {
+    @ObservedObject var settings: Settings
+
+    private var customised: [String] {
+        let d = settings.data
+        var seen = Set<String>()
+        return (d.emojiPins + d.emojiKeywords.keys.sorted() + d.emojiSkinTones.keys.sorted()).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        Section("Emoji") {
+            Picker("Default skin tone", selection: $settings.data.emojiSkinTone) {
+                Text("✋ None").tag("")
+                ForEach(EmojiTones.all, id: \.id) { t in Text("\(EmojiTones.apply("✋", t.id)) \(t.label)").tag(t.id) }
+            }
+            ForEach(customised, id: \.self) { e in
+                let d = settings.data
+                let parts = (d.emojiPins.contains(e) ? ["Pinned"] : []) + (d.emojiKeywords[e].map { ["Keywords: " + $0] } ?? [])
+                    + (d.emojiSkinTones[e].map { ["Skin tone: " + EmojiTones.label($0).lowercased()] } ?? [])
+                HStack {
+                    Text(EmojiTones.forEmoji(d, e)).font(.system(size: 18))
+                    Text(parts.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    Button {
+                        settings.data.emojiPins.removeAll { $0 == e }
+                        settings.data.emojiKeywords[e] = nil
+                        settings.data.emojiSkinTones[e] = nil
+                    } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Forget the pin, keywords and tone")
+                }
+            }
+            Hint("Toned where an emoji takes one; couples and handshakes get it per person, families none. In the emoji grid, ⌘K pins an emoji, gives it your own keywords or its own skin tone; ⇧↵ pastes and keeps the palette open.")
+        }
+        Section("Screenshots") {
+            LabeledContent("macOS saves them to") {
+                Text(Screenshots.systemFolder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).foregroundStyle(.secondary)
+            }
+            ForEach(settings.data.screenshotFolders, id: \.self) { path in
+                HStack {
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(path).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button { settings.data.screenshotFolders.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                }
+            }
+            Button("Add Folder…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures")
+                if panel.runModal() == .OK, let url = panel.url {
+                    let path = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                    if !settings.data.screenshotFolders.contains(path) { settings.data.screenshotFolders.append(path) }
+                }
+            }
+            Hint("Search Screenshots and Paste Latest Screenshot also look in these (CleanShot, Shottr, a shared folder…): every picture there counts, not only files named like screenshots.")
         }
     }
 }

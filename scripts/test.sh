@@ -43,6 +43,7 @@ python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
 r, idx, p = d["root"], d["indexed"], d["placeholders"]
+g = d.get("grids", {})
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
@@ -95,6 +96,29 @@ checks = [
     ("clipboard rename: stored sealed, searchable by name", d["interactions"].get("clip_rename") == "BP Named Clip"),
     ("inline script command shows its output as the subtitle", d["interactions"].get("inline_script") == "BP Inline Script [inline ok]"),
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
+    # Emoji extras (5.19) and screenshots (5.24), ported from Windows; the grids for Brand Icons and Screenshots.
+    ("emoji skin tones: modifiers, sequences (couples and handshakes per person, families none), code points, keywords (%s)" % d.get("emoji_tones"), d.get("emoji_tones", "").startswith("ok")),
+    ("emoji extras: pinned, own keywords, default and per-emoji skin tones (asked in the field), actions, Paste and Keep Open's way back (%s)" % d.get("emoji_extras"), d.get("emoji_extras") == "ok"),
+    ("screenshots: name: text: date: filters, quotes, today / yesterday / 2026-10 / months / weekdays (%s)" % d.get("screenshot_filters"), d.get("screenshot_filters") == "ok"),
+    ("screenshots: extra folders, newest first across them, macOS's folder by name, the latest as PNG (%s)" % d.get("screenshot_folders"), d.get("screenshot_folders") == "ok"),
+    ("screenshot grid: 4 a line at 16:10, name and date under each, arrows in two dimensions (%s)" % g.get("shots_arrows"),
+     g.get("shots_layout") == "10 tiles, 10 laid out, 4 a line at 1.6, grid shown, list hidden" and g.get("shots_arrows") == "1,5,9,9,5,4,0,8" and g.get("shots_text", "").startswith("shot-00.png | Today at ")),
+    ("screenshot grid: the footer counts and says whether the selected one has text",
+     g.get("shots_footer") == "10 screenshots · no text in this one" and g.get("shots_footer_text") == "10 screenshots · 2 lines of text (⌘K copies it)"),
+    ("screenshot grid: thumbnails made off the main thread at the tile's size, upright (%s)" % g.get("shots_thumbnail"),
+     g.get("shots_first_draw") == "0 before, 10 drawn, 0 with a picture, workers busy: true" and g.get("shots_landed", "").endswith("10 of 10 drawn with a picture") and "ratio 1.60 upright" in g.get("shots_thumbnail", "")),
+    ("screenshot grid: the filters keep the grid (%s)" % g.get("shots_filters"),
+     g.get("shots_filters") == "text:invoice=shot-03.png name:shot-07=shot-07.png date:yesterday=shot-01.png invoice=shot-03.png date:today=shot-00.png nothing=No screenshots match"),
+    ("Paste Latest Screenshot is a command", g.get("paste_latest_command") == "indexed"),
+    ("brand icons grid: every logo a tile, 6 a line, the name under each, arrows in two dimensions, colour and slug in the footer (%s)" % g.get("logos_footer"),
+     g.get("logos_layout", "").split(" ")[0] == g.get("logos_layout", "- - -").split(" ")[2] and g.get("logos_layout", "").endswith("rows, 6 a line at 1.0, grid shown, names under each")
+     and g.get("logos_arrows") == "1,7,13,12,6,0,0,0,18,0 field:“”" and (lambda f: len(f) == 3 and f[0].endswith(" logos") and f[1].startswith("#") and len(f[1]) == 7 and f[2] != "")(g.get("logos_footer", "").split(" · "))),
+    ("brand icons grid: filtering, nothing found, dark logos in the label colour, the same actions",
+     g.get("logos_git", "").startswith("Git ") and g.get("logos_nothing") == "0 No logo named like “zzqqxx”" and g.get("logos_github", "").startswith("template:true footer:")
+     and g.get("logos_github", "").endswith("Copy SVG [↵], Copy PNG (512 px) [⌘↵], Paste SVG [⇧↵], Copy Brand Colour #181717")),
+    ("brand icons grid: a keystroke's rows, layout and draw, median < 16 ms (%s)" % g.get("logos_keystroke_ms"), float((g.get("logos_keystroke_ms") or "median 99").split()[1]) < 16),
+    ("grids: pictures bounded (%s; %s) and emptied on hide" % (g.get("shots_bounded"), g.get("logos_bounded")),
+     "within" in g.get("shots_bounded", "") and "within" in g.get("logos_bounded", "") and g.get("shots_hidden") == "0 pictures, 0 logos" and g.get("logos_hidden") == "0 logos" and g.get("root_after") == "list"),
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
     ("hotkey grammar: double-taps, lone taps, sided chords parse to canonical text; plain chords and nonsense don't (%s)" % d["modifier_hotkeys"]["parse"],
@@ -545,6 +569,7 @@ check "snapshots: formatted clipboard item, Email filter, quicklink argument pro
   "( for s in 47-clipboard-rich 48-clipboard-emails 49-quicklink-args 50-quicklink-icon; do [ -s '$TMP/shots/'\$s.png ] || exit 1; done )"
 check "Ask AI snapshots: a chat with code blocks, AI Chats, the model picker, the translator, its languages, the chat's actions" \
   "( for f in 54-ai-chat-code 55-ai-chats 56-ai-model 57-translator 58-translate-languages 59-ai-chat-actions; do test -s '$TMP/shots/'\$f.png || exit 1; done )"
+check "grid and emoji-extras snapshots (Brand Icons and Screenshots dark and light, pinned and toned emoji, the skin-tone prompt)" "[ \$(ls '$TMP/shots/60-logos-grid.png' '$TMP/shots/61-logos-grid-light.png' '$TMP/shots/62-screenshots-grid.png' '$TMP/shots/63-screenshots-light.png' '$TMP/shots/64-emoji-pinned-toned.png' '$TMP/shots/65-emoji-skin-tone.png' 2>/dev/null | wc -l) -eq 6 ]"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
 check "calendar snapshots: create row, calendar choice, availability; Settings → Calendar and the conflicts list" "test -s '$TMP/shots/51-calendar-create.png' && test -s '$TMP/shots/52-calendar-confirm.png' && test -s '$TMP/shots/53-calendar-availability.png' && test -s '$TMP/settings/settings-10-calendar.png' && test -s '$TMP/settings/settings-general-conflicts.png'"

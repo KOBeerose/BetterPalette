@@ -65,10 +65,10 @@ Type `keyboard shortcuts` in the palette for the full list.
   - Keep items for 1–365 days, or forever (a managed limit still wins).
 - **Quicklinks** with several arguments (defaults, options), their own emoji or image icon, **Create Quicklink from Browser Tab** (Safari, Chrome, Arc, Edge, Brave, Firefox) and Save as Quicklink (⌘S) on a typed address.
 - **Import & Export.** Raycast (quicklinks, snippets, aliases, hotkeys), Wox, Alfred, Maccy, Text Replacements; snippets, quicklinks or every setting exported as JSON with no secrets, imported on another Mac or on Windows without duplicates.
-- **Emoji, Brand Icons (simple-icons), Snippets** (with tags, ⇥ filters).
+- **Emoji** (pinned, your own keywords, default and per-emoji skin tones, Paste and Keep Open, Copy Code Point), **Brand Icons** (simple-icons, a grid of logo tiles), **Snippets** (with tags, ⇥ filters).
 - **Files.** Name or Contents (⇥ switches), with a Quick Look preview.
 - **Fonts.** Each family drawn in its own font.
-- **Screenshots.** Search by the text in them; OCR runs in the background and stays in memory.
+- **Screenshots.** A grid of thumbnails, searchable by the text in them (OCR runs in the background and stays in memory), with `name:` `text:` `date:` filters and extra folders; Paste Latest Screenshot.
 - **Menu Items of the front app.** Pin items with ⌘⇧P; pinned items also appear on the empty search while that app is in front.
 - **Running Apps, My Schedule** (join meetings from 20+ providers, create events typed in plain words, invitations marked, Copy Availability; calendars chosen in Settings → Calendar), **Calculator History, Display Resolution**.
 - **Copy Text from Screen** (OCR), **Scan QR Code on Screen**, plus the same two for the clipboard image.

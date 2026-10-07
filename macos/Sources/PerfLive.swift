@@ -7,6 +7,8 @@
 //
 // The window is shown almost transparent so a test run doesn't flash on screen. With
 // `BP_PERF_EXT=svgl/index` an installed extension is driven as well (needs Node and the network).
+// Search Screenshots runs on 40 made-up screenshots in a temp folder (TestFixtures), never yours, and
+// the emoji grid with a default skin tone and pins, the extras' slowest path.
 
 import AppKit
 import Carbon.HIToolbox
@@ -79,6 +81,9 @@ enum PerfLive {
             case open(() -> Void)
         }
 
+        var shotsDir: URL?
+        var savedEmoji: SettingsData?
+
         /// Root search's files (ROADMAP 5.5) come from this temp folder: test runs walk it instead of asking Spotlight.
         let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("bp-perf-files-\(UUID().uuidString)")
 
@@ -97,6 +102,12 @@ enum PerfLive {
         func run() {
             palette.panel.alphaValue = 0.02
             makeFixture()
+            let dir = TestFixtures.screenshots(count: 40, width: 1512, height: 982)
+            shotsDir = dir
+            Screenshots.shared.testFolders = [dir]
+            savedEmoji = Settings.shared.data
+            Settings.shared.data.emojiSkinTone = "medium"
+            Settings.shared.data.emojiPins = ["\u{1F680}", "\u{1F44B}", "\u{1F44D}", "\u{1F64F}"]
             // Opening a mode is timed apart from using it (the hotkey-to-frame budget is 30 ms, a frame is 16).
             var scenarios: [(String, [Step])] = [
                 ("root_open", [.open { self.palette.show() }, .wait(0.3)]),
@@ -108,6 +119,11 @@ enum PerfLive {
                            .type("micro"), .arrows(15, down: true), .delete(5)]),
                 ("emoji_open", [.open { self.palette.show(mode: .emoji) }, .wait(0.4)]),
                 ("emoji", [.scroll(60, delta: -40), .type("smile"), .arrows(20, down: true), .delete(5)]),
+                // Thumbnails made on the tile workers while the arrows and the trackpad move through them; the
+                // folder rescan and the text read in the background land in place meanwhile.
+                ("screenshots_open", [.open { self.palette.show(mode: .screenshots) }, .wait(0.5)]),
+                ("screenshots", [.arrows(12, down: true), .scroll(40, delta: -40), .scroll(20, delta: 40), .type("date:today"), .wait(0.2), .delete(10),
+                                 .type("shot-1"), .arrows(4, down: true), .delete(6)]),
                 ("clipboard_open", [.open { self.palette.show(mode: .clipboard) }, .wait(0.3)]),
                 ("clipboard", [.arrows(25, down: true), .type("a"), .delete(1)]),
                 // Switch Windows on its 40-window fixture (SwitchWindows.FakeWorld): nothing on screen moves.
@@ -220,6 +236,8 @@ enum PerfLive {
 
         private func finish() {
             palette.hide()
+            if let dir = shotsDir { try? FileManager.default.removeItem(at: dir) }
+            if let s = savedEmoji { Settings.shared.data.emojiSkinTone = s.emojiSkinTone; Settings.shared.data.emojiPins = s.emojiPins }
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
                 FileManager.default.createFile(atPath: out, contents: data)
             }
