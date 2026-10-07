@@ -6,6 +6,7 @@
 //   betterpalette://run?action=sys:lock      run any command by its action id (Settings → Commands lists them)
 //   betterpalette://settings[/page]          open Settings (general, commands, extensions, …)
 //   betterpalette://store[?q=svgl]           Settings → Extensions with the Store open
+//   betterpalette://oauth/mcp?code=…&state=… a remote MCP server's sign-in coming back (MCPOAuth.swift)
 // Other subsystems (extension OAuth redirects) register a handler in `handlers`.
 
 import AppKit
@@ -15,6 +16,8 @@ enum DeepLinks {
     static var handlers: [(URL) -> Bool] = []
 
     static func install(palette: Palette, settings: SettingsWindowController) {
+        // Remote MCP sign-ins (betterpalette://oauth/mcp) come before the extensions' own OAuth redirects.
+        handlers.insert({ MCPOAuth.handle($0) }, at: 0)
         target = Target(palette: palette, settings: settings)
         NSAppleEventManager.shared().setEventHandler(target!, andSelector: #selector(Target.handle(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
