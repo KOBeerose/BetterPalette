@@ -82,6 +82,13 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 **Brand Icons as a grid.** Brand Icons shows logo tiles, six to a line with the name under each, like the svgl grid. The arrow keys move around it; the bottom-left pill shows the selected logo's colour and slug. [[↵]], [[Ctrl+↵]], [[Shift+↵]] and [[Ctrl+K]] do what they do on the Mac.
 
+**Root search options.**
+- **Search sensitivity** (Settings → General → Search): **Low** shows every match, letters in order anywhere (`chrm` finds Chrome); **Medium** wants runs of letters or word starts (`clhi` finds Clipboard History, `fari` Safari); **High** only word starts and initials (`vsc`, `wm`). An alias you type always finds its command.
+- **Compact mode** (Settings → Palette): only the search bar until you type. [[↓]] shows the list without typing.
+- **More folders for apps** (Settings → General → Apps): shortcuts and programs in these folders, and two levels below, are found as apps. Installers and updaters are left out.
+- **An app's shortcut hides it when it's in front** (Settings → General → Apps, on): the hotkey you gave an app minimizes it when it's already the app in front, so you're back where you were.
+- In [[Ctrl+K]], actions that delete, remove, quit or reset something are red.
+
 ## Run
 
 Win+R in the palette, as on Raycast's Windows Run page. Only on Windows.
