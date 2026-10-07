@@ -57,7 +57,7 @@ The first launch opens a short tour. You can open it again later from the menu-b
 3. **Choose your features.** Click the tiles to switch Clipboard History, !bangs, System Commands, Window Commands, Snippet Expansion and System Settings search on or off.
 4. **Permissions.** Only for the features you picked. **Grant** opens the right System Settings pane, with a small tile you drag into the list.
 5. **AI.** Pick a provider, or leave AI off. See [AI](../ai/ai.md).
-6. **Import.** Bring quicklinks, snippets and clipboard history over from Raycast, Wox, Alfred, Maccy or macOS Text Replacements. Importing only reads from those apps.
+6. **Import.** Bring quicklinks, snippets, aliases, hotkeys and clipboard history over from Raycast, Wox, Alfred, Maccy or macOS Text Replacements, or a BetterPalette export from another computer. Importing only reads from those apps.
 7. **You're all set.** Press your hotkey to close the tour and open the palette.
 
 ![Choosing features in the tour. The ones that need a permission say so](../images/getting-started/tour-features.png)

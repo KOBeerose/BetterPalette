@@ -112,7 +112,7 @@ The Mac resets a settings file it can't decode, so Windows never writes a key in
 - Quicklink ids are upper-case UUIDs, as Swift writes them, so aliases and favourites match across OSes.
 - `clipboardIgnoredApps` may hold Mac bundle ids: they're ignored here, and the built-in password managers always apply.
 - System command ids are the Mac's (`sys:logout`, `sys:opentrash`). Files from older Windows builds are migrated on load.
-- Still open: the Mac drops keys it doesn't know when it saves, so Windows-only keys don't survive a Mac save.
+- Both builds keep keys they don't know. Windows through `[JsonExtensionData]`; the Mac (2026-10-07, `macos/Sources/SettingsPassthrough.swift`) re-reads the file on every save and keeps every key, and every field inside quicklinks, AI commands, agents, MCP servers, layouts and snippets (matched by id), that it didn't write. `scripts/test.sh` runs a file written by this build's own `SettingsData` (`scripts/fixtures/settings-windows.json`) through a Mac save and fails if anything is lost.
 
 ## Compile check on macOS
 

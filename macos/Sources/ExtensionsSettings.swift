@@ -626,7 +626,7 @@ struct ExtensionPage: View {
             VStack(spacing: 0) {
                 if i > 0 { RowDivider(inset: 44) }
                 CommandRow(ext: ext, command: c, action: action, disabled: settings.data.disabledCommands.contains(action),
-                           alias: settings.data.aliases[action], hotkey: settings.data.commandHotkeys[action],
+                           alias: settings.data.aliases[action], hotkey: settings.data.hotkeyValue(action),
                            hasPrefs: !prefs.isEmpty, expanded: expanded.contains(c.name)) {
                     if expanded.remove(c.name) == nil { expanded.insert(c.name) }
                 }
@@ -733,7 +733,7 @@ private struct CommandRow: View, Equatable {
     let action: String
     let disabled: Bool
     let alias: String?
-    let hotkey: Shortcut?
+    let hotkey: HotkeyValue?
     let hasPrefs: Bool
     let expanded: Bool
     let toggleExpanded: () -> Void
@@ -773,7 +773,7 @@ private struct CommandRow: View, Equatable {
             .layoutPriority(1)
             Spacer(minLength: 8)
             AliasBox(action: action, alias: alias).frame(width: 104, height: 24)
-            HotkeyBox(action: action, shortcut: hotkey).frame(width: 128, height: 24)
+            HotkeyBox(action: action, value: hotkey).frame(width: 128, height: 24)
             MiniCheck(on: !disabled) { ExtensionsLibrary.setEnabled([action], disabled) }
                 .help(disabled ? "Off: not in search" : "On")
         }
@@ -1001,41 +1001,66 @@ final class AliasBoxView: FieldBoxView, NSTextFieldDelegate {
 
 private struct HotkeyBox: NSViewRepresentable {
     let action: String
-    let shortcut: Shortcut?
+    let value: HotkeyValue?
     func makeNSView(context: Context) -> HotkeyBoxView { HotkeyBoxView() }
-    func updateNSView(_ v: HotkeyBoxView, context: Context) { v.show(action, shortcut) }
+    func updateNSView(_ v: HotkeyBoxView, context: Context) { v.show(action, value) }
 }
 
-/// A hotkey, drawn as keycaps. Click, then press the shortcut; ⎋ cancels, ⌫ removes it.
+/// A hotkey, drawn as keycaps. Click, then press the keys; ⎋ cancels, ⌫ removes it. Takes what every hotkey box
+/// takes (ShortcutRecorder.swift's HotkeyRecorderEngine): chords, double-taps, lone right-hand taps, left/right
+/// chords; keys another command has are refused, naming it, and recording goes on.
 final class HotkeyBoxView: FieldBoxView {
     private var action = ""
-    private var shortcut: Shortcut?
-    private var monitor: Any?
+    private var value: HotkeyValue?
+    private let engine = HotkeyRecorderEngine()
+    /// While recording: a pending lone tap ("Right⌘…") or why the last keys were refused ("Used by …").
+    private var note: String? { didSet { if note != oldValue { needsDisplay = true } } }
     private var recording = false { didSet { active = recording } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        toolTip = "Click, then press the shortcut. ⎋ cancels, ⌫ removes it."
+        toolTip = "Click, then press the keys. Tap a modifier twice for a double-tap (⌘ ⌘), a right-hand one once for Right⌘, or hold a right-hand one for Right⌥ Space. ⎋ cancels, ⌫ removes it."
+        engine.onStop = { [weak self] in self?.recording = false; self?.note = nil }
+        engine.onDelete = { [weak self] in self?.recording = false; self?.note = nil; self?.set(nil) }
+        engine.onPending = { [weak self] pending in
+            guard let self else { return }
+            if let pending { self.note = "\(pending)…" } else if self.note?.hasPrefix("Used by") != true { self.note = nil }
+        }
+        engine.onRecord = { [weak self] v in
+            guard let self else { return true }
+            if let owner = HotkeyClashes.taken(v, by: self.action) { self.note = "Used by \(owner)"; return false }
+            self.recording = false
+            self.note = nil
+            self.set(v)
+            return true
+        }
+        engine.onMouseDown = { [weak self] event in
+            guard let self else { return }
+            if event.window != self.window || !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { self.engine.stop() }
+        }
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ action: String, _ shortcut: Shortcut?) {
-        if recording, action != self.action { stop() }
-        guard action != self.action || shortcut != self.shortcut else { return }
+    func show(_ action: String, _ value: HotkeyValue?) {
+        if recording, action != self.action { engine.stop() }
+        guard action != self.action || value != self.value else { return }
         self.action = action
-        self.shortcut = shortcut
+        self.value = value
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         drawBox()
-        if recording { drawLabel("Press keys…", color: .controlAccentColor); return }
-        guard let shortcut else { drawLabel("Record Hotkey", color: .tertiaryLabelColor); return }
+        if recording {
+            drawLabel(note ?? "Press keys…", color: note?.hasPrefix("Used by") == true ? .systemOrange : .controlAccentColor)
+            return
+        }
+        guard let value else { drawLabel("Record Hotkey", color: .tertiaryLabelColor); return }
         // Keycaps: one per modifier, then the key.
         let font = NSFont.systemFont(ofSize: 11, weight: .medium)
         var x: CGFloat = 5
         let h: CGFloat = 16, y = ((bounds.height - h) / 2).rounded()
-        for key in shortcut.keys {
+        for key in value.keycaps {
             let s = NSAttributedString(string: key, attributes: [.font: font, .foregroundColor: NSColor.labelColor])
             let w = max(h, ceil(s.size().width) + 8)
             guard x + w <= bounds.width - 4 else { break }
@@ -1047,46 +1072,19 @@ final class HotkeyBoxView: FieldBoxView {
         }
     }
 
-    override func mouseDown(with event: NSEvent) { recording ? stop() : start() }
-
-    private func start() {
-        recording = true
-        Hotkeys.shared.suspendAll()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
-            guard let self else { return event }
-            if event.type == .leftMouseDown {
-                if event.window != self.window || !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { self.stop() }
-                return event
-            }
-            let mods = KeyNames.carbonModifiers(event.modifierFlags.intersection([.command, .option, .control, .shift]))
-            switch Int(event.keyCode) {
-            case kVK_Escape where mods == 0: self.stop()
-            case kVK_Delete where mods == 0, kVK_ForwardDelete where mods == 0: self.set(nil)
-            default:
-                // A global hotkey needs a modifier, except the F-keys.
-                guard mods != 0 || ShortcutRecorder.functionKeys.contains(Int(event.keyCode)) else { NSSound.beep(); return nil }
-                self.set(Shortcut(keyCode: UInt32(event.keyCode), modifiers: mods))
-            }
-            return nil
-        }
+    override func mouseDown(with event: NSEvent) {
+        if recording { engine.stop() } else { recording = true; note = nil; engine.start() }
     }
 
-    private func set(_ shortcut: Shortcut?) {
-        stop()
-        if Settings.shared.data.commandHotkeys[action] != shortcut { Settings.shared.data.commandHotkeys[action] = shortcut }
-        self.shortcut = shortcut
+    private func set(_ value: HotkeyValue?) {
+        if Settings.shared.data.hotkeyValue(action) != value { Settings.shared.data.setHotkey(action, value) }
+        self.value = value
         needsDisplay = true
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        if recording { Hotkeys.shared.resumeAll(); recording = false }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { stop() }
+        if window == nil { engine.stop() }
     }
 }
 

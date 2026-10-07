@@ -44,9 +44,12 @@ struct Quicklink: Codable, Hashable, Identifiable {
     /// App to open it with (path); nil = the default app.
     var openWith: String? = nil
     var tags: [String] = []
+    /// "" = automatic (the site's own favicon, the file's or the "Open with" app's icon); else an emoji
+    /// ("🚀") or the path of an image file. Windows' Quicklink.icon: same key, same values.
+    var icon = ""
 
-    init(id: UUID = UUID(), name: String, url: String, keyword: String, openWith: String? = nil, tags: [String] = []) {
-        self.id = id; self.name = name; self.url = url; self.keyword = keyword; self.openWith = openWith; self.tags = tags
+    init(id: UUID = UUID(), name: String, url: String, keyword: String, openWith: String? = nil, tags: [String] = [], icon: String = "") {
+        self.id = id; self.name = name; self.url = url; self.keyword = keyword; self.openWith = openWith; self.tags = tags; self.icon = icon
     }
 
     init(from decoder: Decoder) throws {
@@ -57,16 +60,42 @@ struct Quicklink: Codable, Hashable, Identifiable {
         keyword = try c.decodeIfPresent(String.self, forKey: .keyword) ?? ""
         openWith = try c.decodeIfPresent(String.self, forKey: .openWith)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? ""
     }
 
     var takesArgument: Bool { url.contains("{argument") }
     var isFile: Bool { url.hasPrefix("/") || url.hasPrefix("~") || url.hasPrefix("file://") }
+    /// The {argument}s the link asks for, in order: several, each with its default and options.
+    var arguments: [Placeholders.Argument] { takesArgument ? Placeholders.arguments(in: url) : [] }
+
+    static let iconImageExtensions: Set<String> = ["png", "ico", "jpg", "jpeg", "bmp", "gif", "icns", "tiff", "heic"]
+
+    /// The icon when it's an emoji (not a path, not a word), read as Windows reads it.
+    var iconEmoji: String? {
+        let s = icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, s.utf16.count <= 16, !s.contains("/"), !s.contains("\\"), !s.contains("."), let first = s.unicodeScalars.first else { return nil }
+        let category = first.properties.generalCategory
+        let symbol = first.value >= 0x1F000 || (first.value >= 0x2190 && (category == .otherSymbol || category == .mathSymbol))
+        // Keycaps (1️⃣) and © ® start with an ASCII or Latin-1 character followed by the emoji variation selector.
+        return symbol || s.unicodeScalars.contains("\u{FE0F}") ? s : nil
+    }
+
+    /// The icon when it's a local image file ("~" expands); never a URL (no network for an icon). A
+    /// Windows path from a shared settings file isn't absolute here, so the automatic icon shows.
+    var iconFile: String? {
+        let s = icon.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard !s.isEmpty, iconEmoji == nil, !s.contains("://"), Self.iconImageExtensions.contains((s as NSString).pathExtension.lowercased()) else { return nil }
+        let path = (s as NSString).expandingTildeInPath
+        return path.hasPrefix("/") ? path : nil
+    }
 
     /// The URL to open, with the argument and placeholders filled in (percent-encoded for web links).
     /// The default context reads nothing (icons, Copy URL); open() passes the live one.
-    func target(argument: String = "", context: Placeholders.Context = Placeholders.Context()) -> URL? {
+    /// `arguments`: values asked for, by Argument.key; `argument` (typed after the keyword) fills the rest.
+    func target(argument: String = "", arguments: [String: String] = [:], context: Placeholders.Context = Placeholders.Context()) -> URL? {
         var ctx = context
         ctx.fallbackArgument = argument
+        ctx.arguments.merge(arguments) { _, asked in asked }
         if isFile {
             let path = url.hasPrefix("file://") ? (URL(string: url)?.path ?? url) : (url as NSString).expandingTildeInPath
             return URL(fileURLWithPath: Placeholders.expand(path, ctx).text)
@@ -75,9 +104,9 @@ struct Quicklink: Codable, Hashable, Identifiable {
         return URL(string: Placeholders.expand(url, ctx).text)
     }
 
-    func open(argument: String = "") {
+    func open(argument: String = "", arguments: [String: String] = [:]) {
         let go = { (selection: String) in
-            guard let target = target(argument: argument, context: .live(selection: selection)) else { return }
+            guard let target = target(argument: argument, arguments: arguments, context: .live(selection: selection)) else { return }
             if let app = openWith, FileManager.default.fileExists(atPath: app) {
                 NSWorkspace.shared.open([target], withApplicationAt: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
             } else {
@@ -106,6 +135,18 @@ enum SearchEngine: String, Codable, CaseIterable, Identifiable {
         case .rebang: return "https://bang.kobeerose.workers.dev/?q=\(q)"
         }
     }
+}
+
+/// clipboardPrimaryAction, in Windows' values.
+enum ClipboardPrimaryAction: String, Codable, CaseIterable, Identifiable {
+    case paste, copy
+    var id: String { rawValue }
+}
+
+/// clipboardOcr, in Windows' values.
+enum ClipboardOCR: String, Codable, CaseIterable, Identifiable {
+    case idle, off
+    var id: String { rawValue }
 }
 
 struct SettingsData: Codable, Equatable {
@@ -147,6 +188,15 @@ struct SettingsData: Codable, Equatable {
     var menuPins: [String: [String]] = [:]
     /// Open on the screen of the frontmost window instead of the screen under the mouse.
     var showOnActiveScreen = false
+    /// Emoji (EmojiExtras.swift), in the shapes of the Windows build's windowsEmoji* keys: the default skin
+    /// tone ("" none, "light" … "dark"), one emoji's own tone (the emoji without a tone → a tone, or "none"),
+    /// emoji pinned to the top of the grid in order, and your own search words ("🚀" → "ship launch").
+    var emojiSkinTone = ""
+    var emojiSkinTones: [String: String] = [:]
+    var emojiPins: [String] = []
+    var emojiKeywords: [String: String] = [:]
+    /// More folders for Search Screenshots and Paste Latest Screenshot, after macOS's screenshot location.
+    var screenshotFolders: [String] = []
     /// MCP servers whose tools Ask AI can call (Anthropic, OpenAI-compatible, Ollama). Env values are in secrets.json.
     var mcpServers: [MCPServerConfig] = []
     /// Ask before each tool call, except tools you chose "always allow" for.
@@ -183,6 +233,10 @@ struct SettingsData: Codable, Equatable {
     /// A search pinned to a result: typing exactly this (lowercased) puts that action first.
     var queryPins: [String: String] = [:]
     var commandHotkeys: [String: Shortcut] = [:]
+    /// Hotkeys Carbon can't register (ModifierHotkeys.swift): id → "Cmd Cmd", "RightCmd", "RightOption+Space".
+    /// Ids are commands' actions, "hotkey:main" (the palette) and "hotkey:clipboard"; an entry here replaces the
+    /// plain hotkey with the same id (`hotkey`, `clipboardHotkey`, `commandHotkeys`).
+    var modifierHotkeys: [String: String] = [:]
     var onboardingDone = false
     /// Where the user dragged the palette: its top-centre as fractions of the screen's visible frame.
     var palettePosition: [Double]? = nil
@@ -190,12 +244,38 @@ struct SettingsData: Codable, Equatable {
     var favorites: [RecentItem] = []
     /// Folder with Raycast-format script commands; empty = Application Support/BetterPalette/scripts.
     var scriptsDirectory = ""
+    /// More script-command folders, on top of `scriptsDirectory` (the same key as Windows).
+    var scriptsDirectories: [String] = []
+    /// My Schedule, Up Next and availability leave these calendars out (EKCalendar identifiers).
+    var hiddenCalendars: [String] = []
+    /// Where Create Event puts new events (an EKCalendar identifier; empty = Calendar's default) and how long they are.
+    var newEventCalendar = ""
+    var newEventMinutes: Double = 60
+    /// Copy Availability: the working day (hours, 9 = 9:00, 17.5 = 17:30) and the shortest free slot worth listing.
+    var availabilityStart: Double = 9
+    var availabilityEnd: Double = 17
+    var availabilityMinimum: Double = 30
     /// AI commands on selected text; the prompt gets the selection appended.
     var aiCommands: [AICommand] = AICommand.defaults
     var aiProvider = AIProvider.none
     var aiBaseURL = ""
     var aiModel = ""
+    /// More models of the provider above, for the model picker (⌘M in a chat), beside its default.
+    var aiModels: [String] = []
+    /// Other providers whose models the picker, AI commands and agents can use ("model@Name"; AI+Models.swift).
+    var aiProviders: [AIProviderConfig] = []
+    /// Keep Ask AI conversations in ai-chats/ (ChatStore.swift), for the AI Chats list.
+    var aiChatHistory = true
+    /// The Translator's target languages, the current one first (codes: "fr"). Empty: your language, then a few common ones.
+    var translatorLanguages: [String] = []
     var clipboardRetentionDays = 30
+    /// Unpinned items are never deleted for their age (the 1,000-item cap and a managed ClipboardMaxDays still
+    /// apply). Its own key, not clipboardRetentionDays = 0: older builds read 0 days as "delete everything now".
+    var clipboardKeepForever = false
+    /// What ↵ does on a clipboard item: paste it into the app in front, or copy it (⌘↵ does the other).
+    var clipboardPrimaryAction = ClipboardPrimaryAction.paste
+    /// Text in copied images: read in the background once copying pauses, or never (Copy OCR Text still reads one).
+    var clipboardOcr = ClipboardOCR.idle
     var clipboardIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.apple.keychainaccess", "com.bitwarden.desktop"]
     var quicklinks = [
         Quicklink(name: "Search DuckDuckGo", url: "https://duckduckgo.com/?q={argument}", keyword: "ddg"),
@@ -205,6 +285,30 @@ struct SettingsData: Codable, Equatable {
     var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"], "windows": ["win"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
+    /// Up to five files under "Files" in root search (Spotlight, a moment after typing stops; typing never waits for it).
+    /// The same shapes as Windows' windowsRootFileSearch, windowsRecentFiles, windowsFileSearchScopes, windowsFileSearchHidden.
+    var rootFileSearch = true
+    /// "Recent Files" on the empty search: the files opened last (Spotlight's last-used dates).
+    var recentFiles = true
+    /// Folders file search looks in (root search and Search Files), "~" allowed; empty = the home folder.
+    var fileSearchScopes: [String] = []
+    /// Hidden files, dot folders and ~/Library in file search and path browsing (build output, node_modules and .git stay out).
+    var fileSearchHidden = false
+    /// The rows under "Use “q” with…", in order: "files", "ai", "web", "quicklink:UUID"; nil = files, ai, web.
+    /// The shape of Windows' windowsFallbackCommands.
+    var fallbackCommands: [String]? = nil
+    static let defaultFallbacks = ["files", "ai", "web"]
+    var fallbacks: [String] { fallbackCommands ?? Self.defaultFallbacks }
+
+    /// fileSearchScopes expanded (~), absolute ones only, without duplicates; the home folder when none is left.
+    var fileScopes: [URL] {
+        var seen = Set<String>()
+        let list = fileSearchScopes.map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
+            .filter { $0.hasPrefix("/") }
+            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
+            .filter { seen.insert($0.path.lowercased()).inserted }
+        return list.isEmpty ? [URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)] : list
+    }
 
     init() {}
 
@@ -236,6 +340,11 @@ struct SettingsData: Codable, Equatable {
         displayPresets = try c.decodeIfPresent([String: [String: Int32]].self, forKey: .displayPresets) ?? d.displayPresets
         menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
+        emojiSkinTone = try c.decodeIfPresent(String.self, forKey: .emojiSkinTone) ?? d.emojiSkinTone
+        emojiSkinTones = try c.decodeIfPresent([String: String].self, forKey: .emojiSkinTones) ?? d.emojiSkinTones
+        emojiPins = try c.decodeIfPresent([String].self, forKey: .emojiPins) ?? d.emojiPins
+        emojiKeywords = try c.decodeIfPresent([String: String].self, forKey: .emojiKeywords) ?? d.emojiKeywords
+        screenshotFolders = try c.decodeIfPresent([String].self, forKey: .screenshotFolders) ?? d.screenshotFolders
         mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
         mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm
         mcpAlwaysAllow = try c.decodeIfPresent([String].self, forKey: .mcpAlwaysAllow) ?? d.mcpAlwaysAllow
@@ -256,18 +365,39 @@ struct SettingsData: Codable, Equatable {
         logLatency = try c.decodeIfPresent(Bool.self, forKey: .logLatency) ?? d.logLatency
         aliases = try c.decodeIfPresent([String: String].self, forKey: .aliases) ?? d.aliases
         commandHotkeys = try c.decodeIfPresent([String: Shortcut].self, forKey: .commandHotkeys) ?? d.commandHotkeys
+        modifierHotkeys = try c.decodeIfPresent([String: String].self, forKey: .modifierHotkeys) ?? d.modifierHotkeys
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? d.onboardingDone
         palettePosition = try c.decodeIfPresent([Double].self, forKey: .palettePosition) ?? d.palettePosition
         favorites = try c.decodeIfPresent([RecentItem].self, forKey: .favorites) ?? d.favorites
         scriptsDirectory = try c.decodeIfPresent(String.self, forKey: .scriptsDirectory) ?? d.scriptsDirectory
+        scriptsDirectories = try c.decodeIfPresent([String].self, forKey: .scriptsDirectories) ?? d.scriptsDirectories
+        hiddenCalendars = try c.decodeIfPresent([String].self, forKey: .hiddenCalendars) ?? d.hiddenCalendars
+        newEventCalendar = try c.decodeIfPresent(String.self, forKey: .newEventCalendar) ?? d.newEventCalendar
+        newEventMinutes = try c.decodeIfPresent(Double.self, forKey: .newEventMinutes) ?? d.newEventMinutes
+        availabilityStart = try c.decodeIfPresent(Double.self, forKey: .availabilityStart) ?? d.availabilityStart
+        availabilityEnd = try c.decodeIfPresent(Double.self, forKey: .availabilityEnd) ?? d.availabilityEnd
+        availabilityMinimum = try c.decodeIfPresent(Double.self, forKey: .availabilityMinimum) ?? d.availabilityMinimum
         aiCommands = try c.decodeIfPresent([AICommand].self, forKey: .aiCommands) ?? d.aiCommands
         aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? d.aiProvider
         aiBaseURL = try c.decodeIfPresent(String.self, forKey: .aiBaseURL) ?? d.aiBaseURL
         aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? d.aiModel
+        aiModels = try c.decodeIfPresent([String].self, forKey: .aiModels) ?? d.aiModels
+        aiProviders = try c.decodeIfPresent([AIProviderConfig].self, forKey: .aiProviders) ?? d.aiProviders
+        aiChatHistory = try c.decodeIfPresent(Bool.self, forKey: .aiChatHistory) ?? d.aiChatHistory
+        translatorLanguages = try c.decodeIfPresent([String].self, forKey: .translatorLanguages) ?? d.translatorLanguages
         clipboardRetentionDays = try c.decodeIfPresent(Int.self, forKey: .clipboardRetentionDays) ?? d.clipboardRetentionDays
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
+        clipboardKeepForever = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardKeepForever)) ?? d.clipboardKeepForever
+        // Unknown values fall back to the default, as on Windows ("explode" → paste, "fast" → idle).
+        clipboardPrimaryAction = ((try? c.decodeIfPresent(String.self, forKey: .clipboardPrimaryAction)) ?? nil).flatMap(ClipboardPrimaryAction.init(rawValue:)) ?? d.clipboardPrimaryAction
+        clipboardOcr = ((try? c.decodeIfPresent(String.self, forKey: .clipboardOcr)) ?? nil).flatMap(ClipboardOCR.init(rawValue:)) ?? d.clipboardOcr
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
+        rootFileSearch = try c.decodeIfPresent(Bool.self, forKey: .rootFileSearch) ?? d.rootFileSearch
+        recentFiles = try c.decodeIfPresent(Bool.self, forKey: .recentFiles) ?? d.recentFiles
+        fileSearchScopes = try c.decodeIfPresent([String].self, forKey: .fileSearchScopes) ?? d.fileSearchScopes
+        fileSearchHidden = try c.decodeIfPresent(Bool.self, forKey: .fileSearchHidden) ?? d.fileSearchHidden
+        fallbackCommands = try c.decodeIfPresent([String].self, forKey: .fallbackCommands) ?? d.fallbackCommands
         keywords = (try c.decodeIfPresent([String: [String]].self, forKey: .keywords)).map { d.keywords.merging($0) { _, user in user } } ?? d.keywords
         // 2026-10-01: "svg" moved from the built-in Brand Icons to the svgl extension (faster, more logos).
         if keywords["logos"] == ["logo", "svg"] { keywords["logos"] = d.keywords["logos"] }
@@ -278,7 +408,7 @@ final class Settings: ObservableObject {
     static let shared = Settings()
     /// Headless test runs (and BP_HOME) get their own data folder: they never read the real clipboard
     /// store, settings or secrets, so nothing they do can prompt or change the user's data.
-    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test"].contains { CommandLine.arguments.contains($0) }
+    static let isTestRun: Bool = ["--selftest", "--snapshot", "--snapshot-settings", "--ext-test", "--sandbox-probe", "--snapshot-onboarding", "--perf-settings", "--perf-live", "--managed-test", "--store-test", "--settings-passthrough", "--ai-test"].contains { CommandLine.arguments.contains($0) }
     static let directory: URL = {
         if let home = ProcessInfo.processInfo.environment["BP_HOME"] { return URL(fileURLWithPath: home, isDirectory: true) }
         if isTestRun { return FileManager.default.temporaryDirectory.appendingPathComponent("BetterPalette-test", isDirectory: true) }
@@ -303,6 +433,7 @@ final class Settings: ObservableObject {
     private init() {
         try? FileManager.default.createDirectory(at: Settings.directory, withIntermediateDirectories: true)
         let decoded = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SettingsData.self, from: $0) }
+        if decoded == nil { JSONPassthrough.setAside(file) }
         var effective = decoded ?? SettingsData()
         policy.apply(to: &effective)
         userValues = decoded ?? SettingsData()
@@ -314,9 +445,8 @@ final class Settings: ObservableObject {
     private func save() {
         var out = data
         ManagedPolicy.preserveUserValues(&out, user: &userValues, managed: &managedValues)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(out).write(to: file, options: .atomic)
+        // Keys and fields only another build (Windows, a newer Mac) knows are kept (SettingsPassthrough.swift).
+        try? JSONPassthrough.write(out, to: file, shape: JSONPassthrough.settings)
     }
 
     var launchAtLogin: Bool {

@@ -18,10 +18,14 @@ enum Icons {
         case .command:
             if hit.action.hasPrefix("ext:") { return ExtensionRegistry.icon(for: hit.action) }
             if hit.action.hasPrefix("cmd:files") { return symbol("doc.text.magnifyingglass") }
+            if hit.action == "cmd:ai-chats" { return symbol("bubble.left.and.bubble.right") }
+            if hit.action == "cmd:aicmd-create" { return symbol("plus.bubble") }
+            if hit.action.hasPrefix("cmd:translate") { return symbol("character.bubble") }
             if hit.action.hasPrefix("cmd:ai") { return symbol("sparkles") }
             if hit.action.hasPrefix("aicmd:") { return symbol(Settings.shared.data.aiCommands.first { "aicmd:" + $0.id.uuidString == hit.action }?.symbol ?? "sparkles") }
             switch hit.action {
             case "cmd:clipboard": return symbol("list.clipboard")
+            case "cmd:quicklink-tab": return symbol("link.badge.plus")
             case "cmd:emoji": return symbol("face.smiling")
             case "cmd:snippets": return symbol("text.quote")
             case "cmd:menu": return symbol("filemenu.and.selection")
@@ -30,10 +34,13 @@ enum Icons {
             case "cmd:running": return symbol("square.stack.3d.up")
             case "cmd:windows": return symbol("macwindow.on.rectangle")
             case "cmd:logos": return symbol("seal")
+            case "cmd:screenshots": return symbol("camera.viewfinder")
+            case "cmd:paste-screenshot": return symbol("photo.on.rectangle")
             case "cmd:files": return symbol("doc.text.magnifyingglass")
             case "cmd:settings": return symbol("gearshape")
             case "cmd:store": return symbol("bag")
             case "cmd:quit": return symbol("power")
+            case "cmd:reset-history": return symbol("clock.arrow.circlepath")
             default: return symbol("arrow.clockwise")
             }
         case .window:
@@ -122,8 +129,15 @@ enum Icons {
     /// Thumbnails render off the main thread, newest request first: scrolling fast through 3,400 logos
     /// leaves a backlog, and the rows on screen now matter more than the ones scrolled past (those are
     /// dropped and asked for again if they're drawn again). Each one is also kept as a small PNG in
-    /// Caches, so later they load in ~0.1 ms, on the spot, instead of popping in.
+    /// Caches, so later they load in ~0.1 ms, on the spot, instead of popping in. In memory they're an
+    /// LRU capped at 24 MB: the Brand Icons grid draws them about 64 points wide, and 3,400 of those
+    /// scrolled past would be 200 MB.
     private static var logoThumbs: [String: NSImage] = [:]
+    private static var logoUse: [String: (bytes: Int, used: UInt64)] = [:]
+    private static var logoBytes = 0, logoClock: UInt64 = 0
+    static let logoBudget = 24 << 20
+    /// Logos in memory and their bytes (self-test).
+    static var logoCacheState: (count: Int, bytes: Int) { (logoThumbs.count, logoBytes) }
     private static var logoWanted: [(slug: String, hex: String, points: CGFloat, ready: () -> Void)] = []
     private static var logoRunning = 0
     private static let logoQueue = DispatchQueue(label: "dev.kobetools.betterpalette.logos", qos: .userInitiated, attributes: .concurrent)
@@ -149,17 +163,34 @@ enum Icons {
     static var renderLogosInline = false
 
     /// Memory while hidden matters more than a few PNG reads on the next open.
-    static func dropLogoThumbnails() { logoThumbs.removeAll(); logoWanted.removeAll() }
+    static func dropLogoThumbnails() { logoThumbs.removeAll(); logoUse.removeAll(); logoBytes = 0; logoWanted.removeAll() }
+
+    private static func keepLogo(_ key: String, _ image: NSImage) {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let bytes = Int(image.size.width * scale) * Int(image.size.height * scale) * 4
+        logoClock += 1
+        if let old = logoUse[key] { logoBytes -= old.bytes }
+        logoThumbs[key] = image
+        logoUse[key] = (bytes, logoClock)
+        logoBytes += bytes
+        guard logoBytes > logoBudget else { return }
+        // Down to three quarters, least recently drawn first: an eviction every few hundred logos, not every one.
+        for (k, v) in logoUse.sorted(by: { $0.value.used < $1.value.used }) where logoBytes > logoBudget * 3 / 4 && k != key {
+            logoThumbs[k] = nil
+            logoUse[k] = nil
+            logoBytes -= v.bytes
+        }
+    }
 
     /// A logo as a ready bitmap, or nil while it renders in the background (`ready` redraws).
     /// SVG images re-render on every draw, so scrolling thousands of them must never touch the SVG.
     static func logoThumbnail(slug: String, hex: String, points: CGFloat = size, ready: @escaping () -> Void) -> NSImage? {
         let key = "\(slug)@\(Int(points))"
-        if let hit = logoThumbs[key] { return hit }
-        if syncBudgetLeft(), let img = logoPNG(slug, points) { logoThumbs[key] = img; return img }
+        if let hit = logoThumbs[key] { logoClock += 1; logoUse[key]?.used = logoClock; return hit }
+        if syncBudgetLeft(), let img = logoPNG(slug, points) { keepLogo(key, img); return img }
         if renderLogosInline { // snapshots draw in one go, with no run loop turn for the background work to land
             let image = renderLogo(slug: slug, hex: hex, points: points, scale: NSScreen.main?.backingScaleFactor ?? 2, space: displaySpace(), saveTo: logoFile(slug, points))
-            logoThumbs[key] = image
+            if let image { keepLogo(key, image) }
             return image
         }
         logoWanted.removeAll { $0.slug == slug && $0.points == points }
@@ -190,7 +221,7 @@ enum Icons {
                 let image = autoreleasepool { renderLogo(slug: job.slug, hex: job.hex, points: job.points, scale: scale, space: space, saveTo: file) }
                 DispatchQueue.main.async {
                     logoRunning -= 1
-                    if let image { logoThumbs[key] = image; job.ready() }
+                    if let image { keepLogo(key, image); job.ready() }
                     pumpLogos()
                 }
             }
@@ -232,6 +263,36 @@ enum Icons {
         let bitmap = thumbnail(image, points: points)
         cache[key] = bitmap
         return bitmap
+    }
+
+    private static var imageFiles: [String: NSImage] = [:]
+    private static var imageFilesAsked: Set<String> = []
+
+    /// An image file at row size (a quicklink's own icon): decoded off the main thread the first time, so
+    /// nil until then (and for a file that can't be read, which isn't retried); `loaded` redraws the list.
+    static func imageFile(_ path: String, loaded: @escaping () -> Void) -> NSImage? {
+        if let image = imageFiles[path] { return image }
+        guard imageFilesAsked.insert(path).inserted else { return nil }
+        let pixels = Int(size * (NSScreen.main?.backingScaleFactor ?? 2))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+                           kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
+            let cg = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+            DispatchQueue.main.async {
+                guard let cg else { return }
+                // Fitted into the square, not stretched.
+                let w = CGFloat(cg.width), h = CGFloat(cg.height), side = size
+                let fit = NSSize(width: w >= h ? side : side * w / h, height: h >= w ? side : side * h / w)
+                let image = NSImage(size: NSSize(width: side, height: side))
+                image.addRepresentation(NSBitmapImageRep(cgImage: cg))
+                imageFiles[path] = thumbnail(NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
+                    image.draw(in: NSRect(x: r.midX - fit.width / 2, y: r.midY - fit.height / 2, width: fit.width, height: fit.height))
+                    return true
+                }) // rasterised once, not redrawn from the handler on every frame
+                loaded()
+            }
+        }
+        return nil
     }
 
     static func thumbnail(_ image: NSImage, points: CGFloat = size) -> NSImage {

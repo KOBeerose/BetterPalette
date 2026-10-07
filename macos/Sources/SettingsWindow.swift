@@ -7,12 +7,12 @@ import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, commands, keywords, importing, privacy, about
-    case ai, clipboard, snippets, quicklinks, extensions
+    case ai, clipboard, snippets, quicklinks, calendar, extensions
     var id: String { rawValue }
 
     /// Sidebar groups, Raycast style: app-wide pages, then one entry per feature.
     static let appPages: [SettingsPage] = [.general, .commands, .keywords, .importing, .privacy, .about]
-    static let featurePages: [SettingsPage] = [.ai, .clipboard, .snippets, .quicklinks, .extensions]
+    static let featurePages: [SettingsPage] = [.ai, .clipboard, .snippets, .quicklinks, .calendar, .extensions]
 
     var title: String {
         switch self {
@@ -22,9 +22,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "Clipboard History"
         case .snippets: "Snippets"
         case .quicklinks: "Quicklinks"
+        case .calendar: "Calendar"
         case .keywords: "Keywords"
         case .ai: "AI"
-        case .importing: "Import"
+        case .importing: "Import & Export"
         case .privacy: "Privacy & Permissions"
         case .about: "About"
         }
@@ -37,6 +38,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: "list.clipboard.fill"
         case .snippets: "text.quote"
         case .quicklinks: "link"
+        case .calendar: "calendar"
         case .keywords: "character.cursor.ibeam"
         case .ai: "sparkles"
         case .importing: "square.and.arrow.down.fill"
@@ -57,6 +59,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .clipboard: (Color(red: 1.0, green: 0.65, blue: 0.25), Color(red: 0.9, green: 0.4, blue: 0.1))
         case .snippets: (Color(red: 1.0, green: 0.8, blue: 0.25), Color(red: 0.9, green: 0.6, blue: 0.05))
         case .quicklinks: (Color(red: 0.25, green: 0.65, blue: 1.0), Color(red: 0.1, green: 0.45, blue: 0.9))
+        case .calendar: (Color(red: 1.0, green: 0.36, blue: 0.33), Color(red: 0.86, green: 0.16, blue: 0.2))
         case .extensions: (Color(red: 0.7, green: 0.45, blue: 1.0), Color(red: 0.5, green: 0.25, blue: 0.85))
         }
     }
@@ -65,29 +68,31 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "Hotkeys, startup, where the palette opens and what root search includes."
         case .commands: "Give any command an alias or a global hotkey. Script commands live here too."
         case .keywords: "Words that jump straight into a mode when followed by a space, like “cb ” for the clipboard."
-        case .importing: "Bring quicklinks, snippets and clipboard history over from apps on this Mac. Read-only."
+        case .importing: "Bring quicklinks, snippets, aliases and clipboard history over from other apps, or move yours to another computer. Read-only on the source."
         case .privacy: "Favicons, the extension sandbox and the macOS permissions BetterPalette uses."
         case .about: "Version, what's indexed, and where your data lives."
         case .ai: "Ask AI, AI commands on selected text and MCP tools. Bring your own provider, or stay on-device."
         case .clipboard: "Encrypted history of what you copy, with OCR for images. Password managers are skipped."
         case .snippets: "Reusable text with placeholders, searchable from the palette or expanded as you type."
         case .quicklinks: "Keyword searches and links for the sites you use most."
+        case .calendar: "My Schedule's calendars, new events typed in plain words, and the hours Copy Availability shares."
         case .extensions: "Raycast extensions built from source, each in its own sandbox."
         }
     }
     /// Extra words for "Search settings…".
     var keywords: String {
         switch self {
-        case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause"
+        case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause emoji skin tone pinned keywords screenshots folders"
         case .commands: "alias hotkey shortcut script scripts raycast folder"
         case .keywords: "keyword mode jump prefix"
-        case .importing: "import raycast wox alfred maccy text replacements migrate"
+        case .importing: "import export backup json raycast aliases hotkeys wox alfred maccy text replacements migrate windows"
         case .privacy: "favicon private domains sandbox accessibility input monitoring calendar permissions"
         case .about: "version index data folder logs"
-        case .ai: "ai provider ollama openai anthropic apple intelligence model key mcp tools servers claude commands"
-        case .clipboard: "clipboard history ignore apps retention ocr images"
+        case .ai: "ai provider ollama openai anthropic apple intelligence model models providers check connection key chat history chats mcp tools servers remote http sse url headers oauth sign in claude commands"
+        case .clipboard: "clipboard history ignore apps retention forever unlimited ocr images primary action paste copy rich text html rtf formatting"
         case .snippets: "snippet expansion text placeholder"
-        case .quicklinks: "quicklink link url search site"
+        case .quicklinks: "quicklink link url search site icon emoji arguments browser tab"
+        case .calendar: "calendar schedule events meeting join zoom teams meet availability free slots working hours create event invitation"
         case .extensions: "extension raycast preferences install sandbox"
         }
     }
@@ -293,9 +298,10 @@ struct SettingsView: View {
         case .clipboard: ClipboardPage()
         case .snippets: SnippetsPage()
         case .quicklinks: QuicklinksPage()
+        case .calendar: CalendarPage()
         case .keywords: KeywordsPage()
         case .ai: AIPage()
-        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList() }.padding(20) }
+        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList(); ExportCard() }.padding(20) }
         case .privacy: PrivacyPage(permissions: permissions())
         case .about: AboutPage(summary: summary(), permissions: permissions())
         }
@@ -387,15 +393,15 @@ private struct GeneralPage: View {
     var body: some View {
         Form {
             Section("Hotkeys") {
-                LabeledContent("Open BetterPalette") {
-                    ShortcutRecorder(shortcut: Binding(get: { settings.data.hotkey }, set: { if let s = $0 { settings.data.hotkey = s } }))
-                }
-                LabeledContent("Clipboard History") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                LabeledContent("Open BetterPalette") { ShortcutRecorder(id: HotkeyClashes.mainID, value: settings.hotkeyBinding(HotkeyClashes.mainID)) }
+                LabeledContent("Clipboard History") { ShortcutRecorder(id: HotkeyClashes.clipboardID, value: settings.hotkeyBinding(HotkeyClashes.clipboardID), allowsNone: true) }
                 Picker("Double-tap to open", selection: $settings.data.doubleTap) {
                     ForEach(DoubleTap.Key.allCases) { Text($0.label).tag($0.rawValue) }
                 }
-                Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight.")
+                Hint("Tip: press the palette hotkey twice to jump to Clipboard History. ⌘Space needs Spotlight's shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight. Every hotkey box also takes a double-tap (⌘ ⌘), a lone tap of a right-hand modifier (Right⌘) and keys with a right-hand modifier (Right⌥ Space).")
+                MonitorPermissionNote(settings: settings)
             }
+            HotkeyConflictsSection()
             Section("Palette") {
                 Picker("Size", selection: $settings.data.paletteScale) {
                     Text("Compact").tag(1.0)
@@ -478,6 +484,7 @@ private struct GeneralPage: View {
                 }
                 Hint("Keys then reach the VM or remote Mac/PC: ⌥Space, ⌘Space and your command hotkeys work there instead.")
             }
+            EmojiAndScreenshotsSections(settings: settings)
             Section("Startup") {
                 Toggle("Launch at login", isOn: $launchAtLogin).onChange(of: launchAtLogin) { _, v in settings.launchAtLogin = v }
                 Toggle("Show menu bar icon", isOn: $settings.data.showMenuBarIcon)
@@ -499,6 +506,8 @@ private struct GeneralPage: View {
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
             }
+            FilesSection()
+            FallbacksSection()
             if settings.data.systemCommands {
                 Section("Quit All Applications leaves these running") {
                     ForEach(settings.data.quitExcludedApps, id: \.self) { id in
@@ -543,6 +552,179 @@ private struct GeneralPage: View {
         }
         .formStyle(.grouped)
     }
+}
+
+/// General → Files (ROADMAP 5.5): files in root search, recent files, the folders to search, hidden files.
+private struct FilesSection: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Section("Files") {
+            Toggle("Files in root search", isOn: $settings.data.rootFileSearch)
+            Toggle("Recent files on the empty search", isOn: $settings.data.recentFiles)
+            Toggle("Hidden files, dot folders and ~/Library", isOn: $settings.data.fileSearchHidden)
+            LabeledContent("Folders to search") {
+                VStack(alignment: .trailing, spacing: 5) {
+                    if settings.data.fileSearchScopes.isEmpty { Text("Your home folder").foregroundStyle(.secondary) }
+                    ForEach(settings.data.fileSearchScopes, id: \.self) { path in
+                        HStack(spacing: 6) {
+                            Image(systemName: FileManager.default.fileExists(atPath: (path as NSString).expandingTildeInPath) ? "folder" : "questionmark.folder")
+                                .foregroundStyle(.secondary).help(FileManager.default.fileExists(atPath: (path as NSString).expandingTildeInPath) ? "" : "This folder doesn't exist")
+                            Text(verbatim: path).lineLimit(1).truncationMode(.middle)
+                            Button { settings.data.fileSearchScopes.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                    Button("Add Folder…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.allowsMultipleSelection = true
+                        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory())
+                        guard panel.runModal() == .OK else { return }
+                        for url in panel.urls {
+                            let path = (url.path as NSString).abbreviatingWithTildeInPath
+                            if !settings.data.fileSearchScopes.contains(path) { settings.data.fileSearchScopes.append(path) }
+                        }
+                    }
+                }
+            }
+            Hint("Up to five files show under “Files” in root search, after apps and commands. Spotlight is asked a moment after you stop typing, so typing never waits for it. Root search and Search Files look only in these folders; Recent Files lists the last five files you opened. Build output, node_modules and .git always stay out. ⌘Y previews the selected file.")
+        }
+    }
+}
+
+/// General → Fallback Commands (ROADMAP 5.17): which rows end root search, and in what order.
+private struct FallbacksSection: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        let items = FallbackCatalog.items(settings.data)
+        let lastOn = items.lastIndex { $0.on } ?? -1
+        Section("Fallback Commands") {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(get: { item.on }, set: { on in
+                        var next = items
+                        next[i].on = on
+                        settings.data.fallbackCommands = FallbackCatalog.setting(next)
+                    })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: item.title)
+                            Text(verbatim: item.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                    Spacer()
+                    Button { move(items, i, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(!item.on || i == 0).help("Move up")
+                    Button { move(items, i, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).disabled(!item.on || i >= lastOn).help("Move down")
+                }
+            }
+            Hint("The rows at the bottom of root search, under “Use … with…”, in this order. Quicklinks that take an {argument} can be fallbacks too.")
+        }
+    }
+
+    private func move(_ items: [FallbackCatalog.Item], _ i: Int, _ delta: Int) {
+        var next = items
+        guard next.indices.contains(i + delta) else { return }
+        next.swapAt(i, i + delta)
+        settings.data.fallbackCommands = FallbackCatalog.setting(next)
+    }
+}
+
+/// Commands & Hotkeys → Disabled Commands (ROADMAP 5.22): what ⇧⌘D switched off, to switch back on. Extension
+/// commands are switched on and off on Raycast Extensions' pages.
+private struct DisabledCommandsList: View {
+    @ObservedObject var settings = Settings.shared
+    /// Titles and kinds of hidden commands (the catalog leaves them out); set by AppDelegate.
+    static var lookup: (String) -> Hit? = { _ in nil }
+
+    var body: some View {
+        let disabled = settings.data.disabledCommands.filter { !$0.hasPrefix("ext:") }
+        if !disabled.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Disabled Commands").font(.headline)
+                ForEach(disabled, id: \.self) { action in
+                    let hit = Self.lookup(action)
+                    HStack(spacing: 7) {
+                        if let hit, let icon = Icons.forHit(hit) { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
+                        Text(verbatim: hit?.title ?? action).lineLimit(1)
+                        Text(verbatim: action).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        Spacer()
+                        Button("Enable") { settings.data.disabledCommands.removeAll { $0 == action } }
+                    }
+                }
+                Hint("Switched off with ⇧⌘D (⌘K → Disable Command) in root search: they stay out of search and the empty search until enabled again.")
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+        }
+    }
+}
+
+/// General → Emoji and Screenshots: the default skin tone, the emoji you pinned, gave keywords or a tone
+/// of their own (⌘K in the grid), and more folders for Search Screenshots.
+private struct EmojiAndScreenshotsSections: View {
+    @ObservedObject var settings: Settings
+
+    private var customised: [String] {
+        let d = settings.data
+        var seen = Set<String>()
+        return (d.emojiPins + d.emojiKeywords.keys.sorted() + d.emojiSkinTones.keys.sorted()).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        Section("Emoji") {
+            Picker("Default skin tone", selection: $settings.data.emojiSkinTone) {
+                Text("✋ None").tag("")
+                ForEach(EmojiTones.all, id: \.id) { t in Text("\(EmojiTones.apply("✋", t.id)) \(t.label)").tag(t.id) }
+            }
+            ForEach(customised, id: \.self) { e in
+                let d = settings.data
+                let parts = (d.emojiPins.contains(e) ? ["Pinned"] : []) + (d.emojiKeywords[e].map { ["Keywords: " + $0] } ?? [])
+                    + (d.emojiSkinTones[e].map { ["Skin tone: " + EmojiTones.label($0).lowercased()] } ?? [])
+                HStack {
+                    Text(EmojiTones.forEmoji(d, e)).font(.system(size: 18))
+                    Text(parts.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    Button {
+                        settings.data.emojiPins.removeAll { $0 == e }
+                        settings.data.emojiKeywords[e] = nil
+                        settings.data.emojiSkinTones[e] = nil
+                    } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help("Forget the pin, keywords and tone")
+                }
+            }
+            Hint("Toned where an emoji takes one; couples and handshakes get it per person, families none. In the emoji grid, ⌘K pins an emoji, gives it your own keywords or its own skin tone; ⇧↵ pastes and keeps the palette open.")
+        }
+        Section("Screenshots") {
+            LabeledContent("macOS saves them to") {
+                Text(Screenshots.systemFolder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).foregroundStyle(.secondary)
+            }
+            ForEach(settings.data.screenshotFolders, id: \.self) { path in
+                HStack {
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(path).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button { settings.data.screenshotFolders.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                }
+            }
+            Button("Add Folder…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures")
+                if panel.runModal() == .OK, let url = panel.url {
+                    let path = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+                    if !settings.data.screenshotFolders.contains(path) { settings.data.screenshotFolders.append(path) }
+                }
+            }
+            Hint("Search Screenshots and Paste Latest Screenshot also look in these (CleanShot, Shottr, a shared folder…): every picture there counts, not only files named like screenshots.")
+        }
+    }
+}
+
+enum CommandLookup {
+    /// AppDelegate's way into the root index for Settings → Commands & Hotkeys → Disabled Commands.
+    static func install(_ lookup: @escaping (String) -> Hit?) { DisabledCommandsList.lookup = lookup }
 }
 
 // MARK: - Commands (aliases + hotkeys)
@@ -590,7 +772,7 @@ private struct CommandsPage: View {
         let hits = (catalog + extensionHits).filter { seen.insert($0.action).inserted }
             .filter { [.app, .command, .system, .window, .snippet, .quicklink].contains($0.kind) }
             .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || (settings.data.aliases[$0.action] ?? "").contains(q) }
-            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.commandHotkeys[$0.action] != nil }
+            .filter { !onlyConfigured || settings.data.aliases[$0.action] != nil || settings.data.hotkeyValue($0.action) != nil }
         let byGroup = Dictionary(grouping: hits, by: Self.group)
         let order = ["BetterPalette", "AI Commands", "System", "Window Management", "Script Commands"]
         return byGroup.keys.sorted { a, b in
@@ -622,16 +804,9 @@ private struct CommandsPage: View {
                 .frame(maxWidth: 300)
                 Toggle("Only with alias or hotkey", isOn: $onlyConfigured).toggleStyle(.checkbox)
                 Spacer()
-                Menu {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
-                    Button("Change Folder…") {
-                        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
-                        if panel.runModal() == .OK, let url = panel.url { settings.data.scriptsDirectory = url.path }
-                    }
-                } label: { Label("Script Commands", systemImage: "terminal") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                ScriptFoldersMenu(settings: settings)
             }
+            DisabledCommandsList()
             Table(of: CommandNode.self) {
                 TableColumn("Name") { node in
                     HStack(spacing: 7) {
@@ -658,9 +833,7 @@ private struct CommandsPage: View {
                 .width(min: 80, ideal: 100, max: 140)
                 TableColumn("Hotkey") { node in
                     if let hit = node.hit {
-                        ShortcutRecorder(shortcut: Binding(
-                            get: { settings.data.commandHotkeys[hit.action] },
-                            set: { settings.data.commandHotkeys[hit.action] = $0 }), allowsNone: true, plain: true)
+                        ShortcutRecorder(id: hit.action, value: settings.hotkeyBinding(hit.action), allowsNone: true, plain: true)
                     }
                 }
                 .width(min: 120, ideal: 150, max: 190)
@@ -671,10 +844,58 @@ private struct CommandsPage: View {
                     }
                 }
             }
-            Hint("An alias, typed exactly, puts the command first (\"sf\" → Safari). A hotkey runs it from anywhere: apps open, system and window commands run, modes and extensions open the palette.")
+            if !HotkeyClashes.problems(settings.data, titleOf: HotkeyClashes.titleOf).isEmpty {
+                Label("Some hotkeys clash or are taken by another app: see Settings → General → Shortcut conflicts.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            Hint("An alias, typed exactly, puts the command first (\"sf\" → Safari). A hotkey runs it from anywhere: apps open, system and window commands run, modes and extensions open the palette. Hotkeys can also be a double-tap (⌘ ⌘), a lone right-hand tap (Right⌘) or keys with a right-hand modifier (Right⌥ Space); keys another command has are refused.")
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
+    }
+}
+
+/// Commands & Hotkeys → Script Commands: the main folder and the more folders (`scriptsDirectories`). Scripts
+/// in any of them show up in search as you add, edit or remove them (ScriptWatcher).
+private struct ScriptFoldersMenu: View {
+    @ObservedObject var settings: Settings
+
+    private static func short(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
+
+    private func pick() -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url.map { Self.short($0.path) } : nil
+    }
+
+    var body: some View {
+        let main = ScriptCommands.directory.path
+        let extra = settings.data.scriptsDirectories
+        Menu {
+            Section("Main Folder: \(Self.short(main))") {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([ScriptCommands.directory]) }
+                Button("Change Folder…") { if let folder = pick() { settings.data.scriptsDirectory = (folder as NSString).expandingTildeInPath } }
+            }
+            Section(extra.isEmpty ? "More Folders" : "More Folders (\(extra.count))") {
+                ForEach(extra, id: \.self) { folder in
+                    Menu(folder) {
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)])
+                        }
+                        Button("Remove from BetterPalette") { settings.data.scriptsDirectories.removeAll { $0 == folder } }
+                    }
+                }
+                Button("Add Folder…") {
+                    guard let folder = pick() else { return }
+                    let all = ScriptCommands.directories.map(\.path)
+                    if !all.contains(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.path) { settings.data.scriptsDirectories.append(folder) }
+                }
+            }
+        } label: { Label("Script Commands", systemImage: "terminal") }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help(([main] + extra).map(Self.short).joined(separator: "\n") + "\nNew and changed scripts show up on their own.")
     }
 }
 
@@ -704,6 +925,97 @@ extension Kind {
     }
 }
 
+// MARK: - Calendar
+
+/// Settings → Calendar (ROADMAP 5.11): which calendars My Schedule, Up Next and availability use, where Create
+/// Event puts events, the working day Copy Availability shares, and which meeting links Join knows.
+private struct CalendarPage: View {
+    @ObservedObject var settings = Settings.shared
+    @State private var calendars: [CalendarInfo] = []
+    @State private var loaded = false
+    @State private var authorized = Settings.isTestRun || CalendarAgenda.shared.authorized
+
+    private static let hours: [Double] = stride(from: 5.0, through: 23.0, by: 0.5).map { $0 }
+
+    private static func hourLabel(_ h: Double) -> String {
+        let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(h * 3600)
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func shown(_ c: CalendarInfo) -> Binding<Bool> {
+        Binding(get: { !settings.data.hiddenCalendars.contains(c.id) }, set: { on in
+            if on { settings.data.hiddenCalendars.removeAll { $0 == c.id } } else if !settings.data.hiddenCalendars.contains(c.id) { settings.data.hiddenCalendars.append(c.id) }
+        })
+    }
+
+    private func load() {
+        authorized = Settings.isTestRun || CalendarAgenda.shared.authorized
+        CalendarAgenda.shared.calendars { list in calendars = list; loaded = true }
+    }
+
+    var body: some View {
+        Form {
+            if !authorized {
+                Section {
+                    HStack {
+                        Label("BetterPalette can't see your calendars yet.", systemImage: "calendar.badge.exclamationmark")
+                        Spacer()
+                        Button("Allow Calendar Access…") { CalendarAgenda.shared.requestAccess { _ in load() } }
+                    }
+                    Hint("Events stay on this Mac. Access is asked for once; it lets My Schedule read your events and Create Event add them.")
+                }
+            }
+            Section("Shown in My Schedule") {
+                if loaded && calendars.isEmpty {
+                    Text(authorized ? "No calendars in the Calendar app yet." : "Your calendars show here once access is allowed.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(Dictionary(grouping: calendars, by: \.account).keys.sorted()), id: \.self) { account in
+                    if !account.isEmpty { Text(account).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                    ForEach(calendars.filter { $0.account == account }) { c in
+                        Toggle(isOn: shown(c)) {
+                            HStack(spacing: 7) {
+                                Circle().fill(Color(nsColor: c.color)).frame(width: 9, height: 9)
+                                Text(c.title)
+                                if !c.writable { Text("Read-only").font(.caption).foregroundStyle(.tertiary) }
+                            }
+                        }
+                    }
+                }
+                Hint("Switched-off calendars are left out of My Schedule, Up Next on the empty search, the menu bar and Copy Availability.")
+            }
+            Section("New events") {
+                Picker("Add to", selection: $settings.data.newEventCalendar) {
+                    Text("Calendar's default").tag("")
+                    ForEach(calendars.filter(\.writable)) { c in Text(c.account.isEmpty ? c.title : "\(c.title) (\(c.account))").tag(c.id) }
+                }
+                Picker("Length", selection: $settings.data.newEventMinutes) {
+                    ForEach([15.0, 30, 45, 60, 90, 120], id: \.self) { m in Text(m < 60 ? "\(Int(m)) minutes" : m == 60 ? "1 hour" : m == 90 ? "1½ hours" : "2 hours").tag(m) }
+                }
+                Hint("Type an event in My Schedule (cal ↩) or Create Event: “lunch with Sam tomorrow 1pm”, “standup friday 9:30 for 15 min”, “offsite 12 nov” (all day). ↵ shows the calendars to pick from; nothing is added until you pick one.")
+            }
+            Section("Copy Availability") {
+                Picker("Day starts", selection: $settings.data.availabilityStart) {
+                    ForEach(Self.hours.filter { $0 < settings.data.availabilityEnd }, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
+                }
+                Picker("Day ends", selection: $settings.data.availabilityEnd) {
+                    ForEach(Self.hours.filter { $0 > settings.data.availabilityStart }, id: \.self) { Text(Self.hourLabel($0)).tag($0) }
+                }
+                Picker("Shortest slot", selection: $settings.data.availabilityMinimum) {
+                    ForEach([15.0, 30, 45, 60], id: \.self) { Text("\(Int($0)) minutes").tag($0) }
+                }
+                Hint("Copy Availability for Today, Tomorrow or This Week (Monday to Friday) puts your free slots on the clipboard as text, one line per day, with your time zone. Events marked free and invitations you declined don't count.")
+            }
+            Section("Meeting links") {
+                Text(verbatim: MeetingLinks.providers.map(\.name).joined(separator: ", ") + ".")
+                    .fixedSize(horizontal: false, vertical: true)
+                Hint("↵ joins the meeting when the event's URL, location or notes has one of these links (Outlook's Safe Links are unwrapped). Invitations you haven't answered are marked Invited: macOS doesn't let apps accept or decline them, so ⌘K → Respond to Invitation in Calendar opens the event in Calendar to answer.")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: load)
+    }
+}
+
 // MARK: - Extensions
 
 // ExtensionsPage (the outline of installed extensions, their details) and the Store: ExtensionsSettings.swift.
@@ -719,9 +1031,25 @@ private struct ClipboardPage: View {
             Section {
                 Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory).disabled(policy.locksClipboardHistory)
                 if policy.locksClipboardHistory { ManagedNote(settings.data.clipboardHistory ? "always on" : "turned off") }
-                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                Toggle("Keep items forever", isOn: $settings.data.clipboardKeepForever).disabled(policy.clipboardMaxDays != nil)
+                if !settings.data.clipboardKeepForever {
+                    Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                }
                 if let cap = policy.clipboardMaxDays { ManagedNote("unpinned items are kept \(cap) days at most") }
-                LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+                else { Hint(settings.data.clipboardKeepForever ? "Nothing is deleted for its age; pinned items stay either way. At most 1,000 items." : "Older items are deleted (pinned ones stay). At most 1,000 items.") }
+                LabeledContent("Open with") { ShortcutRecorder(id: HotkeyClashes.clipboardID, value: settings.hotkeyBinding(HotkeyClashes.clipboardID), allowsNone: true) }
+            }
+            Section {
+                Picker("Primary action", selection: $settings.data.clipboardPrimaryAction) {
+                    Text("Paste").tag(ClipboardPrimaryAction.paste)
+                    Text("Copy").tag(ClipboardPrimaryAction.copy)
+                }
+                Hint("↵ on a clipboard item pastes it into the app in front, or copies it; ⌘↵ does the other. Formatting (HTML, rich text) is kept; ⇧↵ pastes plain text, ⌘⇧V pastes the formatting.")
+                Picker("Text in images", selection: $settings.data.clipboardOcr) {
+                    Text("Read when idle").tag(ClipboardOCR.idle)
+                    Text("Off").tag(ClipboardOCR.off)
+                }
+                Hint("Reads the text in copied images on this Mac (Vision, on-device), so you can find a screenshot by what it says. Off: only when you ask (Copy OCR Text).")
             }
             Section("Never record copies from") {
                 if !policy.clipboardIgnoredApps.isEmpty { ManagedNote("also never recorded: " + policy.clipboardIgnoredApps.map(appName).joined(separator: ", ")) }
@@ -738,7 +1066,7 @@ private struct ClipboardPage: View {
                 Hint("Concealed and transient copies (password managers, 1Password) are always skipped, whatever this list says.")
             }
             Section("Storage") {
-                Hint("Encrypted at rest (AES-GCM) in ~/Library/Application Support/BetterPalette/clipboard.sqlite, owner-only. The key never goes into backups.")
+                Hint("Encrypted at rest (AES-GCM) in ~/Library/Application Support/BetterPalette/clipboard.sqlite, owner-only, formatting (up to 1 MB an item) included. The key never goes into backups.")
                 Button("Delete All Unpinned Items", role: .destructive) { ClipboardHistory.shared.clearUnpinned() }
             }
         }
@@ -884,8 +1212,7 @@ private struct QuicklinksPage: View {
     var body: some View {
         MasterDetail(items: settings.data.quicklinks, selection: $selection, row: { q in
             HStack {
-                Image(nsImage: Favicons.icon(for: q.url.replacingOccurrences(of: "{argument}", with: "")) {} ?? Icons.symbol("link") ?? NSImage())
-                    .resizable().frame(width: 18, height: 18)
+                QuicklinkIconView(link: q).frame(width: 18, height: 18)
                 VStack(alignment: .leading) {
                     Text(q.name)
                     Text(q.keyword.isEmpty ? "no keyword" : q.keyword).font(.caption).foregroundStyle(.secondary)
@@ -904,10 +1231,25 @@ private struct QuicklinksPage: View {
             selection = nil
         }, onDuplicate: { id in
             guard let q = settings.data.quicklinks.first(where: { $0.id == id }) else { return }
-            let copy = Quicklink(name: q.name + " copy", url: q.url, keyword: "", openWith: q.openWith, tags: q.tags)
+            let copy = Quicklink(name: q.name + " copy", url: q.url, keyword: "", openWith: q.openWith, tags: q.tags, icon: q.icon)
             settings.data.quicklinks.append(copy)
             selection = copy.id
         }, empty: "Select a quicklink, or press + to add one.")
+    }
+}
+
+/// A quicklink's icon in Settings: its own emoji or image file, else the site's favicon (never for private domains).
+private struct QuicklinkIconView: View {
+    let link: Quicklink
+
+    var body: some View {
+        if let emoji = link.iconEmoji {
+            Text(verbatim: emoji).font(.system(size: 15)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let file = link.iconFile, let image = NSImage(contentsOfFile: file) {
+            Image(nsImage: image).resizable().scaledToFit()
+        } else {
+            Image(nsImage: Favicons.icon(for: link.url.replacingOccurrences(of: "{argument}", with: "")) {} ?? Icons.symbol("link") ?? NSImage()).resizable()
+        }
     }
 }
 
@@ -948,7 +1290,23 @@ private struct QuicklinkEditor: View {
             TextField("Tags", text: Binding(get: { link.tags.joined(separator: ", ") },
                                             set: { link.tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
                       prompt: Text("work, docs"))
-            Hint("Web links, app deep links (notion://, slack://, vscode://…) and files or folders all work. {argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\". Tags are searchable as #tag.")
+            HStack {
+                QuicklinkIconView(link: link).frame(width: 22, height: 22)
+                TextField("Icon", text: $link.icon, prompt: Text("Automatic · an emoji (🚀) or an image file"))
+                Button("Choose Image…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.png, .jpeg, .gif, .bmp, .ico, .icns, .tiff, .heic]
+                    panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Pictures")
+                    if panel.runModal() == .OK, let url = panel.url { link.icon = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+                }
+            }
+            if !link.icon.trimmingCharacters(in: .whitespaces).isEmpty, link.iconEmoji == nil, link.iconFile == nil {
+                Hint("Not an emoji or an image file on this Mac (png, jpg, gif, ico, icns, heic): the automatic icon shows.")
+            }
+            Hint("Web links, app deep links (notion://, slack://, vscode://…) and files or folders all work. {argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\". Several are asked one by one, each with its default and options: {argument name=\"repo\" default=\"core\"} {argument name=\"state\" options=\"open, closed\"}. Tags are searchable as #tag.")
+            if link.arguments.count > 1 || link.arguments.contains(where: { !$0.options.isEmpty || !$0.defaultValue.isEmpty }) {
+                LabeledContent("Asks for") { Text(link.arguments.map { $0.name + ($0.defaultValue.isEmpty ? "" : " (\($0.defaultValue))") }.joined(separator: ", ")).foregroundStyle(.secondary) }
+            }
             Section("Try it") {
                 HStack {
                     TextField("Test text", text: $test)
@@ -1029,9 +1387,50 @@ private struct AIPage: View {
                 case .none:
                     Hint(AIProvider.appleAvailable ? "Apple Intelligence is available on this Mac: pick it for private, instant answers." : "Pick a provider to enable Ask AI.")
                 }
+                if settings.data.aiProvider != .none {
+                    CheckRow(reference: { "" })
+                }
+            }
+            Section {
+                TextField("More models", text: Binding(get: { settings.data.aiModels.joined(separator: ", ") }, set: { settings.data.aiModels = AIModels.split($0) }),
+                          prompt: Text("gpt-4o, o3-mini"))
+                    .disabled(policy.locksAIModel || settings.data.aiProvider == .apple)
+                if policy.locksAIModel { ManagedNote("the model is set") }
+                ForEach($settings.data.aiProviders) { $p in
+                    AIProviderRow(provider: $p) {
+                        SecretStore.set(p.keyName, nil)
+                        settings.data.aiProviders.removeAll { $0.id == p.id }
+                    }
+                }
+                Button("Add Provider") {
+                    var n = 2
+                    while settings.data.aiProviders.contains(where: { $0.name.caseInsensitiveCompare("Provider \(n)") == .orderedSame }) { n += 1 }
+                    settings.data.aiProviders.append(AIProviderConfig(name: "Provider \(n)", provider: .openai))
+                }
+                .disabled(policy.locksAIProvider || policy.locksAIBaseURL)
+                if policy.locksAIProvider || policy.locksAIBaseURL { ManagedNote("only the provider above is used") }
+            } header: {
+                Text("Models and other providers")
+            } footer: {
+                Hint("More models are other models of the provider above, separated by commas. Other providers have their own address, models and key: a local Ollama next to a hosted one, or two accounts. ⌘M in a chat picks from all of them (Apple Intelligence too, when it's on this Mac); an AI command or an agent takes a model as model@Name.")
+            }
+            Section {
+                Toggle("Keep chat history", isOn: $settings.data.aiChatHistory)
+                HStack {
+                    Button("Delete All Chats…", role: .destructive) { deleteAllChats() }
+                    Button("Reveal Folder") {
+                        try? FileManager.default.createDirectory(at: ChatStore.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                        NSWorkspace.shared.activateFileViewerSelecting([ChatStore.folder])
+                    }
+                    Spacer()
+                }
+            } header: {
+                Text("Chat history")
+            } footer: {
+                Hint("Ask AI conversations are saved on this Mac, readable by you only, in ai-chats in the data folder (never in settings backups; screenshots aren't kept). ⌘H in a chat, or “AI Chats”, lists them. At most \(ChatStore.maxChats) are kept: the oldest unpinned go first.")
             }
             Section("Using it") {
-                Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat.")
+                Hint("Type ai (or ask) and a space, or pick \"Ask AI\" at the bottom of any search. ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N new chat · ⌘R asks again · ⌘H earlier chats · ⌘M the model. “Translate” opens the translator.")
             }
             Section {
                 ForEach($settings.data.aiCommands) { $c in
@@ -1044,6 +1443,11 @@ private struct AIPage: View {
                                 .buttonStyle(.borderless)
                         }
                         TextField("", text: $c.prompt, prompt: Text("Instruction"), axis: .vertical).labelsHidden().textFieldStyle(.plain).lineLimit(2...4).font(.callout).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Image(systemName: "cpu").font(.caption).foregroundStyle(.tertiary)
+                            TextField("", text: $c.model, prompt: Text("Model: default (\(AIModels.defaultModel(settings.data))); model@Name for another provider"))
+                                .labelsHidden().textFieldStyle(.plain).font(.caption).foregroundStyle(.secondary).disabled(policy.locksAIModel)
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -1054,7 +1458,7 @@ private struct AIPage: View {
             } header: {
                 Text("AI Commands on selected text")
             } footer: {
-                Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it.")
+                Hint("Select text in any app, open the palette and type the command's name. The answer streams in; ⇧↵ replaces your selection with it. {argument name=tone options=\"formal, casual\"} asks before the command runs; an instruction that reads {clipboard} and not {selection} needs no selection. “Create AI Command” adds one from the palette.")
             }
             Section {
                 ForEach($settings.data.agents) { $agent in AgentRow(agent: $agent) { settings.data.agents.removeAll { $0.id == agent.id } } }
@@ -1069,9 +1473,19 @@ private struct AIPage: View {
             PersonalizationSection()
             SkillsSection()
             Section {
-                ForEach($settings.data.mcpServers) { $server in MCPServerRow(server: $server) { settings.data.mcpServers.removeAll { $0.id == server.id } } }
+                ForEach($settings.data.mcpServers) { $server in
+                    MCPServerRow(server: $server) {
+                        // Everything about it goes: its environment, headers and sign-in.
+                        server.env = [:]
+                        server.headers = [:]
+                        MCPOAuth.forget(server.id)
+                        MCPHub.shared.stop(server.id)
+                        settings.data.mcpServers.removeAll { $0.id == server.id }
+                    }
+                }
                 HStack {
                     Button("Add Server") { settings.data.mcpServers.append(MCPServerConfig(name: "server", command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"], enabled: false)) }
+                    Button("Add Remote Server") { settings.data.mcpServers.append(MCPServerConfig(name: "remote", enabled: false, url: "https://")) }
                     Button("Import from Claude Desktop") {
                         let found = MCPHub.importFromClaudeDesktop().filter { f in !settings.data.mcpServers.contains { $0.name == f.0.name } }
                         for (config, env) in found { config.env = env; settings.data.mcpServers.append(config) }
@@ -1093,10 +1507,91 @@ private struct AIPage: View {
             } header: {
                 Text("MCP servers (tools for Ask AI)")
             } footer: {
-                Hint("Local (stdio) servers, started the first time Ask AI needs them. Works with Anthropic, OpenAI-compatible providers and Ollama; Apple's on-device model can't take tools found at runtime. Servers run as you, like in Claude Desktop. Environment values are kept in secrets.json, not in settings.")
+                Hint("Local (stdio) servers, started the first time Ask AI needs them; they run as you, like in Claude Desktop. Remote servers are a URL (streamable HTTP, or the older HTTP+SSE) with your own headers, or an OAuth sign-in when the server asks for one. Works with Anthropic, OpenAI-compatible providers and Ollama; Apple's on-device model can't take tools found at runtime. Environment values, headers and sign-ins are kept in secrets.json, not in settings. Connect shows a server's status and its tools.")
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func deleteAllChats() {
+        let alert = NSAlert()
+        alert.messageText = "Delete every saved chat, pinned ones too?"
+        alert.informativeText = "\(ChatStore.shared.count) chat\(ChatStore.shared.count == 1 ? "" : "s") in ai-chats. They go to the Trash."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let gone = ChatStore.shared.deleteAll(keepPinned: false)
+        HUD.show(gone == 0 ? "There were no saved chats" : "Deleted \(gone) chat\(gone == 1 ? "" : "s")")
+    }
+}
+
+/// "Check": one tiny request to the endpoint a chat with `reference` would use ("" is the provider above).
+private struct CheckRow: View {
+    let reference: () -> String
+    @State private var result = ""
+    @State private var checking = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Button(checking ? "Checking…" : "Check") {
+                checking = true
+                result = ""
+                Task { @MainActor in
+                    let (ok, message) = await AIChat.check(reference())
+                    result = (ok ? "✓ " : "⚠️ ") + message
+                    checking = false
+                }
+            }
+            .disabled(checking)
+            Text(verbatim: result.isEmpty ? "One tiny request: says whether the address, the model and the key work." : result)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// One of the other providers: its name (models are "model@Name"), kind, address, models and key.
+private struct AIProviderRow: View {
+    @Binding var provider: AIProviderConfig
+    let remove: () -> Void
+    @State private var key = ""
+    @State private var hasKey = false
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            TextField("Name", text: Binding(get: { provider.name }, set: { provider.name = $0.replacingOccurrences(of: "@", with: "") }))
+            Picker("Kind", selection: Binding(get: { provider.kind == .none ? .openai : provider.kind }, set: { provider.provider = $0.rawValue })) {
+                ForEach([AIProvider.ollama, .openai, .anthropic]) { Text($0.label).tag($0) }
+            }
+            TextField("Base URL", text: $provider.baseURL, prompt: Text(provider.kind.defaultBaseURL))
+            TextField("Models", text: Binding(get: { provider.models.joined(separator: ", ") }, set: { provider.models = AIModels.split($0) }), prompt: Text(provider.kind.defaultModel))
+            if provider.kind.needsKey {
+                HStack {
+                    SecureField("API key", text: $key, prompt: Text(hasKey ? "A key is saved" : "No key saved yet"))
+                    Button("Save") { save() }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if hasKey { Button("Remove") { SecretStore.set(provider.keyName, nil); key = ""; hasKey = false } }
+                }
+            }
+            CheckRow(reference: { AIModels.reference(provider, provider.firstModel) })
+            HStack { Spacer(); Button("Remove Provider", role: .destructive, action: remove) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "server.rack").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(provider.name.isEmpty ? "Unnamed" : provider.name).font(.headline)
+                    Text(verbatim: "\(provider.kind.label) · " + (provider.models.isEmpty ? "no models yet" : provider.models.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .onAppear { hasKey = SecretStore.get(provider.keyName) != nil }
+    }
+
+    private func save() {
+        SecretStore.set(provider.keyName, key.trimmingCharacters(in: .whitespaces))
+        key = ""
+        hasKey = true
+        HUD.show("Key saved to secrets.json")
     }
 }
 
@@ -1108,7 +1603,7 @@ private struct AgentRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             TextField("Name", text: $agent.name)
-            TextField("Model", text: $agent.model, prompt: Text("Default (\(Settings.shared.data.aiModel.isEmpty ? Settings.shared.data.aiProvider.defaultModel : Settings.shared.data.aiModel))"))
+            TextField("Model", text: $agent.model, prompt: Text("Default (\(AIModels.defaultModel(Settings.shared.data))); model@Name for another provider"))
             TextField("Instructions", text: $agent.instructions, axis: .vertical).lineLimit(3...8)
             Toggle("Can load skills", isOn: $agent.useSkills)
             Toggle("Can use MCP tools", isOn: $agent.useMCP)
@@ -1225,19 +1720,63 @@ private struct SkillsSection: View {
 private struct MCPServerRow: View {
     @Binding var server: MCPServerConfig
     let remove: () -> Void
+    @ObservedObject private var hub = MCPHub.shared
     @State private var env = ""
     @State private var expanded = false
+    @State private var connecting = false
+    @State private var headerName = "Authorization"
+    @State private var headerValue = ""
+    @State private var headerNames: [String] = []
+    @State private var oauthLine = ""
+    @State private var signingIn = false
+    @State private var clientID = ""
+    @State private var clientSecret = ""
+    @State private var loopback = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             TextField("Name", text: $server.name)
-            TextField("Command", text: $server.command, prompt: Text("npx, uvx, node, /path/to/server"))
-            TextField("Arguments", text: Binding(get: { server.args.joined(separator: " ") },
-                                                 set: { server.args = $0.split(separator: " ").map(String.init) }), prompt: Text("-y @scope/server --flag"))
-            SecureField("Environment", text: $env, prompt: Text("KEY=value KEY2=value"))
-                .onSubmit { save() }
+            if server.isRemote {
+                TextField("URL", text: $server.url, prompt: Text("https://mcp.example.com/mcp")).font(.callout.monospaced())
+                Hint("Streamable HTTP; the older HTTP+SSE is tried when the server refuses it. Redirects aren't followed.")
+                HStack {
+                    TextField("Header", text: $headerName).frame(width: 190)
+                    SecureField("", text: $headerValue, prompt: Text("value (empty removes it)")).labelsHidden()
+                    Button("Set") { setHeader() }
+                }
+                Hint(headerNames.isEmpty ? "No headers. They're kept in secrets.json and sent to this server alone (Authorization: Bearer …)." : "Headers set: " + headerNames.joined(separator: ", "))
+                LabeledContent("OAuth") {
+                    HStack {
+                        Text(verbatim: oauthLine).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        Button(signingIn ? "Waiting for the browser…" : "Sign In") { signIn() }.disabled(signingIn)
+                        Button("Sign Out") { Task { @MainActor in await MCPOAuth.signOut(server); oauthLine = MCPOAuth.describe(server) } }
+                            .disabled(!MCPOAuth.isSignedIn(server))
+                    }
+                }
+                HStack {
+                    TextField("Client ID", text: $clientID, prompt: Text("only if the server doesn't register clients")).frame(minWidth: 220)
+                    SecureField("", text: $clientSecret, prompt: Text("secret (optional)")).labelsHidden().frame(width: 150)
+                    Toggle("127.0.0.1 redirect", isOn: $loopback).toggleStyle(.checkbox)
+                    Button("Set") {
+                        let keep = clientSecret.isEmpty ? MCPOAuth.configuredClient(server.id)?.clientSecret : clientSecret
+                        MCPOAuth.setConfiguredClient(server.id, clientId: clientID, secret: keep, loopback: loopback)
+                        clientSecret = ""
+                        HUD.show(clientID.trimmingCharacters(in: .whitespaces).isEmpty ? "BetterPalette registers itself" : "Client ID set")
+                    }
+                }
+                Hint("Register the redirect betterpalette://oauth/mcp, or http://127.0.0.1/callback (any port) with the box ticked.")
+            } else {
+                TextField("Command", text: $server.command, prompt: Text("npx, uvx, node, /path/to/server"))
+                TextField("Arguments", text: Binding(get: { server.args.joined(separator: " ") },
+                                                     set: { server.args = $0.split(separator: " ").map(String.init) }), prompt: Text("-y @scope/server --flag"))
+                SecureField("Environment", text: $env, prompt: Text("KEY=value KEY2=value"))
+                    .onSubmit { save() }
+            }
+            Text(verbatim: hub.statusText(server)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .id(hub.revision)
             HStack {
-                Button("Save Environment") { save() }
+                if !server.isRemote { Button("Save Environment") { save() } }
+                Button(connecting ? (server.isRemote ? "Connecting…" : "Starting…") : "Connect") { connect() }.disabled(connecting)
                 Spacer()
                 Button("Remove Server", role: .destructive, action: remove)
             }
@@ -1245,11 +1784,59 @@ private struct MCPServerRow: View {
             HStack {
                 Toggle("", isOn: $server.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 Text(server.name).font(.headline)
-                Text(([server.command] + server.args).joined(separator: " ")).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                if let error = MCPHub.shared.lastErrors[server.name] { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error) }
+                if server.isRemote { Text("remote").font(.caption2.weight(.medium)).padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: Capsule()) }
+                Text(server.commandLine).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let error = hub.lastErrors[server.name] { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error) }
             }
         }
-        .onAppear { env = server.env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") }
+        .onAppear {
+            env = server.env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            guard server.isRemote else { return }
+            headerNames = server.headers.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            if !headerNames.isEmpty { headerName = "" }
+            oauthLine = MCPOAuth.describe(server)
+            let client = MCPOAuth.configuredClient(server.id)
+            clientID = client?.clientId ?? ""
+            loopback = client?.loopback ?? false
+        }
+    }
+
+    private func connect() {
+        connecting = true
+        let config = server
+        Task { @MainActor in
+            _ = await MCPHub.shared.tools(only: config)
+            connecting = false
+            if config.isRemote { oauthLine = MCPOAuth.describe(config) }
+        }
+    }
+
+    private func setHeader() {
+        let key = headerName.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ":")).trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return }
+        var current = server.headers
+        if headerValue.isEmpty { current[key] = nil } else { current[key] = headerValue }
+        server.headers = current
+        MCPHub.shared.stop(server.id) // the next connection uses the new headers
+        headerValue = ""
+        headerNames = current.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private func signIn() {
+        signingIn = true
+        oauthLine = "Finish signing in in your browser…"
+        let config = server
+        Task { @MainActor in
+            do {
+                try await MCPOAuth.signIn(config)
+                MCPHub.shared.stop(config.id) // the next connection carries the token
+                _ = await MCPHub.shared.tools(only: config)
+                oauthLine = MCPOAuth.describe(config)
+            } catch {
+                oauthLine = "⚠️ " + error.localizedDescription
+            }
+            signingIn = false
+        }
     }
 
     private func save() {
@@ -1410,6 +1997,15 @@ enum SettingsSnapshot {
             }
         }
         // A run-loop timer, so the pages' own main-queue work (first selection, icons) lands before each capture.
+        // Made-up rows in the test run's own settings, so the AI page shows other providers, a remote MCP server and a command's own model.
+        var s = Settings.shared.data
+        s.aiProvider = .openai
+        s.aiModels = ["gpt-4o", "o3-mini"]
+        s.aiProviders = [AIProviderConfig(name: "Work", provider: .anthropic, models: ["claude-sonnet-5-5"]), AIProviderConfig(name: "Local", provider: .ollama, models: ["llama3.2"])]
+        s.mcpServers = [MCPServerConfig(name: "docs", enabled: true, url: "https://mcp.example.com/mcp"),
+                        MCPServerConfig(name: "files", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Notes"], enabled: false)]
+        if s.aiCommands.count > 1 { s.aiCommands[1].model = "llama3.2@Local" }
+        Settings.shared.data = s
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated {
             let permissions = { (AXIsProcessTrusted(), CGPreflightPostEventAccess()) }
             for (n, page) in SettingsPage.allCases.enumerated() {
@@ -1421,6 +2017,27 @@ enum SettingsSnapshot {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
             }
+            // General with hotkey conflicts (the isolated test profile; put back after): a sided chord over the
+            // palette's ⌃⌥Space, a lone tap over a double-tap, and the same keys twice.
+            let before = Settings.shared.data
+            Settings.shared.data.doubleTap = "command"
+            Settings.shared.data.modifierHotkeys = ["cmd:emoji": "RightCtrl+Option+Space", "cmd:logos": "RightCmd"]
+            Settings.shared.data.commandHotkeys["cmd:files"] = Settings.shared.data.clipboardHotkey
+            capture(SettingsView(page: .general, summary: summary, catalog: catalog, permissions: permissions), "settings-general-conflicts", wait: 0.1)
+            Settings.shared.data = before
+            // Files, Fallback Commands and Disabled Commands with sample values (the test run's own settings, put back after).
+            let saved = Settings.shared.data
+            Settings.shared.data.fileSearchScopes = ["~/Documents", "~/Projects"]
+            Settings.shared.data.fallbackCommands = ["files", saved.quicklinks.first(where: \.takesArgument).map { "quicklink:" + $0.id.uuidString } ?? "web", "web"]
+            Settings.shared.data.disabledCommands = ["cmd:fonts", "cmd:confetti"]
+            // General at its full height (Files and Fallback Commands are below the fold), Commands & Hotkeys as it opens.
+            capture(SettingsView(page: .general, summary: summary, catalog: catalog, permissions: permissions), "settings-general-files-fallbacks", size: NSSize(width: 1180, height: 3400), wait: 0.3)
+            capture(SettingsView(page: .commands, summary: summary, catalog: catalog, permissions: permissions), "settings-commands-disabled", wait: 0.3)
+            let renderer = ImageRenderer(content: DisabledCommandsList().padding(16).frame(width: 760, alignment: .top).environment(\.colorScheme, light ? .light : .dark).background(Color(white: light ? 0.95 : 0.12)))
+            if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
+                try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-disabled-commands-swiftui.png"))
+            }
+            Settings.shared.data = saved
             // Extension pages: BP_SNAPSHOT_EXT=a,b, or the one with the most preferences and the one with the most commands.
             let installed = ExtensionsLibrary.shared.installed
             let prefs = { (e: InstalledExtension) in ExtensionRegistry.declaredPreferences(e, nil).count }

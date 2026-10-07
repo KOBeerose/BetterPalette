@@ -20,7 +20,10 @@ summary: What root search finds, how keywords jump into modes, and how to make t
 | Maths and conversions | `15% of 80`, `5 km to mi` | An answer card. See [Calculator & Answers](../core-features/calculator.md) |
 | A volume | `volume 40`, `vol 40%` | **Set Volume to 40%**. See [System commands](../productivity/mac-tools.md#system-commands) |
 | A mode keyword and a space | `cb invoice` | Searches inside that mode |
-| Anything else | `best ramen` | Search Files, Ask AI and a web search at the bottom |
+| A file name | `quarterly report` | Up to five files under **Files**, after apps and commands. See [Files](../core-features/files.md#files-in-root-search) |
+| Anything else | `best ramen` | Search Files, Ask AI and a web search at the bottom (your choice and order) |
+
+The rows at the bottom, under **Use "your text" with…**, are yours to choose and order in **Settings → General → Fallback Commands**: Search Files, Ask AI (once a provider is set), the web search, and any quicklink that takes an `{argument}`. Untick one to drop it; untick them all for none.
 
 The web search fallback uses DuckDuckGo by default; you can switch it to Google or ReBang in **Settings → General → Search**. The same section turns bangs, System Settings panes, CPU and memory pills, system commands and window commands on or off.
 
@@ -55,7 +58,7 @@ BetterPalette learns what you pick for what you type, and ranks those results hi
 
 ### Favorites
 
-[[⌘⇧F]] on any result adds it to **Favorites** on the empty search, and pressing it again removes it.
+[[⌘⇧F]] on any result adds it to **Favorites** on the empty search, and pressing it again removes it. On the empty search, [[⌥⌘↑]] and [[⌥⌘↓]] (or **⌘K → Move Up / Down in Favorites**) change their order.
 
 ### Pins
 
@@ -72,13 +75,14 @@ Set them from **⌘K → Set Alias…** in the palette, or in **Settings → Com
 
 ### Hiding and resetting
 
-- **⌘K → Hide from Search** on an app hides it. **Settings → General → Palette** lists hidden apps with an **Unhide** menu.
+- **⌘K → Hide from Search** ([[⌘⇧D]]) on an app hides it. **Settings → General → Palette** lists hidden apps with an **Unhide** menu.
+- **⌘K → Disable Command** ([[⌘⇧D]]) on any other command (built-in, system, window, quicklink, snippet, extension) takes it out of search and the empty search. **Settings → Commands & Hotkeys → Disabled Commands** enables it again; extension commands come back on their page in Raycast Extensions.
 - **⌘K → Reset Ranking** forgets your picks for that result.
 - **⌘K → Remove from Recents** removes an item from the empty search.
 
 ## Past searches
 
-On an empty search, [[↑]] steps back through your last 50 searches, like a shell. They're kept in `query-history.json` and never backed up.
+On an empty search, [[↑]] steps back through your last 50 searches, like a shell. They're kept in `query-history.json` and never backed up. **Reset Search History** forgets them.
 
 ## Search Selection
 
@@ -93,7 +97,7 @@ Other tools (Shortcuts, scripts, a browser, BetterModifiers) can drive the palet
 | `betterpalette://open` | Shows the palette |
 | `betterpalette://search?q=100%20usd` | Shows it with a search |
 | `betterpalette://mode/clipboard` | Opens a mode: `clipboard`, `emoji`, `logos`, `files`, `snippets`, `ai`, `menu` or `running` |
-| `betterpalette://run?action=sys:lock` | Runs a command by its action id |
+| `betterpalette://run?action=sys:lock` | Runs a command by its action id. **⌘K → Copy Deeplink** on any result copies its link |
 | `betterpalette://settings/general` | Opens Settings, optionally on a page |
 | `betterpalette://settings/extensions/svgl` | Opens an installed extension's page in Settings |
 

@@ -101,7 +101,11 @@ enum Providers {
         index.add(.command, "Clipboard History", "BetterPalette", "cmd:clipboard", keywords: "paste history copy")
         index.add(.command, "Search Emoji", "BetterPalette", "cmd:emoji", keywords: "emoji symbols smiley")
         index.add(.command, "Search Brand Icons", "BetterPalette", "cmd:logos", keywords: "svg logo icon brand svgl")
-        index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet")
+        index.add(.command, "My Schedule", "BetterPalette", "cmd:calendar", keywords: "calendar meetings events agenda join zoom meet teams webex")
+        index.add(.command, "Create Event", "Calendar", "cmd:create-event", keywords: "calendar new add event meeting appointment schedule")
+        for span in Availability.Span.allCases {
+            index.add(.command, "Copy Availability for \(span.title)", "Calendar", span.action, keywords: "calendar free slots availability available busy share times")
+        }
         index.add(.command, "Search Menu Items", "BetterPalette", "cmd:menu", keywords: "menu bar commands actions")
         index.add(.command, "Running Applications", "BetterPalette", "cmd:running", keywords: "quit switch hide force apps")
         index.add(.command, "Switch Windows", "BetterPalette", "cmd:windows", keywords: "window switcher focus raise minimise minimize close tab alt")
@@ -113,6 +117,10 @@ enum Providers {
         }
         index.add(.command, "Confetti", "BetterPalette", "cmd:confetti", keywords: "celebrate party 🎉")
         index.add(.command, "Ask AI", "BetterPalette", "cmd:ai", keywords: "chat gpt llm claude ollama assistant")
+        index.add(.command, "AI Chats", "AI · saved conversations", "cmd:ai-chats", keywords: "chat history conversations previous past ask ai")
+        index.add(.command, "Translate", "AI · translator", "cmd:translate", keywords: "translator translation language french english spanish german")
+        index.add(.command, "Translate Selection", "AI · selected text", "cmd:translate-selection", keywords: "translator translation language selected text")
+        index.add(.command, "Create AI Command", "AI · selected text", "cmd:aicmd-create", keywords: "new add ai command prompt instruction")
         index.add(.command, "Search Snippets", "BetterPalette", "cmd:snippets", keywords: "snippet text expand template")
         index.add(.command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", keywords: "new snippet add save text template")
         for s in SnippetStore.shared.snippets {
@@ -120,6 +128,7 @@ enum Providers {
                       keywords: ([s.keyword] + s.tags.map { "#" + $0 } + [String(s.text.prefix(80))]).joined(separator: " "))
         }
         index.add(.command, "Search Files", "BetterPalette", "cmd:files", keywords: "find spotlight documents finder")
+        index.add(.command, "Create Quicklink from Browser Tab", "BetterPalette · Safari, Chrome, Arc, Firefox", Palette.quicklinkFromTab, keywords: "quicklink bookmark save tab url link browser page add new")
         index.add(.command, "Search Selection", "BetterPalette · selected text or files", "cmd:selection", keywords: "selected text finder files highlight")
         index.add(.command, "Copy Text from Screen", "BetterPalette · OCR", "cmd:ocr-screen", keywords: "ocr read recognize text image screenshot capture extract")
         index.add(.command, "Scan QR Code on Screen", "BetterPalette", "cmd:qr-screen", keywords: "qr barcode decode scan code reader")
@@ -134,11 +143,13 @@ enum Providers {
         index.add(.command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", keywords: "awake sleep prevent amphetamine coffee display")
         index.add(.command, "Change Display Resolution", "BetterPalette", "cmd:displays", keywords: "screen resolution scaled hidpi monitor refresh rate")
         index.add(.command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", keywords: "screenshot capture find ocr image text")
+        index.add(.command, "Paste Latest Screenshot", "BetterPalette", "cmd:paste-screenshot", keywords: "screenshot paste last newest recent image capture")
         index.add(.command, "Search Contacts", "BetterPalette", "cmd:contacts", keywords: "people person email phone call address book")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Extension Store", "BetterPalette", "cmd:store", keywords: "store install raycast extensions browse plugins")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
+        index.add(.command, "Reset Search History", "BetterPalette", "cmd:reset-history", keywords: "clear forget past searches query history recall")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
         if settings.systemCommands {
             for c in SystemCommands.all { index.add(.system, c.title, "System", "sys:\(c.id)", keywords: c.keywords) }

@@ -17,7 +17,7 @@ Two come with the app:
 | Search DuckDuckGo | `ddg` | `https://duckduckgo.com/?q={argument}` |
 | Search Google | `google` | `https://google.com/search?q={argument}` |
 
-Typing the keyword on its own shows the quicklink at the top with a hint to type a space, then your search.
+Typing the keyword on its own shows the quicklink at the top with a hint to type a space, then your search (for links that take one).
 
 ![Typing "google": the quicklink first, then other matches](../images/quicklinks/keyword.png)
 
@@ -34,6 +34,7 @@ Open **Settings → Quicklinks** and add one:
 | Link | A web URL, an app deep link (`notion://…`, `slack://…`, `vscode://…`), or a file or folder (`~/Projects`). **Choose File or Folder…** picks one |
 | Open with | Any app, or the default app for that link |
 | Tags | Comma-separated, searchable as `#tag` |
+| Icon | Empty for the automatic one (the site's icon, the file's or the app's); an emoji such as 🚀; or an image file (png, jpg, gif, ico, icns, heic). **Choose Image…** picks one. A web address is never an icon |
 
 `{argument}` in the link is replaced by what you type after the keyword. In web links it's URL-encoded for you. Use **Try it** at the bottom of the editor to test it before you save.
 
@@ -48,9 +49,27 @@ Links take the same [placeholders as snippets](snippets.md#placeholders), filled
 | `https://calendar.google.com/r/day/{date format="yyyy/M/d" offset="+1d"}` | Tomorrow in Google Calendar |
 | `https://example.com/?q={argument default="news"}` | `news` when you type nothing after the keyword |
 
-Every value is URL-encoded the way a query is (spaces and accents, but not `/`, `&` or `=`) unless you add `| raw`. For text that may hold `&` or `=`, add `| percent-encode`, which encodes everything but letters, digits and `-_.!~*'()`. What you type after the keyword fills every `{argument}`; asking for several different arguments isn't supported in links yet.
+Every value is URL-encoded the way a query is (spaces and accents, but not `/`, `&` or `=`) unless you add `| raw`. For text that may hold `&` or `=`, add `| percent-encode`, which encodes everything but letters, digits and `-_.!~*'()`. What you type after the keyword fills the `{argument}`.
+
+### Several arguments
+
+A link can ask for more than one thing, each with a default or a list of options:
+
+```
+https://github.com/{argument name="repo" default="kobetools/betterpalette"}/issues?q=is:{argument name="state" options="open, closed, all"}
+```
+
+Pick it and each one is asked in turn, in the search field: the default is filled in (type over it, or [[↵]] to keep it), and options are rows to choose from. Text typed after the keyword (`ghi core`) answers the first; the rest are asked. A link with one plain `{argument}` and no keyword asks for it the same way. The editor lists what a link **Asks for**.
 
 ![Settings → Quicklinks](../images/settings/quicklinks.jpg)
+
+## Saving pages as quicklinks
+
+- **Create Quicklink from Browser Tab**, from root search over Safari, Chrome, Arc, Edge, Brave, Vivaldi or Firefox: it reads the address and title of the tab in front, then asks for a name (the page's title, prefilled) and an optional keyword. Safari and the Chrome family are asked with one Apple Event; macOS asks once whether BetterPalette may control that browser. Firefox's address bar is read with the Accessibility permission. Nothing is read until you run the command.
+- A typed web address: [[⌘S]] (**Save as Quicklink**) on its **Open** row.
+- A link in [Clipboard History](clipboard-history.md): **Save as Quicklink** in [[⌘K]].
+
+A page that's already a quicklink isn't added twice, and a keyword another quicklink has is left off.
 
 ## Bangs or quicklinks?
 
@@ -62,4 +81,4 @@ Quicklink, bang and URL rows show the site's icon. It's fetched only from the si
 
 ## Importing
 
-**Settings → Import** brings quicklinks over from Raycast (its export file), Wox web searches and Alfred custom searches.
+**Settings → Import & Export** brings quicklinks over from Raycast (its export file, with the aliases and hotkeys you gave them), Wox web searches and Alfred custom searches. **Export → Quicklinks…** saves yours as a JSON file that BetterPalette on another Mac or on Windows imports, icons included.

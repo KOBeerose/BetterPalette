@@ -32,7 +32,8 @@ struct ManagedPolicy: Equatable {
     var extensionAllowList: [String]?
     var extensionSandboxRequired: Bool?
     var mcpEnabled: Bool?
-    /// Command lines MCP servers may run ("npx -y @modelcontextprotocol/server-github", a trailing * matches any rest). nil = any.
+    /// Command lines MCP servers may run ("npx -y @modelcontextprotocol/server-github"), or remote servers' URLs
+    /// ("https://mcp.example.com/*"); a trailing * matches any rest. nil = any.
     var allowedMCPServers: [String]?
     /// Where the values came from: "profile", "BP_MANAGED_JSON", or both.
     var source = ""
@@ -133,7 +134,11 @@ struct ManagedPolicy: Equatable {
         if let v = aiBaseURL { d.aiBaseURL = v }
         if let v = aiModel { d.aiModel = v }
         if let v = clipboardHistoryEnabled { d.clipboardHistory = v }
-        if let cap = clipboardMaxDays { d.clipboardRetentionDays = min(d.clipboardRetentionDays, cap) }
+        if let cap = clipboardMaxDays {
+            // The cap wins over "keep forever" too: forever becomes the cap itself (as on Windows).
+            d.clipboardRetentionDays = d.clipboardKeepForever ? cap : min(d.clipboardRetentionDays, cap)
+            d.clipboardKeepForever = false
+        }
         if extensionSandboxRequired == true { d.sandboxExtensions = true }
     }
 
@@ -143,7 +148,12 @@ struct ManagedPolicy: Equatable {
             if out[keyPath: kp] == managed[keyPath: kp] { out[keyPath: kp] = user[keyPath: kp] }
             else { user[keyPath: kp] = out[keyPath: kp]; managed[keyPath: kp] = out[keyPath: kp] } // the user's own change (not locked)
         }
-        keep(\.aiProvider); keep(\.aiBaseURL); keep(\.aiModel); keep(\.clipboardHistory); keep(\.clipboardRetentionDays); keep(\.sandboxExtensions)
+        keep(\.aiProvider); keep(\.aiBaseURL); keep(\.aiModel); keep(\.clipboardHistory); keep(\.sandboxExtensions)
+        // A number of days the user picked under the policy also ends their "keep forever" (the policy itself turns it off).
+        let pickedDays = out.clipboardRetentionDays != managed.clipboardRetentionDays
+        keep(\.clipboardRetentionDays)
+        if pickedDays { user.clipboardKeepForever = out.clipboardKeepForever; managed.clipboardKeepForever = out.clipboardKeepForever }
+        else { keep(\.clipboardKeepForever) }
     }
 
     // MARK: Locks (Settings window)
@@ -176,7 +186,12 @@ struct ManagedPolicy: Equatable {
     func aiEndpoint(base: String, model: String) -> (base: String, model: String) { (aiBaseURL ?? base, aiModel ?? model) }
 
     func ignoresClipboard(from bundle: String) -> Bool { clipboardIgnoredApps.contains(bundle) }
-    func clipboardRetention(_ userDays: Int) -> Int { clipboardMaxDays.map { min(userDays, $0) } ?? userDays }
+    /// Days unpinned items are kept, or nil for no age limit ("keep forever" with no cap): the cap always wins.
+    func clipboardRetention(_ userDays: Int, forever: Bool = false) -> Int? {
+        let mine: Int? = forever ? nil : max(1, userDays)
+        guard let cap = clipboardMaxDays else { return mine }
+        return max(1, mine.map { min($0, cap) } ?? cap)
+    }
 
     /// Why extension `name` can't run or be installed, or nil.
     func extensionBlockReason(_ name: String) -> String? {
@@ -191,7 +206,7 @@ struct ManagedPolicy: Equatable {
     func mcpBlockReason(_ config: MCPServerConfig) -> String? {
         if mcpEnabled == false { return "MCP servers are turned off by your organization." }
         guard let list = allowedMCPServers else { return nil }
-        let line = ([config.command] + config.args).joined(separator: " ")
+        let line = config.commandLine // a remote server's URL, or the command and its arguments
         let ok = list.contains { pattern in
             pattern.hasSuffix("*") ? line.hasPrefix(String(pattern.dropLast())) : line == pattern
         }

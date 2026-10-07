@@ -30,7 +30,7 @@ Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, 
 
 The calculator only answers when what you typed is clearly maths, so searches like `42`, `2fa` or `e` stay searches.
 
-[[↵]] copies the answer and [[⌘↵|Ctrl+↵]] pastes it. On Windows, [[Ctrl+Shift+C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`; the Mac doesn't have it yet.
+[[↵]] copies the answer and [[⌘↵|Ctrl+↵]] pastes it. [[⌘⇧C|Ctrl+Shift+C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`, on sums, conversions and the other answer cards.
 
 ## Number bases and Unix time
 
@@ -82,8 +82,8 @@ Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 
 | `days between 1 mar and 30 jun` | The days in between |
 | `friday + 10 days`, `today + 3 weeks`, `25 dec - 2 weeks` | A date |
 | `in 45 days`, `3 weeks ago` | A date |
-| `workdays until 25 dec`, `business days between 1 mar and 30 jun` | Monday-to-Friday days (Windows for now) |
-| `today + 10 workdays`, `in 5 working days` | A date, skipping weekends (Windows for now) |
+| `workdays until 25 dec`, `business days between 1 mar and 30 jun` | Monday-to-Friday days (holidays aren't known; Friday to Monday is one) |
+| `today + 10 workdays`, `in 5 working days` | A date, skipping weekends |
 
 Dates can be written the way you'd say them: `25 dec`, `next friday`, `march 3 2027`.
 

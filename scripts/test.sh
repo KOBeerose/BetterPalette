@@ -43,6 +43,7 @@ python3 - "$TMP/st.json" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
 r, idx, p = d["root"], d["indexed"], d["placeholders"]
+g = d.get("grids", {})
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
@@ -65,6 +66,8 @@ checks = [
     ("no managed settings in a plain test run (a real profile is ignored)", d.get("managed") is False),
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
+    ("clipboard image: Copy OCR Text in the footer, the text as its hover preview", any(h.startswith("Copy OCR Text [") and "4271" in h for h in d.get("clipboard_ocr_footer", []))),
+    ("a click on a footer hint does what its keys do (Actions opens the panel)", d.get("footer_click_opens_actions") is True),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
     ("translation: parse + on-device or AI fallback (%s)" % d["translation"], d["translation_parse"] == "good morning|fr" and d["translation"] not in ("pending", "") and not d["translation"].startswith("⚠️")),
@@ -93,8 +96,64 @@ checks = [
     ("clipboard rename: stored sealed, searchable by name", d["interactions"].get("clip_rename") == "BP Named Clip"),
     ("inline script command shows its output as the subtitle", d["interactions"].get("inline_script") == "BP Inline Script [inline ok]"),
     ("screenshot search opens", d["interactions"]["screenshots_mode"] == "true"),
+    # Emoji extras (5.19) and screenshots (5.24), ported from Windows; the grids for Brand Icons and Screenshots.
+    ("emoji skin tones: modifiers, sequences (couples and handshakes per person, families none), code points, keywords (%s)" % d.get("emoji_tones"), d.get("emoji_tones", "").startswith("ok")),
+    ("emoji extras: pinned, own keywords, default and per-emoji skin tones (asked in the field), actions, Paste and Keep Open's way back (%s)" % d.get("emoji_extras"), d.get("emoji_extras") == "ok"),
+    ("screenshots: name: text: date: filters, quotes, today / yesterday / 2026-10 / months / weekdays (%s)" % d.get("screenshot_filters"), d.get("screenshot_filters") == "ok"),
+    ("screenshots: extra folders, newest first across them, macOS's folder by name, the latest as PNG (%s)" % d.get("screenshot_folders"), d.get("screenshot_folders") == "ok"),
+    ("screenshot grid: 4 a line at 16:10, name and date under each, arrows in two dimensions (%s)" % g.get("shots_arrows"),
+     g.get("shots_layout") == "10 tiles, 10 laid out, 4 a line at 1.6, grid shown, list hidden" and g.get("shots_arrows") == "1,5,9,9,5,4,0,8" and g.get("shots_text", "").startswith("shot-00.png | Today at ")),
+    ("screenshot grid: the footer counts and says whether the selected one has text",
+     g.get("shots_footer") == "10 screenshots · no text in this one" and g.get("shots_footer_text") == "10 screenshots · 2 lines of text (⌘K copies it)"),
+    ("screenshot grid: thumbnails made off the main thread at the tile's size, upright (%s)" % g.get("shots_thumbnail"),
+     g.get("shots_first_draw") == "0 before, 10 drawn, 0 with a picture, workers busy: true" and g.get("shots_landed", "").endswith("10 of 10 drawn with a picture") and "ratio 1.60 upright" in g.get("shots_thumbnail", "")),
+    ("screenshot grid: the filters keep the grid (%s)" % g.get("shots_filters"),
+     g.get("shots_filters") == "text:invoice=shot-03.png name:shot-07=shot-07.png date:yesterday=shot-01.png invoice=shot-03.png date:today=shot-00.png nothing=No screenshots match"),
+    ("Paste Latest Screenshot is a command", g.get("paste_latest_command") == "indexed"),
+    ("brand icons grid: every logo a tile, 6 a line, the name under each, arrows in two dimensions, colour and slug in the footer (%s)" % g.get("logos_footer"),
+     g.get("logos_layout", "").split(" ")[0] == g.get("logos_layout", "- - -").split(" ")[2] and g.get("logos_layout", "").endswith("rows, 6 a line at 1.0, grid shown, names under each")
+     and g.get("logos_arrows") == "1,7,13,12,6,0,0,0,18,0 field:“”" and (lambda f: len(f) == 3 and f[0].endswith(" logos") and f[1].startswith("#") and len(f[1]) == 7 and f[2] != "")(g.get("logos_footer", "").split(" · "))),
+    ("brand icons grid: filtering, nothing found, dark logos in the label colour, the same actions",
+     g.get("logos_git", "").startswith("Git ") and g.get("logos_nothing") == "0 No logo named like “zzqqxx”" and g.get("logos_github", "").startswith("template:true footer:")
+     and g.get("logos_github", "").endswith("Copy SVG [↵], Copy PNG (512 px) [⌘↵], Paste SVG [⇧↵], Copy Brand Colour #181717")),
+    ("brand icons grid: a keystroke's rows, layout and draw, median < 16 ms (%s)" % g.get("logos_keystroke_ms"), float((g.get("logos_keystroke_ms") or "median 99").split()[1]) < 16),
+    ("grids: pictures bounded (%s; %s) and emptied on hide" % (g.get("shots_bounded"), g.get("logos_bounded")),
+     "within" in g.get("shots_bounded", "") and "within" in g.get("logos_bounded", "") and g.get("shots_hidden") == "0 pictures, 0 logos" and g.get("logos_hidden") == "0 logos" and g.get("root_after") == "list"),
     ("auto quit: only idle, background, listed apps", d["auto_quit"] == ["a"]),
     ("double-tap detector: quick fires; slow, held, chord don't", d["double_tap"] == {"quick": True, "slow": False, "held": False, "chord": False}),
+    ("hotkey grammar: double-taps, lone taps, sided chords parse to canonical text; plain chords and nonsense don't (%s)" % d["modifier_hotkeys"]["parse"],
+     d["modifier_hotkeys"]["parse"] == "Cmd Cmd | RightOption RightOption | RightCmd | - | RightOption+Space | LeftCtrl+Shift+K | Cmd Cmd | RightOption+Space | - | - | - | Cmd Cmd | RightOption+Space | -"
+     and d["modifier_hotkeys"]["labels"] == "⌘ ⌘ | Right⌥ Right⌥ | Right⌘ | Right⌥+Space | Left⌃+⇧+Space" and d["modifier_hotkeys"]["plain_label"] == "⌃⌥Space same"),
+    ("monitor matcher: ⌘⌘ either side, lone Right⌥, Right⌥+Space swallowed (repeat and up too); ⌥Space, slow, held, ⌘-click, paused don't fire",
+     d["modifier_hotkeys"]["matcher"] == "fire0@0.3, fire1@1.1, down→fire2 swallowed, down(repeat) swallowed, up swallowed, down, up, down, up"),
+    ("hotkey boxes record Right⌘ after 0.4 s, ⌘ ⌘, Right⌥ Right⌥, Right⌥+Space, plain chords and F-keys; refuse and keep recording",
+     d["modifier_hotkeys"]["recorder"] == "RightCmd | - | - | Cmd Cmd | RightOption RightOption | Cmd Cmd | RightOption+Space | plain:⌥Space | Ctrl+RightShift+K | - | plain:F5"
+     and d["modifier_hotkeys"]["engine"] == "refused ⌥Space, Right⌥+Space"),
+    ("hotkey clashes: overlaps across forms, duplicates, refused by macOS; owners named; one hotkey per id",
+     d["modifier_hotkeys"]["clash_problems"].count(" // ") == 3 and "Right⌥+Space (Search Emoji) overlap" in d["modifier_hotkeys"]["clash_problems"]
+     and "Right⌘ (Brand Icons) overlap" in d["modifier_hotkeys"]["clash_problems"] and "Only Clipboard History gets it" in d["modifier_hotkeys"]["clash_problems"]
+     and "F19 (Search Snippets) is in use by another app or by macOS" in d["modifier_hotkeys"]["clash_problems"]
+     and d["modifier_hotkeys"]["clash_owner"] == "Open BetterPalette | Open BetterPalette | Search Files | Brand Icons | -"
+     and d["modifier_hotkeys"]["set_hotkey"] == "true Right⌘+K | true ⌃⌥⌘V | main kept true" and d["modifier_hotkeys"]["settings_roundtrip"] == "ok"),
+    ("modifier-hotkey tap never installs in a test run (%s)" % d["modifier_hotkeys"]["monitor_in_test_run"], d["modifier_hotkeys"]["monitor_in_test_run"] == "true count=1 → 0 (was 0)"),
+    ("script folders: scriptsDirectories indexed and watched; ~ expands, relative skipped, each once",
+     d["script_folders"]["extra_indexed"].startswith("BP Extra Folder Script") and d["script_folders"]["watched"] == "$TEST/scripts,$TEST/scripts-extra"
+     and d["script_folders"]["directories"] == "$TEST/scripts,~/bp-a,/tmp/bp-b,/tmp/bp-c" and d["script_folders"]["relevant"] == "ynnn"),
+    ("script live reload (FSEvents): a new script appears, chmod -x removes it", d["script_folders"]["live_added"].startswith("BP Live Reload Script") and d["script_folders"]["live_removed"] == "gone"),
+    ("meeting links: Zoom, Meet, Teams (Safe Links unwrapped), Webex, Chime, Slack huddles, Around, Whereby, GoTo, Jitsi, zoommtg, ZoomGov, FaceTime (%s)" % d["calendar"]["meeting_links"],
+     d["calendar"]["meeting_links"] == "Zoom,Google Meet,Microsoft Teams,Webex,Amazon Chime,Slack Huddle,Around,Whereby,Microsoft Teams,-,Whereby,GoTo Meeting,Jitsi Meet,Zoom,Zoom,FaceTime"
+     and d["calendar"]["meeting_urls"].split(" ")[0] == "https://us02web.zoom.us/j/81234567890?pwd=abc" and d["calendar"]["meeting_urls"].endswith("19%3ameeting_X%40thread.v2/0")),
+    ("typed events: title, day, time, 'for 15 min', '1.5 hours', all day, ranges; dates alone and plain words aren't events (%s)" % d["calendar"]["parse"],
+     d["calendar"]["parse"] == "Lunch with sam|+1|13:00|60 ; Standup|+1|09:30|15 ; Design review|+1|16:00|90 ; Dentist|Fri|all day ; Call mom|+1|12:00|60 ; - ; - ; -"
+     and d["calendar"]["parse_range"] == "Review|+1|14:00|120"),
+    ("availability: busy merged, short gaps dropped, from the next quarter hour, workdays of the week",
+     d["calendar"]["availability_text"] == "Mon, Mar 16: 9:00 – 9:30 AM, 11:00 AM – 12:00 PM, 1:30 – 4:45 PM\nTue, Mar 17: no free time\n(times in GMT)"
+     and d["calendar"]["availability_now"] == "Mon, Mar 16: 11:00 AM – 12:00 PM, 1:30 – 4:45 PM\n(times in GMT)"
+     and d["calendar"]["availability_days"] == "Wed Thu Fri | Mon Tue Wed Thu Fri | Tue" and d["calendar"]["draft_when"] == "Mon, Mar 16 · 1:00 – 2:00 PM / Mon, Mar 16 – Tue, Mar 17 · All day"),
+    ("Create Event in My Schedule: the row, the calendar choice (default first), recorded not saved; 'free tomorrow' offers availability",
+     d["calendar"]["create_row"] == "calendar:create Create “Lunch with sam”" and d["calendar"]["confirm"].startswith("prompt Add to Work,Add to Home,Cancel | Lunch with sam · ")
+     and d["calendar"]["confirm"].endswith(" · default") and d["calendar"]["created"].startswith("Lunch with sam|fixture-work|") and d["calendar"]["created"].endswith("|false")
+     and d["calendar"]["availability_rows"] == "cmd:calendar-access,cmd:availability:tomorrow" and d["calendar"]["empty_rows"].endswith("cmd:availability:today,cmd:availability:tomorrow,cmd:availability:week")),
     ("query pin puts its result first", d["interactions"]["pin"] == "cmd:settings"),
     ("Switch Windows (fixture): 40 windows, current Space first, sections, search, ↵ unminimises and focuses, ⌘↵ minimises",
      d["interactions"].get("switch_windows") == "40 first=BetterPalette — Pull Request #42 sections=Current Space/Minimised and Hidden/Other Spaces raycast=Raycast Manual — Window Management log=focus 204 unminimised,minimise 202"),
@@ -129,11 +188,102 @@ checks = [
     ("emoji typing: worst keystroke + draw %.1f ms < 16 ms" % d["perf_modes_ms"]["emoji_typing_worst"], d["perf_modes_ms"]["emoji_typing_worst"] < 16),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
+# ROADMAP 5.8, 5.9, 5.15 on the Mac (ported from Windows: the same keys, file format and test cases).
+pt = d.get("port", {})
+def port(key, want, label):
+    got = pt.get(key, "(missing)")
+    good = got == want if not callable(want) else want(got)
+    checks.append((label + ("" if good else " · got %r" % got), good))
+port("rich_store", "flags 3 0 · sealed:true · rich:true plain:true · again 1 3 · edited 0 true", "rich clipboard: HTML and RTF kept sealed, pasted back (not as plain text), a formatted copy updates, an edit drops them")
+port("rich_read", "111111111", "rich clipboard: formats read from ordinary copies only (never concealed, transient or 1Password ones), 1 MB at most")
+port("emails", "missed:0 wrong:0 filter:true text:1", "clipboard: Email filter (one address and nothing else; Windows' cases)")
+port("clip_actions", "Paste [↵], Copy to Clipboard [⌘↵], Paste as Plain Text [⇧↵], Paste as Rich Text [⌘⇧V] | false | Copy to Clipboard [↵], Paste [⌘↵]",
+     "clipboard: Paste as Plain / Rich Text, clipboardPrimaryAction copy swaps ↵ and ⌘↵")
+port("ocr_setting", "off:false idle:true", "clipboard: clipboardOcr idle schedules the background read, off never does")
+port("keep_forever", "kept:true pruned:true", "clipboard: clipboardKeepForever keeps an old item; a 365-day limit prunes it")
+port("retention", "1111111 effective false 14 · file true 30 · sneaky false · picked false 7", "clipboard: keep forever under a managed ClipboardMaxDays (the cap wins, settings.json keeps the user's choice)")
+port("settings_keys", "paste idle true 🐙 → copy off 1 🐙", "settings: clipboardPrimaryAction, clipboardOcr, clipboardKeepForever, quicklink icon (Windows' keys; unknown values fall back)")
+port("ql_asked", "prompt Repo=core | State: open,closed | Text → https://example.com/core/issues?state=closed&q=a%20b&c", "quicklinks: several arguments asked in turn, default prefilled, options as rows")
+port("ql_typed", "State → https://example.com/web/issues?state=open&q=", "quicklinks: text typed after the keyword fills the first argument")
+port("ql_plain", "false false 0 | prompt Argument 1 → https://example.com/b?q=zz%20top", "quicklinks: one plain argument with a keyword as before; without a keyword it's asked")
+port("ql_arguments", "2 1 x|y https://x.test/one%20two?b=d", "quicklinks: arguments parsed (repeated names once), unasked ones take their default")
+port("ql_tab", "Quicklink name=The Guide → The Guide [] again:root 1", "quicklinks: Create Quicklink from Browser Tab (made-up tab), a taken keyword dropped, no duplicate")
+port("ql_save", "Save as Quicklink [⌘S] | bp-save.example.net → bp-save.example.net https://bp-save.example.net/page | clipboard link:true", "quicklinks: Save as Quicklink on URL rows (⌘S) and clipboard links")
+port("ql_icons", "BP Rocket Link glyph:🚀 | emoji file auto auto auto emoji auto file | true", "quicklinks: icon (emoji drawn as the row's glyph, image files, else automatic; never a URL)")
+port("ql_command", "indexed", "quicklinks: Create Quicklink from Browser Tab is a root command")
+port("browser_tab", "Search or enter address notes:true budget:true deadline:true urls:[] titles:[] browsers:true scripts:true host:example.com",
+     "browser tab: Firefox's address bar found without entering the page, bounded; addresses and titles (Windows' cases); one Apple Event for Safari/Chromium")
+port("export", lambda v: v.startswith("leaked:[] kept:true shapes:true scrub:{\"a\":{\"list\":[{\"name\":\"n\"}]},\"hotkey\":\"h\",\"keywords\":{\"clipboard\":[]}} name:BetterPalette settings 2026-10-0"),
+     "export: snippets, quicklinks and settings in Windows' format, no secrets at any depth")
+port("import", "Imported 1 snippet · 1 snippet already here settings:true new:[] another⏎text true [\"t\"] | Imported 1 quicklink · 1 quicklink already here Docs [] 📚 live:1"
+     " | EUR false copy aliases:em,prefs hotkeys:nil,⌥⌘35,⌥⌘8 hidden:true clipboard:cb,clip,pb position:true docs:1 again:false extra:{\"windowsCommandHotkeys\":{\"cmd:emoji\":\"Ctrl+Alt+E\"},\"windowsHotkey\":\"Alt+Space\"}"
+     " | twice:Up to date true true | not ours:true planted:true mine:2", "import: BetterPalette files merge, skip duplicates, keep taken keywords/aliases/hotkeys, carry Windows' keys; twice = once")
+port("import_live", "2 added: Imported 2 settings · JPY kept:true planted:false backup:true", "import: Import a File… applies a Windows export, writes its keys to settings.json, keeps settings.json.before-import")
+port("raycast_keys", "Command-Option-9=⌥⌘9 Option-45=⌥45 Command-8=nil Command-Shift-8=nil Control-96=⌃96 Control-Command-9=⌃⌘9 Control-9=nil Option-999=nil nonsense=nil",
+     "import: Raycast hotkeys are Carbon key codes; ⌘/⌘⇧/⌃ with a plain key are skipped")
+port("raycast_classic", "Imported 1 quicklink, 1 snippet, 1 alias, 2 hotkeys · 1 alias already here · skipped 1 for commands that aren't here, 1 hotkey that can't be a Mac hotkey | aliases:mine,np hotkeys:⌥⌘11,⌥45 n=2 wiki:true addr:true",
+     "import: Raycast export (rootSearch shape): aliases, hotkeys, quicklinks, snippets")
+port("raycast_newer", "Imported 1 quicklink, 2 aliases, 3 hotkeys · skipped 2 for commands that aren't here | wiki:wk ⌥⌘13 textedit:note ⌃⌥45 code:⌥⌘9",
+     "import: Raycast export (commands shape): apps and quicklinks, macosHotkey, a Windows hotkey with Ctrl → ⌘")
+port("raycast_clash", "1 2", "import: one hotkey for two commands goes to the first; the palette's own is never taken")
+# ROADMAP Phase 5 on the Mac (Palette.phase5Report): every check is "ok" or says what went wrong.
+p5 = d.get("phase5", {})
+names = {"root_files": "files in root search: Files before the fallbacks, 5 rows, narrowed as you type, none for sums/bangs/2 letters, switches, Recent Files",
+         "root_files_keystroke": "files in root search: a keystroke's share < 1 ms p95 (%s)" % p5.get("root_files_keystroke_ms", "-"),
+         "file_scopes_hidden": "folders to search (~, duplicates), hidden files and ~/Library, browsing, settings keys",
+         "fallbacks": "fallback commands: default, order, quicklinks, none, Settings' list, fallbackCommands unset by default",
+         "disable_deeplink": "⇧⌘D disables a command (search and empty search), Enable brings it back, not Settings or apps; Copy Deeplink round-trips",
+         "favorites_keys_history": "⌥⌘↑/↓ favourites order, ⌃J/⌃K, ⌘Esc to root (also with Esc closes), Reset Search History, shortcut sheet",
+         "quick_look": "⌘Y: a clipboard item as a private file (0600 in a 0700 folder), removed after; nothing shown off screen",
+         "workdays": "workdays until / between / + n workdays / in n working days (Mon–Fri), Fri→Mon is 1",
+         "copy_question_answer": "Copy Question and Answer (⇧⌘C) on sums, conversions and date cards, root search only"}
+for key, label in names.items():
+    v = p5.get(key, "missing")
+    checks.append(("Phase 5 · " + label + ("" if v == "ok" else " · " + v), v == "ok"))
+pipe = d.get("phase5_pipeline", "-")
+checks.append(("Phase 5 · root files end to end (temp folder): typing waits for nothing, rows land with the selection kept, typing on narrows (%s)" % pipe,
+               pipe == "before=none selected=cmd:files:zzwalk files=zzwalk beta.md,zzwalk alpha.md kept=cmd:files:zzwalk section=true narrowed=zzwalk beta.md after=zzwalk beta.md"))
 ok = True
 for name, good in checks:
     print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
     ok &= bool(good)
 sys.exit(0 if ok else 1)
+PY
+
+echo "==> AI: saved chats, models and providers, AI commands, translator, remote MCP and its OAuth (mocks on 127.0.0.1)"
+# --ai-test (macos/Sources/SelfTestAI.swift) in its own BP_HOME: ai_tools_mock.py answers chats, checks, translations
+# and the tool loop; mcp_http_mock.py is a remote MCP server (streamable HTTP, SSE replies, HTTP+SSE);
+# mcp_oauth_mock.py is one behind an OAuth sign-in. No browser opens; the selection is a stub.
+mkdir -p "$TMP/aihome"
+python3 -u "$ROOT/scripts/fixtures/ai_tools_mock.py" >"$TMP/ai2.port" 2>/dev/null &
+AI2=$!
+python3 -u "$ROOT/scripts/fixtures/mcp_http_mock.py" >"$TMP/mcphttp.port" 2>/dev/null &
+MCPHTTP=$!
+python3 -u "$ROOT/scripts/fixtures/mcp_oauth_mock.py" >"$TMP/mcpoauth.port" 2>/dev/null &
+MCPOAUTH=$!
+sleep 1
+BP_HOME="$TMP/aihome" BP_AI_TEST_AI="http://127.0.0.1:$(cat "$TMP/ai2.port")/v1" BP_AI_TEST_MCP="http://127.0.0.1:$(cat "$TMP/mcphttp.port")" \
+  BP_AI_TEST_OAUTH="http://127.0.0.1:$(cat "$TMP/mcpoauth.port")" BP_AI_TEST_FIXTURE="$ROOT/scripts/fixtures/settings-windows.json" \
+  "$BIN" --ai-test "$TMP/aitest.json" >/dev/null 2>&1
+{ kill $AI2 $MCPHTTP $MCPOAUTH && wait $AI2 $MCPHTTP $MCPOAUTH; } 2>/dev/null
+python3 - "$TMP/aitest.json" "$ROOT" <<'PY' || FAILS=$((FAILS + 1))
+import json, os, re, sys
+try: d = json.load(open(sys.argv[1]))
+except Exception: d = {"checks": {"--ai-test wrote no report": "no report"}}
+checks = d.get("checks", {})
+want = 9  # every check ran: the three mocks were up
+ok = len(checks) == want
+for name, result in sorted(checks.items()):
+    good = result == "ok"
+    print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name + ("" if good else " · " + result[:300]))
+    ok &= good
+if len(checks) != want: print("  \033[31m✗\033[0m %d of %d AI checks ran" % (len(checks), want))
+# Chats live in ai-chats/, which the settings backup never copies (it names its files).
+backup = open(os.path.join(sys.argv[2], "scripts/backup-settings.sh")).read()
+files = re.search(r"for f in ([^;]+); do", backup).group(1).split()
+good = "ai-chats" not in backup and all(not f.startswith("ai-") for f in files)
+print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "saved chats (ai-chats/) are never in a settings backup (it copies %s)" % ", ".join(files))
+sys.exit(0 if ok and good else 1)
 PY
 
 echo "==> Raycast extension (svgl, built from source)"
@@ -293,6 +443,22 @@ print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "sample p
 sys.exit(0 if good else 1)
 PY
 
+echo "==> settings.json shared with Windows"
+# scripts/fixtures/settings-windows.json was written by the Windows build's own SettingsData (its Settings*.cs
+# compiled on this Mac) after using its Windows-first features: windows* keys, AI providers and models, remote
+# MCP, quicklink icons, per-command models. A Mac save must keep every key and field it doesn't know.
+mkdir -p "$TMP/passthrough"
+cp "$ROOT/scripts/fixtures/settings-windows.json" "$TMP/passthrough/settings.json"
+BP_HOME="$TMP/passthrough" "$BIN" --settings-passthrough "$TMP/passthrough.json" >/dev/null 2>&1
+python3 - "$TMP/passthrough.json" <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+try: d = json.load(open(sys.argv[1]))
+except Exception: d = {"lost": ["(no report)"], "keys_before": 0, "keys_after": 0, "alias_cleared": False}
+good = not d["lost"] and d["alias_cleared"] and d["keys_before"] > 60
+print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "a Mac save keeps the Windows build's keys and fields (%d keys)" % d["keys_after"] + ("" if good else " · lost: %s" % d["lost"][:12]))
+sys.exit(0 if good else 1)
+PY
+
 echo "==> settings window speed"
 # --perf-settings: each page's first frame and redraw after a settings change; then the Extensions pages'
 # real interactions (typing in the overview's search, opening an extension's page, scrolling it, a command
@@ -375,7 +541,7 @@ cat > "$TMP/live.py" <<'PY'
 import json, sys
 quiet = sys.argv[1] == "-q"
 runs = [json.load(open(p)) for p in sys.argv[2:] if open(p).read().strip()]
-best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0]}
+best = {k: {m: min(r[k][m] for r in runs if k in r) for m in runs[0][k]} for k in runs[0] if isinstance(runs[0][k], dict) and "cpu_worst" in runs[0][k]}
 bad = []
 for k, v in sorted(best.items()):
     if k.endswith("_open"): limit = ("cpu_worst", 40)       # hotkey to first frame: 30 ms budget, some slack
@@ -391,12 +557,24 @@ if ! python3 "$TMP/live.py" -q "$TMP/live1.json" "$TMP/live2.json"; then
   BP_PERF_EXT="$PERF_EXT" "$BIN" --perf-live "$TMP/live3.json" >/dev/null 2>&1
 fi
 python3 "$TMP/live.py" - "$TMP"/live[0-9].json || FAILS=$((FAILS + 1))
+# ⌘Y on the on-screen palette: the real QLPreviewPanel, the palette as its controller, following ↓, closed by ⌘Y.
+QL="$(python3 -c "import json;print(json.load(open('$TMP/live1.json')).get('quicklook','-'))" 2>/dev/null)"
+check "Quick Look on ⌘Y: real panel, palette is its controller, follows the selection, ⌘Y closes ($QL)" \
+  "[ '$QL' = 'open=true controller=true item=look one.txt follows=look two.txt closed=true' ]"
 
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
+check "snapshots: formatted clipboard item, Email filter, quicklink argument prompt, emoji quicklink icon" \
+  "( for s in 47-clipboard-rich 48-clipboard-emails 49-quicklink-args 50-quicklink-icon; do [ -s '$TMP/shots/'\$s.png ] || exit 1; done )"
+check "Ask AI snapshots: a chat with code blocks, AI Chats, the model picker, the translator, its languages, the chat's actions" \
+  "( for f in 54-ai-chat-code 55-ai-chats 56-ai-model 57-translator 58-translate-languages 59-ai-chat-actions; do test -s '$TMP/shots/'\$f.png || exit 1; done )"
+check "grid and emoji-extras snapshots (Brand Icons and Screenshots dark and light, pinned and toned emoji, the skin-tone prompt)" "[ \$(ls '$TMP/shots/60-logos-grid.png' '$TMP/shots/61-logos-grid-light.png' '$TMP/shots/62-screenshots-grid.png' '$TMP/shots/63-screenshots-light.png' '$TMP/shots/64-emoji-pinned-toned.png' '$TMP/shots/65-emoji-skin-tone.png' 2>/dev/null | wc -l) -eq 6 ]"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
+check "calendar snapshots: create row, calendar choice, availability; Settings → Calendar and the conflicts list" "test -s '$TMP/shots/51-calendar-create.png' && test -s '$TMP/shots/52-calendar-confirm.png' && test -s '$TMP/shots/53-calendar-availability.png' && test -s '$TMP/settings/settings-10-calendar.png' && test -s '$TMP/settings/settings-general-conflicts.png'"
+check "Phase 5 snapshots: root files, recent files, workdays card, ⇧⌘C; Files and Fallback Commands, Disabled Commands" \
+  "( for f in shots/60-root-files shots/61-recent-files shots/62-workdays-card shots/63-copy-question-answer settings/settings-general-files-fallbacks settings/settings-commands-disabled; do test -s '$TMP/'\$f.png || exit 1; done )"
 
 echo "==> memory (fresh profile, idle)"
 mkdir -p "$TMP/home"

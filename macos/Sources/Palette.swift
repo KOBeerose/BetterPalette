@@ -52,7 +52,7 @@ enum Mode: Equatable, CaseIterable {
         case .ai: "Ask anything…"
         case .menu: "Search menu items…"
         case .running: "Search running apps…"
-        case .calendar: "Search today's and tomorrow's events…"
+        case .calendar: "Search today's and tomorrow's events, or type one to add it…"
         case .scriptArgument: "Argument…"
         case .scriptOutput: ""
         case .prompt: ""
@@ -103,6 +103,28 @@ struct AICommand: Codable, Equatable, Hashable, Identifiable {
     var name: String
     var symbol: String = "sparkles"
     var prompt: String
+    /// Empty: the model from Settings → AI. Otherwise a model's name, "model@Name" for one of the other
+    /// providers, or "apple" for the on-device model (AI+Models.swift).
+    var model = ""
+
+    init(id: UUID = UUID(), name: String, symbol: String = "sparkles", prompt: String, model: String = "") {
+        self.id = id; self.name = name; self.symbol = symbol; self.prompt = prompt; self.model = model
+    }
+
+    // Tolerant: files from before `model` keep loading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "sparkles"
+        prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+    }
+
+    /// The selection is needed unless the prompt reads the clipboard instead ("Summarize {clipboard}").
+    static func needsSelection(_ prompt: String) -> Bool {
+        Placeholders.uses("selection", in: prompt, snippet: SnippetStore.lookup) || !Placeholders.uses("clipboard", in: prompt, snippet: SnippetStore.lookup)
+    }
 
     static let defaults: [AICommand] = [
         AICommand(name: "Fix Spelling and Grammar", symbol: "checkmark.bubble", prompt: "Fix the spelling and grammar of the text below. Keep its meaning, tone and formatting. Reply with the corrected text only."),
@@ -118,14 +140,19 @@ struct AICommand: Codable, Equatable, Hashable, Identifiable {
 
 final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let panel: LauncherPanel
-    private let field = NSTextField()
-    private let modeChip = NSTextField(labelWithString: "")
-    private let results = ResultsView()
-    private let grid = ExtGridView() // extension Grid views; mirrors results.selected
+    let field = NSTextField()
+    let modeChip = NSTextField(labelWithString: "")
+    let results = ResultsView()
+    private let grid = TileGridView() // extension Grid views, Brand Icons, Screenshots; mirrors results.selected
+    /// Brand Icons' and Screenshots' tiles (the grid's source in those modes), and the screenshots' thumbnails.
+    private let tiles = TileList()
+    private let shotThumbs = TileImageCache()
+    private static let logoTiles = ExtGridStyle(columns: 6, aspect: 1, fill: false, inset: 0.26)
+    private static let shotTiles = ExtGridStyle(columns: 4, aspect: 1.6, fill: false, inset: 0.04)
     private let emojiGrid = GlyphGrid() // the emoji mode's tiles; mirrors results.selected
-    private let detail = DetailView()
-    private let actionPanel = ActionPanelView()
-    private let footer = FooterView()
+    let detail = DetailView()
+    let actionPanel = ActionPanelView()
+    let footer = FooterView()
     /// Date and time in the search bar's top-right corner on the empty search (Settings → General → Palette).
     private let clock = NSTextField(labelWithString: "")
     private var clockTimer: Timer?
@@ -139,10 +166,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var emojiAll: [Hit] = []
     private var logoMeta: [String: Providers.Logo] = [:]
     private var logoAll: [Hit] = []
-    private var hits: [Hit] = []
-    private let chat = AIChat()
+    var hits: [Hit] = []
+    let chat = AIChat()
+    /// Files in root search and recent files (RootFiles.swift), Quick Look on ⌘Y (QuickLook.swift).
+    let rootFiles = RootFilesState()
+    let quickLook = QuickLookController()
     private var menuCommands: [MenuCommand] = []
     private var agenda: [AgendaEvent] = []
+    /// What My Schedule's text reads as an event, for its Create row.
+    private var calendarDraft: EventDraft?
     private var scripts: [ScriptCommand] = []
     private var pendingScript: ScriptCommand?
     /// `inline` scripts: last output line per script, and when it ran.
@@ -162,7 +194,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var clips: [ClipItem] = []
     private var clipFilter: ClipItem.Kind? = nil
     private let clipFilterBar = FilterBar()
-    private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Image", .image), ("File", .file), ("Color", .color)]
+    private static let clipFilters: [(String, ClipItem.Kind?)] = [("All", nil), ("Text", .text), ("Link", .link), ("Email", .email), ("Image", .image), ("File", .file), ("Color", .color)]
     private var snippetTag: String? = nil
     /// Clipboard items queued with ⌘⇧↵, pasted together with ⌥↵ (in the order added).
     private var pasteStack: [Int64] = []
@@ -186,6 +218,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var pendingPrompt: (title: String, submit: (String) -> Void)?
     /// Choices for the prompt (a snippet's {argument options=…}), listed as rows to pick from.
     private var promptOptions: [String] = []
+    /// Per option: a line under it and an icon (Create Event's calendars: the event, the calendar's colour).
+    private var promptDetails: [String: String] = [:]
+    private var promptIcons: [String: NSImage] = [:]
+    /// An emoji to draw on each choice's row instead of an icon (Skin Tone…: the emoji in that tone).
+    private var promptGlyphs: [String] = []
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
@@ -200,6 +237,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         buildWindow()
         recents = (try? JSONDecoder().decode([RecentItem].self, from: Data(contentsOf: recentsFile))) ?? []
         fileSearch.onResults = { [unowned self] in if self.mode == .files { self.showFiles() } }
+        panel.quickLook = quickLook
+        quickLook.level = panel.level
+        quickLook.item = { [unowned self] in self.quickLookURL() }
+        quickLook.keyHandler = { [unowned self] in self.handleKey($0) }
+        quickLook.sourceFrame = { [unowned self] in
+            guard let r = self.results.rect(of: self.results.selected) else { return .zero }
+            return self.panel.convertToScreen(self.results.convert(NSRect(x: r.minX + 10, y: r.minY + 4, width: r.height - 8, height: r.height - 8), to: nil))
+        }
+    }
+
+    /// What ⌘Y previews: a clipboard item (as a file), or a file row (root search's files, Recent Files, Files, Screenshots).
+    func quickLookURL() -> URL? {
+        if let c = selectedClip { return quickLook.file(for: c) }
+        if let hit = selectedHit, hit.kind == .file { return URL(fileURLWithPath: hit.action) }
+        return nil
     }
 
     // MARK: Indexes
@@ -247,6 +299,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         ExtensionRegistry.prewarmIcons()
         // Parsed JSON is autoreleased: release pages once the current pool has drained.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() }
+    }
+
+    /// Live reload (ScriptWatcher): re-reads the script folders' headers and rebuilds the index only when what
+    /// search shows changed (a saved script body, or a file that isn't a script, costs a scan and nothing else).
+    func reloadScriptsIfChanged() {
+        guard ScriptCommands.signature(ScriptCommands.scan()) != ScriptCommands.signature(scripts) else { return }
+        reloadIndexes()
     }
 
     var indexSummary: [String: Int] { loadLogos(); return loaded } // Settings → About shows every count
@@ -310,6 +369,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.animationBehavior = .none
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
+        footer.onClick = { [unowned self] in self.press($0.keys) }
         panel.onInput = { [unowned self] event in InputLatency.shared.record(event, in: self.panel.contentView ?? self.results) }
 
         let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -352,6 +412,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         content.addSubview(grid)
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
         grid.onActivate = { [unowned self] in self.runAction(0) }
+        grid.onContextMenu = { [unowned self] _ in self.openActions() } // right-click = ⌘K, as on the list
+        grid.dragURL = { [unowned self] i in self.mode == .screenshots && self.hits.indices.contains(i) ? URL(fileURLWithPath: self.hits[i].action) : nil }
+        shotThumbs.onReady = { [weak self] in self?.gridPictureLanded() }
         content.addSubview(detail)
         content.addSubview(clipFilterBar)
         content.addSubview(emojiGrid)
@@ -441,7 +504,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             mods.insert(flag)
             key = key.replacingOccurrences(of: symbol, with: "")
         }
-        let keys = ["↵": "\r", "⌫": "\u{8}", "⇥": "\t"]
+        let keys = ["↵": "\r", "⌫": "\u{8}", "⇥": "\t", "↑": "\u{F700}", "↓": "\u{F701}"]
         if let k = keys[key] ?? (key.count == 1 ? key.lowercased() : nil) {
             item.keyEquivalent = k
             item.keyEquivalentModifierMask = mods
@@ -505,12 +568,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func showContextMenu() {
-        guard !results.isHidden, results.rows.indices.contains(results.selected) else { return }
+        guard !results.isHidden || !grid.isHidden, results.rows.indices.contains(results.selected) else { return }
         numbersWork?.cancel()
         results.showNumbers = false
         closeActions()
         let menu = contextMenu()
         guard menu.numberOfItems > 0 else { return }
+        if !grid.isHidden, let r = grid.rect(of: results.selected) { menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 8, y: r.maxY - 4), in: grid); return }
         let r = results.rect(of: results.selected) ?? NSRect(x: 0, y: 0, width: results.bounds.width, height: results.rowHeight)
         menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 48, y: r.maxY - 4), in: results)
     }
@@ -539,9 +603,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.invalidateShadow()
     }
 
-    private func layoutContent() {
+    func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
-        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || mode == .screenshots || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+        let aiPane = mode == .ai && !aiView.isList // the conversation or the translator; the chat list previews beside itself
+        let split = mode == .clipboard || mode == .snippets || mode == .files || mode == .fonts || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+            || (mode == .ai && aiView == .history)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -557,12 +623,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
+        let builtInGrid = mode == .logos || mode == .screenshots
         grid.frame = results.frame
-        grid.isHidden = !extGrid
-        results.isHidden = mode == .ai || mode == .scriptOutput || mode == .emoji || extDetail || extGrid
+        grid.isHidden = !extGrid && !builtInGrid
+        results.isHidden = aiPane || mode == .scriptOutput || mode == .emoji || extDetail || extGrid || builtInGrid
         emojiGrid.isHidden = mode != .emoji
         emojiGrid.frame = NSRect(x: 4, y: 4, width: width - 8, height: h - 8)
-        if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
+        if aiPane || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
         let chipWidth = mode == .root ? 0 : ceil(modeChip.attributedStringValue.size().width) + 14
         modeChip.frame.size.width = chipWidth
         let clockWidth: CGFloat = clock.isHidden ? 0 : ceil(clock.attributedStringValue.size().width) + 8
@@ -622,6 +689,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         // Accessory apps get App Nap when idle; opt out while the panel is on screen.
         if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "palette visible") }
         panel.makeKeyAndOrderFront(nil)
+        TileGridView.warmFonts()
         panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()
@@ -650,6 +718,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         hiddenAt = Date()
         footer.status = nil
         closeActions()
+        quickLook.close()
+        recentFilesOnHide()
         numbersWork?.cancel()
         results.showNumbers = false
         panel.orderOut(nil)
@@ -657,6 +727,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         GlyphGrid.clearCache() // emoji bitmaps are cheap to redo; memory while hidden isn't
         ExtIcons.trim(keep: 60) // the last screenful of extension icons, for an instant reopen
         Icons.dropLogoThumbnails()
+        shotThumbs.clear() // screenshot thumbnails too: nothing of a grid stays in the hidden app
+        if mode == .logos || mode == .screenshots { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() } }
         clockTimer?.invalidate()
         clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
@@ -672,6 +744,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         numbersWork?.cancel()
         results.showNumbers = false
+        // Quick Look's panel takes the key window as it opens (or when clicked): that isn't leaving the palette.
+        // The palette takes the keyboard back, so typing and ↑ ↓ stay its own; anything else is a real blur.
+        if quickLook.isOpen {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                if let ql = QuickLookController.existing, ql.isKeyWindow { self.panel.makeKey(); return }
+                if !self.panel.isKeyWindow, Settings.shared.data.hideOnBlur { self.hide() }
+            }
+            return
+        }
         if Settings.shared.data.hideOnBlur { hide() }
     }
 
@@ -749,17 +831,26 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func enter(_ newMode: Mode) {
+    func enter(_ newMode: Mode) {
         historyCursor = nil
+        quickLook.close()
         if newMode == .displays { displayOptions = [] }
         if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
         if newMode == .screenshots {
-            Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refresh() } }
+            // The last scan shows at once; the new one (off the main thread) and the text read since land in place.
+            Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refreshScreenshots(keepingSelection: true) } }
             Screenshots.shared.refresh()
         }
+        // Leaving a grid drops its pictures (the other grid's too).
+        if newMode != mode && (mode == .screenshots || mode == .logos) { shotThumbs.clear(); Icons.dropLogoThumbnails() }
         defer { updateAskHint() }
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
+        // Ask AI opens on the conversation (its other views are PaletteAI.swift's).
+        aiView = .chat
+        aiViewBack = nil
+        chatPreview = nil
+        translateTimer?.cancel()
         if newMode == .menu { loadMenus() }
         if newMode == .windows { loadWindows() }
         if mode == .extensionCommand && newMode != .extensionCommand { stopExtension() }
@@ -823,32 +914,49 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return Mode.allCases.first { $0 != .root && (keywords[$0.id] ?? []).contains(word) }
     }
 
-    private var query: String { field.stringValue }
+    var query: String { field.stringValue }
 
-    private func refresh() {
+    func refresh() {
         switch mode {
         case .root: refreshRoot()
         case .clipboard: refreshClipboard()
         case .emoji:
-            hits = query.isEmpty ? emojiAll : rankEmoji(emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji })
-            var cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
+            let s = Settings.shared.data
+            var cells: [GlyphGrid.Cell]
             if query.isEmpty {
-                // Recently used first, then everything.
-                let recent = recentEmoji.prefix(16).map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "", action: "emoji:" + $0) }
-                cells = recent.map { GlyphGrid.Cell(glyph: $0.title, section: nil) } + cells
+                // Pinned, then recently used, then everything in Unicode's groups.
+                let pinned = s.emojiPins.map(emojiHit)
+                let recent = recentEmoji.prefix(16).map(emojiHit)
+                hits = pinned + recent + emojiAll
+                cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
                 // One header per Unicode group ("Smileys & Emotion", "People & Body"…).
                 var last: String?
-                for i in hits.indices {
-                    let g = hits[i].detail ?? "All Emoji"
-                    if g != last { cells[recent.count + i].section = g; last = g }
+                for i in emojiAll.indices {
+                    let g = emojiAll[i].detail ?? "All Emoji"
+                    if g != last { cells[pinned.count + recent.count + i].section = g; last = g }
                 }
-                if !recent.isEmpty { cells[0].section = "Recently Used" }
-                hits = recent + hits
-            } else if !cells.isEmpty { cells[0].section = "Results" }
-            var rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+                if !recent.isEmpty { cells[pinned.count].section = "Recently Used" }
+                if !pinned.isEmpty { cells[0].section = "Pinned" }
+            } else {
+                hits = rankEmoji(emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji })
+                // Emoji whose own keywords match come first, ahead of what the names found.
+                let mine = EmojiTones.byKeyword(s.emojiKeywords, query)
+                if !mine.isEmpty {
+                    let own = Set(mine)
+                    hits.removeAll { own.contains($0.title) }
+                    hits = mine.map { e in Hit(kind: .emoji, title: e, subtitle: emojiNames[e] ?? s.emojiKeywords[e] ?? "", action: "emoji:" + e) } + hits
+                }
+                cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
+                if !cells.isEmpty { cells[0].section = "Results" }
+            }
+            // Skin tones are applied as the tiles are drawn (hits keep the emoji without one).
+            if !s.emojiSkinTone.isEmpty || !s.emojiSkinTones.isEmpty {
+                for i in cells.indices { cells[i].glyph = EmojiTones.forEmoji(s, cells[i].glyph) }
+            }
+            var rows = zip(hits, cells).map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $1.glyph) }
             // AI picks for descriptions the names don't cover ("celebrating a launch").
             let q = query.trimmingCharacters(in: .whitespaces)
-            if q.count >= 3, Settings.shared.data.aiProvider != .none {
+            if q.count >= 3, s.aiProvider != .none {
                 if let picks = aiEmoji[q.lowercased()], !picks.isEmpty {
                     let aiHits = picks.map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "AI pick", action: "emoji:" + $0) }
                     var aiRows = aiHits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", accessory: "AI", glyph: $0.title) }
@@ -861,7 +969,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     cells = aiCells + cells
                 } else if hits.count < 6 {
                     hits.append(Hit(kind: .command, title: "Ask AI for emoji: “\(q)”", subtitle: "", action: "emoji-ai:" + q))
-                    rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: Settings.shared.data.aiProvider.label, icon: Icons.symbol("sparkles")))
+                    rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: s.aiProvider.label, icon: Icons.symbol("sparkles")))
                     cells.append(GlyphGrid.Cell(glyph: "✨", section: "Ask AI for emoji: “\(q)”"))
                 }
             }
@@ -887,9 +995,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
             if q.trimmingCharacters(in: .whitespaces).count < 2 { hits = []; results.rows = [] }
         case .ai:
-            hits = []
-            results.rows = []
-            renderChat()
+            refreshAI() // the conversation, the chat list, the model picker or the translator (PaletteAI.swift)
         case .menu:
             let appName = menuApp?.localizedName ?? "the app"
             if menuDenied {
@@ -920,8 +1026,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let title = pendingPrompt?.title ?? ""
             let options = promptOptions.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
             if !options.isEmpty {
-                hits = options.map { Hit(kind: .command, title: $0, subtitle: "", action: "prompt:option:" + $0) }
-                results.rows = hits.map { Row(title: $0.title, subtitle: "", icon: Icons.symbol("list.bullet")) }
+                hits = options.map { Hit(kind: .command, title: $0, subtitle: promptDetails[$0] ?? "", action: "prompt:option:" + $0) }
+                results.rows = hits.map { hit in
+                    let glyph = promptOptions.firstIndex(of: hit.title).flatMap { promptGlyphs.indices.contains($0) ? promptGlyphs[$0] : nil }
+                    return glyph.map { Row(title: hit.title, subtitle: hit.subtitle, glyph: $0) } ?? Row(title: hit.title, subtitle: hit.subtitle, icon: promptIcons[hit.title] ?? Icons.symbol("list.bullet"))
+                }
                 break
             }
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
@@ -951,12 +1060,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 : people.map { p in Row(title: p.name, subtitle: p.company, accessory: p.emails.first ?? p.phones.first ?? "", lazyIcon: { c.avatar(p) }) }
             if c.denied { hits = [Hit(kind: .command, title: "Open Privacy Settings", subtitle: "", action: "cmd:contacts-access")] }
         case .screenshots:
-            let shots = Screenshots.shared.search(query)
-            hits = shots.map { Hit(kind: .file, title: $0.url.lastPathComponent, subtitle: $0.date.formatted(date: .abbreviated, time: .shortened), action: $0.url.path) }
-            let pending = Screenshots.shared.pending
-            results.rows = shots.isEmpty
-                ? [Row(title: Screenshots.shared.shots.isEmpty ? "No screenshots in \(Screenshots.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))" : "No screenshots match", subtitle: pending > 0 ? "reading text in \(pending) more…" : "", icon: Icons.symbol("camera.viewfinder"))]
-                : shots.map { s in Row(title: s.url.lastPathComponent, subtitle: "", accessory: relative(s.date), lazyIcon: { Screenshots.thumbnail(s.url) }) }
+            refreshScreenshots(keepingSelection: false)
         case .uninstall:
             let checked = uninstallItems.filter(\.checked)
             let total = ByteCountFormatter.string(fromByteCount: checked.map(\.size).reduce(0, +), countStyle: .file)
@@ -1006,27 +1110,51 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                                                      attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor]), scrollToEnd: false)
         case .calendar:
             let q = query.lowercased()
+            var list: [(Hit, Row)] = []
+            // Typed an event ("lunch with sam tomorrow 1pm"): adding it comes first; ↵ asks which calendar.
+            calendarDraft = q.isEmpty ? nil : EventParser.parse(query, minutes: Settings.shared.data.newEventMinutes)
+            if let draft = calendarDraft {
+                var row = Row(title: "Create “\(draft.title)”", subtitle: draft.when(), accessory: "↵ Add to Calendar", icon: Icons.symbol("calendar.badge.plus"))
+                row.section = "New Event"
+                list.append((Hit(kind: .command, title: row.title, subtitle: row.subtitle, action: "calendar:create"), row))
+            }
             let events = agenda.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.calendar.lowercased().contains(q) || $0.location.lowercased().contains(q) }
-            hits = events.map { Hit(kind: .command, title: $0.title, subtitle: CalendarAgenda.timeLabel($0), action: "event:\($0.id)") }
             if !CalendarAgenda.shared.authorized {
-                hits = [Hit(kind: .command, title: "Allow Calendar access to see your schedule", subtitle: "Privacy & Security → Calendars", action: "cmd:calendar-access")]
-                results.rows = [Row(title: hits[0].title, subtitle: hits[0].subtitle, icon: Icons.symbol("calendar.badge.exclamationmark"))]
-            } else if events.isEmpty {
-                results.rows = [Row(title: q.isEmpty ? "Nothing left today or tomorrow" : "No matching events", subtitle: "", icon: Icons.symbol("calendar"))]
+                let hit = Hit(kind: .command, title: "Allow Calendar access to see your schedule", subtitle: "Privacy & Security → Calendars", action: "cmd:calendar-access")
+                list.append((hit, Row(title: hit.title, subtitle: hit.subtitle, icon: Icons.symbol("calendar.badge.exclamationmark"))))
+            } else if events.isEmpty && calendarDraft == nil {
+                list.append((Hit(kind: .command, title: "", subtitle: "", action: "shortcut:none"),
+                             Row(title: q.isEmpty ? "Nothing left today or tomorrow" : "No matching events", subtitle: q.isEmpty ? "" : "Type a time to add one: “\(query) tomorrow 3pm”", icon: Icons.symbol("calendar"))))
             } else {
                 let cal = Calendar.current
-                var rows: [Row] = []
                 var last: String?
                 for e in events {
                     let section = cal.isDateInToday(e.start) || e.start < Date() ? "Today" : cal.isDateInTomorrow(e.start) ? "Tomorrow" : e.start.formatted(.dateTime.weekday(.wide))
-                    let dot = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in e.color.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 7, dy: 7)).fill(); return true }
                     var row = Row(title: e.title, subtitle: CalendarAgenda.timeLabel(e) + (e.location.isEmpty || e.meetingURL != nil ? "" : " · \(e.location)"),
-                                  accessory: e.meetingURL != nil ? "↵ Join" : e.calendar, icon: dot)
+                                  accessory: e.meeting.map { "↵ Join \($0.provider)" } ?? e.calendar, icon: Self.colorDot(e.color))
+                    switch e.invitation {
+                    case .pending: row.badges = ["Invited"]
+                    case .declined: row.badges = ["Declined"]
+                    case .tentative: row.badges = ["Maybe"]
+                    default: break
+                    }
                     if section != last { row.section = section; last = section }
-                    rows.append(row)
+                    list.append((Hit(kind: .command, title: e.title, subtitle: CalendarAgenda.timeLabel(e), action: "event:\(e.id)"), row))
                 }
-                results.rows = rows
             }
+            // Copy Availability: on the empty search, or when the words ask for it ("free tomorrow").
+            let words = q.split(separator: " ")
+            var first = true
+            for span in Availability.Span.allCases {
+                let vocabulary = ("copy availability available free time slots share when " + span.title).lowercased().split(separator: " ")
+                guard calendarDraft == nil, q.isEmpty || words.allSatisfy({ w in vocabulary.contains { $0.hasPrefix(w) } }) else { continue }
+                var row = Row(title: "Copy Availability for \(span.title)", subtitle: span == .week ? "Free slots, Monday to Friday" : "Free slots as text, to paste in a message",
+                              icon: Icons.symbol("calendar.badge.clock"))
+                if first { row.section = "Share When You're Free"; first = false }
+                list.append((Hit(kind: .command, title: row.title, subtitle: row.subtitle, action: span.action), row))
+            }
+            hits = list.map(\.0)
+            results.rows = list.map(\.1)
         case .windows: refreshWindows(keepingSelection: false)
         case .running:
             let q = query.lowercased()
@@ -1054,10 +1182,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .logos:
             loadLogos()
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
-            results.rows = hits.map { hit in
-                let slug = String(hit.action.dropFirst(5))
-                let hex = logoMeta[slug]?.hex ?? "888888"
-                return Row(title: hit.title, subtitle: "", lazyIcon: { [weak self] in Icons.logoThumbnail(slug: slug, hex: hex) { self?.logoRendered() } })
+            // A grid of logo tiles with the name under each. Text only: a tile's logo is asked for when it's
+            // drawn (Icons' renderer, newest first, with its PNG cache), so 3,400 tiles cost their layout and no more.
+            results.rows = hits.map { Row(title: $0.title, subtitle: "") }
+            tiles.set(hits.map { GridTile(title: $0.title, style: Self.logoTiles) },
+                      empty: logoMeta.isEmpty ? ("No logos bundled", "The build packs them from .examples/simple-icons") : ("No logo named like “\(query)”", "Names, slugs and aliases are searched"))
+            tiles.image = { [unowned self] i, side in
+                guard self.hits.indices.contains(i) else { return nil }
+                let slug = String(self.hits[i].action.dropFirst(5))
+                // Sizes rounded to 8 points, so a slightly different palette size reuses the same pictures.
+                return Icons.logoThumbnail(slug: slug, hex: self.logoMeta[slug]?.hex ?? "888888", points: ceil(side / 8) * 8) { [weak self] in self?.logoRendered() }
+            }
+            // Near-black brand colours are drawn in the label colour, so they show in both appearances.
+            tiles.template = { [unowned self] i in
+                guard self.hits.indices.contains(i), let hex = self.logoMeta[String(self.hits[i].action.dropFirst(5))]?.hex else { return false }
+                return (NSColor(hex: hex)?.brightnessComponentSafe ?? 1) < 0.2
             }
         }
         results.selected = mode == .extensionCommand ? extensionView?.takePreferredSelection() ?? 0 : 0
@@ -1065,8 +1204,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         updateFooter()
     }
 
-    private func refreshRoot() {
+    /// `keeping`: rows that changed under the user (files arrived, a favourite moved) keep this result selected and the scroll.
+    func refreshRoot(keeping: String? = nil) {
         let s = Settings.shared.data
+        func show(_ rows: [Row]) {
+            if let keeping { results.setRows(rows, keepingSelection: hits.firstIndex { $0.action == keeping } ?? results.selected) } else { results.rows = rows }
+        }
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
             hits = glanceHits()
             var rows: [Row] = []
@@ -1077,7 +1220,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if section != lastSection { row.section = section; lastSection = section }
                 rows.append(row)
             }
-            results.rows = rows
+            show(rows)
             return
         }
         var found = root.query(query)
@@ -1112,13 +1255,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if let i = found.firstIndex(where: { $0.action == action }) { found.insert(found.remove(at: i), at: 0) }
             else if let pinned = root.catalog.first(where: { $0.action == action }) { found.insert(pinned, at: 0) }
         }
-        if query.trimmingCharacters(in: .whitespaces).count >= 2 {
-            let fallbackAt = found.firstIndex { $0.kind == .web } ?? found.endIndex
-            if s.aiProvider != .none {
-                found.insert(Hit(kind: .command, title: "Ask AI “\(query)”", subtitle: s.aiProvider.label, action: "cmd:ai:\(query)"), at: fallbackAt)
-            }
-            found.insert(Hit(kind: .command, title: "Search Files for “\(query)”", subtitle: "Spotlight", action: "cmd:files:\(query)"), at: fallbackAt)
-        }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        addRootFiles(&found, trimmed)       // "Files": what Spotlight returned for this search, never waited for (RootFiles.swift)
+        applyFallbacks(&found, trimmed, s)  // Search Files, Ask AI, the web search, chosen quicklinks, in your order (Fallbacks.swift)
         hits = found.map { hit in
             guard hit.kind == .web else { return hit }
             return Hit(kind: .web, title: hit.title, subtitle: s.searchEngine.label, action: s.searchEngine.url(for: query))
@@ -1139,13 +1278,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
             rows.append(r)
         }
-        results.rows = rows
+        labelRootFiles(&rows)
+        show(rows)
         updateAskHint()
-    }
-
-    /// Search the web, search files, ask AI: shown last under "Use “q” with…".
-    private func isFallback(_ hit: Hit) -> Bool {
-        hit.kind == .web || hit.action.hasPrefix("cmd:files:") || hit.action.hasPrefix("cmd:ai:")
     }
 
     private static let unitNames: [String: String] = [
@@ -1214,8 +1349,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func keywordPreview(_ text: String) -> [Hit] {
         let word = text.trimmingCharacters(in: .whitespaces).lowercased()
         let s = Settings.shared.data
-        if let link = s.quicklinks.first(where: { $0.keyword.lowercased() == word }) {
-            var h = Hit(kind: .quicklink, title: link.name, subtitle: "type a space, then your search", action: "hint:quicklink")
+        // Only links that take what's typed after the keyword; the others are plain results.
+        if let link = s.quicklinks.first(where: { $0.keyword.lowercased() == word && $0.takesArgument }) {
+            let args = link.arguments
+            let then = args.count > 1 ? "then the \(args[0].name.lowercased()); the rest is asked" : "then your search"
+            var h = Hit(kind: .quicklink, title: link.name, subtitle: "type a space, \(then)", action: "hint:quicklink")
             h.detail = "Quicklink"
             return [h]
         }
@@ -1287,12 +1425,16 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 out.append(h)
             }
         }
+        out += recentFileHits() // Spotlight's last-opened files, read off the main thread (RootFiles.swift)
         for (title, action) in [("Clipboard History", "cmd:clipboard"), ("Search Emoji", "cmd:emoji"), ("Search Brand Icons", "cmd:logos"), ("BetterPalette Settings", "cmd:settings")]
         where !recents.prefix(6).contains(where: { $0.action == action }) && !favoriteActions.contains(action) {
             var h = Hit(kind: .command, title: title, subtitle: "", action: action)
             h.detail = "Commands"
             out.append(h)
         }
+        // Commands switched off with ⇧⌘D (Ergonomics.swift) are never listed.
+        let disabled = Settings.shared.data.disabledCommands
+        if !disabled.isEmpty { out.removeAll { disabled.contains($0.action) } }
         return out
     }
 
@@ -1318,7 +1460,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)), let c = inlineClips[id] {
             return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
         }
-        if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
+        if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: EmojiTones.forEmoji(Settings.shared.data, hit.title)) }
+        // Root search's files and Recent Files: the icon is made when the row is drawn, not per keystroke.
+        if hit.kind == .file { let path = hit.action; return Row(title: hit.title, subtitle: hit.subtitle, accessory: "File", lazyIcon: { Icons.file(path) }) }
         if hit.action.hasPrefix("menupin:") {
             let parent = hit.subtitle.components(separatedBy: " › ").dropLast().joined(separator: " › ")
             return Row(title: hit.title, subtitle: parent, accessory: "Menu Item", icon: NSWorkspace.shared.frontmostApplication?.icon.map { Icons.thumbnail($0) })
@@ -1335,10 +1479,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         let subtitle = hit.kind == .app ? "" : hit.subtitle
         var icon = Icons.forHit(hit)
+        var glyph: String?
         if let d = hit.detail, d.hasPrefix("swatch:") { icon = ColorFormats.swatch(String(d.dropFirst(7))) }
-        if hit.kind == .quicklink, hit.action.hasPrefix("quicklink:"),
+        if hit.kind == .quicklink, hit.action == "hint:quicklink", let link = Settings.shared.data.quicklinks.first(where: { $0.name == hit.title }),
+           let own = quicklinkIcon(link) {
+            icon = own.icon; glyph = own.glyph // the keyword's hint row wears the link's own icon too
+        } else if hit.kind == .quicklink, hit.action.hasPrefix("quicklink:"),
            let link = Settings.shared.data.quicklinks.first(where: { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }) {
-            if link.isFile, let target = link.target() { icon = NSWorkspace.shared.icon(forFile: target.path) }
+            if let own = quicklinkIcon(link) { icon = own.icon; glyph = own.glyph }
+            else if link.isFile, let target = link.target() { icon = NSWorkspace.shared.icon(forFile: target.path) }
             else if let app = link.openWith { icon = NSWorkspace.shared.icon(forFile: app) }
             else if let target = link.target(), target.scheme?.hasPrefix("http") == true {
                 icon = Favicons.icon(for: target.absoluteString) { [weak self] in self?.redrawRowsKeepingSelection() } ?? icon
@@ -1349,7 +1498,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         var accessory2 = accessory
         if hit.kind == .command, Mode.forCommand(hit.action) != nil { accessory2 = "⇥ Open" }
-        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: icon, badges: hit.kind == .app ? statBadges(for: hit) : [])
+        return Row(title: hit.title, subtitle: subtitle, accessory: accessory2, icon: glyph == nil ? icon : nil, glyph: glyph, badges: hit.kind == .app ? statBadges(for: hit) : [])
     }
 
     /// Types `text` into the current mode exactly as the field would (performance tests).
@@ -1361,6 +1510,38 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     }
 
+    /// Self-test: the ⌘K list for the row with this action, as "Title [Shortcut]" (nil: no such row).
+    func actionTitlesForTest(on action: String) -> [String]? {
+        guard let i = hits.firstIndex(where: { $0.action == action }) else { return nil }
+        results.selected = i
+        return actions().map { $0.shortcut.isEmpty ? $0.title : "\($0.title) [\($0.shortcut)]" }
+    }
+
+    /// Self-test: runs the action titled `title` (or starting with it) on the row with this action.
+    func runActionForTest(on action: String, titled title: String) -> Bool {
+        guard let i = hits.firstIndex(where: { $0.action == action }) else { return false }
+        results.selected = i
+        guard let a = actions().first(where: { $0.title.hasPrefix(title) }) else { return false }
+        a.run()
+        return true
+    }
+
+    /// Self-test: a key pressed on the row with this action (nil: the selection as it is), through handleKey.
+    func keyForTest(_ keyCode: Int, _ flags: NSEvent.ModifierFlags = [], chars: String, on action: String? = nil) -> Bool {
+        if let action {
+            guard let i = hits.firstIndex(where: { $0.action == action }) else { return false }
+            results.selected = i
+        }
+        let arrows = [kVK_UpArrow, kVK_DownArrow, kVK_LeftArrow, kVK_RightArrow].contains(keyCode)
+        guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags.union(arrows ? [.numericPad, .function] : []), timestamp: 0,
+                                       windowNumber: panel.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                                       isARepeat: false, keyCode: UInt16(keyCode)) else { return false }
+        return handleKey(e)
+    }
+
+    /// Mode, search text and selected row: "root||0".
+    var stateForTest: String { "\(mode.id)|\(query)|\(results.selected)" }
+
     /// Puts the palette in a given state without showing it (snapshots and tests).
     func showNumbersForSnapshot(_ on: Bool) { results.showNumbers = on }
     func statusForSnapshot(_ text: String?, _ kind: FooterView.StatusKind = .progress) { footer.status = text.map { ($0, kind) } }
@@ -1370,7 +1551,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func renderResultsForTest() {
-        let view: NSView = mode == .emoji ? emojiGrid : results
+        let view: NSView = mode == .emoji ? emojiGrid : !grid.isHidden ? grid : results
         if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
     }
 
@@ -1508,7 +1689,460 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         prepareSnapshot(mode: .root, query: "", actions: false)
         return out
     }
+    // MARK: Self-test: emoji extras and the built-in grids (SelfTestPhase5.swift has the pure parts)
+
+    /// Answers the prompt that is open (Skin Tone…, keywords, an alias): picks the choice starting with
+    /// `text`, or types it and submits. False when no prompt is open or no choice matches.
+    func answerPromptForTest(_ text: String) -> Bool {
+        guard mode == .prompt else { return false }
+        if let i = hits.firstIndex(where: { $0.action.hasPrefix("prompt:option:" + text) }) { results.selected = i; runAction(0); return true }
+        if hits.first?.action.hasPrefix("prompt:option:") == true { return false }
+        typeForTest(text)
+        runAction(0)
+        return true
+    }
+
+    private func actionNamesForTest() -> [String] { actions().map { $0.shortcut.isEmpty ? $0.title : "\($0.title) [\($0.shortcut)]" } }
+
+    /// Key presses through the palette's own key handling; the selection after each.
+    private func keysForTest(_ codes: [Int]) -> String {
+        let chars = [123: "\u{F702}", 124: "\u{F703}", 125: "\u{F701}", 126: "\u{F700}", 116: "\u{F72C}", 121: "\u{F72D}"]
+        return codes.map { code in
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code >= 123 ? [.numericPad, .function] : [.function], timestamp: 0,
+                                        windowNumber: panel.windowNumber, context: nil, characters: chars[code] ?? "", charactersIgnoringModifiers: chars[code] ?? "",
+                                        isARepeat: false, keyCode: UInt16(code)) { _ = handleKey(e) }
+            return String(results.selected)
+        }.joined(separator: ",")
+    }
+
+    /// Pins, your own keywords, the default and one emoji's own skin tone (asked in the field, each choice in
+    /// its tone), the actions, and Paste and Keep Open's way back (nothing is pasted). "ok" or what went wrong.
+    func selfTestEmojiExtras() -> String {
+        let rocket = "\u{1F680}", wave = "\u{1F44B}"
+        let saved = Settings.shared.data
+        defer {
+            Settings.shared.data.emojiPins = saved.emojiPins
+            Settings.shared.data.emojiKeywords = saved.emojiKeywords
+            Settings.shared.data.emojiSkinTone = saved.emojiSkinTone
+            Settings.shared.data.emojiSkinTones = saved.emojiSkinTones
+            prepareSnapshot(mode: .root, query: "", actions: false)
+        }
+        func select(_ e: String) -> Bool {
+            guard let i = hits.firstIndex(where: { $0.action == "emoji:" + e }) else { return false }
+            emojiGrid.selected = i
+            results.selected = i
+            return true
+        }
+        Settings.shared.data.emojiPins = [rocket]
+        Settings.shared.data.emojiKeywords = [rocket: "zzship launch"]
+        Settings.shared.data.emojiSkinTone = "medium"
+        Settings.shared.data.emojiSkinTones = [:]
+        prepareSnapshot(mode: .emoji, query: "", actions: false)
+        let cells = emojiGrid.cells
+        guard cells.count > 2, cells[0].section == "Pinned", cells[0].glyph == rocket, cells[1].section != nil else {
+            return "grid: " + cells.prefix(3).map { "\($0.section ?? "-") \($0.glyph)" }.joined(separator: " / ")
+        }
+        if let i = hits.firstIndex(where: { $0.action == "emoji:" + wave }), cells[i].glyph != wave + "\u{1F3FD}" { return "tile drawn without its tone: " + EmojiTones.codePoints(cells[i].glyph) }
+        prepareSnapshot(mode: .emoji, query: "zzship", actions: false)
+        guard emojiGrid.cells.first?.section == "Results", emojiGrid.cells.first?.glyph == rocket else { return "by keyword: " + (emojiGrid.cells.first?.glyph ?? "nothing") }
+
+        prepareSnapshot(mode: .emoji, query: "waving hand", actions: false)
+        guard select(wave) else { return "no waving hand for “waving hand”" }
+        let names = actionNamesForTest()
+        for want in ["Paste \(wave)\u{1F3FD} [↵]", "Copy \(wave)\u{1F3FD} [⌘↵]", "Paste and Keep Open [⇧↵]", "Skin Tone… [⌘T]", "Pin Emoji [⌘⇧P]", "Add Keywords…", "Copy Code Point [⌘⇧C]"] where !names.contains(want) {
+            return "no “\(want)” in " + names.joined(separator: ", ")
+        }
+        // One emoji's own tone, picked in the field; afterwards the grid is back on the same search.
+        actions().first { $0.title == "Skin Tone…" }?.run()
+        guard mode == .prompt, results.rows.count == 7, results.rows[2].glyph == wave + "\u{1F3FB}" else { return "Skin Tone… didn't ask: \(mode.id) \(results.rows.map { $0.glyph ?? $0.title })" }
+        guard answerPromptForTest("Dark"), Settings.shared.data.emojiSkinTones[wave] == "dark" else { return "tone not saved: \(Settings.shared.data.emojiSkinTones)" }
+        guard mode == .emoji, query == "waving hand", selectedHit?.action == "emoji:" + wave else { return "after the prompt: \(mode.id) “\(query)” \(selectedHit?.title ?? "-")" }
+        guard actionNamesForTest().contains("Paste \(wave)\u{1F3FF} [↵]") else { return "the emoji's own tone isn't used" }
+        actions().first { $0.title == "Skin Tone…" }?.run()
+        guard answerPromptForTest("Default"), Settings.shared.data.emojiSkinTones[wave] == nil else { return "Default didn't clear the emoji's tone" }
+        // Pin and keywords from ⌘K.
+        _ = select(wave)
+        actions().first { $0.title == "Pin Emoji" }?.run()
+        guard Settings.shared.data.emojiPins == [rocket, wave] else { return "pin: " + Settings.shared.data.emojiPins.joined() }
+        guard selectedHit?.action == "emoji:" + wave, actionNamesForTest().contains("Unpin Emoji [⌘⇧P]") else { return "no Unpin on the pinned emoji" }
+        actions().first { $0.title == "Add Keywords…" }?.run()
+        guard answerPromptForTest("Hello, zzhi"), Settings.shared.data.emojiKeywords[wave] == "hello zzhi" else { return "keywords: " + (Settings.shared.data.emojiKeywords[wave] ?? "none") }
+        prepareSnapshot(mode: .emoji, query: "zzhi", actions: false)
+        guard hits.first?.action == "emoji:" + wave else { return "the new keyword doesn't find it" }
+        guard actionNamesForTest().contains(where: { $0.hasPrefix("Edit Keywords (hello zzhi)…") }) else { return "no Edit Keywords" }
+        // Paste and Keep Open comes back to the same search and tile (here from root search, nothing pasted).
+        prepareSnapshot(mode: .emoji, query: "wav", actions: false)
+        guard let at = hits.firstIndex(where: { $0.action == "emoji:" + wave }) else { return "no waving hand for “wav”" }
+        enter(.root)
+        returnToEmoji(mode: .emoji, query: "wav", raw: wave, index: at)
+        guard mode == .emoji, query == "wav", results.selected == at, emojiGrid.selected == at else { return "back after pasting: \(mode.id) “\(query)” \(results.selected)/\(at)" }
+        // Root search draws and pastes it in the tone too.
+        guard row(for: emojiHit(wave)).glyph == wave + "\u{1F3FD}" else { return "root row without its tone" }
+        let keys = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings.shared.data))) as? [String: Any] ?? [:]
+        for k in ["emojiSkinTone", "emojiSkinTones", "emojiPins", "emojiKeywords", "screenshotFolders"] where keys[k] == nil { return "no key " + k }
+        return "ok"
+    }
+
+    private var gridTest: [String: String] = [:]
+    private var gridTestDir: URL?
+
+    /// The screenshot grid's first half, at launch: 10 made-up screenshots (TestFixtures) as tiles, the
+    /// layout, the arrows, the footer, and the first draw asking for thumbnails. They're made on the
+    /// tile workers while the self-test waits; selfTestGrids checks what landed.
+    func selfTestGridsStart() {
+        let dir = TestFixtures.screenshots(count: 10)
+        gridTestDir = dir
+        let shots = Screenshots.scan([dir], filterFirst: false)
+        var texts = Dictionary(uniqueKeysWithValues: shots.map { ($0.url.path, "") })
+        if shots.count == 10 { texts[shots[3].url.path] = "Invoice 4711\nTotal due 120.00" }
+        Screenshots.shared.useForTest(shots, texts: texts)
+        prepareSnapshot(mode: .screenshots, query: "", actions: false)
+        let style = tiles.tiles.first?.style
+        gridTest["shots_layout"] = "\(tiles.tileCount) tiles, \(grid.tileCount) laid out, \(style?.columns ?? 0) a line at \(style?.aspect ?? 0), grid \(grid.isHidden ? "hidden" : "shown"), list \(results.isHidden ? "hidden" : "shown")"
+        gridTest["shots_text"] = "\(tiles.tiles.first?.title ?? "-") | \(tiles.tiles.first?.subtitle ?? "-")"
+        // Lines of 4, 4, 2: ↓ from the second tile lands on the last line's nearest (9), ↓ again stays.
+        results.selected = 0
+        gridTest["shots_arrows"] = keysForTest([124, 125, 125, 125, 126, 123, 126, 121])
+        results.selected = 0
+        gridTest["shots_footer"] = footer.left
+        results.selected = 3
+        gridTest["shots_footer_text"] = footer.left
+        results.selected = 0
+        // Nothing until a tile is drawn; the draw asks, and the pictures are made off the main thread.
+        let before = shotThumbs.count
+        renderResultsForTest()
+        gridTest["shots_first_draw"] = "\(before) before, \(grid.lastDraw.drawn) drawn, \(grid.lastDraw.withImage) with a picture, workers busy: \(!shotThumbs.idle)"
+    }
+
+    /// The rest, once the thumbnails had time to land: their size and orientation, the filters keeping the
+    /// grid, the bound, emptied on hide; then Brand Icons as a grid: tiles, arrows, footer, filtering,
+    /// actions, the bounded logo cache, a keystroke's cost, emptied on hide.
+    func selfTestGrids() -> [String: String] {
+        var out = gridTest
+        defer {
+            if let dir = gridTestDir { try? FileManager.default.removeItem(at: dir) }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+        }
+        // Screenshots: the thumbnails that landed, about the tile's width, 16:10 and the right way up.
+        renderResultsForTest()
+        out["shots_landed"] = "\(shotThumbs.count) made, \(grid.lastDraw.withImage) of \(grid.lastDraw.drawn) drawn with a picture"
+        if let first = hits.first, let cg = shotThumbs.cached(keyPrefix: first.action + "@")?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let top = TestFixtures.pixel(cg, x: 0.5, y: 0.03), bottom = TestFixtures.pixel(cg, x: 0.5, y: 0.97)
+            let upright = top.b > 150 && top.r < 120 && bottom.r > 200 && bottom.g > 200
+            out["shots_thumbnail"] = String(format: "%d×%d ratio %.2f %@", cg.width, cg.height, Double(cg.width) / Double(cg.height), upright ? "upright" : "top \(top) bottom \(bottom)")
+        } else { out["shots_thumbnail"] = "none" }
+        // The filters keep the grid.
+        var filters: [String] = []
+        for q in ["text:invoice", "name:shot-07", "date:yesterday", "invoice", "date:today"] {
+            typeForTest(q)
+            filters.append("\(q)=\(hits.map(\.title).joined(separator: "+"))\(grid.isHidden ? " (list)" : "")")
+        }
+        typeForTest("zzqqxx")
+        filters.append("nothing=\(tiles.tileEmptyText?.title ?? "-")")
+        out["shots_filters"] = filters.joined(separator: " ")
+        typeForTest("")
+        // Bounded: ten 1 MB thumbnails into a 2 MB cache (made on the spot here).
+        let small = TileImageCache(budget: 2 << 20)
+        TileImageCache.inline = true
+        let space = Icons.displaySpace()
+        for h in hits { _ = small.image(h.action) { TileImageCache.thumbnail(URL(fileURLWithPath: h.action), pixels: 640, space: space) } }
+        TileImageCache.inline = false
+        out["shots_bounded"] = "\(small.made) made, \(small.count) kept, \(small.bytes <= small.budget ? "within" : "over") \(small.budget >> 20) MB"
+        hide()
+        out["shots_hidden"] = "\(shotThumbs.count) pictures, \(Icons.logoCacheState.count) logos"
+        out["paste_latest_command"] = root.catalog.contains { $0.action == "cmd:paste-screenshot" } ? "indexed" : "missing"
+
+        // Brand Icons: 6 square tiles a line, the name under each.
+        prepareSnapshot(mode: .logos, query: "", actions: false)
+        let total = logoMeta.count
+        let style = tiles.tiles.first?.style
+        out["logos_layout"] = "\(tiles.tileCount) of \(total) tiles, \(results.rows.count) rows, \(style?.columns ?? 0) a line at \(style?.aspect ?? 0), grid \(grid.isHidden ? "hidden" : "shown"), names \(tiles.tiles.prefix(20).allSatisfy { !$0.title.isEmpty } ? "under each" : "missing")"
+        // → along, ↓ the same column, ← back, ↑ up; ← at the first tile stays (the caret doesn't move); ⇟ three lines.
+        results.selected = 0
+        out["logos_arrows"] = keysForTest([124, 125, 125, 123, 126, 126, 123, 123, 121, 116]) + " field:“\(query)”"
+        out["logos_footer"] = footer.left
+        typeForTest("github")
+        if let i = hits.firstIndex(where: { $0.action == "logo:github" }) {
+            results.selected = i
+            out["logos_github"] = "template:\(tiles.tileIsTemplate(at: i)) footer:\(footer.left) actions:" + actionNamesForTest().prefix(4).joined(separator: ", ")
+        } else { out["logos_github"] = "not found" }
+        typeForTest("git")
+        out["logos_git"] = "\(hits.first?.title ?? "-") \(tiles.tileCount) tiles"
+        typeForTest("zzqqxx")
+        out["logos_nothing"] = "\(tiles.tileCount) \(tiles.tileEmptyText?.title ?? "-")"
+        typeForTest("")
+        // Bounded: 130 logos at 120 points (about 30 MB as bitmaps) into the 24 MB cache, rendered on the spot here.
+        Icons.renderLogosInline = true
+        for i in 0..<min(130, tiles.tileCount) { _ = tiles.tileImage(at: i, side: 120) }
+        Icons.renderLogosInline = false
+        let logos = Icons.logoCacheState
+        out["logos_bounded"] = "\(logos.count) kept, \(String(format: "%.1f", Double(logos.bytes) / 1048576)) MB, \(logos.bytes <= Icons.logoBudget ? "within" : "over") \(Icons.logoBudget >> 20) MB"
+        // A keystroke's work in the grid: the rows, their layout (3,400 tiles for the empty search) and one draw.
+        var times: [Double] = []
+        for q in ["g", "gi", "git", "gi", "g", "", "s", "sl", "sla", "slack", "", "m", "mi", ""] {
+            let t0 = CACurrentMediaTime()
+            typeForTest(q)
+            renderResultsForTest()
+            times.append((CACurrentMediaTime() - t0) * 1000)
+        }
+        times.sort()
+        out["logos_keystroke_ms"] = String(format: "median %.1f worst %.1f", times[times.count / 2], times.last ?? 0)
+        hide()
+        out["logos_hidden"] = "\(Icons.logoCacheState.count) logos"
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        out["root_after"] = grid.isHidden && !results.isHidden ? "list" : "grid left behind"
+        return out
+    }
+
+    /// --snapshot: the emoji grid's Skin Tone… prompt for the waving hand (each choice drawn in its tone).
+    func prepareSkinToneSnapshot() {
+        prepareSnapshot(mode: .emoji, query: "waving hand", actions: false)
+        if let i = hits.firstIndex(where: { $0.action == "emoji:\u{1F44B}" }) { emojiGrid.selected = i; results.selected = i }
+        actions().first { $0.title == "Skin Tone…" }?.run()
+    }
+
     func filterActionsForSnapshot(_ text: String) { actionPanel.filter = text }
+
+    /// The selection's actions as "Title [shortcut]" (self-test).
+    private var actionLabels: [String] { actions().map { "\($0.title) [\($0.shortcut)]" } }
+
+    /// Self-test for the rich clipboard and Quicklinks 2.0 (ROADMAP 5.8, 5.9), through the real code paths with
+    /// nothing pasted or opened and no browser asked: the clipboard store is the test run's own, the pasteboard a
+    /// private one, the links' targets are recorded and the browser tab is made up. Settings are put back.
+    func selfTestPortReport() -> [String: String] {
+        var out: [String: String] = [:]
+        let before = Settings.shared.data
+        let history = ClipboardHistory.shared
+        defer {
+            testLinkOpener = nil
+            testBrowserTab = nil
+            Settings.shared.data = before
+            enter(.root)
+        }
+
+        // ---- 5.8 rich clipboard: kept sealed, restored on paste, dropped on edit ----
+        let html = Data("<b>BP Bonjour é RICHSECRET</b>".utf8), rtf = Data(#"{\rtf1\ansi{\b BP Bonjour RICHSECRET}}"#.utf8)
+        history.insert(kind: .text, text: "BP Bonjour", image: nil, appName: "Pages", appBundle: "com.apple.iWork.Pages", rich: RichClip(html: html, rtf: rtf))
+        history.insert(kind: .text, text: "BP plain words", image: nil, appName: "TextEdit", appBundle: "com.apple.TextEdit")
+        let item = history.items(query: "BP Bonjour").first, plain = history.items(query: "BP plain words").first
+        let stored = ["clipboard.sqlite", "clipboard.sqlite-wal"].map { Settings.directory.appendingPathComponent($0) }
+            .compactMap { try? Data(contentsOf: $0) }.contains { $0.range(of: Data("RICHSECRET".utf8)) != nil }
+        let pb = NSPasteboard(name: NSPasteboard.Name("bp-selftest-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        var pasted = "-"
+        if let item {
+            history.copy(item, to: pb)
+            let rich = pb.data(forType: .html) == html && pb.data(forType: .rtf) == rtf && pb.string(forType: .string) == "BP Bonjour"
+            history.copy(item, plainText: true, to: pb)
+            pasted = "rich:\(rich) plain:\(pb.data(forType: .html) == nil && pb.data(forType: .rtf) == nil && pb.string(forType: .string) == "BP Bonjour")"
+        }
+        // The same text copied again: formatted, it takes the new formats; plain, it keeps them.
+        history.insert(kind: .text, text: "BP plain words", image: nil, appName: "Safari", appBundle: "com.apple.Safari", rich: RichClip(html: html, rtf: nil))
+        history.insert(kind: .text, text: "BP Bonjour", image: nil, appName: "TextEdit", appBundle: "com.apple.TextEdit")
+        let again = (history.items(query: "BP plain words").first?.rich ?? -1, history.items(query: "BP Bonjour").first?.rich ?? -1)
+        var edited = "-"
+        if let item {
+            history.updateText(item.id, kind: .text, "BP Bonjour edited")
+            let e = history.items(query: "BP Bonjour edited").first
+            edited = "\(e?.rich ?? -1) \(e.flatMap { history.rich($0) } == nil)"
+        }
+        out["rich_store"] = "flags \(item?.rich ?? -1) \(plain?.rich ?? -1) · sealed:\(!stored) · \(pasted) · again \(again.0) \(again.1) · edited \(edited)"
+
+        // Reading the pasteboard: an ordinary copy's formats, nothing from concealed or password-manager copies.
+        func copy(_ extra: [String] = []) -> NSPasteboard {
+            pb.clearContents()
+            pb.declareTypes([.string, .html, .rtf] + extra.map { NSPasteboard.PasteboardType($0) }, owner: nil)
+            pb.setString("x", forType: .string)
+            pb.setData(html, forType: .html)
+            pb.setData(rtf, forType: .rtf)
+            for t in extra { pb.setData(Data([1]), forType: NSPasteboard.PasteboardType(t)) }
+            return pb
+        }
+        let big = Data(repeating: UInt8(ascii: "x"), count: RichClip.maxBytes + 1)
+        out["rich_read"] = [
+            RichClip.read(copy()) == RichClip(html: html, rtf: rtf),
+            RichClip.read(copy(["org.nspasteboard.ConcealedType"])) == nil,
+            RichClip.read(copy(["org.nspasteboard.TransientType"])) == nil,
+            RichClip.read(copy(["com.agilebits.onepassword"])) == nil,
+            RichClip.make(html: big, rtf: rtf) == RichClip(html: nil, rtf: rtf),
+            RichClip.make(html: Data(repeating: 65, count: 700_000), rtf: Data(repeating: 66, count: 400_000))?.rtf == nil,
+            RichClip.make(html: big, rtf: nil) == nil, RichClip.make(html: Data("  \n".utf8), rtf: nil) == nil,
+            RichClip.decode(RichClip(html: html, rtf: rtf).encode() ?? Data()) == RichClip(html: html, rtf: rtf),
+        ].map { $0 ? "1" : "0" }.joined()
+
+        // Emails filter: one address and nothing else; the Text filter still has it.
+        let yes = ["taha@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org"].filter { !ClipboardHistory.isEmail($0) }
+        let no = ["hello", "a@b", "see taha@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f"].filter(ClipboardHistory.isEmail)
+        history.insert(kind: .text, text: "bp-mail@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
+        let emails = history.items(kind: .email).map(\.text)
+        out["emails"] = "missed:\(yes.count) wrong:\(no.count) filter:\(emails.contains("bp-mail@example.com") && !emails.contains("BP plain words")) text:\(history.items(query: "bp-mail", kind: .text).count)"
+
+        // Actions: ↵ pastes (or copies, with the setting), ⇧↵ plain, ⌘⇧V rich when the item has formats.
+        func clipActions(_ q: String) -> [String] { prepareSnapshot(mode: .clipboard, query: q, actions: false); return Array(actionLabels.prefix(4)) }
+        let defaultOrder = clipActions("BP plain words"), plainOrder = clipActions("bp-mail")
+        Settings.shared.data.clipboardPrimaryAction = .copy
+        let copyFirst = clipActions("BP plain words")
+        Settings.shared.data.clipboardPrimaryAction = .paste
+        func short(_ a: [String]) -> String { a.map { $0.replacingOccurrences(of: #"^Paste to .*? \["#, with: "Paste [", options: .regularExpression) }.joined(separator: ", ") }
+        out["clip_actions"] = "\(short(defaultOrder)) | \(plainOrder.contains { $0.hasPrefix("Paste as Rich Text") }) | \(short(Array(copyFirst.prefix(2))))"
+        // OCR in the background: scheduled when idle, never when off.
+        Settings.shared.data.clipboardOcr = .off
+        history.recognizeWhenIdle()
+        let off = history.ocrScheduled
+        Settings.shared.data.clipboardOcr = .idle
+        history.recognizeWhenIdle(after: 30)
+        out["ocr_setting"] = "off:\(off) idle:\(history.ocrScheduled)"
+        Settings.shared.data.clipboardOcr = .off
+        history.recognizeWhenIdle() // cancels the one above
+        Settings.shared.data.clipboardOcr = before.clipboardOcr
+
+        // Keep forever: an old item survives a prune with it, and goes without it.
+        history.insert(kind: .text, text: "BP old item", image: nil, appName: "", appBundle: "")
+        if let old = history.items(query: "BP old item").first {
+            history.setCreated(old.id, Date().addingTimeInterval(-400 * 86400))
+            Settings.shared.data.clipboardKeepForever = true
+            history.prune()
+            let kept = !history.items(query: "BP old item").isEmpty
+            Settings.shared.data.clipboardKeepForever = false
+            Settings.shared.data.clipboardRetentionDays = 365
+            history.prune()
+            out["keep_forever"] = "kept:\(kept) pruned:\(history.items(query: "BP old item").isEmpty)"
+        }
+        for c in history.items(query: "BP ") + history.items(query: "bp-mail") { history.delete(c.id) }
+
+        // ---- 5.9 quicklinks: several arguments, browser tab, save as quicklink, icons ----
+        var opened: [String] = []
+        testLinkOpener = { _, target in opened.append(target?.absoluteString ?? "-") }
+        let multi = Quicklink(name: "BP Issues", url: "https://example.com/{argument name=\"repo\" default=\"core\"}/issues?state={argument name=\"state\" options=\"open, closed\"}&q={argument name=\"text\"}", keyword: "bpi")
+        let single = Quicklink(name: "BP Plain", url: "https://example.com/s?q={argument}", keyword: "bpp")
+        let bare = Quicklink(name: "BP Bare", url: "https://example.com/b?q={argument}", keyword: "")
+        let iconic = Quicklink(name: "BP Rocket Link", url: "https://rocket.example.com", keyword: "", icon: "🚀")
+        Settings.shared.data.quicklinks += [multi, single, bare, iconic]
+        reloadIndexes()
+
+        // ↵ on the link: repo (default prefilled), then state (options as rows), then text.
+        enter(.root)
+        var steps: [String] = []
+        open(Hit(kind: .quicklink, title: multi.name, subtitle: "Quicklink", action: "quicklink:" + multi.id.uuidString))
+        steps.append("\(mode.id) \(modeChip.stringValue)=\(query)")
+        runAction(0)
+        steps.append("\(modeChip.stringValue): \(hits.map(\.title).joined(separator: ","))")
+        results.selected = hits.firstIndex { $0.title == "closed" } ?? 0
+        runAction(0)
+        steps.append(modeChip.stringValue)
+        typeForTest("a b&c")
+        runAction(0)
+        out["ql_asked"] = steps.joined(separator: " | ") + " → " + opened.joined(separator: " ")
+
+        // "bpi web": the typed text is the first argument; the rest is asked.
+        opened = []
+        enter(.root)
+        open(Hit(kind: .quicklink, title: "BP Issues: web", subtitle: "Quicklink", action: "quicklink:\(multi.id.uuidString)\u{1f}web"))
+        let firstAsked = modeChip.stringValue
+        runAction(0) // state: open
+        runAction(0) // text: empty
+        out["ql_typed"] = "\(firstAsked) → \(opened.joined(separator: " "))"
+
+        // One plain argument and a keyword: as before (the keyword and a space in the field). No keyword: asked.
+        opened = []
+        enter(.root)
+        let plainResult = "\(openQuicklinkWithArguments(single, typed: nil)) \(openQuicklinkWithArguments(single, typed: "x")) \(opened.count)"
+        open(Hit(kind: .quicklink, title: bare.name, subtitle: "Quicklink", action: "quicklink:" + bare.id.uuidString))
+        let bareAsked = "\(mode.id) \(modeChip.stringValue)"
+        typeForTest("zz top")
+        runAction(0)
+        out["ql_plain"] = "\(plainResult) | \(bareAsked) → \(opened.joined(separator: " "))"
+
+        // Create Quicklink from Browser Tab, with a made-up tab.
+        testBrowserTab = { BrowserTab.Page(url: "https://docs.example.org/guide", title: "The Guide") }
+        enter(.root)
+        open(Hit(kind: .command, title: "Create Quicklink from Browser Tab", subtitle: "", action: Self.quicklinkFromTab))
+        let namePrompt = "\(modeChip.stringValue)=\(query)"
+        runAction(0)
+        typeForTest("BPI") // taken by the link above (keywords compare without case): saved without one
+        runAction(0)
+        let saved = Settings.shared.data.quicklinks.first { $0.url == "https://docs.example.org/guide" }
+        enter(.root)
+        open(Hit(kind: .command, title: "Create Quicklink from Browser Tab", subtitle: "", action: Self.quicklinkFromTab)) // the same tab again: nothing asked
+        out["ql_tab"] = "\(namePrompt) → \(saved?.name ?? "-") [\(saved?.keyword ?? "-")] again:\(mode.id) \(Settings.shared.data.quicklinks.filter { $0.url == "https://docs.example.org/guide" }.count)"
+
+        // Save as Quicklink on a URL row (⌘S) and on a clipboard link.
+        prepareSnapshot(mode: .root, query: "https://bp-save.example.net/page", actions: false)
+        let urlActions = actionLabels.filter { $0.contains("Quicklink") }.joined(separator: ", ")
+        actions().first { $0.title == "Save as Quicklink" }?.run()
+        let hostPrompt = query
+        runAction(0)
+        typeForTest("bps")
+        runAction(0)
+        let fromRow = Settings.shared.data.quicklinks.first { $0.keyword == "bps" }
+        history.insert(kind: .link, text: "https://bp-cliplink.example.com/x", image: nil, appName: "Safari", appBundle: "com.apple.Safari")
+        prepareSnapshot(mode: .clipboard, query: "bp-cliplink", actions: false)
+        let clipLink = actionLabels.contains("Save as Quicklink []")
+        for c in history.items(query: "bp-cliplink") { history.delete(c.id) }
+        out["ql_save"] = "\(urlActions) | \(hostPrompt) → \(fromRow?.name ?? "-") \(fromRow?.url ?? "-") | clipboard link:\(clipLink)"
+
+        // Icons: an emoji is drawn as the row's glyph; an image file gets its own; anything else is automatic.
+        prepareSnapshot(mode: .root, query: "bp rocket link", actions: false)
+        let glyph = results.rows.first.map { "\($0.title) glyph:\($0.glyph ?? "-")" } ?? "-"
+        let kinds = ["🚀", "~/Pictures/x.png", "", "rocket", "https://x.test/i.png", "1️⃣", "C:\\icons\\x.png", "/tmp/x.ICNS"].map { icon -> String in
+            let q = Quicklink(name: "i", url: "https://x.test", keyword: "", icon: icon)
+            return q.iconEmoji != nil ? "emoji" : q.iconFile != nil ? "file" : "auto"
+        }
+        out["ql_icons"] = "\(glyph) | \(kinds.joined(separator: " ")) | \(Quicklink(name: "i", url: "", keyword: "", icon: "~/Pictures/gh.png").iconFile == NSHomeDirectory() + "/Pictures/gh.png")"
+        out["ql_command"] = root.catalog.contains { $0.action == Self.quicklinkFromTab } ? "indexed" : "missing"
+
+        // ---- 5.15, the live path: Import a File… with a Windows settings export ----
+        // Applied to the settings, its Windows-only keys written into settings.json, the old file kept beside it.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-exchange-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let exportFile = dir.appendingPathComponent("BetterPalette settings 2026-10-07.json")
+        let export: [String: Any] = [Exchange.marker: "settings", "version": 1, "settings": ["defaultCurrency": "JPY", "windowsOnlyKey": ["a": 1], "apiKey": "PLANTED"]]
+        try? JSONSerialization.data(withJSONObject: export).write(to: exportFile)
+        let outcome = Importers.importFile(exportFile)
+        let file = Settings.directory.appendingPathComponent("settings.json")
+        let written = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        out["import_live"] = "\(outcome.status): \(outcome.detail) · \(Settings.shared.data.defaultCurrency) kept:\((written["windowsOnlyKey"] as? [String: Any])?["a"] as? Int == 1)"
+            + " planted:\(written["apiKey"] != nil) backup:\(FileManager.default.fileExists(atPath: file.path + ".before-import"))"
+        try? FileManager.default.removeItem(at: dir)
+        return out
+    }
+
+    /// `--snapshot` states for 5.8 and 5.9: a formatted clipboard item, the Email filter, a quicklink asking
+    /// for its second argument, and a quicklink with an emoji icon. Test runs only (their own clipboard store).
+    func prepareSnapshotExtras(_ name: String) {
+        let history = ClipboardHistory.shared
+        switch name {
+        case "clipboard-rich", "clipboard-emails":
+            if history.items(query: "Quarterly results").isEmpty {
+                history.insert(kind: .text, text: "taha@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
+                history.insert(kind: .text, text: "Quarterly results", image: nil, appName: "Pages", appBundle: "com.apple.iWork.Pages",
+                               rich: RichClip(html: Data("<b>Quarterly results</b>".utf8), rtf: Data(#"{\rtf1 Quarterly results}"#.utf8)))
+            }
+            prepareSnapshot(mode: .clipboard, query: "", actions: false)
+            clipFilter = name == "clipboard-emails" ? .email : nil
+            refresh()
+            results.selected = clips.firstIndex { $0.text == (name == "clipboard-emails" ? "taha@example.com" : "Quarterly results") } ?? 0
+            selectionChanged()
+        case "quicklink-args":
+            let link = Settings.shared.data.quicklinks.first { $0.name == "GitHub Issues" } ?? {
+                let q = Quicklink(name: "GitHub Issues", url: "https://github.com/{argument name=\"repo\" default=\"kobetools/betterpalette\"}/issues?q=is:{argument name=\"state\" options=\"open, closed, all\"}", keyword: "ghi", icon: "🐙")
+                Settings.shared.data.quicklinks.append(q)
+                return q
+            }()
+            testLinkOpener = { _, _ in }
+            enter(.root)
+            open(Hit(kind: .quicklink, title: link.name, subtitle: "Quicklink", action: "quicklink:" + link.id.uuidString))
+            runAction(0) // the repo's default: on to the state, options as rows
+        case "quicklink-icon":
+            testLinkOpener = nil
+            if !Settings.shared.data.quicklinks.contains(where: { $0.name == "Launch Checklist" }) {
+                Settings.shared.data.quicklinks.append(Quicklink(name: "Launch Checklist", url: "https://notion.so/launch", keyword: "launch", icon: "🚀"))
+                reloadIndexes()
+            }
+            prepareSnapshot(mode: .root, query: "launch", actions: false)
+        default: break
+        }
+    }
 
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
         if !(newMode == .extensionCommand && mode == .extensionCommand) { enter(newMode) } // keep a running extension
@@ -1682,7 +2316,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func clipIcon(_ c: ClipItem) -> NSImage? {
         switch c.kind {
-        case .text: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol("doc.plaintext")
+        case .text, .email: return Icons.app(bundleID: c.appBundle) ?? Icons.symbol(c.isEmail ? "envelope" : "doc.plaintext")
         case .link:
             // The site's own favicon (never for private domains), else the app it was copied from.
             let link = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1706,7 +2340,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func relative(_ date: Date) -> String {
+    func relative(_ date: Date) -> String {
         let s = Date().timeIntervalSince(date)
         if s < 60 { return "now" }
         if s < 3600 { return "\(Int(s / 60))m" }
@@ -1716,19 +2350,24 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Selection and detail
 
-    private var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
-    private var selectedClip: ClipItem? {
+    var selectedHit: Hit? { mode == .clipboard ? nil : hits.indices.contains(results.selected) ? hits[results.selected] : nil }
+    var selectedClip: ClipItem? {
         if mode == .clipboard { return clips.indices.contains(results.selected) ? clips[results.selected] : nil }
         guard let hit = selectedHit, hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)) else { return nil }
         return inlineClips[id]
     }
 
-    private func selectionChanged() {
+    func selectionChanged() {
+        defer { quickLook.selectionChanged() } // an open preview follows the selection
         if mode == .clipboard, let c = selectedClip {
-            var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.kind.rawValue.capitalized)]
+            var meta: [(String, String)] = [("Application", c.appName.isEmpty ? "Unknown" : c.appName), ("Type", c.isEmail ? "Email" : c.kind.rawValue.capitalized)]
+            if c.rich != 0 { meta.append(("Formats", "Text, " + RichClip.label(c.rich))) }
             switch c.kind {
             case .image:
                 meta.append(("Dimensions", "\(c.width) × \(c.height)"))
+                // Whether text was found in it (on-device OCR): what Copy OCR Text and searching it rely on.
+                let words = c.ocr.split { $0.isWhitespace || $0.isNewline }.count
+                meta.append(("Text (OCR)", !c.ocr.isEmpty ? "\(words) word\(words == 1 ? "" : "s") detected" : !c.ocrPending ? "None found" : Settings.shared.data.clipboardOcr == .off ? "Not read (Settings → Clipboard History)" : "Detecting…"))
             case .file: meta.append(("Files", "\(c.text.split(separator: "\n").count)"))
             default:
                 let words = c.text.split { $0.isWhitespace || $0.isNewline }.count
@@ -1745,7 +2384,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let preview = c.truncated ? c.text + "\n\n… (preview; the full text is pasted)" : c.text
             detail.show(text: c.kind == .image || c.kind == .color ? nil : preview, image: image, meta: meta)
         } else if mode == .clipboard {
-            let hint = "Copy anything and it shows up here.\n\n↵ paste · ⌘↵ copy · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
+            let keys = Settings.shared.data.clipboardPrimaryAction == .copy ? "↵ copy · ⌘↵ paste" : "↵ paste · ⌘↵ copy"
+            let hint = "Copy anything and it shows up here.\n\n\(keys) · ⇧↵ paste as plain text\n⌘P pin · ⌃X delete · ⇥ filter by type\n\nPasswords and concealed copies are never recorded."
             detail.show(text: clips.isEmpty ? hint : nil, image: nil, meta: [])
         } else if mode == .snippets, let hit = selectedHit, let s = snippet(for: hit) {
             let args = s.arguments.map(\.name).joined(separator: ", ")
@@ -1757,40 +2397,34 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             if ext.isDetailView || ext.showsSideDetail {
                 detail.showAttributed(ext.detailAttributed(at: results.selected, width: detail.bounds.width - 32), scrollToEnd: false)
             }
+        } else if mode == .ai, aiView == .history {
+            showChatPreview()
         } else if mode == .fonts, let hit = selectedHit {
             detail.showAttributed(Self.fontSample(hit.title), scrollToEnd: false)
-        } else if mode == .screenshots {
-            if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
+        } else if mode == .logos || mode == .screenshots {
+            grid.sync(tiles, selected: results.selected) // the colour and slug, or the text found, are in the footer
         } else if mode == .files {
             if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
-        } else if mode == .logos, let hit = selectedHit {
-            let slug = String(hit.action.dropFirst(5))
-            let m = logoMeta[slug]
-            // The large preview renders off the main thread too; the list thumbnail stands in meanwhile.
-            let hex = m?.hex ?? "888888"
-            let large = Icons.logoThumbnail(slug: slug, hex: hex, points: 160) { [weak self] in
-                if self?.mode == .logos, self?.selectedHit?.action == hit.action { self?.selectionChanged() }
-            }
-            detail.show(text: nil, image: large ?? Icons.logoThumbnail(slug: slug, hex: hex) {},
-                        meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also known as", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
         }
         updateFooter()
     }
 
-    private func updateFooter() {
+    func updateFooter() {
         let primary = actions().first?.title ?? ""
         switch mode {
         case .clipboard:
             let filter = clipFilter?.rawValue.capitalized ?? "All"
             footer.left = "\(clips.count) item\(clips.count == 1 ? "" : "s")" + (clipFilter == nil ? "" : " · \(filter)") + (pasteStack.isEmpty ? "" : " · stack \(pasteStack.count)")
-        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.hotkey.label) twice for Clipboard" : ""
-        case .ai: footer.left = chat.pendingApproval != nil ? "AI · waiting for your OK to run a tool" : chat.isStreaming ? "AI · answering…" : "AI · \(Settings.shared.data.aiProvider.label)"
+        case .root: footer.left = query.isEmpty ? "\(Settings.shared.data.mainHotkeyLabel) twice for Clipboard" : ""
+        case .ai: footer.left = aiFooter
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         case .emoji:
             footer.left = selectedHit.map { $0.kind == .emoji ? ($0.subtitle.isEmpty ? $0.title : $0.subtitle.capitalizedFirst) : $0.title } ?? ""
-        case .screenshots:
-            let pending = Screenshots.shared.pending
-            footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
+        case .screenshots: footer.left = screenshotFooter()
+        case .logos:
+            let count = "\(hits.count.formatted()) logo\(hits.count == 1 ? "" : "s")"
+            // The colour and slug the list's preview pane used to show.
+            if let hit = selectedHit, hit.kind == .logo, let m = logoMeta[String(hit.action.dropFirst(5))] { footer.left = "\(count) · #\(m.hex) · \(m.slug)" } else { footer.left = count }
         case .windows:
             let slow = SwitchWindows.unresponsive
             let total = SwitchWindows.cached.count
@@ -1803,8 +2437,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if selectedFileURL != nil { hints.append(.init(label: "Context Menu", keys: ["⌘", "M"])) }
         // Clipboard: the next most useful action is one glance away, as in Wox's footer.
         if mode == .clipboard, let c = selectedClip {
-            if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy Text", keys: ["⌘", "⇧", "C"])) }
-            else { hints.append(.init(label: "Copy", keys: ["⌘", "↵"])) }
+            // Hovering it shows the text that was found.
+            if c.kind == .image, !c.ocr.isEmpty { hints.append(.init(label: "Copy OCR Text", keys: ["⌘", "⇧", "C"], preview: String(c.ocr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)))) }
+            else { hints.append(.init(label: Settings.shared.data.clipboardPrimaryAction == .copy ? "Paste" : "Copy", keys: ["⌘", "↵"])) }
         }
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
         footer.hints = hints
@@ -1814,8 +2449,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Actions
 
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
-    private func actions() -> [PaletteAction] {
+    func actions() -> [PaletteAction] {
         var list = baseActions()
+        // A screenshot: the picture itself onto the clipboard or into the app you were in, and the text read from it.
+        if mode == .screenshots, let hit = selectedHit, hit.kind == .file {
+            let url = URL(fileURLWithPath: hit.action)
+            list.append(PaletteAction(title: "Paste Image", shortcut: "") { [unowned self] in self.putImageFile(url, paste: true) })
+            list.append(PaletteAction(title: "Copy Image", shortcut: "") { [unowned self] in self.putImageFile(url, paste: false) })
+            if let text = Screenshots.shared.textOf(hit.action), !text.isEmpty {
+                list.append(PaletteAction(title: "Copy Text in Screenshot", shortcut: "") { [unowned self] in self.copy(text, label: "Copied the text in the screenshot") })
+            }
+        }
         // Any command-like result can be pinned to the empty search.
         if mode == .root, let hit = selectedHit, [.app, .setting, .command, .system, .window, .quicklink, .snippet].contains(hit.kind),
            !hit.action.hasPrefix("cmd:files:"), !hit.action.hasPrefix("cmd:ai:") {
@@ -1853,7 +2497,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         let isImage = (selectedClip?.kind == .image) || (selectedHit.map { $0.kind == .file && ImageText.isImage(URL(fileURLWithPath: $0.action)) } ?? false)
         if isImage {
-            list.append(PaletteAction(title: "Copy Text (OCR)", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: false) } })
+            // Read now, on demand; a clipboard image whose text is already known has Copy OCR Text (⌘⇧C) instead.
+            if selectedClip.map({ $0.kind != .image || $0.ocr.isEmpty }) ?? true {
+                list.append(PaletteAction(title: "Copy OCR Text", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: false) } })
+            }
             list.append(PaletteAction(title: "Scan QR Code", shortcut: "") { [unowned self] in if let image = self.selectedImage { self.hide(); self.readImage(image, qr: true) } })
         }
         // Image files: convert or resize, written next to the original.
@@ -1879,7 +2526,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 self.refresh()
             })
         }
+        ergonomicActions(&list) // favourites order, Copy Deeplink, Disable Command (Ergonomics.swift)
+        if mode != .extensionCommand, selectedClip != nil || selectedHit?.kind == .file || quickLook.isOpen { // (the file for a clip is only written on ⌘Y)
+            list.append(PaletteAction(title: quickLook.isOpen ? "Close Quick Look" : "Quick Look", shortcut: "⌘Y") { [unowned self] in self.toggleQuickLook() })
+        }
         return list
+    }
+
+    /// ⌘Y: the real Quick Look panel for the selection (QuickLook.swift); only while the palette is on screen.
+    func toggleQuickLook() {
+        if quickLook.isOpen { quickLook.close(); return }
+        guard panel.isVisible else { return }
+        closeActions()
+        quickLook.level = panel.level
+        quickLook.open()
     }
 
     private func baseActions() -> [PaletteAction] {
@@ -1943,11 +2603,17 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
         if let hit = selectedHit, hit.action.hasPrefix("event:"), let e = agenda.first(where: { "event:" + $0.id == hit.action }) {
             var list: [PaletteAction] = []
-            if let url = e.meetingURL {
-                list.append(PaletteAction(title: "Join Meeting", shortcut: "↵") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
-                list.append(PaletteAction(title: "Copy Meeting Link", shortcut: "⌘↵") { [unowned self] in self.copy(url.absoluteString) })
+            if let link = e.meeting {
+                list.append(PaletteAction(title: "Join \(link.provider) Meeting", shortcut: "↵") { [unowned self] in self.hide(); NSWorkspace.shared.open(link.url) })
+                list.append(PaletteAction(title: "Copy Meeting Link", shortcut: "⌘↵") { [unowned self] in self.copy(link.url.absoluteString) })
             }
-            list.append(PaletteAction(title: "Open Calendar", shortcut: e.meetingURL == nil ? "↵" : "") { [unowned self] in self.hide(); CalendarAgenda.openInCalendar(e) })
+            // Answering happens in Calendar: EventKit can't change your reply (CalendarActions.swift).
+            if e.invitation != .none {
+                list.append(PaletteAction(title: e.invitation == .pending ? "Respond to Invitation in Calendar" : "Change Your Reply in Calendar", shortcut: "⌘R") { [unowned self] in
+                    self.hide(); CalendarAgenda.openInCalendar(e)
+                })
+            }
+            list.append(PaletteAction(title: "Open in Calendar", shortcut: e.meetingURL == nil ? "↵" : "⌘O") { [unowned self] in self.hide(); CalendarAgenda.openInCalendar(e) })
             list.append(PaletteAction(title: "Copy Details", shortcut: "") { [unowned self] in
                 self.copy("\(e.title)\n\(CalendarAgenda.timeLabel(e))\(e.location.isEmpty ? "" : "\n" + e.location)\(e.meetingURL.map { "\n" + $0.absoluteString } ?? "")")
             })
@@ -1986,15 +2652,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let text = scriptOutputText
             return [PaletteAction(title: "Copy Output", shortcut: "↵") { [unowned self] in self.copy(text) }]
         }
-        if mode == .ai {
-            let answer = chat.lastAnswer
-            return [
-                PaletteAction(title: "Send", shortcut: "↵") { [unowned self] in self.sendAI(self.query) },
-                PaletteAction(title: "Copy Answer", shortcut: "⌘↵") { [unowned self] in if !answer.isEmpty { self.copy(answer) } },
-                PaletteAction(title: aiReplacesSelection ? "Replace Selection" : "Paste Answer", shortcut: "⇧↵") { [unowned self] in if !answer.isEmpty { self.paste(answer) } },
-                PaletteAction(title: "New Chat", shortcut: "⌘N") { [unowned self] in self.chat.reset(); self.renderChat() },
-            ]
-        }
+        if mode == .ai { return aiActions() } // the chat, the chat list, the model picker, the translator (PaletteAI.swift)
         if mode == .clipboard || selectedHit?.kind == .clipboard {
             guard let c = selectedClip else { return [] }
             // "Paste to Claude": the app you were in is still frontmost (the palette doesn't activate).
@@ -2004,9 +2662,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Copy to Clipboard", shortcut: "⌘↵") { [unowned self] in ClipboardHistory.shared.copy(c); self.hide(); HUD.show("Copied to clipboard") },
                 PaletteAction(title: c.kind == .image ? "Paste Text in Image" : "Paste as Plain Text", shortcut: "⇧↵") { [unowned self] in self.pasteClip(c, plain: true) },
             ]
+            arrangeClipActions(&list, c)
             let text = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if c.kind == .link, let url = URL(string: text) {
                 list.append(PaletteAction(title: "Open Link", shortcut: "⌘O") { [unowned self] in self.hide(); NSWorkspace.shared.open(url) })
+                if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    list.append(PaletteAction(title: "Save as Quicklink", shortcut: "") { [unowned self] in
+                        self.saveQuicklinkFlow(url: text, suggestedName: c.title.isEmpty ? BrowserTab.hostName(text) : c.title)
+                    })
+                }
             }
             if c.kind == .file {
                 let urls = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
@@ -2020,7 +2684,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
             if c.kind == .image, !c.ocr.isEmpty {
-                list.append(PaletteAction(title: "Copy Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
+                list.append(PaletteAction(title: "Copy OCR Text", shortcut: "⌘⇧C") { [unowned self] in self.copy(c.ocr, label: "Copied the text in the image") })
             }
             let stacked = pasteStack.contains(c.id)
             list.append(PaletteAction(title: stacked ? "Remove from Paste Stack" : "Add to Paste Stack", shortcut: "⌘⇧↵") { [unowned self] in
@@ -2086,7 +2750,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if Uninstaller.canUninstall(hit.action) {
                     list.append(PaletteAction(title: "Uninstall \(hit.title)…", shortcut: "") { [unowned self] in self.startUninstall(hit) })
                 }
-                list.append(PaletteAction(title: "Hide from Search", shortcut: "") { [unowned self] in
+                list.append(PaletteAction(title: "Hide from Search", shortcut: "⌘⇧D") { [unowned self] in
                     Settings.shared.data.hiddenApps.append(hit.action)
                     HUD.show("\(hit.title) hidden from search (Settings → General to undo)")
                     self.reloadIndexes()
@@ -2098,15 +2762,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return list
         case .calc, .convert, .glance:
             let value = hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
-            return [
+            var list = [
                 PaletteAction(title: "Copy \(value)", shortcut: "↵") { [unowned self] in self.copy(value) },
                 PaletteAction(title: "Paste \(value)", shortcut: "⌘↵") { [unowned self] in self.paste(value) },
             ]
+            // "2*(3+4) = 14", "100 usd = 136.11 CAD": the question and its answer, for a note or a chat.
+            let question = query.trimmingCharacters(in: .whitespaces)
+            if mode == .root, !question.isEmpty {
+                list.append(PaletteAction(title: "Copy Question and Answer", shortcut: "⌘⇧C") { [unowned self] in
+                    if hit.kind != .glance || hit.detail?.hasPrefix("card\u{1f}") == true { self.rememberCalculation(expression: question, result: hit.title) }
+                    self.copy(Self.questionAndAnswer(question, value))
+                })
+            }
+            return list
         case .emoji:
-            return [
-                PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.rememberEmoji(hit.title); self.paste(hit.title) },
-                PaletteAction(title: "Copy \(hit.title)", shortcut: "⌘↵") { [unowned self] in self.rememberEmoji(hit.title); self.copy(hit.title) },
-            ]
+            return emojiActions(hit)
         case .logo:
             let slug = String(hit.action.dropFirst(5))
             return [
@@ -2116,13 +2786,20 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Copy Brand Colour #\(logoMeta[slug]?.hex ?? "")", shortcut: "") { [unowned self] in self.copy("#" + (self.logoMeta[slug]?.hex ?? "")) },
             ]
         case .setting, .url, .web, .bang, .quicklink:
-            return [
+            var list = [
                 PaletteAction(title: hit.kind == .setting ? "Open" : "Open in Browser", shortcut: "↵") { [unowned self] in self.open(hit) },
                 PaletteAction(title: "Copy URL", shortcut: "⌘↵") { [unowned self] in
                     let link = Settings.shared.data.quicklinks.first { hit.action.dropFirst(10).hasPrefix($0.id.uuidString) }
                     self.copy(hit.action.hasPrefix("quicklink:") ? (link?.target()?.absoluteString ?? "") : hit.action)
                 },
             ]
+            // A typed address becomes a quicklink in two prompts (name, keyword).
+            if hit.kind == .url, mode == .root, let scheme = URL(string: hit.action)?.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+                list.append(PaletteAction(title: "Save as Quicklink", shortcut: "⌘S") { [unowned self] in
+                    self.saveQuicklinkFlow(url: hit.action, suggestedName: BrowserTab.hostName(hit.action))
+                })
+            }
+            return list
         case .snippet:
             guard let s = snippet(for: hit) else { return [] }
             let store = SnippetStore.shared
@@ -2158,11 +2835,22 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                         PaletteAction(title: "Configure Extension", shortcut: "⌘↵") { [unowned self] in self.openExtension(hit.action, configure: true) }]
                     + ExtensionMenuBar.paletteActions(for: hit.action)
             }
+            if hit.action == "calendar:create" { return [PaletteAction(title: "Add to Calendar…", shortcut: "↵") { [unowned self] in self.open(hit) }] }
+            if hit.action.hasPrefix("cmd:availability:") { return [PaletteAction(title: "Copy Availability", shortcut: "↵") { [unowned self] in self.open(hit) }] }
             return [PaletteAction(title: "Run", shortcut: "↵") { [unowned self] in self.open(hit) }]
         }
     }
 
-    private func runAction(_ index: Int) {
+    /// What Copy Question and Answer copies: "2*(3+4) = 14".
+    static func questionAndAnswer(_ question: String, _ answer: String) -> String { "\(question) = \(answer)" }
+
+    /// The value an answer row copies (its "copy:" action, or its title), for the self-test.
+    func answerValueForTest() -> String? {
+        guard let hit = hits.first, [.calc, .convert, .glance].contains(hit.kind) else { return nil }
+        return hit.action.hasPrefix("copy:") ? String(hit.action.dropFirst(5)) : hit.title
+    }
+
+    func runAction(_ index: Int) {
         let list = actions()
         guard list.indices.contains(index) else { return }
         if mode == .root { rememberQuery(query) }
@@ -2302,9 +2990,182 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Logos finish rendering in bursts: redraw the list once per burst, not per logo.
     private func logoRendered() {
         guard logoRedraw == nil else { return }
-        let work = DispatchWorkItem { [weak self] in self?.logoRedraw = nil; if self?.mode == .logos { self?.results.needsDisplay = true } }
+        let work = DispatchWorkItem { [weak self] in self?.logoRedraw = nil; if self?.mode == .logos { self?.grid.needsDisplay = true } }
         logoRedraw = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
+    }
+
+    // MARK: Emoji extras (ROADMAP 5.19; the pure part is EmojiExtras.swift)
+
+    /// An emoji as a result, keyed (as recents, pins, keywords and tones are) by the emoji without a tone.
+    private func emojiHit(_ e: String) -> Hit { Hit(kind: .emoji, title: e, subtitle: emojiNames[e] ?? "", action: "emoji:" + e) }
+
+    /// The emoji grid's actions (and emoji rows' in root search): pasted and copied in its skin tone.
+    private func emojiActions(_ hit: Hit) -> [PaletteAction] {
+        let s = Settings.shared.data
+        let raw = hit.title, emoji = EmojiTones.forEmoji(s, raw)
+        var list = [
+            PaletteAction(title: "Paste \(emoji)", shortcut: "↵") { [unowned self] in self.rememberEmoji(raw); self.paste(emoji) },
+            PaletteAction(title: "Copy \(emoji)", shortcut: "⌘↵") { [unowned self] in self.rememberEmoji(raw); self.copy(emoji) },
+            PaletteAction(title: "Paste and Keep Open", shortcut: "⇧↵") { [unowned self] in self.pasteEmojiKeepingOpen(raw, emoji) },
+        ]
+        if EmojiTones.takes(raw) { list.append(PaletteAction(title: "Skin Tone…", shortcut: "⌘T") { [unowned self] in self.askSkinTone(raw) }) }
+        let pinned = s.emojiPins.contains(raw)
+        list.append(PaletteAction(title: pinned ? "Unpin Emoji" : "Pin Emoji", shortcut: "⌘⇧P") { [unowned self] in
+            let (m, q, index) = (self.mode, self.query, self.results.selected)
+            if pinned { Settings.shared.data.emojiPins.removeAll { $0 == raw } } else { Settings.shared.data.emojiPins.append(raw) }
+            self.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+            self.showStatus(pinned ? "Unpinned \(emoji)" : "Pinned \(emoji) to the top of the grid", .success)
+        })
+        let words = s.emojiKeywords[raw] ?? ""
+        list.append(PaletteAction(title: words.isEmpty ? "Add Keywords…" : "Edit Keywords (\(words))…", shortcut: "") { [unowned self] in self.askEmojiKeywords(raw) })
+        let points = EmojiTones.codePoints(emoji)
+        list.append(PaletteAction(title: "Copy Code Point", shortcut: "⌘⇧C") { [unowned self] in self.copy(points, label: "Copied \(points)") })
+        return list
+    }
+
+    /// Pastes into the app you were in, then brings the palette back as it was (the same search, the same
+    /// tile), to paste another.
+    private func pasteEmojiKeepingOpen(_ raw: String, _ emoji: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        rememberEmoji(raw)
+        paste(emoji)
+        // Let the app take the ⌘V before the palette is in front again.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.show(mode: m == .emoji ? .emoji : .root)
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+        }
+    }
+
+    /// Back in `mode` with `query` typed and the emoji selected again: its tile nearest to where it was
+    /// (using it may have added it to Recently Used, a line up; pinning adds it to the top).
+    private func returnToEmoji(mode m: Mode, query q: String, raw: String, index: Int) {
+        let target: Mode = m == .emoji ? .emoji : .root
+        if mode != target { enter(target) }
+        field.stringValue = q
+        refresh()
+        field.currentEditor()?.moveToEndOfDocument(nil)
+        let action = "emoji:" + raw
+        let near = (max(0, index - 1)...max(0, index + 1)).first { hits.indices.contains($0) && hits[$0].action == action }
+        guard let at = near ?? hits.lastIndex(where: { $0.action == action }) else { return }
+        if mode == .emoji { emojiGrid.selected = at } else { results.selected = at }
+    }
+
+    /// This one emoji's tone, picked from rows in the field (each drawn in its tone); Default follows Settings.
+    private func askSkinTone(_ raw: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        let s = Settings.shared.data
+        let usual = s.emojiSkinTone.isEmpty ? "none" : EmojiTones.label(s.emojiSkinTone).lowercased()
+        let options: [(text: String, tone: String?, glyph: String)] = [("Default (\(usual), from Settings)", nil, EmojiTones.apply(raw, s.emojiSkinTone)), ("None", "none", raw)]
+            + EmojiTones.all.map { ($0.label, $0.id, EmojiTones.apply(raw, $0.id)) }
+        let current = options.first { $0.tone == s.emojiSkinTones[raw] }?.text ?? options[0].text
+        ask("Skin tone for \(raw)", initial: current, options: options.map(\.text), glyphs: options.map(\.glyph)) { [weak self] text in
+            if let picked = options.first(where: { $0.text == text }) { Settings.shared.data.emojiSkinTones[raw] = picked.tone }
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+        }
+    }
+
+    /// Your own search words for one emoji, typed in the field; empty removes them.
+    private func askEmojiKeywords(_ raw: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        ask("Keywords for \(raw)", initial: Settings.shared.data.emojiKeywords[raw] ?? "") { [weak self] text in
+            let words = EmojiTones.normalizedKeywords(text)
+            Settings.shared.data.emojiKeywords[raw] = words.isEmpty ? nil : words
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+            self?.showStatus(words.isEmpty ? "Keywords removed from \(raw)" : "“\(words.split(separator: " ")[0])” now finds \(raw)", .success)
+        }
+    }
+
+    // MARK: Screenshots (ROADMAP 5.24; the folders, filters and OCR are in Screens.swift)
+
+    /// The grid of thumbnails, 4 a line with the name and date under each. `keepingSelection`: the scan
+    /// or the text read since landed; the selection and scroll stay, and nothing is laid out again
+    /// unless what's shown changed.
+    private func refreshScreenshots(keepingSelection: Bool) {
+        let s = Screenshots.shared
+        let shots = s.search(query)
+        if keepingSelection, shots.map(\.url.path) == hits.map(\.action) { updateFooter(); return }
+        let kept = keepingSelection ? selectedHit?.action : nil
+        hits = shots.map { Hit(kind: .file, title: $0.name, subtitle: $0.label, action: $0.url.path) }
+        let rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle) }
+        let folder = (s.currentFolders.first?.path ?? Screenshots.systemFolder.path).replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let pending = s.pending
+        let empty: (String, String)? = !s.scanned ? nil
+            : s.shots.isEmpty ? ("No screenshots in \(folder)", "Add the folders other capture apps save to in Settings → General → Screenshots")
+            : ("No screenshots match", pending > 0 ? "Reading text in \(pending) more…" : "name: text: date: look in one place — date:today, date:2026-10, text:\"total due\"")
+        tiles.set(hits.map { GridTile(title: $0.title, subtitle: $0.subtitle, style: Self.shotTiles, pictureRadius: 5) }, empty: empty)
+        let space = Icons.displaySpace()
+        tiles.image = { [unowned self] i, side in
+            guard self.hits.indices.contains(i) else { return nil }
+            let path = self.hits[i].action
+            // At the pixels the tile covers, in steps of 32 so a resize reuses them.
+            let px = Int(ceil(side * self.panel.backingScaleFactor / 32) * 32)
+            return self.shotThumbs.image("\(path)@\(px)") { TileImageCache.thumbnail(URL(fileURLWithPath: path), pixels: px, space: space) }
+        }
+        tiles.template = { _ in false }
+        guard keepingSelection else { results.rows = rows; return } // refresh() selects the first and syncs
+        results.setRows(rows, keepingSelection: kept.flatMap { k in hits.firstIndex { $0.action == k } } ?? 0)
+        selectionChanged()
+    }
+
+    /// The footer pill in Screenshots: the reading progress, else the count and whether the selected
+    /// one has text (the list's preview pane said so; the grid has none).
+    private func screenshotFooter() -> String {
+        let s = Screenshots.shared
+        let pending = s.pending
+        if pending > 0 { return "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" }
+        let count = hits.count == s.shots.count ? "\(s.shots.count) screenshot\(s.shots.count == 1 ? "" : "s")" : "\(hits.count) of \(s.shots.count) screenshots"
+        guard let hit = selectedHit, hit.kind == .file, let text = s.textOf(hit.action) else { return count }
+        let lines = text.split(separator: "\n").count
+        return lines == 0 ? "\(count) · no text in this one" : "\(count) · \(lines) line\(lines == 1 ? "" : "s") of text (⌘K copies it)"
+    }
+
+    private var gridRedrawQueued = false
+    /// Thumbnails land in bursts: redraw the grid once a frame, not once a picture.
+    private func gridPictureLanded() {
+        guard !gridRedrawQueued else { return }
+        gridRedrawQueued = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in
+            guard let self else { return }
+            self.gridRedrawQueued = false
+            if !self.grid.isHidden { self.grid.needsDisplay = true }
+        }
+    }
+
+    /// A picture file onto the clipboard as an image (PNG and TIFF, read and converted off the main thread),
+    /// then pasted into the app you were in, or only copied. It's a file already, so it stays out of the history.
+    private func putImageFile(_ url: URL, paste: Bool) {
+        hide()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let png = Screenshots.png(url)
+            let tiff = png.flatMap { NSBitmapImageRep(data: $0)?.tiffRepresentation }
+            DispatchQueue.main.async { [weak self] in
+                guard let png else { HUD.show("Couldn't read \(url.lastPathComponent)"); return }
+                ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setData(png, forType: .png)
+                if let tiff { pb.setData(tiff, forType: .tiff) }
+                if paste { self?.pasteOrExplain() } else { HUD.show("Image copied") }
+            }
+        }
+    }
+
+    /// Paste Latest Screenshot (cmd:paste-screenshot): the newest picture in the screenshot folders,
+    /// pasted as an image into the app you were in. The folders are read off the main thread.
+    private func pasteLatestScreenshot() {
+        let folders = Screenshots.shared.currentFolders, filtered = !Settings.isTestRun
+        hide()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let latest = Screenshots.scan(folders, filterFirst: filtered).first
+            DispatchQueue.main.async { [weak self] in
+                guard let latest else {
+                    HUD.show("No screenshots in \((folders.first?.path ?? "").replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+                    return
+                }
+                self?.putImageFile(latest.url, paste: true)
+            }
+        }
     }
 
     /// Emoji whose name has a word starting with what you typed come first ("point" → the pointing hands,
@@ -2327,18 +3188,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.panel.isVisible == true { self?.refresh() } } }
 
-    /// Plain Ask AI after an agent chat: drop the agent (and its conversation).
-    private func leaveAgent() {
-        guard chat.agent != nil else { return }
-        chat.reset()
-        chat.agent = nil
-    }
-
     /// Asks for one line of text in the search field itself (no modal window). `initial` is prefilled
     /// and selected (typing replaces it); with `options` the rows are the choices, `initial` preselected.
-    private func ask(_ title: String, initial: String = "", options: [String] = [], submit: @escaping (String) -> Void) {
+    func ask(_ title: String, initial: String = "", options: [String] = [], details: [String: String] = [:], icons: [String: NSImage] = [:],
+             glyphs: [String] = [], submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
         promptOptions = options
+        promptDetails = details
+        promptIcons = icons
+        promptGlyphs = glyphs
         enter(.prompt)
         modeChip.stringValue = title
         layoutContent()
@@ -2375,7 +3233,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func collectArguments(_ args: ArraySlice<Placeholders.Argument>, values: [String: String], done: @escaping ([String: String]) -> Void) {
+    func collectArguments(_ args: ArraySlice<Placeholders.Argument>, values: [String: String], done: @escaping ([String: String]) -> Void) {
         guard let a = args.first else { done(values); return }
         ask(a.name.capitalizedFirst, initial: a.defaultValue, options: a.options) { [weak self] value in
             var values = values
@@ -2403,11 +3261,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     static let shortcutSheet: [(String, String)] = [
         ("↵", "Run the main action"), ("⌘↵", "Second action"), ("⇧↵", "Third action"), ("⌘K", "All actions (type to filter)"),
         ("⌘M", "Context menu (Open With, Show in Finder, Share…)"), ("⌘1–9", "Run a visible row (hold ⌘ to see numbers)"),
-        ("↑ ↓ / ⌃P ⌃N", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
+        ("↑ ↓ / ⌃P ⌃N / ⌃K ⌃J", "Move the selection"), ("⌥↑ ⌥↓", "Previous / next section"), ("↑ on empty search", "Recall past searches"),
         ("⇥", "Open a mode (cb, e, f…) or complete a bang"), ("⇧⇥", "Put the selected title in the search"),
-        ("⌘⇧F", "Add to / remove from Favorites"), ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
-        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
-        ("Esc", "Clear, then go back, then close"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
+        ("⌘⇧F", "Add to / remove from Favorites"), ("⌥⌘↑ ⌥⌘↓", "Move a favorite up / down (empty search)"), ("⌘⇧D", "Disable the command (hide the app from search)"),
+        ("⌘Y", "Quick Look the file or clipboard item"), ("⌘⇧C on an answer", "Copy the question and answer"),
+        ("⌘P", "Pin a clipboard item or snippet"), ("⌃X", "Delete a clipboard item or snippet"), ("⌘E", "Edit a clipboard item or snippet"),
+        ("⌘S", "Save a clipboard item as a snippet"), ("⌘N", "New AI chat; in Snippets, create one"),
+        ("⌘H", "AI chat: your earlier chats"), ("⌘M", "AI chat: pick the model"), ("⌘R", "AI chat: ask again; in AI Chats, rename"),
+        ("⌘⇧C", "AI chat: copy a code block"), ("⌘L", "Translator: every language; ⇥ the next one"), ("⌘,", "Settings"), ("⌫ on empty search", "Back to root search"),
+        ("Esc", "Clear, then go back, then close"), ("⌘Esc", "Back to root search from any mode"), ("Hotkey twice", "Clipboard History"), ("Drag a row", "Drag the app or file out"),
         ("Drop files", "Act on the dropped files"),
     ]
 
@@ -2455,6 +3317,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private lazy var queryHistory: [String] = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: queryHistoryFile))) ?? []
     private let queryHistoryFile = Settings.directory.appendingPathComponent("query-history.json")
     private var historyCursor: Int?
+    /// One writer, in order: a clear written after a search can't be overtaken by it.
+    private let historyWrites = DispatchQueue(label: "BetterPalette query history", qos: .utility)
 
     private func rememberQuery(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespaces)
@@ -2463,7 +3327,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         queryHistory.insert(q, at: 0)
         if queryHistory.count > 50 { queryHistory.removeLast(queryHistory.count - 50) }
         let snapshot = queryHistory, file = queryHistoryFile
-        DispatchQueue.global(qos: .utility).async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+        historyWrites.async { try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic) }
+    }
+
+    /// Reset Search History (Ergonomics.swift): nothing left for ↑ to recall.
+    func clearQueryHistory() {
+        queryHistory = []
+        historyCursor = nil
+        let file = queryHistoryFile
+        historyWrites.async { try? JSONEncoder().encode([String]()).write(to: file, options: .atomic) }
+    }
+
+    var queryHistoryForTest: [String] { queryHistory }
+    func rememberQueryForTest(_ q: String) { rememberQuery(q) }
+
+    /// A command that was disabled leaves the empty search's Recent too.
+    func forgetRecent(_ action: String) {
+        guard recents.contains(where: { $0.action == action }) else { return }
+        recents.removeAll { $0.action == action }
+        try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
     }
 
     /// ↑ on the first row of an empty (or recalled) root search steps back through past queries.
@@ -2556,7 +3438,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if hit.action.hasPrefix("quicklink:") {
             let parts = hit.action.dropFirst(10).split(separator: "\u{1f}", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard let link = Settings.shared.data.quicklinks.first(where: { $0.id.uuidString == parts[0] }) else { return }
+            if openQuicklinkWithArguments(link, typed: parts.count > 1 ? parts[1] : nil) { return }
             if link.takesArgument, parts.count < 2, !link.keyword.isEmpty {
+                if !panel.isVisible { show(mode: .root) } // from the link's own hotkey
                 field.stringValue = link.keyword + " " // ask for the argument right in the field
                 field.currentEditor()?.moveToEndOfDocument(nil)
                 refresh()
@@ -2598,6 +3482,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             renderChat()
             return
         }
+        if hit.action == "calendar:create", let draft = calendarDraft {
+            confirmEvent(draft)
+            return
+        }
+        if hit.action.hasPrefix("cmd:availability:"), let span = Availability.Span(rawValue: String(hit.action.dropFirst(17))) {
+            copyAvailability(span)
+            return
+        }
+        if hit.action == "cmd:create-event" {
+            enter(.calendar)
+            field.placeholderString = "Describe it: lunch with Sam tomorrow 1pm, dentist friday…"
+            return
+        }
         if hit.action.hasPrefix("cmd:ai:") {
             leaveAgent()
             enter(.ai)
@@ -2611,6 +3508,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
+        if openAIExtra(hit.action) { return } // AI Chats, Translate, Translate Selection, Create AI Command
         if hit.action.hasPrefix("cmd:") {
             switch hit.action {
             case "cmd:clipboard": enter(.clipboard)
@@ -2620,9 +3518,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:settings": hide(); onOpenSettings()
             case "cmd:store": hide(); onOpenStore()
             case "cmd:snippet-create": createSnippet()
+            case Self.quicklinkFromTab: createQuicklinkFromTab()
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
+            case "cmd:reset-history": resetSearchHistory()
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
+            case "cmd:paste-screenshot": pasteLatestScreenshot()
             case "cmd:selection": searchSelection()
             case "cmd:contacts-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")!)
             case "cmd:caffeinate":
@@ -2638,6 +3539,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     capture { [weak self] image in
                         guard let self, let image, let png = ImageText.png(image) else { return }
                         self.show(mode: .ai)
+                        self.enterChat()
                         self.chat.attachments = [png]
                         self.field.placeholderString = "Ask about this screenshot…"
                         self.renderChat()
@@ -2695,29 +3597,103 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    /// Runs an AI command on the selection in the app you were in; the answer can replace it (⇧↵).
-    private func runAICommand(_ command: AICommand) {
-        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); HUD.show("Pick an AI provider first (Apple Intelligence works on-device)"); return }
-        let app = NSWorkspace.shared.frontmostApplication
-        Selection.text(from: app) { [weak self] text in
+    // MARK: Calendar actions (ROADMAP 5.11)
+
+    static func colorDot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 24, height: 24), flipped: false) { r in color.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 7, dy: 7)).fill(); return true }
+    }
+
+    /// Create Event's confirm step, in the field: one row per calendar that takes new events (the default first),
+    /// and Cancel. Calendar access is asked for here the first time, and nowhere else for writing.
+    private func confirmEvent(_ draft: EventDraft) {
+        let agenda = CalendarAgenda.shared
+        agenda.writableCalendars { [weak self] calendars in
             guard let self else { return }
-            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                HUD.show("Select some text in \(app?.localizedName ?? "an app") first")
+            if calendars.isEmpty && !agenda.authorized && !Settings.isTestRun {
+                agenda.requestAccess { [weak self] granted in
+                    if granted { self?.confirmEvent(draft) } else { HUD.show("BetterPalette needs Calendar access to add events (Privacy & Security → Calendars)") }
+                }
                 return
             }
-            self.chat.reset()
-            self.aiReplacesSelection = true
-            self.enter(.ai)
-            self.modeChip.stringValue = command.name
-            self.layoutContent()
-            // Placeholders work in prompts; {selection} puts the text there instead of after the prompt.
-            let prompt = Placeholders.expand(command.prompt, .live(selection: text)).text
-            self.chat.send(Placeholders.uses("selection", in: command.prompt) ? prompt : "\(prompt)\n\n---\n\(text)") { [weak self] in self?.renderChat() }
-            self.renderChat()
+            guard !calendars.isEmpty else { HUD.show("None of your calendars takes new events"); return }
+            let titles = Dictionary(grouping: calendars, by: \.title)
+            func label(_ c: CalendarInfo) -> String { "Add to \(c.title)" + ((titles[c.title]?.count ?? 0) > 1 ? " (\(c.account))" : "") }
+            var details: [String: String] = [:], icons: [String: NSImage] = [:]
+            for c in calendars {
+                details[label(c)] = "\(draft.title) · \(draft.when())" + (c.id == calendars.first?.id ? " · default" : "")
+                icons[label(c)] = Self.colorDot(c.color)
+            }
+            details["Cancel"] = "Don't add it"
+            icons["Cancel"] = Icons.symbol("xmark.circle")
+            self.ask("Create Event", options: calendars.map(label) + ["Cancel"], details: details, icons: icons) { [weak self] choice in
+                guard let c = calendars.first(where: { label($0) == choice }) else { return } // Cancel
+                agenda.create(draft, in: c.id) { error in
+                    if let error { HUD.show(error); return }
+                    self?.hide()
+                    HUD.show("Added “\(draft.title)” to \(c.title) · \(draft.when())")
+                }
+            }
         }
     }
 
-    private var aiReplacesSelection = false
+    /// Copy Availability: the free slots in your working day (Settings → Calendar) as text on the clipboard.
+    private func copyAvailability(_ span: Availability.Span) {
+        let agenda = CalendarAgenda.shared
+        guard agenda.authorized else {
+            guard !Settings.isTestRun else { return }
+            agenda.requestAccess { [weak self] granted in
+                if granted { self?.copyAvailability(span) } else { HUD.show("BetterPalette needs Calendar access to see when you're free") }
+            }
+            return
+        }
+        let s = Settings.shared.data
+        let now = Date(), calendar = Calendar.current
+        let days = Availability.days(span, now: now, calendar: calendar)
+        guard let first = days.first, let last = days.last, let end = calendar.date(byAdding: .day, value: 1, to: last) else { return }
+        agenda.busy(from: first, to: end) { [weak self] busy in
+            let slots = days.map { day in
+                (day: day, slots: Availability.freeSlots(busy: busy, day: day, from: s.availabilityStart, to: s.availabilityEnd, minimum: s.availabilityMinimum, now: now, calendar: calendar))
+            }
+            let n = slots.reduce(0) { $0 + $1.slots.count }
+            let when = span == .week ? "this week" : span.title.lowercased()
+            self?.copy(Availability.text(slots), label: n == 0 ? "No free time \(when): copied that" : "Copied \(n) free slot\(n == 1 ? "" : "s") for \(when)")
+        }
+    }
+
+    /// Snapshots: ↵ on the first row (Create Event's confirm step).
+    func openFirstHitForSnapshot() { if let hit = hits.first { open(hit) } }
+
+    /// Self-test: My Schedule's rows for a typed event and for "free", and Create Event through its confirm step
+    /// (fixture calendars; the event is recorded, not saved).
+    func calendarSelfTest() -> [String: String] {
+        var out: [String: String] = [:]
+        prepareSnapshot(mode: .calendar, query: "lunch with sam tomorrow 1pm", actions: false)
+        out["create_row"] = hits.first.map { "\($0.action) \($0.title)" } ?? "-"
+        if let hit = hits.first { open(hit) }
+        out["confirm"] = "\(mode == .prompt ? "prompt" : "\(mode)") " + hits.map(\.title).joined(separator: ",") + " | " + (hits.first?.subtitle ?? "")
+        if let add = hits.first { open(add) }
+        out["created"] = CalendarAgenda.shared.createdInTest.last ?? "-"
+        prepareSnapshot(mode: .calendar, query: "free tomorrow", actions: false)
+        out["availability_rows"] = hits.map(\.action).joined(separator: ",")
+        prepareSnapshot(mode: .calendar, query: "", actions: false)
+        out["empty_rows"] = hits.map(\.action).joined(separator: ",")
+        return out
+    }
+
+    /// The chat came from an AI command: ⇧↵ replaces the selection rather than pasting (PaletteAI.swift).
+    var aiReplacesSelection = false
+    /// Ask AI's other views (PaletteAI.swift): which one is up, where Esc goes back to, and what was typed there.
+    var aiView = AIView.chat
+    var aiViewBack: AIView?
+    var aiDraft = ""
+    /// The Translator: its target, the text the translation on screen is of, text from the clipboard or the
+    /// selection rather than the field, and the pause before translating what's typed.
+    var translateTarget = "en"
+    var translateSource = ""
+    var translatePasted: String?
+    var translateTimer: DispatchWorkItem?
+    /// The chat list's preview of the selected chat (read from its file once).
+    var chatPreview: (id: UUID, updated: Date, text: NSAttributedString)?
 
     /// `inline` scripts show their last output line as the row's subtitle; run again when stale.
     private func refreshInline(_ script: ScriptCommand) {
@@ -2759,50 +3735,6 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func sendAI(_ text: String) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
-        guard Settings.shared.data.aiProvider != .none else { hide(); onOpenSettings(); return }
-        field.stringValue = ""
-        chat.send(prompt) { [weak self] in self?.renderChat() }
-        renderChat()
-    }
-
-    private func renderChat() {
-        let out = NSMutableAttributedString()
-        let body = NSFont.systemFont(ofSize: 13)
-        let para = NSMutableParagraphStyle()
-        para.paragraphSpacing = 6
-        if chat.messages.isEmpty {
-            let provider = Settings.shared.data.aiProvider
-            var hint = provider == .none ? "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this Mac)."
-                : "Ask anything with \(provider.label). ↵ sends · ⌘↵ copies the answer · ⇧↵ pastes it · ⌘N starts over."
-            if let agent = chat.agent { hint = "\(agent.name)\(agent.model.isEmpty ? "" : " · " + agent.model)\n\(agent.instructions.prefix(300))\n\n" + hint }
-            if !chat.attachments.isEmpty { hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint }
-            out.append(NSAttributedString(string: hint, attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
-        }
-        for m in chat.messages {
-            let who = m.role == "user" ? "You" : "AI"
-            out.append(NSAttributedString(string: who + (m.images.isEmpty ? "" : " · 📎 screenshot") + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
-            let text = m.content.isEmpty && m.role == "assistant" ? "…" : m.content
-            let md = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { NSMutableAttributedString($0) }
-                ?? NSMutableAttributedString(string: text)
-            md.addAttributes([.foregroundColor: NSColor.labelColor, .paragraphStyle: para], range: NSRange(location: 0, length: md.length))
-            md.enumerateAttribute(.font, in: NSRange(location: 0, length: md.length)) { value, range, _ in
-                if value == nil { md.addAttribute(.font, value: body, range: range) }
-            }
-            out.append(md)
-            out.append(NSAttributedString(string: "\n\n"))
-        }
-        if let ask = chat.pendingApproval {
-            out.append(NSAttributedString(string: "Allow \(ask.title)?\n", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.systemOrange]))
-            out.append(NSAttributedString(string: ask.detail + "\n", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor]))
-            out.append(NSAttributedString(string: "↵ Allow · ⌘↵ Always allow this tool · Esc Deny", attributes: [.font: body, .foregroundColor: NSColor.labelColor]))
-        }
-        detail.showAttributed(out, scrollToEnd: chat.isStreaming || chat.pendingApproval != nil)
-        updateFooter()
-    }
-
     private func snippet(for hit: Hit) -> Snippet? {
         let id = hit.action.dropFirst(8)
         return SnippetStore.shared.snippets.first { $0.id.uuidString == id }
@@ -2818,21 +3750,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func remember(_ hit: Hit) {
         guard [.app, .setting, .command, .window, .quicklink, .system].contains(hit.kind) else { return }
         // Internal rows (prompts, toggles, one-off answers) aren't things to come back to.
-        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:", "cmd:snippet-create"].contains(where: { hit.action.hasPrefix($0) }) else { return }
+        guard !["emoji-ai:", "prompt:", "uninstall:", "display:", "shortcut:", "hint:", "cmd:ai:", "cmd:files:", "person:", "cmd:snippet-create", "cmd:aicmd-create", "chat:", "model:", "lang:"].contains(where: { hit.action.hasPrefix($0) }) else { return }
         recents.removeAll { $0.action == hit.action }
         recents.insert(RecentItem(kind: hit.kind.rawValue, title: hit.title, subtitle: hit.subtitle, action: hit.action), at: 0)
         recents = Array(recents.prefix(12))
         try? JSONEncoder().encode(recents).write(to: recentsFile, options: .atomic)
     }
 
-    private func copy(_ text: String, label: String = "Copied to clipboard") {
+    func copy(_ text: String, label: String = "Copied to clipboard") {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         hide()
         HUD.show(label)
     }
 
-    private func paste(_ text: String) {
+    func paste(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         hide()
@@ -2861,7 +3793,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func pasteClip(_ c: ClipItem, plain: Bool) {
         // Plain text of an image is the text in it (OCR), not its "Image 1831×770" label.
         if plain, c.kind == .image {
-            guard !c.ocr.isEmpty else { HUD.show("No text found in this image"); return }
+            guard !c.ocr.isEmpty else {
+                HUD.show(Settings.shared.data.clipboardOcr == .off ? "Reading text in images is off: use Copy OCR Text in ⌘K, or turn it on in Settings → Clipboard" : "No text found in this image")
+                return
+            }
             ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(c.ocr, forType: .string)
@@ -2879,6 +3814,118 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if !ClipboardHistory.pasteIntoFrontApp() { HUD.show("Copied. Allow BetterPalette in Accessibility to paste directly") }
     }
 
+    // MARK: Rich clipboard actions (ROADMAP 5.8; Windows: ClipboardHistory.Rich.cs ArrangeClipActions)
+
+    /// The first actions of a clipboard item (Paste ↵, Copy ⌘↵, plain ⇧↵) as the settings want them: ↵ copies
+    /// when clipboardPrimaryAction is "copy"; an item copied with formatting also gets Paste as Rich Text (⌘⇧V).
+    /// Paste and Copy keep the formatting either way; only ⇧↵ drops it.
+    private func arrangeClipActions(_ list: inout [PaletteAction], _ c: ClipItem) {
+        guard list.count >= 3 else { return }
+        if c.rich != 0, c.kind != .image, c.kind != .file {
+            list.insert(PaletteAction(title: "Paste as Rich Text", shortcut: "⌘⇧V") { [unowned self] in self.pasteClip(c, plain: false) }, at: 3)
+        }
+        if Settings.shared.data.clipboardPrimaryAction == .copy {
+            let (paste, copy) = (list[0], list[1])
+            list[0] = PaletteAction(title: copy.title, shortcut: "↵", run: copy.run)
+            list[1] = PaletteAction(title: paste.title, shortcut: "⌘↵", run: paste.run)
+        }
+    }
+
+    // MARK: Quicklinks 2.0 (ROADMAP 5.9; Windows: PaletteWindow.Quicklinks.cs)
+    //   Several arguments: a link with more than one {argument}, or one with options or a default, asks for
+    //     each in the field (the snippets' prompt: options as rows, the default prefilled). Text typed after
+    //     the keyword fills the first.
+    //   A custom icon: an emoji or an image file (Quicklink.icon); otherwise the site's favicon or the file's icon.
+    //   Create Quicklink from Browser Tab: the front tab of the browser the palette was opened over
+    //     (BrowserTab.swift), then a name and a keyword.
+    //   Save as Quicklink (⌘S) on a typed URL, and on a link in clipboard history.
+
+    static let quicklinkFromTab = "cmd:quicklink-tab"
+    /// Self-test: gets the link and its filled-in target instead of anything being opened.
+    var testLinkOpener: ((Quicklink, URL?) -> Void)?
+    /// Self-test: the browser tab "read" (no browser is asked, so no Automation prompt).
+    var testBrowserTab: (() -> BrowserTab.Page?)?
+
+    /// Opens a quicklink that needs asking (several arguments, options, a default; or one plain argument
+    /// and no keyword to type it after); false for the plain ones, which open as before.
+    private func openQuicklinkWithArguments(_ link: Quicklink, typed: String?) -> Bool {
+        let args = link.arguments
+        guard let first = args.first else { return false }
+        if args.count == 1, typed != nil || (first.options.isEmpty && first.defaultValue.isEmpty && !link.keyword.isEmpty) { return false }
+        root.recordLaunch("quicklink:" + link.id.uuidString)
+        var values: [String: String] = [:]
+        var ask = args[...]
+        if let typed {
+            values[first.key] = typed
+            ask = ask.dropFirst()
+        }
+        if !panel.isVisible, testLinkOpener == nil { show(mode: .root) } // from the link's own hotkey
+        collectArguments(ask, values: values) { [weak self] filled in
+            guard let self else { return }
+            if let test = self.testLinkOpener { test(link, link.target(arguments: filled)); return }
+            self.hide()
+            link.open(arguments: filled)
+        }
+        return true
+    }
+
+    /// Reads the front tab of the browser the palette was opened over (off the main thread), then asks for a
+    /// name and a keyword. The palette never activates, so the browser is still the frontmost app.
+    private func createQuicklinkFromTab() {
+        if let fake = testBrowserTab {
+            if let tab = fake() { saveQuicklinkFlow(url: tab.url, suggestedName: tab.title) } else { showStatus("No web page in that tab", .failure) }
+            return
+        }
+        guard let app = NSWorkspace.shared.frontmostApplication, BrowserTab.isBrowser(app.bundleIdentifier) else {
+            HUD.show("Open this over \(BrowserTab.names): the app in front isn't a browser")
+            return
+        }
+        let name = app.localizedName ?? "the browser"
+        if panel.isVisible { showStatus("Reading \(name)'s tab…", .progress) }
+        BrowserTab.read(app) { [weak self] result in
+            switch result {
+            case .success(let tab): self?.saveQuicklinkFlow(url: tab.url, suggestedName: tab.title)
+            case .failure(let error):
+                if self?.panel.isVisible == true { self?.showStatus(error.localizedDescription, .failure) } else { HUD.show(error.localizedDescription) }
+            }
+        }
+    }
+
+    /// Asks for a name (prefilled) and a keyword, then adds the quicklink. A link that's already one isn't added twice.
+    func saveQuicklinkFlow(url: String, suggestedName: String) {
+        if let had = Settings.shared.data.quicklinks.first(where: { Importers.sameSearch($0.url, url) }) {
+            if panel.isVisible { showStatus("Already a quicklink: \(had.name)", .success) } else { HUD.show("Already a quicklink: \(had.name)") }
+            return
+        }
+        var fallback = suggestedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if fallback.isEmpty { fallback = BrowserTab.hostName(url) }
+        fallback = String(fallback.prefix(80))
+        if !panel.isVisible, testBrowserTab == nil, testLinkOpener == nil { show(mode: .root) }
+        ask("Quicklink name", initial: fallback) { [weak self] name in
+            self?.ask("Keyword (optional, e.g. gh)") { keyword in
+                let link = Self.newQuicklink(name: name.isEmpty ? fallback : name, url: url, keyword: keyword, existing: Settings.shared.data.quicklinks)
+                Settings.shared.data.quicklinks.append(link)
+                self?.reloadIndexes()
+                self?.hide()
+                HUD.show("Saved quicklink “\(link.name)”" + (link.keyword.isEmpty ? "" : " · \(link.keyword)"))
+            }
+        }
+    }
+
+    /// A quicklink from the prompts' answers: the keyword lower-case without spaces, dropped when another link has it.
+    static func newQuicklink(name: String, url: String, keyword: String, existing: [Quicklink]) -> Quicklink {
+        var key = keyword.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: " ", with: "")
+        if !key.isEmpty, existing.contains(where: { $0.keyword.caseInsensitiveCompare(key) == .orderedSame }) { key = "" }
+        return Quicklink(name: name.trimmingCharacters(in: .whitespaces), url: url.trimmingCharacters(in: .whitespaces), keyword: key)
+    }
+
+    /// A quicklink's own icon, when it has one: an emoji (drawn as a glyph) or an image file decoded off the main thread.
+    private func quicklinkIcon(_ link: Quicklink) -> (icon: NSImage?, glyph: String?)? {
+        if let emoji = link.iconEmoji { return (nil, emoji) }
+        if let file = link.iconFile { return Icons.imageFile(file) { [weak self] in self?.redrawRowsKeepingSelection() }.map { ($0, nil) } }
+        return nil
+    }
+
     private func copyLogoPNG(_ slug: String) {
         guard let image = Icons.logo(slug: slug, hex: logoMeta[slug]?.hex ?? "000000", points: 512),
               let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
@@ -2891,8 +3938,29 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Action panel
 
     private var actionsOpen: Bool { !actionPanel.isHidden }
+    var footerHintsForTests: [FooterView.Hint] { footer.hints }
+    var actionsOpenForTests: Bool { actionsOpen }
+    func clickFooterForTests(_ hint: FooterView.Hint) { footer.onClick?(hint) }
+    /// `--snapshot`: the footer alone, these hints, one hovered.
+    func snapshotFooter(_ hints: [FooterView.Hint], hovered: Int, to path: String) {
+        let f = FooterView(frame: NSRect(x: 0, y: 0, width: 760, height: footer.frame.height > 0 ? footer.frame.height : 44))
+        f.appearance = NSAppearance(named: .darkAqua)
+        f.scale = footer.scale
+        f.onClick = { _ in }
+        f.hints = hints
+        f.hoverForSnapshot(hovered)
+        guard let rep = f.bitmapImageRepForCachingDisplay(in: f.bounds) else { return }
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSColor(white: 0.12, alpha: 1).setFill(); f.bounds.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            f.cacheDisplay(in: f.bounds, to: rep)
+        }
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
 
-    private func openActions() {
+    func openActions() {
         let list = actions()
         guard !list.isEmpty else { return }
         actionPanel.all = list
@@ -2906,7 +3974,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.07; actionPanel.animator().alphaValue = 1 }
     }
 
-    private func closeActions() { actionPanel.isHidden = true }
+    func closeActions() { actionPanel.isHidden = true }
 
     private func runActionFromPanel(_ i: Int) {
         let list = actionPanel.actions
@@ -2916,14 +3984,54 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Keys
 
-    private func handleKey(_ event: NSEvent) -> Bool {
+    /// A footer hint clicked: its keys pressed, through the panel like a real key, so a click does
+    /// exactly what the shortcut does in every mode.
+    private func press(_ keys: [String]) {
+        var flags: NSEvent.ModifierFlags = []
+        var key: (code: UInt16, chars: String)?
+        for k in keys {
+            switch k {
+            case "⌘": flags.insert(.command)
+            case "⇧": flags.insert(.shift)
+            case "⌥": flags.insert(.option)
+            case "⌃": flags.insert(.control)
+            case "↵": key = (UInt16(kVK_Return), "\r")
+            case "⇥": key = (UInt16(kVK_Tab), "\t")
+            case "⎋": key = (UInt16(kVK_Escape), "\u{1b}")
+            default:
+                let letters: [String: Int] = ["A": kVK_ANSI_A, "C": kVK_ANSI_C, "D": kVK_ANSI_D, "E": kVK_ANSI_E, "K": kVK_ANSI_K, "M": kVK_ANSI_M,
+                                              "N": kVK_ANSI_N, "O": kVK_ANSI_O, "P": kVK_ANSI_P, "R": kVK_ANSI_R, "Y": kVK_ANSI_Y]
+                if let code = letters[k.uppercased()] { key = (UInt16(code), k.lowercased()) }
+            }
+        }
+        guard let key, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: panel.windowNumber, context: nil, characters: key.chars,
+                                                charactersIgnoringModifiers: key.chars, isARepeat: false, keyCode: key.code) else { return }
+        panel.sendEvent(e)
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         let key = Int(event.keyCode)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
+        // ⌘Esc: back to root search from any mode, the action panel and Quick Look included (Ergonomics.swift).
+        if key == kVK_Escape, flags == .command { closeActions(); quickLook.close(); return handleErgonomicKey(key, flags) }
+        // Quick Look (⌘Y): ⌘Y or Esc close it; moving the selection keeps it (it follows); any other key closes
+        // it and then does what it does.
+        if quickLook.isOpen {
+            if (key == kVK_ANSI_Y && flags == .command) || (key == kVK_Escape && flags.isEmpty) { quickLook.close(); return true }
+            let moves = (flags.isEmpty && [kVK_UpArrow, kVK_DownArrow, kVK_LeftArrow, kVK_RightArrow].contains(key))
+                || (flags == .control && [kVK_ANSI_N, kVK_ANSI_P, kVK_ANSI_J, kVK_ANSI_K].contains(key))
+            if !moves { quickLook.close() }
+        } else if key == kVK_ANSI_Y, flags == .command, mode != .extensionCommand, selectedClip != nil || selectedHit?.kind == .file {
+            toggleQuickLook()
+            return true
+        }
+
         if actionsOpen {
-            let down = key == kVK_DownArrow || (key == kVK_ANSI_N && flags == .control)
-            let up = key == kVK_UpArrow || (key == kVK_ANSI_P && flags == .control)
+            let down = key == kVK_DownArrow || (flags == .control && (key == kVK_ANSI_N || key == kVK_ANSI_J))
+            let up = key == kVK_UpArrow || (flags == .control && (key == kVK_ANSI_P || key == kVK_ANSI_K))
             if down { actionPanel.selected = max(0, min(actionPanel.selected + 1, actionPanel.actions.count - 1)); return true }
             if up { actionPanel.selected = max(actionPanel.selected - 1, 0); return true }
             switch key {
@@ -2948,10 +4056,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
 
         // An MCP tool call waiting for your OK.
-        if mode == .ai, chat.pendingApproval != nil {
+        if mode == .ai, aiView == .chat, chat.pendingApproval != nil {
             if key == kVK_Return || key == kVK_ANSI_KeypadEnter { chat.answerApproval(true, always: flags == .command); renderChat(); return true }
             if key == kVK_Escape { chat.answerApproval(false); renderChat(); return true }
         }
+
+        // Ask AI's views: ⌘M picks the model, ⇥ changes the translator's language, Esc leaves a list (PaletteAI.swift).
+        if let handled = handleAIKey(key, flags) { return handled }
 
         // The emoji grid: arrows move in two dimensions.
         if mode == .emoji, flags.isEmpty, !actionsOpen, let next = emojiGrid.neighbor(of: results.selected, keyCode: key) {
@@ -2959,11 +4070,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         }
 
-        // Extension grids: arrows move in two dimensions.
-        if mode == .extensionCommand, flags.isEmpty, !grid.isHidden, let next = grid.neighbor(of: results.selected, keyCode: key) {
+        // Tile grids (extensions, Brand Icons, Screenshots): arrows move in two dimensions, Page Up / Down three lines.
+        if mode == .extensionCommand || mode == .logos || mode == .screenshots, flags.isEmpty, !grid.isHidden, let next = grid.neighbor(of: results.selected, keyCode: key) {
             results.selected = next
             return true
         }
+
+        if handleErgonomicKey(key, flags) { return true } // ⌃J ⌃K, ⌥⌘↑ ⌥⌘↓ (Ergonomics.swift)
 
         switch key {
         case kVK_Escape:
@@ -2974,10 +4087,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             else if mode != .root || !query.isEmpty { enter(.root) }
             else { hide() }
             return true
+        case kVK_UpArrow where flags == .option: jumpSection(-1); return true
+        case kVK_DownArrow where flags == .option: jumpSection(1); return true // before plain ↓, which took ⌥↓ too
         case kVK_DownArrow: move(1); return true
         case kVK_UpArrow where flags.isEmpty: if !recallOlderQuery() { move(-1) }; return true
-        case kVK_UpArrow where flags == .option: jumpSection(-1); return true
-        case kVK_DownArrow where flags == .option: jumpSection(1); return true
         case kVK_Tab where flags == .shift && (mode == .root || mode == .files):
             // ⇧⇥ puts the selected result's title in the search, to refine from there.
             if let hit = selectedHit, !hit.title.isEmpty, hit.kind != .glance {
@@ -2989,7 +4102,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case kVK_UpArrow: move(-1); return true
         case kVK_ANSI_N where flags == .control: move(1); return true
         case kVK_ANSI_P where flags == .control: move(-1); return true
-        case kVK_Return where mode == .ai && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && flags.isEmpty:
+        case kVK_Return where mode == .ai && aiView == .chat && flags.isEmpty, kVK_ANSI_KeypadEnter where mode == .ai && aiView == .chat && flags.isEmpty:
             sendAI(query)
             return true
         case kVK_Return where mode == .extensionCommand && flags == .shift, kVK_ANSI_KeypadEnter where mode == .extensionCommand && flags == .shift:
@@ -3074,7 +4187,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "w": hide(); return true
             case "p" where mode == .clipboard: runNamed("Pin", "Unpin"); return true
             case "s" where mode == .clipboard: runNamed("Save as Snippet"); return true
-            case "n" where mode == .ai: chat.reset(); aiReplacesSelection = false; renderChat(); return true
+            case "n" where mode == .ai && aiView == .chat: newChat(); return true
             default:
                 // ⌘1…⌘9 count from the first visible row, matching the hints shown while ⌘ is held.
                 if let n = Int(chars), (1...9).contains(n) {
@@ -3117,7 +4230,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private func move(_ delta: Int) {
+    func move(_ delta: Int) {
         guard !results.rows.isEmpty else { return }
         results.selected = min(max(0, results.selected + delta), results.rows.count - 1)
     }

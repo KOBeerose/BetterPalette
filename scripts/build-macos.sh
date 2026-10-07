@@ -53,7 +53,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>BetterPalette shows today's and tomorrow's events in My Schedule, with one-key Join for meeting links. Nothing leaves this Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>BetterPalette shows your events in My Schedule, with one-key Join for meeting links, adds the events you type there, and copies when you're free. Nothing leaves this Mac.</string>
   <key>NSCalendarsUsageDescription</key><string>BetterPalette shows today's and tomorrow's events in My Schedule. Nothing leaves this Mac.</string>
   <key>NSAppleEventsUsageDescription</key><string>Raycast extensions you run can read your browser's tabs (BrowserExtension) and BetterPalette can show Finder items. Only when you use them.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Raycast extensions such as Apple Reminders list and edit your reminders. Nothing leaves this Mac.</string>

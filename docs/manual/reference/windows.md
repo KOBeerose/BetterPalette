@@ -19,7 +19,7 @@ The Windows version is a WPF app on .NET 10 over the same Rust core as the Mac a
 - **Windows and apps:** Switch Windows, Running Applications, window commands and layouts, Quit All, Auto Quit, Caffeinate.
 - **System:** lock, sleep, sign out, restart, shut down, volume and media keys, microphone mute, Show Desktop, dark mode, hidden files, Copy Text from Screen and Pick Color.
 - **Commands:** aliases and a hotkey per command, Hide from Search, favourites, pins, `betterpalette://` links.
-- **Ask AI** with Ollama, an OpenAI-compatible server or Anthropic: saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats-models-and-the-translator-windows)).
+- **Ask AI** with Ollama, an OpenAI-compatible server or Anthropic: saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats); the Mac has them too).
 
 What's still Mac-only or not ported is tracked in `windows/PARITY.md`. Some things have no Windows equivalent: QR codes and HEIC output (no decoder or encoder built into Windows), Apple Intelligence, and Calendar and Contacts (Windows only shares them with packaged apps).
 
@@ -45,13 +45,9 @@ Two differences: in Clipboard History and Snippets, delete is [[Ctrl+D]], becaus
 
 These work on Windows today and aren't on the Mac yet.
 
-**Files in root search.** Type three letters or more and up to five files show under **Files**, after apps and commands. The search runs in Windows Search a moment after you stop typing, so typing never waits for it. The empty search lists your five most recent files under **Recent Files**. Settings → General → Files and fallbacks switches either off, chooses the folders to search (your home folder if none) and includes hidden files.
+**Shortcut conflicts** (on the Mac too since 2026-10-07). Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
-**Fallback commands.** The rows under "Use … with…" at the bottom of root search are yours to choose and order in Settings → General → Fallback commands: Search Files, Ask AI, the web search, and any quicklink that takes an `{argument}`.
-
-**Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
-
-**Double-taps and left/right hotkeys.** Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
+**Double-taps and left/right hotkeys** (on the Mac too since 2026-10-07, with its own names: `Cmd Cmd`, `RightCmd`, `RightOption+Space`; see [Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)). Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
 
 | Press in the box | Recorded as | Goes off when |
 |---|---|---|
@@ -62,7 +58,7 @@ These work on Windows today and aren't on the Mac yet.
 
 A left-hand modifier records as either side, because that's what hands do without thinking; type `LeftCtrl+K` or `LeftAlt LeftAlt` in `settings.json` for the left side only. AltGr counts as right Alt. These need a low-level keyboard hook, which is on only while one of them is set; it looks only at which key went down or up, and keeps nothing. Conflicts understand them: `RightAlt+Space` clashes with `Alt+Space`, and `RightCtrl` with `Ctrl Ctrl`.
 
-**Root search keys:**
+**Root search keys** (on the Mac too, with its own keys: [[⌘⇧D]], [[⌘Esc]], [[⌃J]] [[⌃K]], [[⌥⌘↑]] [[⌥⌘↓]], [[⌘Y]] with the real Quick Look):
 
 | Keys | What it does |
 |---|---|
@@ -76,7 +72,7 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 [[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
 
-**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]).
+**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]). The Mac has the same (with [[⌘]]); the two keep the settings under different keys for now.
 
 **Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
 
@@ -86,31 +82,13 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI and About.
 
-The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone. One limit: the Mac drops keys it doesn't know when it saves, so Windows-only settings don't survive a save on the Mac.
+The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone, and each keeps the keys only the other knows when it saves. An export from Settings → Import (snippets, quicklinks or all settings, no secrets) imports on either.
 
 ## Newer on Windows
 
 These arrived on Windows first; the Mac will follow.
 
-**Clipboard History**
-- Text copied with formatting is pasted back with it. Shift+↵ pastes plain text; Ctrl+Shift+V is "Paste as Rich Text".
-- Settings → Clipboard History → Primary action: ↵ can copy instead of paste (Ctrl+↵ then pastes).
-- The filter bar has Email: the addresses you copied.
-- Keep items for → Unlimited never deletes by age (up to 1,000 items; your organization's limit still applies).
-- Text in images: read when the PC is idle, or Off. Copy Text (OCR) in Ctrl+K reads one image whenever you ask.
-- Copies from password managers, and anything an app marks as private, are never recorded: not the text, not its formatting.
-
-**Quicklinks**
-- A link can ask for several things: `https://github.com/{argument name="repo" default="core"}/issues?q=is:{argument name="state" options="open, closed"}`. Each is asked in turn; options are a list, defaults are filled in. Text typed after the keyword answers the first.
-- Each quicklink can have its own icon: an emoji or an image file (Settings → Quicklinks → edit → Icon).
-- "Create Quicklink from Browser Tab" saves the page in front in Edge, Chrome or Firefox: it asks for a name and a keyword.
-- Ctrl+S on a typed web address saves it as a quicklink; a link in Clipboard History has "Save as Quicklink" in Ctrl+K.
-
-**Export and import** (Settings → Import)
-- Export saves your snippets, your quicklinks, or all settings as a JSON file. Secrets are never in it: no AI key, no MCP environments, no extension preferences, no clipboard.
-- "Import a File…" takes those files back and keeps what you already have: duplicates are skipped. A Raycast export (JSON) also brings its aliases and hotkeys for the apps and commands that exist here.
-
-**Script commands**
+**Script commands** (both since 2026-10-07; the Mac's are in Commands & Hotkeys → Script Commands)
 - More folders: Settings → Keywords & Aliases → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
 

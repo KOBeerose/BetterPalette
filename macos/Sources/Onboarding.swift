@@ -141,7 +141,7 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 ForEach([Shortcut.commandSpace, .controlOptionSpace, .optionSpace], id: \.self) { s in
                     let on = settings.data.hotkey == s
-                    Button { settings.data.hotkey = s } label: {
+                    Button { settings.data.setHotkey(HotkeyClashes.mainID, .plain(s)) } label: {
                         HStack(spacing: 4) { ForEach(ShortcutKeys.parts(s).map { $0.word.isEmpty ? ($0.symbol.isEmpty ? "Space" : $0.symbol) : $0.symbol }, id: \.self) { KeyCap(text: $0) } }
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(on ? 0.1 : 0.04)))
@@ -149,7 +149,8 @@ struct OnboardingView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ShortcutRecorder(shortcut: Binding(get: { nil }, set: { if let s = $0 { settings.data.hotkey = s } }), allowsNone: true, plain: true)
+                ShortcutRecorder(id: HotkeyClashes.mainID, value: Binding(get: { nil }, set: { if case .plain(let s)? = $0 { settings.data.setHotkey(HotkeyClashes.mainID, .plain(s)) } }),
+                                 allowsNone: true, plain: true, allowsModifierHotkeys: false)
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08)))
@@ -483,34 +484,17 @@ enum RaycastImport {
         }.resume()
     }
 
-    /// "2 quicklinks · 0 snippets · exported Mar 30" for the card.
+    /// "2 quicklinks · 0 snippets · 3 aliases · exported Mar 30" for the card.
     static func describe(path: String) -> String {
-        guard let data = FileManager.default.contents(atPath: path),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "Not a Raycast export" }
-        let q = (json["quicklinks"] as? [Any])?.count ?? 0, sn = (json["snippets"] as? [Any])?.count ?? 0
+        guard let data = FileManager.default.contents(atPath: path), let what = Exchange.describeRaycast(data) else { return "Not a Raycast export" }
         let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date).flatMap { $0 }
-        return "\(q) quicklink\(q == 1 ? "" : "s") · \(sn) snippet\(sn == 1 ? "" : "s")" + (date.map { " · exported " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
+        return what + (date.map { " · exported " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
     }
 
+    /// Quicklinks, snippets, and the commands' aliases and hotkeys (Exchange.swift).
     static func run(path: String) -> ImportOutcome {
-        guard let data = FileManager.default.contents(atPath: path),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .failed("Couldn't read that file") }
-        var links = 0, linksHad = 0, snippets = 0, snippetsHad = 0
-        for q in json["quicklinks"] as? [[String: Any]] ?? [] {
-            guard let name = q["name"] as? String, var url = q["link"] as? String ?? q["url"] as? String else { continue }
-            url = url.replacingOccurrences(of: "{Query}", with: "{argument}").replacingOccurrences(of: "{query}", with: "{argument}")
-            if Importers.hasQuicklink(url) { linksHad += 1; continue }
-            let keyword = name.lowercased().split(separator: " ").last.map(String.init) ?? ""
-            Settings.shared.data.quicklinks.append(Quicklink(name: name, url: url, keyword: keyword))
-            links += 1
-        }
-        for s in json["snippets"] as? [[String: Any]] ?? [] {
-            guard let name = s["name"] as? String, let text = s["text"] as? String else { continue }
-            if SnippetStore.shared.snippets.contains(where: { $0.text == text }) { snippetsHad += 1; continue }
-            SnippetStore.shared.snippets.append(Snippet(name: name, keyword: s["keyword"] as? String ?? "", text: text))
-            snippets += 1
-        }
-        return .counts([("quicklink", links, linksHad), ("snippet", snippets, snippetsHad)])
+        guard FileManager.default.fileExists(atPath: path) else { return .failed("Couldn't read that file") }
+        return Exchange.importFile(URL(fileURLWithPath: path)) ?? .failed("Not a Raycast export")
     }
 
     /// Raycast's official icon from raycast.com, fetched once and cached (used when Raycast isn't installed).

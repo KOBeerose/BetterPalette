@@ -2,7 +2,9 @@
 // so behaviour can be checked without screen or input permissions.
 
 import AppKit
+import Carbon.HIToolbox
 import QuartzCore
+import Carbon.HIToolbox
 
 extension Palette {
     func selfTestReport() -> [String: Any] {
@@ -10,6 +12,13 @@ extension Palette {
             index.query(q, limit: 8).filter { $0.kind != .web }.prefix(n).map { "\($0.title) [\($0.subtitle)]" }.joined(separator: " | ")
         }
         var out: [String: Any] = ["indexed": indexSummary]
+        // First, while the screenshot thumbnails asked for at launch (selfTestGridsStart) are still in memory.
+        out["grids"] = selfTestGrids()
+        AppStats.shared.start() // the grid check hid the palette, which stops the sampling
+        out["emoji_extras"] = selfTestEmojiExtras()
+        out["emoji_tones"] = SelfTest.emojiToneReport()
+        out["screenshot_filters"] = SelfTest.screenshotFilterReport()
+        out["screenshot_folders"] = SelfTest.screenshotFolderReport()
         var root: [String: String] = [:]
         for q in ["saf", "vsc", "blue", "wifi", "sett", "clip", "emoji", "logo", "!yt lofi", "lofi yt!", "google.com", "2*(3+4)^2",
                   "lock", "dark mode", "empty trash", "15% of 80", "sqrt(2)", "100 usd", "100 usd to eur", "$20", "5 km to mi", "72 f to c", "1 gb to mib", "10 kg", "left half", "svgl"] {
@@ -54,6 +63,12 @@ extension Palette {
         if ProcessInfo.processInfo.environment["BP_MACCY_DB"] != nil { out["import_maccy"] = { let r = Importers.maccy.run(); return "\(r.status): \(r.detail)" }() }
         out["quicklinks_after_import"] = Settings.shared.data.quicklinks.map { "\($0.keyword) → \($0.url)" }
         out["ocr_search_invoice"] = ClipboardHistory.shared.items(query: "invoice 4271").map { "\($0.kind.rawValue): \($0.ocr)" }
+        // The footer on that image: Copy OCR Text with the text as its hover preview; a click on Actions opens them.
+        prepareSnapshot(mode: .clipboard, query: "invoice 4271", actions: false)
+        out["clipboard_ocr_footer"] = footerHintsForTests.map { $0.label + ($0.preview.map { " [\($0)]" } ?? "") }
+        if let actions = footerHintsForTests.first(where: { $0.label == "Actions" }) { clickFooterForTests(actions) }
+        out["footer_click_opens_actions"] = actionsOpenForTests
+        prepareSnapshot(mode: .root, query: "", actions: false)
         // Performance: query + row build for typed prefixes (what one keystroke costs, minus drawing).
         var times: [Double] = []
         var slow: [String] = []
@@ -123,6 +138,8 @@ extension Palette {
         out["app_stats_self"] = me.map { AppStats.badges($0).joined(separator: " ") } ?? "-"
         out["app_stats_count"] = AppStats.shared.byPath.count
         out["interactions"] = selfTestInteractions()
+        out["phase5"] = phase5Report()
+        out["phase5_pipeline"] = SelfTest.rootFilesPipeline
         // System commands and window geometry: pure parts only (nothing plays, mutes or moves).
         out["system_commands"] = SystemCommands.all.map(\.id)
         out["system_commands_root"] = ["play pause", "next track", "volume up", "mute", "microphone", "show desktop", "hide others", "unhide", "trash"]
@@ -149,16 +166,22 @@ extension Palette {
         out["auto_quit"] = AutoQuit.due(rules: ["a": 30, "b": 30, "c": 30], lastActive: ["a": now.addingTimeInterval(-3600), "b": now.addingTimeInterval(-60), "c": now.addingTimeInterval(-3600)],
                                         running: [("a", false), ("b", false), ("c", true), ("d", false)], now: now)
         // Double-tap ⌥: two quick taps fire; a slow pair, a held key, or ⌥ with a letter don't.
-        func run(_ events: [(NSEvent.ModifierFlags, Double, Bool)]) -> Bool {
-            var d = DoubleTap.Detector(key: .option)
-            return events.map { d.feed(flags: $0.0, at: $0.1, other: $0.2) }.contains(true)
+        // (true = ⌥ down, false = ⌥ up, nil = another key), through the monitor's matcher (ModifierHotkeys.swift).
+        func run(_ events: [(Bool?, Double)]) -> Bool {
+            var m = ModifierMatcher()
+            let keys = [ModifierHotkey.fromDoubleTap("option")!]
+            return events.map { down, t in
+                guard let down else { return m.key(keys, keyCode: kVK_ANSI_K, down: true, heldNow: 4).index != nil }
+                return m.modifier(keys, keyCode: kVK_Option, down: down, at: t) != nil
+            }.contains(true)
         }
         out["double_tap"] = [
-            "quick": run([(.option, 0, false), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
-            "slow": run([(.option, 0, false), ([], 0.1, false), (.option, 0.8, false), ([], 0.9, false)]),
-            "held": run([(.option, 0, false), ([], 0.5, false), (.option, 0.6, false), ([], 1.2, false)]),
-            "chord": run([(.option, 0, false), (.option, 0.05, true), ([], 0.1, false), (.option, 0.2, false), ([], 0.3, false)]),
+            "quick": run([(true, 0), (false, 0.1), (true, 0.2), (false, 0.3)]),
+            "slow": run([(true, 0), (false, 0.1), (true, 0.8), (false, 0.9)]),
+            "held": run([(true, 0), (false, 0.5), (true, 0.6), (false, 1.2)]),
+            "chord": run([(true, 0), (nil, 0.05), (false, 0.1), (true, 0.2), (false, 0.3)]),
         ]
+        out["modifier_hotkeys"] = SelfTest.modifierHotkeyReport()
         // OCR + QR in one Vision pass: a generated QR code next to known text.
         if let qr = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data("https://example.com/bp-qr".utf8), "inputCorrectionLevel": "M"])?.outputImage?
             .transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let qrCG = CIContext().createCGImage(qr, from: qr.extent) {
@@ -174,6 +197,449 @@ extension Palette {
             }
         }
         out["clipboard_items"] = ClipboardHistory.shared.items(limit: 5).map { "\($0.kind.rawValue): \($0.text.prefix(40))" }
+        // ROADMAP 5.8, 5.9, 5.15 (ported from Windows): the palette's flows, then the pure parts.
+        out["port"] = selfTestPortReport().merging(SelfTest.portReport()) { a, _ in a }
+        return out
+    }
+}
+
+// MARK: - Rich clipboard settings, quicklinks, browser tab, export and import (ROADMAP 5.8, 5.9, 5.15)
+
+extension SelfTest {
+    /// The parts with no palette in them, on Windows' test cases (SelfTestChecks.Extras.cs) adapted to the Mac.
+    static func portReport() -> [String: String] {
+        var out: [String: String] = [:]
+        func json(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] ?? [:] }
+        func decode<T: Decodable>(_ s: String, _: T.Type) -> T? { try? JSONDecoder().decode(T.self, from: Data(s.utf8)) }
+        func flat(_ v: Any) -> String { (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys, .withoutEscapingSlashes])).flatMap { String(data: $0, encoding: .utf8) } ?? "-" }
+        func key(_ s: Shortcut?) -> String {
+            guard let s else { return "nil" }
+            let m = Int(s.modifiers)
+            return (m & controlKey != 0 ? "⌃" : "") + (m & optionKey != 0 ? "⌥" : "") + (m & shiftKey != 0 ? "⇧" : "") + (m & cmdKey != 0 ? "⌘" : "") + "\(s.keyCode)"
+        }
+
+        // ---- Settings keys: Windows' names and values; unknown values fall back ----
+        if let odd = decode(#"{"clipboardPrimaryAction": "explode", "clipboardOcr": "fast", "clipboardKeepForever": true, "quicklinks": [{"name": "GH", "url": "https://github.com", "icon": "🐙"}]}"#, SettingsData.self) {
+            var d = odd
+            d.clipboardPrimaryAction = .copy
+            d.clipboardOcr = .off
+            let encoded = Exchange.json(d) as? [String: Any] ?? [:]
+            out["settings_keys"] = "\(odd.clipboardPrimaryAction.rawValue) \(odd.clipboardOcr.rawValue) \(odd.clipboardKeepForever) \(odd.quicklinks.first?.icon ?? "-") → "
+                + "\(encoded["clipboardPrimaryAction"] ?? "-") \(encoded["clipboardOcr"] ?? "-") \(encoded["clipboardKeepForever"] ?? "-") \(((encoded["quicklinks"] as? [[String: Any]])?.first?["icon"]) ?? "-")"
+        }
+
+        // ---- Retention: "keep forever" under a managed cap; settings.json keeps the user's own choice ----
+        let cap = ManagedPolicy(["ClipboardMaxDays": 14]), none = ManagedPolicy()
+        let rules = [none.clipboardRetention(30, forever: true) == nil, none.clipboardRetention(30) == 30, cap.clipboardRetention(30, forever: true) == 14,
+                     cap.clipboardRetention(30) == 14, cap.clipboardRetention(7) == 7,
+                     ClipboardHistory.pruneCutoff(now: Date(timeIntervalSince1970: 1_000_000), days: nil) == nil,
+                     ClipboardHistory.pruneCutoff(now: Date(timeIntervalSince1970: 1_000_000), days: 14) == 1_000_000 - 14 * 86400]
+        var user = SettingsData()
+        user.clipboardKeepForever = true
+        user.clipboardRetentionDays = 30
+        var effective = user
+        cap.apply(to: &effective)
+        var u = user, managed = effective, file = effective
+        file.showClock.toggle() // an unrelated change: what's written for the file
+        ManagedPolicy.preserveUserValues(&file, user: &u, managed: &managed)
+        var sneaky = effective
+        sneaky.clipboardKeepForever = true
+        cap.apply(to: &sneaky)
+        var picked = effective
+        picked.clipboardRetentionDays = 7 // the user picks 7 days under the policy: theirs now, forever is over
+        ManagedPolicy.preserveUserValues(&picked, user: &u, managed: &managed)
+        out["retention"] = rules.map { $0 ? "1" : "0" }.joined() + " effective \(effective.clipboardKeepForever) \(effective.clipboardRetentionDays) · file \(file.clipboardKeepForever) \(file.clipboardRetentionDays)"
+            + " · sneaky \(sneaky.clipboardKeepForever) · picked \(picked.clipboardKeepForever) \(picked.clipboardRetentionDays)"
+
+        // ---- Quicklink arguments and icons ----
+        let args = Quicklink(name: "a", url: "https://x.test/{argument name=\"a\" default=\"1\"}/{argument name=\"b\" options=\"x, y\"}/{argument name=\"a\"}", keyword: "").arguments
+        let target = Quicklink(name: "t", url: "https://x.test/{argument name=\"a\"}?b={argument name=\"b\" default=\"d\"}", keyword: "").target(arguments: ["a": "one two"])?.absoluteString ?? "-"
+        out["ql_arguments"] = "\(args.count) \(args.first?.defaultValue ?? "-") \(args.last?.options.joined(separator: "|") ?? "-") \(target)"
+
+        // ---- Browser tab: the address bar found without entering the page; addresses and titles ----
+        struct Fake { var node: BrowserTab.Node; var children: [Fake] = [] }
+        let firefox = Fake(node: .init(role: "AXWindow"), children: [
+            Fake(node: .init(role: "AXGroup"), children: [Fake(node: .init(role: "AXWebArea"), children: [Fake(node: .init(role: "AXTextField", domID: "urlbar-input", label: "decoy inside the page"))])]),
+            Fake(node: .init(role: "AXToolbar"), children: [Fake(node: .init(role: "AXButton", label: "Back")), Fake(node: .init(role: "AXComboBox"), children: [Fake(node: .init(role: "AXTextField", domID: "urlbar-input", label: "Search or enter address"))])]),
+        ])
+        var looked = 0
+        func describe(_ f: Fake) -> BrowserTab.Node { looked += 1; return f.node }
+        let found = BrowserTab.findAddressBar(firefox, children: { $0.children }, describe: describe)?.node.label ?? "nothing"
+        let notes = Fake(node: .init(role: "AXWindow"), children: [Fake(node: .init(role: "AXTextField", label: "Note"))])
+        let wide = Fake(node: .init(role: "AXWindow"), children: (0..<5000).map { _ in Fake(node: .init(role: "AXGroup")) })
+        looked = 0
+        let budget = BrowserTab.findAddressBar(wide, children: { $0.children }, describe: describe, budget: 100) == nil && looked <= 101
+        looked = 0
+        let deadline = BrowserTab.findAddressBar(firefox, children: { $0.children }, describe: describe, expired: { true }) == nil && looked <= 1
+        let urls: [(String, String?)] = [
+            ("https://example.com/a?b=1", "https://example.com/a?b=1"), ("example.com/path", "https://example.com/path"), ("docs.example.org", "https://docs.example.org"),
+            ("localhost:3000/app", "http://localhost:3000/app"), ("192.168.1.10/admin", "http://192.168.1.10/admin"), ("http://plain.example.com", "http://plain.example.com"),
+            ("how to cook rice", nil), ("", nil), ("about:blank", nil), ("chrome://settings", nil), ("favorites://", nil), ("rice", nil), ("mailto:a@b.co", nil),
+        ]
+        let titles = [("GitHub - torvalds/linux - Google Chrome", "GitHub - torvalds/linux"), ("Inbox (3) — Mozilla Firefox", "Inbox (3)"),
+                      ("Docs and 3 more pages - Personal - Microsoft\u{200B} Edge", "Docs"), ("Plain title", "Plain title"), ("Bank — Mozilla Firefox Private Browsing", "Bank")]
+        let badURL = urls.filter { BrowserTab.normalizeURL($0.0) != $0.1 }.map(\.0), badTitle = titles.filter { BrowserTab.cleanTitle($0.0) != $0.1 }.map(\.0)
+        let browsers = BrowserTab.isBrowser("com.apple.Safari") && BrowserTab.isBrowser("company.thebrowser.Browser") && BrowserTab.isBrowser("org.mozilla.firefox") && !BrowserTab.isBrowser("com.apple.TextEdit") && !BrowserTab.isBrowser(nil)
+        let scripts = BrowserTab.script(bundleID: "com.apple.Safari", kind: .safari).contains("current tab of front window") && BrowserTab.script(bundleID: "com.google.Chrome", kind: .chromium).contains("active tab of front window")
+        out["browser_tab"] = "\(found) notes:\(BrowserTab.findAddressBar(notes, children: { $0.children }, describe: describe) == nil) budget:\(budget) deadline:\(deadline) urls:\(badURL) titles:\(badTitle) browsers:\(browsers) scripts:\(scripts) host:\(BrowserTab.hostName("https://www.example.com/x"))"
+
+        // ---- Export: snippets, quicklinks and settings, with no secrets ----
+        let settingsFile = json(#"{"aiProvider": "openai", "aiBaseURL": "https://user:URLSECRET@gateway.example.com/v1", "apiKey": "KEYSECRET", "mcpServers": [{"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "name": "files", "command": "npx", "args": ["-y", "x"], "env": {"TOKEN": "ENVSECRET"}}], "someWindowsOnly": {"token": "TOKENSECRET", "keep": 1}, "keywords": {"clipboard": ["cb"]}, "quicklinks": [{"name": "GH", "url": "https://github.com", "keyword": "gh", "icon": "🐙"}]}"#)
+        let snippetList = Exchange.json([Snippet(name: "Sig", keyword: ";sig", text: "Best,\nTaha", tags: ["mail"], pinned: true)]) as? [Any] ?? []
+        let all = json(String(data: Exchange.export(.settings, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let allText = flat(all)
+        let leaked = ["URLSECRET", "KEYSECRET", "TOKENSECRET", "ENVSECRET", "apiKey"].filter(allText.contains)
+        let s = all["settings"] as? [String: Any] ?? [:]
+        let kept = s["aiBaseURL"] as? String == "https://gateway.example.com/v1" && (s["someWindowsOnly"] as? [String: Any])?["keep"] as? Int == 1 && (s["mcpServers"] as? [[String: Any]])?.first?["command"] as? String == "npx" && s["keywords"] != nil
+        let links = json(String(data: Exchange.export(.quicklinks, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let snips = json(String(data: Exchange.export(.snippets, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
+        let shapes = all[Exchange.marker] as? String == "settings" && all["version"] as? Int == 1 && all["snippets"] == nil
+            && links[Exchange.marker] as? String == "quicklinks" && ((links["quicklinks"] as? [[String: Any]])?.first?["icon"] as? String) == "🐙" && links["settings"] == nil
+            && ((snips["snippets"] as? [[String: Any]])?.first?["keyword"] as? String) == ";sig" && ((snips["snippets"] as? [[String: Any]])?.first?["pinned"] as? Bool) == true
+        let scrubbed = flat(Exchange.scrub(json(#"{"a": {"env": {"X": "1"}, "list": [{"password": "p", "name": "n"}]}, "token": "t", "extensionPreferences": {}, "hotkey": "h", "keywords": {"clipboard": []}}"#)))
+        out["export"] = "leaked:\(leaked) kept:\(kept) shapes:\(shapes) scrub:\(scrubbed) name:\(Exchange.defaultFileName(.settings, now: Date(timeIntervalSince1970: 1_791_200_000)))"
+
+        // ---- Import: BetterPalette files merge and skip duplicates (from this Mac or Windows) ----
+        var here = SettingsData()
+        here.defaultCurrency = "CAD"
+        here.hideOnBlur = true
+        here.quicklinks = [Quicklink(name: "GitHub", url: "https://www.github.com/", keyword: "gh")]
+        here.aliases["cmd:emoji"] = "em"
+        let optCmdC = Shortcut(keyCode: UInt32(kVK_ANSI_C), modifiers: UInt32(cmdKey | optionKey))
+        here.commandHotkeys["cmd:clipboard"] = optCmdC
+        var there = SettingsData()
+        there.defaultCurrency = "EUR"
+        there.hideOnBlur = false
+        there.clipboardPrimaryAction = .copy
+        there.palettePosition = [0.1, 0.9]
+        there.quicklinks = [Quicklink(name: "GH again", url: "github.com", keyword: "g"),                                      // the same link: skipped
+                            Quicklink(name: "Docs", url: "https://docs.example.org/{argument}", keyword: "gh", icon: "📚")]  // keyword taken: dropped
+        there.aliases = ["cmd:emoji": "theirs", "cmd:settings": "prefs"]
+        there.commandHotkeys = ["cmd:emoji": optCmdC, "cmd:settings": Shortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | optionKey))] // ⌥⌘C is in use here: skipped
+        there.hiddenApps = ["/Applications/X.app"]
+        there.keywords["clipboard"] = ["cb", "pb"]
+        var thereFile = Exchange.json(there) as? [String: Any] ?? [:]
+        thereFile["windowsHotkey"] = "Alt+Space" // the Windows build's own keys travel along
+        thereFile["windowsCommandHotkeys"] = ["cmd:emoji": "Ctrl+Alt+E"]
+        let mine = [Snippet(name: "Mine", keyword: ";sig", text: "my signature")]
+        let theirs = Exchange.json([Snippet(name: "Dup", keyword: "", text: "my signature"), Snippet(name: "New", keyword: ";sig", text: "another\r\ntext", tags: ["t"], pinned: true)]) as? [Any] ?? []
+        let disk: [String: Any] = ["windowsHotkey": "Ctrl+Space"] // this Mac's settings.json already has one
+        func run(_ data: Data, _ current: SettingsData, file: [String: Any] = disk) -> Exchange.Result? { Exchange.importData(data, settings: current, file: file, snippets: mine, catalog: []) }
+        var steps: [String] = []
+        if let r1 = run(Exchange.export(.snippets, settings: thereFile, snippets: theirs), here) {
+            let added = r1.snippets?.first { $0.name == "New" }
+            steps.append("\(r1.outcome.detail) settings:\(r1.settings == nil) new:\(added.map { "[\($0.keyword)] \($0.text.replacingOccurrences(of: "\n", with: "⏎")) \($0.pinned) \($0.tags)" } ?? "-")")
+        }
+        if let r2 = run(Exchange.export(.quicklinks, settings: thereFile, snippets: theirs), here) {
+            let docs = r2.settings?.quicklinks.last
+            steps.append("\(r2.outcome.detail) \(docs.map { "\($0.name) [\($0.keyword)] \($0.icon)" } ?? "-") live:\(here.quicklinks.count)")
+        }
+        var afterSettings = here
+        if let r3 = run(Exchange.export(.settings, settings: thereFile, snippets: theirs), here), let s3 = r3.settings {
+            afterSettings = s3
+            steps.append("\(s3.defaultCurrency) \(s3.hideOnBlur) \(s3.clipboardPrimaryAction.rawValue) aliases:\(s3.aliases["cmd:emoji"] ?? "-"),\(s3.aliases["cmd:settings"] ?? "-")"
+                + " hotkeys:\(key(s3.commandHotkeys["cmd:emoji"])),\(key(s3.commandHotkeys["cmd:settings"])),\(key(s3.commandHotkeys["cmd:clipboard"]))"
+                + " hidden:\(s3.hiddenApps.contains("/Applications/X.app")) clipboard:\((s3.keywords["clipboard"] ?? []).joined(separator: ",")) position:\(s3.palettePosition == nil)"
+                + " docs:\(s3.quicklinks.filter { $0.name == "Docs" }.count) again:\(s3.quicklinks.contains { $0.name == "GH again" })"
+                + " extra:\(flat(r3.extra))")
+            // Twice is the same as once (the first one's Windows keys are in settings.json by then).
+            let written = disk.merging(r3.extra) { _, new in new }
+            if let r4 = run(Exchange.export(.settings, settings: thereFile, snippets: theirs), s3, file: written) { steps.append("twice:\(r4.outcome.status) \(r4.settings == nil) \(r4.extra.isEmpty)") }
+        }
+        let notOurs = run(Data(#"{"SearchSources": []}"#.utf8), here) == nil && run(Data("[1]".utf8), here) == nil
+        let planted = run(Data(#"{"betterPalette": "settings", "settings": {"apiKey": "PLANTED", "bangs": false}}"#.utf8), here)
+        let plantedOK = planted?.settings?.bangs == false && !flat(Exchange.json(planted?.settings ?? here) ?? [:]).contains("PLANTED") && !flat(planted?.extra ?? [:]).contains("PLANTED")
+        out["import"] = steps.joined(separator: " | ") + " | not ours:\(notOurs) planted:\(plantedOK) mine:\(afterSettings.quicklinks.count)"
+
+        // ---- Raycast aliases and hotkeys (both export shapes); key codes are the Mac's own ----
+        out["raycast_keys"] = ["Command-Option-9", "Option-45", "Command-8", "Command-Shift-8", "Control-96", "Control-Command-9", "Control-9", "Option-999", "nonsense"]
+            .map { "\($0)=\(key(RaycastCustomizations.decodeClassic($0)))" }.joined(separator: " ")
+        let catalog = [Hit(kind: .app, title: "TextEdit", subtitle: "", action: "/System/Applications/TextEdit.app"),
+                       Hit(kind: .app, title: "Visual Studio Code", subtitle: "", action: "/Applications/Visual Studio Code.app"),
+                       Hit(kind: .command, title: "Clipboard History", subtitle: "", action: "cmd:clipboard")]
+        let classic = #"""
+            {"builtin_package_rootSearch": {"rootSearch": [
+                {"key": "builtin_command_clipboardHistory", "hotkey": "Command-Option-11", "alias": "cb2"},
+                {"key": "app_textedit", "path": "/System/Applications/TextEdit.app", "hotkey": "Option-45", "searchTerms": "np"},
+                {"key": "app_code", "path": "/Applications/Visual Studio Code.app", "hotkey": "Command-8"},
+                {"key": "extension_foo.bar", "hotkey": "Option-8", "alias": "fb"},
+                {"key": "app_other", "path": "/Applications/Other.app"}]},
+             "builtin_package_quicklinks": {"quicklinks": [{"name": "Search Wiki", "link": "https://wiki.example.org/?q={Query}"}]},
+             "builtin_package_snippets": {"snippets": [{"name": "Addr", "text": "1 Main St", "keyword": "!addr"}]}}
+            """#
+        var rcHere = SettingsData()
+        rcHere.aliases["cmd:clipboard"] = "mine"
+        if let r = Exchange.importData(Data(classic.utf8), settings: rcHere, file: [:], snippets: [], catalog: catalog), let s = r.settings {
+            out["raycast_classic"] = "\(r.outcome.detail) | aliases:\(s.aliases["cmd:clipboard"] ?? "-"),\(s.aliases["/System/Applications/TextEdit.app"] ?? "-")"
+                + " hotkeys:\(key(s.commandHotkeys["cmd:clipboard"])),\(key(s.commandHotkeys["/System/Applications/TextEdit.app"])) n=\(s.commandHotkeys.count)"
+                + " wiki:\(s.quicklinks.contains { $0.url == "https://wiki.example.org/?q={argument}" && $0.keyword == "wiki" }) addr:\(r.snippets?.contains { $0.keyword == "!addr" } == true)"
+        } else { out["raycast_classic"] = "nothing imported" }
+        let newer = #"""
+            {"settings": {"commands": [
+                {"id": "c:r:applications::*::application::=::/System/Applications/TextEdit.app", "alias": "note",
+                 "macosHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Control"}, {"modifier": "Option"}], "key": {"type": "LayoutIndependent", "code": 45}}}}},
+                {"id": "c:r:quicklinks::*::quicklink::=::ql-1", "alias": "wk",
+                 "macosHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Cmd"}, {"modifier": "Option"}], "key": {"type": "LayoutIndependent", "code": 13}}}}},
+                {"id": "c:r:applications::*::application::=::/Applications/Visual Studio Code.app",
+                 "windowsHotkey": {"kind": {"type": "SingleStep", "shortcut": {"modifiers": [{"modifier": "Ctrl"}, {"modifier": "Alt"}], "key": {"type": "LayoutIndependent", "code": 9}}}}},
+                {"id": "c:r:applications::*::application::=::/Applications/Other.app", "macosHotkey": {"kind": {"type": "MultiStep"}}},
+                {"id": "c:r:something::else", "alias": "zz"}]},
+             "quicklinks": {"quicklinks": [{"id": "ql-1", "name": "Wiki", "link": "https://wiki2.example.org"}]}}
+            """#
+        if let r = Exchange.importData(Data(newer.utf8), settings: SettingsData(), file: [:], snippets: [], catalog: catalog), let s = r.settings,
+           let wiki = s.quicklinks.first(where: { $0.name == "Wiki" }) {
+            let action = "quicklink:" + wiki.id.uuidString
+            out["raycast_newer"] = "\(r.outcome.detail) | wiki:\(s.aliases[action] ?? "-") \(key(s.commandHotkeys[action])) textedit:\(s.aliases["/System/Applications/TextEdit.app"] ?? "-") \(key(s.commandHotkeys["/System/Applications/TextEdit.app"]))"
+                + " code:\(key(s.commandHotkeys["/Applications/Visual Studio Code.app"]))"
+        } else { out["raycast_newer"] = "nothing imported" }
+        // The same hotkey for two commands: the first keeps it; the palette's own hotkey is never given away.
+        let optN = Shortcut(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(optionKey))
+        var clash = SettingsData()
+        let applied = RaycastCustomizations.apply([RaycastCustomization(key: "builtin_command_clipboardHistory", path: "", alias: nil, hotkey: optN, hotkeyGiven: true),
+                                                   RaycastCustomization(key: "builtin_command_searchEmoji", path: "", alias: nil, hotkey: optN, hotkeyGiven: true),
+                                                   RaycastCustomization(key: "builtin_command_lockScreen", path: "", alias: nil, hotkey: clash.hotkey, hotkeyGiven: true)], to: &clash, catalog: catalog)
+        out["raycast_clash"] = "\(applied.hotkeys.added) \(applied.hotkeys.existing)"
+        return out
+    }
+
+}
+
+extension Palette {
+    /// ROADMAP Phase 5 on the Mac (5.5 files in root search, 5.17 fallbacks, 5.22 root ergonomics, 5.25 workdays
+    /// and Copy Question and Answer), as Windows' SelfTestChecks.Phase5.cs checks them: each check is "ok" or
+    /// what went wrong. Root file rows come from a fixed list or a temp folder (Spotlight and your files are never
+    /// asked), nothing is copied or pasted, no Quick Look panel opens (the palette is off screen; --perf-live
+    /// opens the real one).
+    func phase5Report() -> [String: String] {
+        var out: [String: String] = [:]
+        let saved = Settings.shared.data
+        func check(_ name: String, _ body: () -> String?) { out[name] = body() ?? "ok" }
+        func set(_ edit: (inout SettingsData) -> Void) { var d = Settings.shared.data; edit(&d); Settings.shared.data = d }
+        func encodedKeys() -> [String: Any] {
+            (try? JSONEncoder().encode(Settings.shared.data)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        }
+        let docs = "/Users/me/Documents/"
+
+        // ---- 5.5 Files in root search ----
+        check("root_files") {
+            let paths = ["Zzreport Q1.docx", "Zzreport Q2.docx", "zzreport-notes.txt", "Old zzreport.pdf", "zzreport final.xlsx", "zzreport draft.md", "zzreport 7.txt"].map { docs + $0 }
+            defer { set { $0.rootFileSearch = true; $0.recentFiles = true }; useRootFilesForTest(query: "", paths: [], recent: nil) }
+            useRootFilesForTest(query: "zzreport", paths: paths, recent: [docs + "Recent One.txt", docs + "Recent Two.txt"])
+            let rows = rootRowsForTest("zzreport")
+            guard let files = rows.firstIndex(of: "§Files"), let fallback = rows.firstIndex(where: { $0.hasPrefix("§Use “zzreport”") }), fallback > files else { return "no Files section before the fallbacks: " + rows.joined(separator: " / ") }
+            let listed = Array(rows[(files + 1)..<fallback])
+            guard listed.count == 5, listed.allSatisfy({ $0.hasSuffix("[File]") }) else { return "file rows: " + listed.joined(separator: " / ") }
+            guard listed[0] == "Zzreport Q1.docx [File]" else { return "first file row: " + listed[0] }
+            // Typing on: the rows we have stay only while their names still match; nothing is searched here.
+            let narrowed = rootRowsForTest("zzreport q").filter { $0.hasSuffix("[File]") }
+            guard narrowed == ["Zzreport Q1.docx [File]", "Zzreport Q2.docx [File]"] else { return "narrowed: " + narrowed.joined(separator: ",") }
+            if rootRowsForTest("zzrepoxx").contains("§Files") { return "rows that no longer match were kept" }
+            if rootRowsForTest("zz").contains("§Files") { return "file rows for a two-letter search" }
+            if rootRowsForTest("2*(3+4)").contains("§Files") { return "file rows under a calculation" }
+            if rootRowsForTest("!yt zzreport").contains("§Files") { return "file rows under a bang" }
+            _ = rootRowsForTest("zzreport")
+            let actions = actionTitlesForTest(on: paths[0]) ?? []
+            for want in ["Open [↵]", "Show in Finder [⌘↵]", "Copy Path [⇧↵]", "Quick Look [⌘Y]"] where !actions.contains(want) { return "file actions: " + actions.joined(separator: ", ") }
+            guard quickLookURL()?.path == paths[0] else { return "Quick Look's item: \(quickLookURL()?.path ?? "none")" }
+            set { $0.rootFileSearch = false }
+            if rootRowsForTest("zzreport").contains("§Files") { return "file rows with rootFileSearch off" }
+            set { $0.rootFileSearch = true }
+            let empty = rootRowsForTest("")
+            guard let recent = empty.firstIndex(of: "§Recent Files"), empty.indices.contains(recent + 1), empty[recent + 1] == "Recent One.txt [File]" else { return "empty search: " + empty.joined(separator: " / ") }
+            set { $0.recentFiles = false }
+            if rootRowsForTest("").contains("§Recent Files") { return "recent files with recentFiles off" }
+            return nil
+        }
+        _ = timeRootFilesForTest(rounds: 50) // warm up
+        let cost = timeRootFilesForTest(rounds: 400)
+        out["root_files_keystroke_ms"] = String(format: "median %.3f, p95 %.3f, worst %.3f (60 cached paths, filtered by the words typed)", cost.median, cost.p95, cost.worst)
+        check("root_files_keystroke") { cost.p95 < 1 ? nil : String(format: "p95 %.3f ms", cost.p95) }
+        check("file_scopes_hidden") {
+            let home = NSHomeDirectory()
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-hidden-\(UUID().uuidString)")
+            defer { set { $0.fileSearchScopes = []; $0.fileSearchHidden = false }; try? FileManager.default.removeItem(at: dir) }
+            guard Settings.shared.data.fileScopes.map(\.path) == [home] else { return "default scope: \(Settings.shared.data.fileScopes)" }
+            set { $0.fileSearchScopes = ["/Volumes/Work", "~/Docs", "/volumes/work", "not a path", "~/Docs/", " ~/It's here "] }
+            let scopes = Settings.shared.data.fileScopes.map(\.path)
+            guard scopes == ["/Volumes/Work", home + "/Docs", home + "/It's here"] else { return "scopes: " + scopes.joined(separator: "|") }
+            set { $0.fileSearchScopes = [] }
+            if FileSearch.useful(home + "/.config/a.txt", hidden: false) || !FileSearch.useful(home + "/.config/a.txt", hidden: true) { return "dot folders" }
+            if FileSearch.useful(home + "/Library/Caches/a.txt", hidden: false) || !FileSearch.useful(home + "/Library/Mail/a.txt", hidden: true) { return "~/Library with hidden off / on" }
+            if FileSearch.useful("/p/node_modules/a.js", hidden: true) || FileSearch.useful("/p/.git/config", hidden: true) || !FileSearch.useful(home + "/Documents/a.txt", hidden: false) { return "noise with hidden on" }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for name in ["seen.txt", ".dot.txt", "secret.txt"] { FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data()) }
+            var secret = dir.appendingPathComponent("secret.txt")
+            var values = URLResourceValues()
+            values.isHidden = true
+            try? secret.setResourceValues(values)
+            let plain = FileSearch.browse(dir.path + "/").map(\.lastPathComponent).joined(separator: ",")
+            set { $0.fileSearchHidden = true }
+            let all = FileSearch.browse(dir.path + "/").map(\.lastPathComponent).joined(separator: ",")
+            guard plain == "seen.txt", all == ".dot.txt,secret.txt,seen.txt" else { return "browse: \(plain) | \(all)" }
+            // The tests' stand-in for Spotlight walks the fixture with the same rules.
+            let walked = RootFileSearch.walk([dir], words: ["txt"], hidden: false).map { ($0 as NSString).lastPathComponent }
+            guard walked == ["seen.txt"] else { return "walk: \(walked)" }
+            let keys = encodedKeys()
+            for k in ["rootFileSearch", "recentFiles", "fileSearchScopes", "fileSearchHidden"] where keys[k] == nil { return "no key " + k }
+            return nil
+        }
+
+        // ---- 5.17 Fallback commands ----
+        check("fallbacks") {
+            let q = "zzqq words"
+            func tail() -> String {
+                prepareSnapshot(mode: .root, query: q, actions: false)
+                return hits.compactMap { h -> String? in
+                    if h.kind == .web { return "web" }
+                    if h.kind == .quicklink { return "link" }
+                    if h.action.hasPrefix("cmd:ai:") { return "ai" }
+                    return h.action.hasPrefix("cmd:files:") ? "files" : nil
+                }.joined(separator: ",")
+            }
+            defer { set { $0.fallbackCommands = nil; $0.aiProvider = saved.aiProvider } }
+            set { $0.fallbackCommands = nil; $0.aiProvider = .none }
+            guard tail() == "files,web" else { return "default: " + tail() }
+            set { $0.aiProvider = .ollama }
+            guard tail() == "files,ai,web" else { return "default with AI: " + tail() }
+            guard let link = Settings.shared.data.quicklinks.first(where: \.takesArgument) else { return "no quicklink with an {argument}" }
+            let id = "quicklink:" + link.id.uuidString
+            set { $0.fallbackCommands = ["web", id.lowercased(), "ai", "files", "quicklink:00000000-0000-0000-0000-000000000000"] }
+            guard tail() == "web,link,ai,files" else { return "custom order: " + tail() }
+            guard let hit = hits.first(where: { $0.kind == .quicklink }), hit.action == id + "\u{1f}" + q, hit.title == "\(link.name): \(q)" else { return "quicklink fallback: \(hits.map(\.action))" }
+            let rows = rootRowsForTest(q)
+            guard let header = rows.firstIndex(of: "§Use “\(q)” with…"), rows.count - header == 5, !rows[(header + 1)...].contains(where: { $0.hasPrefix("§") }) else { return "one header over the four: " + rows.joined(separator: " / ") }
+            if !link.keyword.isEmpty {
+                prepareSnapshot(mode: .root, query: "\(link.keyword) cats", actions: false)
+                if hits.filter({ $0.kind == .quicklink && $0.action.hasPrefix(id + "\u{1f}") }).count != 1 { return "the typed quicklink is listed twice" }
+            }
+            set { $0.fallbackCommands = ["files"] }
+            guard tail() == "files" else { return "files only: " + tail() }
+            set { $0.fallbackCommands = [] }
+            guard tail() == "" else { return "none: " + tail() }
+            set { $0.fallbackCommands = ["web", "files"] }
+            let items = FallbackCatalog.items(Settings.shared.data)
+            let summary = items.prefix(3).map { $0.id + ($0.on ? "+" : "-") }.joined(separator: ",")
+            guard summary == "web+,files+,ai-" else { return "catalog: " + summary }
+            guard items.contains(where: { $0.id == id && !$0.on }) else { return "quicklinks with an argument aren't offered" }
+            guard FallbackCatalog.setting(items) == ["web", "files"], FallbackCatalog.setting(FallbackCatalog.items(SettingsData())) == nil else { return "to setting" }
+            guard (encodedKeys()["fallbackCommands"] as? [String])?.count == 2 else { return "fallbackCommands not written" }
+            set { $0.fallbackCommands = nil }
+            return encodedKeys()["fallbackCommands"] == nil ? nil : "the default is written instead of left unset"
+        }
+
+        // ---- 5.22 Root ergonomics ----
+        check("disable_deeplink") {
+            defer { set { $0.disabledCommands = saved.disabledCommands }; rootIndex.setHidden(Set(saved.disabledCommands)) }
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            let actions = actionTitlesForTest(on: "cmd:calc-history") ?? []
+            guard actions.contains("Disable Command [⌘⇧D]"), actions.contains("Copy Deeplink") else { return "actions: " + actions.joined(separator: ", ") }
+            guard keyForTest(kVK_ANSI_D, [.command, .shift], chars: "d", on: "cmd:calc-history") else { return "⇧⌘D wasn't handled" }
+            guard Settings.shared.data.disabledCommands.contains("cmd:calc-history") else { return "not in disabledCommands" }
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            if hits.contains(where: { $0.action == "cmd:calc-history" }) { return "a disabled command is still found" }
+            set { $0.disabledCommands.append("cmd:emoji") }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            if hits.contains(where: { $0.action == "cmd:emoji" }) { return "a disabled command is on the empty search" }
+            set { $0.disabledCommands = [] }
+            rootIndex.setHidden([])
+            prepareSnapshot(mode: .root, query: "calculator history", actions: false)
+            guard hits.contains(where: { $0.action == "cmd:calc-history" }) else { return "not back after enabling" }
+            prepareSnapshot(mode: .root, query: "betterpalette settings", actions: false)
+            if (actionTitlesForTest(on: "cmd:settings") ?? []).contains(where: { $0.hasPrefix("Disable") }) { return "Settings can be disabled" }
+            prepareSnapshot(mode: .root, query: "safari", actions: false)
+            if let app = hits.first(where: { $0.kind == .app }) {
+                let appActions = actionTitlesForTest(on: app.action) ?? []
+                if appActions.contains(where: { $0.hasPrefix("Disable") }) || !appActions.contains("Hide from Search [⌘⇧D]") { return "an app's ⇧⌘D: " + appActions.joined(separator: ", ") }
+            }
+            for action in ["sys:lock", "cmd:clipboard", "/Applications/A & B/app 1.app", "quicklink:0F8FAD5B-D9CB-469F-A165-70867728950E", "ext:svgl/index"] {
+                let link = Self.deepLink(for: action)
+                guard let url = URL(string: link), url.host == "run",
+                      URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "action" })?.value == action else { return "deeplink \(link)" }
+            }
+            return Self.deepLink(for: "sys:lock") == "betterpalette://run?action=sys%3Alock" ? nil : Self.deepLink(for: "sys:lock")
+        }
+        check("favorites_keys_history") {
+            defer { set { $0.favorites = saved.favorites; $0.escapeCloses = saved.escapeCloses }; prepareSnapshot(mode: .root, query: "", actions: false) }
+            set { $0.favorites = [RecentItem(kind: Kind.command.rawValue, title: "Search Emoji", subtitle: "", action: "cmd:emoji"),
+                                  RecentItem(kind: Kind.command.rawValue, title: "Search Fonts", subtitle: "", action: "cmd:fonts"),
+                                  RecentItem(kind: Kind.command.rawValue, title: "Search Files", subtitle: "", action: "cmd:files")] }
+            func order() -> String { Settings.shared.data.favorites.map { String($0.action.dropFirst(4)) }.joined(separator: ",") }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            let first = actionTitlesForTest(on: "cmd:emoji") ?? []
+            guard !first.contains(where: { $0.hasPrefix("Move Up") }), first.contains("Move Down in Favorites [⌥⌘↓]") else { return "first favourite's actions: " + first.joined(separator: ", ") }
+            guard keyForTest(kVK_DownArrow, [.command, .option], chars: "\u{F701}", on: "cmd:emoji"), order() == "fonts,emoji,files" else { return "⌥⌘↓: " + order() }
+            guard selectedHit?.action == "cmd:emoji" else { return "the moved favourite isn't selected" }
+            guard runActionForTest(on: "cmd:files", titled: "Move Up in Favorites"), order() == "fonts,files,emoji" else { return "Move Up: " + order() }
+            _ = keyForTest(kVK_UpArrow, [.command, .option], chars: "\u{F700}", on: "cmd:fonts") // already first
+            guard order() == "fonts,files,emoji" else { return "moved past the top: " + order() }
+            // ⌃J / ⌃K move the selection; ⌘Esc goes back to root from a mode, with the search cleared.
+            prepareSnapshot(mode: .root, query: "", actions: false)
+            guard keyForTest(kVK_ANSI_J, .control, chars: "j", on: hits.first?.action), stateForTest.hasSuffix("|1") else { return "⌃J: " + stateForTest }
+            guard keyForTest(kVK_ANSI_K, .control, chars: "k"), stateForTest.hasSuffix("|0") else { return "⌃K: " + stateForTest }
+            prepareSnapshot(mode: .emoji, query: "heart", actions: false)
+            guard keyForTest(kVK_Escape, .command, chars: "\u{1b}"), stateForTest.hasPrefix("root||") else { return "⌘Esc from Emoji: " + stateForTest }
+            set { $0.escapeCloses = true }
+            prepareSnapshot(mode: .fonts, query: "ar", actions: false)
+            _ = keyForTest(kVK_Escape, .command, chars: "\u{1b}")
+            guard stateForTest.hasPrefix("root||") else { return "⌘Esc with escapeCloses: " + stateForTest }
+            // Reset Search History: a root command; ↑ has nothing to recall afterwards.
+            rememberQueryForTest("zz one")
+            rememberQueryForTest("zz two")
+            guard rootIndex.catalog.contains(where: { $0.action == "cmd:reset-history" }) else { return "no Reset Search History command" }
+            runFromHotkey("cmd:reset-history")
+            guard queryHistoryForTest.isEmpty else { return "\(queryHistoryForTest.count) searches left" }
+            let sheet = Self.shortcutSheet.map(\.0).joined(separator: "|")
+            return sheet.contains("⌘Esc") && sheet.contains("⌃K ⌃J") && sheet.contains("⌘Y") && sheet.contains("⌘⇧D") ? nil : "the shortcut sheet doesn't list them"
+        }
+        check("quick_look") {
+            ClipboardHistory.shared.importItem(SQLiteRead.MaccyItem(text: "bp quick look text", png: nil, app: "", date: Date(), pinned: false))
+            ClipboardHistory.shared.reloadNow()
+            defer { quickLook.removeTemporaryFiles(); prepareSnapshot(mode: .root, query: "", actions: false) }
+            prepareSnapshot(mode: .clipboard, query: "bp quick look text", actions: false)
+            guard let clip = selectedClip else { return "no clipboard item" }
+            defer { ClipboardHistory.shared.delete(clip.id) }
+            guard let url = quickLookURL() else { return "no file for the clipboard item" }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let folder = try? FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().deletingLastPathComponent().path)
+            guard (try? String(contentsOf: url, encoding: .utf8)) == "bp quick look text", (attrs?[.posixPermissions] as? Int) == 0o600, (folder?[.posixPermissions] as? Int) == 0o700 else { return "the clip's file: \(url.lastPathComponent) \(String(describing: attrs?[.posixPermissions]))" }
+            guard url.lastPathComponent == "Copied Text.txt" else { return "named \(url.lastPathComponent)" }
+            // Off screen, ⌘Y is the palette's (not the field's) but shows nothing.
+            guard keyForTest(kVK_ANSI_Y, .command, chars: "y"), !quickLook.isOpen else { return "⌘Y off screen" }
+            quickLook.removeTemporaryFiles()
+            return FileManager.default.fileExists(atPath: url.path) ? "the clip's file outlived the preview" : nil
+        }
+
+        // ---- 5.25 Workdays, Copy Question and Answer ----
+        check("workdays") {
+            let cal = Calendar.current
+            func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d))! }
+            let monday = day(2026, 10, 5)
+            guard DateMath.workdays(day(2026, 10, 9), day(2026, 10, 12)) == 1, DateMath.workdays(day(2026, 10, 12), day(2026, 10, 9)) == 1,
+                  DateMath.workdays(monday, monday) == 0, DateMath.workdays(day(2026, 10, 10), day(2026, 10, 11)) == 0 else { return "workdays()" }
+            guard DateMath.addWorkdays(1, to: day(2026, 10, 9)) == day(2026, 10, 12), DateMath.addWorkdays(-1, to: day(2026, 10, 12)) == day(2026, 10, 9),
+                  DateMath.addWorkdays(10, to: monday) == day(2026, 10, 19), DateMath.addWorkdays(0, to: monday) == monday else { return "addWorkdays()" }
+            for (q, want) in [("workdays until 25 dec 2026", "59 workdays"), ("business days between 1 mar 2027 and 30 jun 2027", "87 workdays"),
+                              ("working days between 9 oct 2026 and 12 oct 2026", "1 workday"),
+                              ("today + 10 workdays", DateMath.label(day(2026, 10, 19))), ("in 5 working days", DateMath.label(day(2026, 10, 12))),
+                              ("in 5 business days", DateMath.label(day(2026, 10, 12))), ("today - 1 workday", DateMath.label(day(2026, 10, 2))),
+                              ("days until 25 dec 2026", "81 days"), ("in 45 days", DateMath.label(day(2026, 11, 19)))] {
+                guard let h = DateMath.hit(for: q, today: monday), h.title == want, h.detail?.hasPrefix("card\u{1f}") == true else { return "“\(q)” → \(DateMath.hit(for: q, today: monday)?.title ?? "nothing") (want \(want))" }
+            }
+            return nil
+        }
+        check("copy_question_answer") {
+            defer { prepareSnapshot(mode: .root, query: "", actions: false) }
+            for (q, want) in [("2*(3+4)", "2*(3+4) = 14"), ("5 km to mi", "5 km to mi = 3.107 mi")] {
+                prepareSnapshot(mode: .root, query: q, actions: false)
+                guard let first = hits.first, let value = answerValueForTest(), (actionTitlesForTest(on: first.action) ?? []).contains("Copy Question and Answer [⌘⇧C]") else { return "no Copy Question and Answer on “\(q)”" }
+                guard Self.questionAndAnswer(q, value).hasPrefix(want) else { return "“\(q)”: " + Self.questionAndAnswer(q, value) }
+            }
+            prepareSnapshot(mode: .root, query: "workdays until 25 dec 2026", actions: false)
+            guard let card = hits.first, (actionTitlesForTest(on: card.action) ?? []).contains("Copy Question and Answer [⌘⇧C]") else { return "no Copy Question and Answer on a date card" }
+            prepareSnapshot(mode: .calcHistory, query: "", actions: false)
+            if let h = hits.first, (actionTitlesForTest(on: h.action) ?? []).contains(where: { $0.hasPrefix("Copy Question") }) { return "offered outside root search" }
+            return nil
+        }
         return out
     }
 }
@@ -279,9 +745,43 @@ enum SelfTest {
     static let memoryChat2 = AIChat()
     static var memoryFollowUpStarted = false
     static var mcpApprovals = 0
+    static var rootFilesPipeline = "pending"
+
+    /// Root search's files end to end, before the report: a temp folder with a few files is the only folder to
+    /// search (test runs walk it instead of asking Spotlight); typing waits for nothing, the rows land later with
+    /// the selection kept, typing on narrows them at once, and the next answer replaces them.
+    static func rootFilesPipelineTest(_ p: Palette) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bp-rootfiles-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent("node_modules"), withIntermediateDirectories: true)
+        for (i, name) in ["zzwalk alpha.md", "zzwalk beta.md", ".hidden zzwalk.txt", "other.txt", "node_modules/zzwalk.js"].enumerated() {
+            FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data("x".utf8),
+                                           attributes: [.modificationDate: Date().addingTimeInterval(Double(i) * 60 - 3600)])
+        }
+        func fileRows() -> String { p.hits.filter { $0.kind == .file }.map(\.title).joined(separator: ",") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            Settings.shared.data.fileSearchScopes = [dir.path]
+            p.prepareSnapshot(mode: .root, query: "zzwalk", actions: false)
+            let before = "before=\(fileRows().isEmpty ? "none" : fileRows()) selected=\(p.selectedHit?.action ?? "-")"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                let landed = "files=\(fileRows()) kept=\(p.selectedHit?.action ?? "-") section=\(p.results.rows.contains { $0.section == "Files" })"
+                p.typeForTest("zzwalk be")
+                let narrowed = "narrowed=\(fileRows())"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    rootFilesPipeline = [before, landed, narrowed, "after=\(fileRows())"].joined(separator: " ")
+                    Settings.shared.data.fileSearchScopes = []
+                    try? FileManager.default.removeItem(at: dir)
+                    p.prepareSnapshot(mode: .root, query: "", actions: false)
+                    // Then the screenshot grid (its thumbnails are made while the report waits): it stays in
+                    // Screenshots until the report, so nothing else may change the mode after this.
+                    p.selfTestGridsStart()
+                }
+            }
+        }
+    }
 
     static func runIfRequested(_ delegate: AppDelegate) {
         if ExtTest.runIfRequested() { return }
+        if AITest.runIfRequested(delegate) { return } // --ai-test: saved chats, models, AI commands, the translator, remote MCP (SelfTestAI.swift)
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest") else { return }
         files.search("scope md") // results arrive on the main queue while we wait below
         // OCR: an image with known text goes into the (isolated) clipboard store; searched in the report.
@@ -302,11 +802,13 @@ enum SelfTest {
         let inline = ScriptCommands.directory.appendingPathComponent("inline.sh")
         FileManager.default.createFile(atPath: inline.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Inline Script\n# @raycast.mode inline\n# @raycast.refreshTime 1h\necho first\necho inline ok\n".utf8), attributes: [.posixPermissions: 0o755])
         delegate.palette.reloadIndexes()
+        startScriptFolderTest(delegate.palette)
         delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
         AppStats.shared.start() // CPU needs two samples
+        rootFilesPipelineTest(delegate.palette)
         // MCP end to end (scripts/test.sh): a mock OpenAI-style endpoint asks for a tool from a mock stdio server.
         let env = ProcessInfo.processInfo.environment
         if let base = env["BP_MCP_TEST_AI"], let server = env["BP_MCP_TEST_SERVER"] {
@@ -349,6 +851,8 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
+            report["script_folders"] = scriptFolderReport(delegate.palette)
+            report["calendar"] = calendarReport(delegate.palette)
             report["managed"] = Settings.shared.policy.isActive // no profile or BP_MANAGED_JSON in a plain run
             report["vision"] = visionChat.lastAnswer
             report["emoji_ai"] = delegate.palette.aiEmojiForTests("celebrating a launch").joined()
@@ -414,6 +918,8 @@ enum Snapshot {
             p.snapshot(.root, query: "cl", dark: true, numbers: true, to: "\(dir)/31-cmd-numbers.png")
             p.snapshot(.running, query: "", dark: true, to: "\(dir)/32-running-stats.png")
             p.snapshot(.windows, query: "o", dark: true, to: "\(dir)/46-switch-windows.png") // SwitchWindows.FakeWorld, not your windows
+            p.snapshotFooter([.init(label: "Paste to Claude", keys: ["↵"]), .init(label: "Copy OCR Text", keys: ["⌘", "⇧", "C"], preview: "text"), .init(label: "Actions", keys: ["⌘", "K"])],
+                             hovered: 1, to: "\(dir)/47-footer-hover.png")
             p.snapshot(.root, query: "cl", dark: false, backdrop: .white, to: "\(dir)/33-light-on-white.png")
             AppStats.shared.stop()
             p.snapshot(.root, query: "safari", actions: true, dark: true, actionFilter: "copy", to: "\(dir)/34-actions-filter.png")
@@ -429,12 +935,70 @@ enum Snapshot {
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
+            // ROADMAP 5.8 and 5.9: a formatted item, the Email filter, a quicklink's second argument, an emoji icon.
+            for (n, extra) in ["clipboard-rich", "clipboard-emails", "quicklink-args", "quicklink-icon"].enumerated() {
+                p.prepareSnapshotExtras(extra)
+                p.snapshot(.root, query: "", dark: true, prepare: false, to: "\(dir)/\(47 + n)-\(extra).png")
+            }
+            // Calendar actions (no Calendar access in a test run: fixture calendars, nothing saved).
+            p.snapshot(.calendar, query: "lunch with sam tomorrow 1pm", dark: true, to: "\(dir)/51-calendar-create.png")
+            p.openFirstHitForSnapshot()
+            p.snapshot(.prompt, query: "", dark: true, prepare: false, to: "\(dir)/52-calendar-confirm.png")
+            p.snapshot(.calendar, query: "free", dark: true, to: "\(dir)/53-calendar-availability.png")
+            // Ask AI's views (PaletteAI.swift), on made-up chats, models and a translation.
+            let ai = p.prepareAISnapshots()
+            for (name, view) in [("54-ai-chat-code", "chat"), ("55-ai-chats", "history"), ("56-ai-model", "models"), ("57-translator", "translate"), ("58-translate-languages", "languages")] {
+                ai(view)
+                p.snapshot(.ai, query: "", dark: true, prepare: false, to: "\(dir)/\(name).png")
+            }
+            ai("chat")
+            p.openActions()
+            p.snapshot(.ai, query: "", dark: true, prepare: false, to: "\(dir)/59-ai-chat-actions.png")
+            p.closeActions()
+            ai("done")
+            // Files in root search and Recent Files: a temp folder's files, answered as if Spotlight had found them.
+            let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("bp-snapshot-files-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+            let names = ["Quarterly Report Q3.pdf", "Quarterly Report Q2.pdf", "report-notes.md", "Report Draft.docx", "report.csv", "Old Report.key"]
+            let files = names.map { fixture.appendingPathComponent($0).path }
+            for f in files { FileManager.default.createFile(atPath: f, contents: Data("BetterPalette snapshot\n".utf8)) }
+            p.useRootFilesForTest(query: "report", paths: files, recent: [files[3], files[0], files[2]])
+            p.snapshot(.root, query: "report", dark: true, to: "\(dir)/60-root-files.png")
+            p.snapshot(.root, query: "", dark: true, to: "\(dir)/61-recent-files.png")
+            p.useRootFilesForTest(query: "", paths: [], recent: nil)
+            try? FileManager.default.removeItem(at: fixture)
+            p.snapshot(.root, query: "workdays until 25 dec", dark: true, to: "\(dir)/62-workdays-card.png")
+            p.snapshot(.root, query: "2*(3+4)", actions: true, dark: true, to: "\(dir)/63-copy-question-answer.png")
+            // The built-in grids and the emoji extras (ROADMAP 5.19, 5.24): made-up screenshots, never yours.
+            p.snapshot(.logos, query: "", dark: true, to: "\(dir)/60-logos-grid.png")
+            p.snapshot(.logos, query: "git", dark: false, to: "\(dir)/61-logos-grid-light.png") // GitHub's black logo in the label colour
+            let shotsDir = TestFixtures.screenshots(count: 10)
+            let made = Screenshots.scan([shotsDir], filterFirst: false)
+            Screenshots.shared.useForTest(made, texts: Dictionary(uniqueKeysWithValues: made.enumerated().map { ($1.url.path, $0 == 0 ? "Invoice 4711\nTotal due" : "") }))
+            TileImageCache.inline = true
+            p.snapshot(.screenshots, query: "", dark: true, to: "\(dir)/62-screenshots-grid.png")
+            p.snapshot(.screenshots, query: "date:2026", dark: false, to: "\(dir)/63-screenshots-light.png")
+            TileImageCache.inline = false
+            try? FileManager.default.removeItem(at: shotsDir)
+            let emoji = Settings.shared.data
+            func emojiExtras(_ on: Bool) {
+                Settings.shared.data.emojiPins = on ? ["\u{1F680}", "\u{1F44B}", "\u{2764}\u{FE0F}", "\u{1F44D}"] : emoji.emojiPins
+                Settings.shared.data.emojiSkinTone = on ? "medium" : emoji.emojiSkinTone
+            }
+            emojiExtras(true)
+            p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/64-emoji-pinned-toned.png") // first pass queues the bitmaps
+            emojiExtras(false)
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
                 p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
                 p.snapshot(.emoji, query: "point", dark: true, to: "\(dir)/43-emoji-point.png")
                 p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png")
+                emojiExtras(true)
+                p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/64-emoji-pinned-toned.png")
+                p.prepareSkinToneSnapshot()
+                p.snapshot(.prompt, query: "", dark: true, prepare: false, to: "\(dir)/65-emoji-skin-tone.png")
+                emojiExtras(false)
                 ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
             }
         }
@@ -1027,8 +1591,8 @@ enum ManagedTest {
         r["ai_endpoint"] = endpoint.base + " " + endpoint.model
         // Clipboard: ignored apps (user's + managed) and the retention cap reach capture and cleanup.
         r["clipboard_ignored"] = ["com.corp.secrets", "com.user.app", "com.apple.TextEdit"].filter(ClipboardHistory.isIgnored)
-        r["clipboard_retention_days"] = ClipboardHistory.retentionDays
-        r["clipboard_cutoff_days"] = Int(((Date().timeIntervalSince1970 - ClipboardHistory.pruneCutoff()) / 86400).rounded())
+        r["clipboard_retention_days"] = ClipboardHistory.retentionDays.map { $0 as Any } ?? NSNull()
+        r["clipboard_cutoff_days"] = ClipboardHistory.pruneCutoff().map { Int(((Date().timeIntervalSince1970 - $0) / 86400).rounded()) as Any } ?? NSNull()
         r["clipboard_capture_allowed"] = policy.clipboardHistoryEnabled != false
         // Extensions: blocked ones refuse to start (whatever path launched them), with the reason.
         let fake = ExtensionCommand(name: "index", title: "Probe", subtitle: "", mode: "view", keywords: [], icon: nil, manifest: [:])

@@ -2,10 +2,16 @@
 // hierarchies or Auto Layout, which cost 2-3 frames per keystroke in the spike.
 
 import AppKit
+import QuickLookUI
 
 final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// ⌘Y's Quick Look (QuickLook.swift): the window is in its own responder chain, so QLPreviewPanel finds its controller here.
+    var quickLook: QuickLookController?
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { quickLook != nil }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook?.begin(panel) }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook?.end(panel) }
     /// Sees every key before the field editor; returns true when it handled the key.
     var keyHandler: ((NSEvent) -> Bool)?
     var onInput: ((NSEvent) -> Void)?
@@ -542,6 +548,9 @@ final class DetailView: NSView {
     }
 
     /// Rich text filling the whole pane (AI chat); no image or metadata block.
+    /// What the pane shows as text (the self-test).
+    var textForTests: String { textView.string }
+
     func showAttributed(_ text: NSAttributedString, scrollToEnd: Bool) {
         imageView.isHidden = true
         scroll.isHidden = false
@@ -701,7 +710,22 @@ final class ActionPanelView: NSView {
 // MARK: - Footer
 
 final class FooterView: NSView {
-    struct Hint: Equatable { let label: String; let keys: [String] }
+    /// `preview`: text shown above the hint while the pointer rests on it (an image's OCR text).
+    struct Hint: Equatable {
+        let label: String
+        let keys: [String]
+        var preview: String? = nil
+    }
+    /// A click on a hint: the palette presses its keys, so it does exactly what the shortcut does.
+    var onClick: ((Hint) -> Void)?
+    private var hintRects: [(rect: NSRect, index: Int)] = []
+    private var hovered: Int? {
+        didSet {
+            guard hovered != oldValue else { return }
+            needsDisplay = true
+            schedulePreview()
+        }
+    }
     var left = "" { didSet { if left != oldValue { needsDisplay = true } } }
     /// Right side, Raycast 2 style: one floating pill with "Open ↵ | Actions ⌘ K".
     var hints: [Hint] = [] { didSet { if hints != oldValue { needsDisplay = true } } }
@@ -788,7 +812,18 @@ final class FooterView: NSView {
             let groupWidth = hintsWidth
             if !plain { pill(NSRect(x: x - groupWidth - 20, y: pillY, width: groupWidth + 20, height: pillHeight)); x -= 10 }
             let capY = floor((bounds.height - capHeight) / 2)
+            hintRects = []
             for (n, hint) in hints.enumerated().reversed() {
+                let hintEnd = x
+                // Where this hint will sit, measured first so the hover highlight goes under it.
+                var width = ceil((hint.label as NSString).size(withAttributes: n == 0 ? labelAttrs : secondaryAttrs).width) + 3
+                for key in hint.keys { width += max(capHeight, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10) + 3 }
+                let hit = NSRect(x: hintEnd - width - 5, y: pillY + 3, width: width + 7, height: pillHeight - 6)
+                hintRects.append((hit, n))
+                if hovered == n, onClick != nil, !plain {
+                    NSColor.labelColor.withAlphaComponent(0.08).setFill()
+                    NSBezierPath(roundedRect: hit, xRadius: hit.height / 3, yRadius: hit.height / 3).fill()
+                }
                 for key in hint.keys.reversed() {
                     let w = max(capHeight, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10)
                     x -= w
@@ -826,6 +861,79 @@ final class FooterView: NSView {
         } else {
             (left as NSString).draw(with: NSRect(x: 16, y: pillY + floor((pillHeight - 16 * scale) / 2), width: maxWidth, height: 16 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
         }
+    }
+
+    // MARK: Mouse: hints are buttons, Raycast style
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    /// `--snapshot`: the hover highlight without a pointer.
+    func hoverForSnapshot(_ index: Int?) { hovered = index; previewTimer?.invalidate() }
+
+    private func hint(at event: NSEvent) -> Int? {
+        let p = convert(event.locationInWindow, from: nil)
+        return hintRects.first { $0.rect.contains(p) }?.index
+    }
+
+    override func mouseMoved(with event: NSEvent) { hovered = onClick == nil ? nil : hint(at: event) }
+    override func mouseExited(with event: NSEvent) { hovered = nil }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let n = hint(at: event), hints.indices.contains(n), let onClick else { super.mouseDown(with: event); return }
+        closePreview()
+        onClick(hints[n])
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hovered = nil; closePreview() }
+    }
+
+    // MARK: Hover preview
+
+    private var previewTimer: Timer?
+    private var popover: NSPopover?
+
+    private func schedulePreview() {
+        previewTimer?.invalidate()
+        closePreview()
+        guard let n = hovered, hints.indices.contains(n), let text = hints[n].preview, !text.isEmpty else { return }
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in self?.showPreview(text, for: n) }
+    }
+
+    private func showPreview(_ text: String, for n: Int) {
+        guard hovered == n, window?.isVisible == true, let rect = hintRects.first(where: { $0.index == n })?.rect else { return }
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .labelColor
+        label.maximumNumberOfLines = 12
+        label.lineBreakMode = .byTruncatingTail
+        label.preferredMaxLayoutWidth = 320
+        let size = label.sizeThatFits(NSSize(width: 320, height: 400))
+        let controller = NSViewController()
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: min(320, size.width) + 24, height: min(400, size.height) + 20))
+        label.frame = content.bounds.insetBy(dx: 12, dy: 10)
+        content.addSubview(label)
+        controller.view = content
+        let p = NSPopover()
+        p.contentViewController = controller
+        p.behavior = .semitransient
+        p.animates = true
+        p.show(relativeTo: rect, of: self, preferredEdge: .minY) // flipped: above the footer
+        popover = p
+    }
+
+    private func closePreview() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        popover?.performClose(nil)
+        popover = nil
     }
 }
 

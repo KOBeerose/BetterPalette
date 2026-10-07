@@ -20,18 +20,21 @@ The sidebar has a **Search settings…** field that filters the pages by what's 
 
 | Section | What's there |
 |---|---|
-| Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open |
+| Hotkeys | The palette hotkey, the Clipboard History hotkey, and double-tap a modifier to open. Any hotkey box also takes double-taps, lone right-hand taps and left/right chords ([Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)) |
+| Shortcut conflicts | Only when there are some: two commands on keys one press sets off, and hotkeys macOS refused because another app has them |
 | Palette | Size, the clock, close on click outside, Esc behaviour, reopening with your last search, and hidden apps |
 | Auto Quit apps you're not using | Apps that quit after a set time unused. See [Mac Tools](../productivity/mac-tools.md#auto-quit) |
 | Pause hotkeys and snippets while these apps are in front | VMs and remote desktops. See [Search](../getting-started/search.md#in-vms-and-remote-desktops) |
 | Startup | Launch at login, the menu-bar icon, which screen the palette opens on, and resetting its position |
 | Search | Default currency, web search fallback, and switches for bangs, System Settings panes, CPU and memory pills, system commands and window commands |
+| Files | Files in root search, recent files on the empty search, hidden files, and the folders to search. See [Files](../core-features/files.md#files-in-root-search) |
+| Fallback Commands | Which rows end root search and in what order: Search Files, Ask AI, the web search, quicklinks with an `{argument}`. See [Search](../getting-started/search.md#what-root-search-finds) |
 | Quit All Applications leaves these running | Apps that Quit All and Quit All Except Frontmost skip (shown while system commands are on). See [Mac Tools](../productivity/mac-tools.md#system-commands) |
 | Window layouts | The gap between tiled windows, and custom layouts (shown while window commands are on). See [Mac Tools](../productivity/mac-tools.md#window-commands) |
 
 ## Commands & Hotkeys
 
-Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. **Only with alias or hotkey** shows just the ones you've set. The **Script Commands** menu at the top right shows or changes the scripts folder.
+Every command in one table, grouped (BetterPalette, AI Commands, System, Script Commands, each extension, Quicklinks, Snippets, Applications…), with **Name**, **Type**, **Alias** and **Hotkey** columns. Click **Add Alias** or **Record Hotkey** on a row. A hotkey box refuses keys another command already has and says whose they are. **Only with alias or hotkey** shows just the ones you've set. **Disabled Commands**, above the table while there are any, lists what you switched off with [[⌘⇧D]], each with **Enable**. The **Script Commands** menu at the top right shows or changes the main scripts folder, and adds or removes more folders.
 
 ![Settings → Commands & Hotkeys](../images/settings/commands.jpg)
 
@@ -41,21 +44,27 @@ The words that jump into a mode when followed by a space: `cb`, `e`, `f`, `ai` a
 
 ![Settings → Keywords](../images/settings/keywords.jpg)
 
-## Import
+## Import & Export
 
 One card for each source found on this Mac, saying what it would bring before you import anything:
 
 | Source | What comes over |
 |---|---|
-| Raycast | Quicklinks and snippets from its export file (`~/Desktop/raycast_export.json` by default) |
+| Raycast | Quicklinks and snippets from its export file (`~/Desktop/raycast_export.json` by default), and the aliases and hotkeys you gave its commands, for the apps, quicklinks and built-ins that exist here |
 | Wox | Web searches, as quicklinks |
 | Alfred | Custom searches (as quicklinks) and snippets |
 | Maccy | Clipboard history, text and images, encrypted on import |
 | macOS Text Replacements | Searchable snippets (macOS keeps expanding them itself) |
 
-**Import a File…** takes a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
+**Import a File…** takes a BetterPalette export (from a Mac or from Windows), a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
 
-![Settings → Import](../images/settings/importing.jpg)
+Importing merges and never replaces. A quicklink to a link you have, or a snippet with text you have, is skipped; a keyword, alias or hotkey that's already taken stays with its owner. A settings file also brings its preferences (switches and choices), while lists and tables only gain what's missing; where this window sits and the tour don't come over. Your organization's managed settings still win. `settings.json` is copied to `settings.json.before-import` first. Importing the same file twice changes nothing the second time.
+
+Raycast hotkeys come over when they can be global without taking an app's shortcut: [[⌘]] or [[⌘⇧]] with a plain key (⌘C, ⌘⇧T), or [[⌃]] alone with one (the text fields' ⌃A, ⌃E), are skipped and counted. One already used by another command, or by the palette, stays with it.
+
+**Export** saves **Snippets…**, **Quicklinks…** or **Settings…** as a JSON file (`BetterPalette settings 2026-10-07.json`), in the format BetterPalette on Windows reads too. Secrets are never in it: no AI key, no MCP servers' environments, no extension preferences, no clipboard, and anything named like a key, token or password is dropped, as are a user name and password inside the AI address.
+
+![Settings → Import & Export](../images/settings/importing.jpg)
 
 ## Privacy & Permissions
 
@@ -84,6 +93,17 @@ The snippet list and editor (name, keyword, tags, text with an **Insert Placehol
 ## Quicklinks
 
 The quicklink list and editor (name, keyword, link, open with, tags), with a **Try it** box. See [Quicklinks](../core-features/quicklinks.md).
+
+## Calendar
+
+| Section | What's there |
+|---|---|
+| Shown in My Schedule | A switch per calendar, by account. Switched-off calendars are left out of My Schedule, Up Next, the menu bar and Copy Availability |
+| New events | Which calendar Create Event puts events in first (Calendar's default unless you pick one) and how long they are |
+| Copy Availability | When your working day starts and ends, and the shortest free slot worth listing |
+| Meeting links | The providers **Join** recognises |
+
+Before Calendar access is allowed, the page has an **Allow Calendar Access…** button. See [My Schedule](../productivity/mac-tools.md#my-schedule).
 
 ## Raycast Extensions
 

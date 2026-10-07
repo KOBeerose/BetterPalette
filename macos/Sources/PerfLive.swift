@@ -7,8 +7,12 @@
 //
 // The window is shown almost transparent so a test run doesn't flash on screen. With
 // `BP_PERF_EXT=svgl/index` an installed extension is driven as well (needs Node and the network).
+// Search Screenshots runs on 40 made-up screenshots in a temp folder (TestFixtures), never yours, and
+// the emoji grid with a default skin tone and pins, the extras' slowest path.
 
 import AppKit
+import Carbon.HIToolbox
+import QuickLookUI
 
 final class StallMeter {
     private var observers: [CFRunLoopObserver] = []
@@ -77,17 +81,49 @@ enum PerfLive {
             case open(() -> Void)
         }
 
+        var shotsDir: URL?
+        var savedEmoji: SettingsData?
+
+        /// Root search's files (ROADMAP 5.5) come from this temp folder: test runs walk it instead of asking Spotlight.
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("bp-perf-files-\(UUID().uuidString)")
+
+        func makeFixture() {
+            let fm = FileManager.default
+            for folder in ["Projects", "Projects/Reports", "Notes", "Archive"] { try? fm.createDirectory(at: fixture.appendingPathComponent(folder), withIntermediateDirectories: true) }
+            for i in 0..<300 {
+                let folder = ["Projects", "Projects/Reports", "Notes", "Archive"][i % 4]
+                let name = ["quarterly report \(i).txt", "safari notes \(i).md", "meeting \(i).txt", "report draft \(i).md"][i % 4]
+                fm.createFile(atPath: fixture.appendingPathComponent("\(folder)/\(name)").path, contents: Data("BetterPalette perf fixture \(i)\n".utf8),
+                              attributes: [.modificationDate: Date().addingTimeInterval(-Double(i) * 600)])
+            }
+            Settings.shared.data.fileSearchScopes = [fixture.path]
+        }
+
         func run() {
             palette.panel.alphaValue = 0.02
+            makeFixture()
+            let dir = TestFixtures.screenshots(count: 40, width: 1512, height: 982)
+            shotsDir = dir
+            Screenshots.shared.testFolders = [dir]
+            savedEmoji = Settings.shared.data
+            Settings.shared.data.emojiSkinTone = "medium"
+            Settings.shared.data.emojiPins = ["\u{1F680}", "\u{1F44B}", "\u{1F44D}", "\u{1F64F}"]
             // Opening a mode is timed apart from using it (the hotkey-to-frame budget is 30 ms, a frame is 16).
             var scenarios: [(String, [Step])] = [
                 ("root_open", [.open { self.palette.show() }, .wait(0.3)]),
                 ("root_typing", [.type("safari"), .delete(6), .type("calc 12*7"), .delete(9)]),
+                // Files landing in root search while you type and pause (the answer arrives between keys), then narrowed and dropped.
+                ("root_files", [.type("report"), .wait(0.4), .type(" 1"), .wait(0.4), .type("2"), .wait(0.4), .delete(3), .wait(0.4), .type("safari"), .wait(0.4), .delete(12)]),
                 ("logos_open", [.open { self.palette.show(mode: .logos) }, .wait(0.4)]),
                 ("logos", [.type("google"), .wait(0.2), .delete(6), .wait(0.2), .arrows(40, down: true), .scroll(60, delta: -40), .scroll(30, delta: 40),
                            .type("micro"), .arrows(15, down: true), .delete(5)]),
                 ("emoji_open", [.open { self.palette.show(mode: .emoji) }, .wait(0.4)]),
                 ("emoji", [.scroll(60, delta: -40), .type("smile"), .arrows(20, down: true), .delete(5)]),
+                // Thumbnails made on the tile workers while the arrows and the trackpad move through them; the
+                // folder rescan and the text read in the background land in place meanwhile.
+                ("screenshots_open", [.open { self.palette.show(mode: .screenshots) }, .wait(0.5)]),
+                ("screenshots", [.arrows(12, down: true), .scroll(40, delta: -40), .scroll(20, delta: 40), .type("date:today"), .wait(0.2), .delete(10),
+                                 .type("shot-1"), .arrows(4, down: true), .delete(6)]),
                 ("clipboard_open", [.open { self.palette.show(mode: .clipboard) }, .wait(0.3)]),
                 ("clipboard", [.arrows(25, down: true), .type("a"), .delete(1)]),
                 // Switch Windows on its 40-window fixture (SwitchWindows.FakeWorld): nothing on screen moves.
@@ -106,7 +142,7 @@ enum PerfLive {
         }
 
         private func next(_ remaining: [(String, [Step])]) {
-            guard let (name, steps) = remaining.first else { finish(); return }
+            guard let (name, steps) = remaining.first else { quickLookCheck { self.finish() }; return }
             meter.start()
             play(steps) { [self] in
                 var result: [String: Any] = meter.stop()
@@ -142,9 +178,47 @@ enum PerfLive {
             }
         }
 
-        private func key(_ chars: String, code: UInt16, repeating: Bool = false) {
+        /// ⌘Y on the on-screen palette opens the real Quick Look panel (almost transparent here) with the palette as its
+        /// controller; ↓ makes it follow; ⌘Y closes it. Not timed: the first ⌘Y loads Quick Look itself. Reported as
+        /// "quicklook" (two of the fixture's files, nothing of yours).
+        private func quickLookCheck(_ done: @escaping () -> Void) {
+            let p = palette
+            let fm = FileManager.default
+            let a = fixture.appendingPathComponent("Notes/look one.txt"), b = fixture.appendingPathComponent("Notes/look two.txt")
+            fm.createFile(atPath: a.path, contents: Data("one\n".utf8))
+            fm.createFile(atPath: b.path, contents: Data("two\n".utf8))
+            p.hide()
+            p.show()
+            p.enter(.root) // reopening keeps the last mode (an extension after BP_PERF_EXT's scenarios)
+            p.useRootFilesForTest(query: "zzlook", paths: [a.path, b.path], recent: [])
+            p.typeForTest("zzlook")
+            var parts: [String] = []
+            func ql() -> QLPreviewPanelState { (QuickLookController.existing?.isVisible == true, p.quickLook.current?.lastPathComponent ?? "-") }
+            guard p.keyForTest(kVK_ANSI_Y, .command, chars: "y", on: a.path) else { report["quicklook"] = "⌘Y not handled"; done(); return }
+            QuickLookController.existing?.alphaValue = 0.02
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [self] in
+                parts.append("open=\(ql().visible) controller=\(p.quickLook.controlling) item=\(ql().item)")
+                key("\u{F701}", code: 125)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                    parts.append("follows=\(ql().item)")
+                    key("y", code: UInt16(kVK_ANSI_Y), flags: .command)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                        parts.append("closed=\(!ql().visible)")
+                        report["quicklook"] = parts.joined(separator: " ")
+                        p.useRootFilesForTest(query: "", paths: [], recent: nil)
+                        Settings.shared.data.fileSearchScopes = []
+                        try? fm.removeItem(at: fixture) // the test's own temp folder
+                        done()
+                    }
+                }
+            }
+        }
+
+        private typealias QLPreviewPanelState = (visible: Bool, item: String)
+
+        private func key(_ chars: String, code: UInt16, repeating: Bool = false, flags: NSEvent.ModifierFlags = []) {
             let panel = palette.panel
-            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code >= 123 ? [.numericPad, .function] : [],
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code >= 123 ? flags.union([.numericPad, .function]) : flags,
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
                                            characters: chars, charactersIgnoringModifiers: chars, isARepeat: repeating, keyCode: code) else { return }
             panel.sendEvent(e)
@@ -162,6 +236,8 @@ enum PerfLive {
 
         private func finish() {
             palette.hide()
+            if let dir = shotsDir { try? FileManager.default.removeItem(at: dir) }
+            if let s = savedEmoji { Settings.shared.data.emojiSkinTone = s.emojiSkinTone; Settings.shared.data.emojiPins = s.emojiPins }
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
                 FileManager.default.createFile(atPath: out, contents: data)
             }
