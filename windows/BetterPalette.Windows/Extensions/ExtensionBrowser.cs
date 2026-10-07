@@ -401,6 +401,9 @@ internal static partial class ExtensionBrowser
             .Select(w => new Window(w.Handle, w.ProcessId, Path.GetFileNameWithoutExtension(w.ExePath), w.ExePath, w.App, w.Title, w.Order))
             .ToList();
 
+    /// <summary>The real browsers, also in test runs (--verify-live reads them read-only).</summary>
+    internal static World Real() => new RealWorld();
+
     private sealed class RealWorld : World
     {
         public override List<Window> Windows() => RealWindows();
