@@ -41,26 +41,24 @@ enum Importers {
     /// "https://www.google.com/search?q=" and "google.com/search?q=" are the same search.
     static func sameSearch(_ a: String, _ b: String) -> Bool { normalize(a) == normalize(b) }
     private static func normalize(_ url: String) -> String {
-        var u = url.lowercased()
+        var u = url.trimmingCharacters(in: .whitespaces).lowercased()
         for p in ["https://", "http://", "www."] where u.hasPrefix(p) { u.removeFirst(p.count) }
         if u.hasPrefix("www.") { u.removeFirst(4) }
+        while u.hasSuffix("/") { u.removeLast() } // "github.com/" is "github.com" (as on Windows)
         return u
     }
     static func hasQuicklink(_ url: String) -> Bool { Settings.shared.data.quicklinks.contains { sameSearch($0.url, url) } }
 
     static var all: [ImportSource] { [raycast, wox, alfred, maccy, textReplacements] }
 
-    /// "Import a File…": works out what the file is and imports it. Raycast exports (.json: quicklinks
-    /// and snippets), macOS Text Replacements dragged out of System Settings (.plist), a Maccy
-    /// database (.sqlite), or a CSV of name,url[,keyword] quicklinks.
+    /// "Import a File…": works out what the file is and imports it. A BetterPalette export (from this Mac or
+    /// Windows) or a Raycast export with its aliases and hotkeys (.json, Exchange.swift), macOS Text
+    /// Replacements dragged out of System Settings (.plist), a Maccy database (.sqlite), or a CSV of
+    /// name,url[,keyword] quicklinks.
     static func importFile(_ url: URL) -> ImportOutcome {
         let ext = url.pathExtension.lowercased()
         guard let data = try? Data(contentsOf: url) else { return ImportOutcome(status: "Couldn't read it", detail: url.lastPathComponent, ok: false) }
-        if ext == "json" || data.first == UInt8(ascii: "{") {
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], json["quicklinks"] != nil || json["snippets"] != nil {
-                return RaycastImport.run(path: url.path)
-            }
-        }
+        if ext == "json", let outcome = Exchange.importFile(url) { return outcome }
         if ext == "plist", let items = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [[String: Any]] {
             var added = 0, had = 0
             for item in items {
@@ -91,7 +89,7 @@ enum Importers {
             if added + had > 0 { return .counts([("quicklink", added, had)]) }
         }
         return ImportOutcome(status: "Not a known format",
-                             detail: "Supported: a Raycast export (.json), macOS text replacements (.plist), a Maccy database (.sqlite), a CSV of name,url,keyword", ok: false)
+                             detail: "Supported: a BetterPalette or Raycast export (.json), macOS text replacements (.plist), a Maccy database (.sqlite), a CSV of name,url,keyword", ok: false)
     }
 
     static func appIcon(_ bundleIDs: [String], paths: [String] = []) -> NSImage? {
@@ -342,8 +340,8 @@ struct ImportList: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 3) {
                 Text("Import a File…").font(.headline)
-                Text(results["file"]?.detail ?? "A Raycast export, macOS text replacements (.plist), a Maccy database or a CSV of links. We'll work out which.")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(results["file"]?.detail ?? "A BetterPalette export (from this Mac or Windows), a Raycast export with its aliases and hotkeys, macOS text replacements (.plist), a Maccy database or a CSV of links. We'll work out which.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if let r = results["file"] {
@@ -361,7 +359,7 @@ struct ImportList: View {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
         if panel.runModal() == .OK, let url = panel.url {
-            if url.pathExtension.lowercased() == "json" { Importers.raycastPath = url.path }
+            if url.pathExtension.lowercased() == "json", let data = try? Data(contentsOf: url), Exchange.describeRaycast(data) != nil { Importers.raycastPath = url.path }
             results["file"] = Importers.importFile(url)
         }
     }
@@ -374,6 +372,52 @@ struct ImportList: View {
             Importers.raycastPath = url.path
             results["raycast"] = nil
             refresh += 1
+        }
+    }
+}
+
+/// Settings → Import & Export: snippets, quicklinks or every setting as JSON (Exchange.swift), in the format
+/// the Windows build reads; Import a File… above brings one back.
+struct ExportCard: View {
+    @State private var result: ImportOutcome?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .medium)).foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.35, green: 0.55, blue: 1), Color(red: 0.2, green: 0.35, blue: 0.85)], startPoint: .top, endPoint: .bottom)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Export").font(.headline)
+                Text(result?.detail ?? Exchange.exportHint).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if let r = result {
+                Image(systemName: r.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(r.ok ? .green : .orange)
+            }
+            HStack(spacing: 6) {
+                Button("Snippets…") { save(.snippets) }
+                Button("Quicklinks…") { save(.quicklinks) }
+                Button("Settings…") { save(.settings) }
+            }
+            .fixedSize()
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.14)))
+    }
+
+    private func save(_ kind: Exchange.Kind) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = Exchange.defaultFileName(kind)
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Exchange.export(kind).write(to: url, options: .atomic)
+            result = ImportOutcome(status: "Saved", detail: "Saved \(url.lastPathComponent): no secrets in it. Import it here or on Windows (Settings → Import → Import a File…).", ok: true)
+        } catch {
+            result = .failed("Couldn't save: \(error.localizedDescription)")
         }
     }
 }

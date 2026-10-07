@@ -54,9 +54,12 @@ Type `keyboard shortcuts` in the palette for the full list.
 
 ### Modes and commands
 
-- **Clipboard History.** Encrypted, with OCR for images.
-  - Filter bar (⇥ / ⌘T), "Information" table, favicons on links.
-  - Paste to <app> ↵, Copy ⌘↵, Plain text ⇧↵, Open Link ⌘O, Edit… ⌘E, Pin ⌘P, Delete ⌘D.
+- **Clipboard History.** Encrypted, with OCR for images (when idle, or off) and the formatting (HTML, RTF) text was copied with.
+  - Filter bar (⇥ / ⌘T) with an Email filter, "Information" table, favicons on links.
+  - Paste to <app> ↵, Copy ⌘↵ (or the other way round: Primary action), Plain text ⇧↵, Rich Text ⌘⇧V, Open Link ⌘O, Edit… ⌘E, Pin ⌘P, Delete ⌘D, Save as Quicklink on links.
+  - Keep items for 1–365 days, or forever (a managed limit still wins).
+- **Quicklinks** with several arguments (defaults, options), their own emoji or image icon, **Create Quicklink from Browser Tab** (Safari, Chrome, Arc, Edge, Brave, Firefox) and Save as Quicklink (⌘S) on a typed address.
+- **Import & Export.** Raycast (quicklinks, snippets, aliases, hotkeys), Wox, Alfred, Maccy, Text Replacements; snippets, quicklinks or every setting exported as JSON with no secrets, imported on another Mac or on Windows without duplicates.
 - **Emoji, Brand Icons (simple-icons), Snippets** (with tags, ⇥ filters).
 - **Files.** Name or Contents (⇥ switches), with a Quick Look preview.
 - **Fonts.** Each family drawn in its own font.

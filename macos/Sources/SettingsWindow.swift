@@ -24,7 +24,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .quicklinks: "Quicklinks"
         case .keywords: "Keywords"
         case .ai: "AI"
-        case .importing: "Import"
+        case .importing: "Import & Export"
         case .privacy: "Privacy & Permissions"
         case .about: "About"
         }
@@ -65,7 +65,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "Hotkeys, startup, where the palette opens and what root search includes."
         case .commands: "Give any command an alias or a global hotkey. Script commands live here too."
         case .keywords: "Words that jump straight into a mode when followed by a space, like “cb ” for the clipboard."
-        case .importing: "Bring quicklinks, snippets and clipboard history over from apps on this Mac. Read-only."
+        case .importing: "Bring quicklinks, snippets, aliases and clipboard history over from other apps, or move yours to another computer. Read-only on the source."
         case .privacy: "Favicons, the extension sandbox and the macOS permissions BetterPalette uses."
         case .about: "Version, what's indexed, and where your data lives."
         case .ai: "Ask AI, AI commands on selected text and MCP tools. Bring your own provider, or stay on-device."
@@ -81,13 +81,13 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause"
         case .commands: "alias hotkey shortcut script scripts raycast folder"
         case .keywords: "keyword mode jump prefix"
-        case .importing: "import raycast wox alfred maccy text replacements migrate"
+        case .importing: "import export backup json raycast aliases hotkeys wox alfred maccy text replacements migrate windows"
         case .privacy: "favicon private domains sandbox accessibility input monitoring calendar permissions"
         case .about: "version index data folder logs"
         case .ai: "ai provider ollama openai anthropic apple intelligence model key mcp tools servers claude commands"
-        case .clipboard: "clipboard history ignore apps retention ocr images"
+        case .clipboard: "clipboard history ignore apps retention forever unlimited ocr images primary action paste copy rich text html rtf formatting"
         case .snippets: "snippet expansion text placeholder"
-        case .quicklinks: "quicklink link url search site"
+        case .quicklinks: "quicklink link url search site icon emoji arguments browser tab"
         case .extensions: "extension raycast preferences install sandbox"
         }
     }
@@ -295,7 +295,7 @@ struct SettingsView: View {
         case .quicklinks: QuicklinksPage()
         case .keywords: KeywordsPage()
         case .ai: AIPage()
-        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList() }.padding(20) }
+        case .importing: ScrollView { VStack(alignment: .leading, spacing: 12) { ImportList(); ExportCard() }.padding(20) }
         case .privacy: PrivacyPage(permissions: permissions())
         case .about: AboutPage(summary: summary(), permissions: permissions())
         }
@@ -719,9 +719,25 @@ private struct ClipboardPage: View {
             Section {
                 Toggle("Record clipboard history", isOn: $settings.data.clipboardHistory).disabled(policy.locksClipboardHistory)
                 if policy.locksClipboardHistory { ManagedNote(settings.data.clipboardHistory ? "always on" : "turned off") }
-                Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                Toggle("Keep items forever", isOn: $settings.data.clipboardKeepForever).disabled(policy.clipboardMaxDays != nil)
+                if !settings.data.clipboardKeepForever {
+                    Stepper("Keep items for \(settings.data.clipboardRetentionDays) days", value: $settings.data.clipboardRetentionDays, in: 1...(policy.clipboardMaxDays.map { min(365, $0) } ?? 365))
+                }
                 if let cap = policy.clipboardMaxDays { ManagedNote("unpinned items are kept \(cap) days at most") }
+                else { Hint(settings.data.clipboardKeepForever ? "Nothing is deleted for its age; pinned items stay either way. At most 1,000 items." : "Older items are deleted (pinned ones stay). At most 1,000 items.") }
                 LabeledContent("Open with") { ShortcutRecorder(shortcut: $settings.data.clipboardHotkey, allowsNone: true) }
+            }
+            Section {
+                Picker("Primary action", selection: $settings.data.clipboardPrimaryAction) {
+                    Text("Paste").tag(ClipboardPrimaryAction.paste)
+                    Text("Copy").tag(ClipboardPrimaryAction.copy)
+                }
+                Hint("↵ on a clipboard item pastes it into the app in front, or copies it; ⌘↵ does the other. Formatting (HTML, rich text) is kept; ⇧↵ pastes plain text, ⌘⇧V pastes the formatting.")
+                Picker("Text in images", selection: $settings.data.clipboardOcr) {
+                    Text("Read when idle").tag(ClipboardOCR.idle)
+                    Text("Off").tag(ClipboardOCR.off)
+                }
+                Hint("Reads the text in copied images on this Mac (Vision, on-device), so you can find a screenshot by what it says. Off: only when you ask (Copy OCR Text).")
             }
             Section("Never record copies from") {
                 if !policy.clipboardIgnoredApps.isEmpty { ManagedNote("also never recorded: " + policy.clipboardIgnoredApps.map(appName).joined(separator: ", ")) }
@@ -738,7 +754,7 @@ private struct ClipboardPage: View {
                 Hint("Concealed and transient copies (password managers, 1Password) are always skipped, whatever this list says.")
             }
             Section("Storage") {
-                Hint("Encrypted at rest (AES-GCM) in ~/Library/Application Support/BetterPalette/clipboard.sqlite, owner-only. The key never goes into backups.")
+                Hint("Encrypted at rest (AES-GCM) in ~/Library/Application Support/BetterPalette/clipboard.sqlite, owner-only, formatting (up to 1 MB an item) included. The key never goes into backups.")
                 Button("Delete All Unpinned Items", role: .destructive) { ClipboardHistory.shared.clearUnpinned() }
             }
         }
@@ -884,8 +900,7 @@ private struct QuicklinksPage: View {
     var body: some View {
         MasterDetail(items: settings.data.quicklinks, selection: $selection, row: { q in
             HStack {
-                Image(nsImage: Favicons.icon(for: q.url.replacingOccurrences(of: "{argument}", with: "")) {} ?? Icons.symbol("link") ?? NSImage())
-                    .resizable().frame(width: 18, height: 18)
+                QuicklinkIconView(link: q).frame(width: 18, height: 18)
                 VStack(alignment: .leading) {
                     Text(q.name)
                     Text(q.keyword.isEmpty ? "no keyword" : q.keyword).font(.caption).foregroundStyle(.secondary)
@@ -904,10 +919,25 @@ private struct QuicklinksPage: View {
             selection = nil
         }, onDuplicate: { id in
             guard let q = settings.data.quicklinks.first(where: { $0.id == id }) else { return }
-            let copy = Quicklink(name: q.name + " copy", url: q.url, keyword: "", openWith: q.openWith, tags: q.tags)
+            let copy = Quicklink(name: q.name + " copy", url: q.url, keyword: "", openWith: q.openWith, tags: q.tags, icon: q.icon)
             settings.data.quicklinks.append(copy)
             selection = copy.id
         }, empty: "Select a quicklink, or press + to add one.")
+    }
+}
+
+/// A quicklink's icon in Settings: its own emoji or image file, else the site's favicon (never for private domains).
+private struct QuicklinkIconView: View {
+    let link: Quicklink
+
+    var body: some View {
+        if let emoji = link.iconEmoji {
+            Text(verbatim: emoji).font(.system(size: 15)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let file = link.iconFile, let image = NSImage(contentsOfFile: file) {
+            Image(nsImage: image).resizable().scaledToFit()
+        } else {
+            Image(nsImage: Favicons.icon(for: link.url.replacingOccurrences(of: "{argument}", with: "")) {} ?? Icons.symbol("link") ?? NSImage()).resizable()
+        }
     }
 }
 
@@ -948,7 +978,23 @@ private struct QuicklinkEditor: View {
             TextField("Tags", text: Binding(get: { link.tags.joined(separator: ", ") },
                                             set: { link.tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
                       prompt: Text("work, docs"))
-            Hint("Web links, app deep links (notion://, slack://, vscode://…) and files or folders all work. {argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\". Tags are searchable as #tag.")
+            HStack {
+                QuicklinkIconView(link: link).frame(width: 22, height: 22)
+                TextField("Icon", text: $link.icon, prompt: Text("Automatic · an emoji (🚀) or an image file"))
+                Button("Choose Image…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.png, .jpeg, .gif, .bmp, .ico, .icns, .tiff, .heic]
+                    panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Pictures")
+                    if panel.runModal() == .OK, let url = panel.url { link.icon = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+                }
+            }
+            if !link.icon.trimmingCharacters(in: .whitespaces).isEmpty, link.iconEmoji == nil, link.iconFile == nil {
+                Hint("Not an emoji or an image file on this Mac (png, jpg, gif, ico, icns, heic): the automatic icon shows.")
+            }
+            Hint("Web links, app deep links (notion://, slack://, vscode://…) and files or folders all work. {argument} is replaced by what you type after the keyword: \"\(link.keyword.isEmpty ? "keyword" : link.keyword) cats\". Several are asked one by one, each with its default and options: {argument name=\"repo\" default=\"core\"} {argument name=\"state\" options=\"open, closed\"}. Tags are searchable as #tag.")
+            if link.arguments.count > 1 || link.arguments.contains(where: { !$0.options.isEmpty || !$0.defaultValue.isEmpty }) {
+                LabeledContent("Asks for") { Text(link.arguments.map { $0.name + ($0.defaultValue.isEmpty ? "" : " (\($0.defaultValue))") }.joined(separator: ", ")).foregroundStyle(.secondary) }
+            }
             Section("Try it") {
                 HStack {
                     TextField("Test text", text: $test)

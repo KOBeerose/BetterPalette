@@ -65,6 +65,14 @@ enum JSONPassthrough {
         try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: url, options: .atomic)
     }
 
+    /// Writes keys this build doesn't know into the file as they are (an import from the other build's
+    /// export): later saves keep them, as they keep any key only the file has.
+    static func addKeys(_ extra: [String: Any], to url: URL) throws {
+        guard var disk = (try? Data(contentsOf: url)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] else { return }
+        disk.merge(extra) { _, new in new }
+        try JSONSerialization.data(withJSONObject: disk, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: url, options: .atomic)
+    }
+
     /// A file that exists but doesn't decode is kept beside it ("settings.unreadable-<date>.json") before
     /// defaults are written over it, so nothing is lost to a shape this build doesn't expect.
     static func setAside(_ url: URL) {

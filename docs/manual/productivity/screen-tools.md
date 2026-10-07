@@ -29,7 +29,7 @@ When a QR code holds a web link, the palette opens with that link as the search,
 
 ### On image files and clipboard items
 
-- Image files in [Files](../core-features/files.md): [[⌘K]] → **Copy Text (OCR)** or **Scan QR Code**.
+- Image files in [Files](../core-features/files.md): [[⌘K]] → **Copy OCR Text** or **Scan QR Code**.
 - Images in [Clipboard History](../core-features/clipboard-history.md) are recognised in the background. Their text is searchable, [[⌘⇧C]] copies it, and [[⇧↵]] pastes it.
 
 ## Search Screenshots

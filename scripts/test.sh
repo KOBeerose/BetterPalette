@@ -131,6 +131,44 @@ checks = [
     ("emoji typing: worst keystroke + draw %.1f ms < 16 ms" % d["perf_modes_ms"]["emoji_typing_worst"], d["perf_modes_ms"]["emoji_typing_worst"] < 16),
     ("keystroke work p95 %.1f ms < 12 ms" % d["perf_keystroke_ms"]["p95"], d["perf_keystroke_ms"]["p95"] < 12),
 ]
+# ROADMAP 5.8, 5.9, 5.15 on the Mac (ported from Windows: the same keys, file format and test cases).
+pt = d.get("port", {})
+def port(key, want, label):
+    got = pt.get(key, "(missing)")
+    good = got == want if not callable(want) else want(got)
+    checks.append((label + ("" if good else " · got %r" % got), good))
+port("rich_store", "flags 3 0 · sealed:true · rich:true plain:true · again 1 3 · edited 0 true", "rich clipboard: HTML and RTF kept sealed, pasted back (not as plain text), a formatted copy updates, an edit drops them")
+port("rich_read", "111111111", "rich clipboard: formats read from ordinary copies only (never concealed, transient or 1Password ones), 1 MB at most")
+port("emails", "missed:0 wrong:0 filter:true text:1", "clipboard: Email filter (one address and nothing else; Windows' cases)")
+port("clip_actions", "Paste [↵], Copy to Clipboard [⌘↵], Paste as Plain Text [⇧↵], Paste as Rich Text [⌘⇧V] | false | Copy to Clipboard [↵], Paste [⌘↵]",
+     "clipboard: Paste as Plain / Rich Text, clipboardPrimaryAction copy swaps ↵ and ⌘↵")
+port("ocr_setting", "off:false idle:true", "clipboard: clipboardOcr idle schedules the background read, off never does")
+port("keep_forever", "kept:true pruned:true", "clipboard: clipboardKeepForever keeps an old item; a 365-day limit prunes it")
+port("retention", "1111111 effective false 14 · file true 30 · sneaky false · picked false 7", "clipboard: keep forever under a managed ClipboardMaxDays (the cap wins, settings.json keeps the user's choice)")
+port("settings_keys", "paste idle true 🐙 → copy off 1 🐙", "settings: clipboardPrimaryAction, clipboardOcr, clipboardKeepForever, quicklink icon (Windows' keys; unknown values fall back)")
+port("ql_asked", "prompt Repo=core | State: open,closed | Text → https://example.com/core/issues?state=closed&q=a%20b&c", "quicklinks: several arguments asked in turn, default prefilled, options as rows")
+port("ql_typed", "State → https://example.com/web/issues?state=open&q=", "quicklinks: text typed after the keyword fills the first argument")
+port("ql_plain", "false false 0 | prompt Argument 1 → https://example.com/b?q=zz%20top", "quicklinks: one plain argument with a keyword as before; without a keyword it's asked")
+port("ql_arguments", "2 1 x|y https://x.test/one%20two?b=d", "quicklinks: arguments parsed (repeated names once), unasked ones take their default")
+port("ql_tab", "Quicklink name=The Guide → The Guide [] again:root 1", "quicklinks: Create Quicklink from Browser Tab (made-up tab), a taken keyword dropped, no duplicate")
+port("ql_save", "Save as Quicklink [⌘S] | bp-save.example.net → bp-save.example.net https://bp-save.example.net/page | clipboard link:true", "quicklinks: Save as Quicklink on URL rows (⌘S) and clipboard links")
+port("ql_icons", "BP Rocket Link glyph:🚀 | emoji file auto auto auto emoji auto file | true", "quicklinks: icon (emoji drawn as the row's glyph, image files, else automatic; never a URL)")
+port("ql_command", "indexed", "quicklinks: Create Quicklink from Browser Tab is a root command")
+port("browser_tab", "Search or enter address notes:true budget:true deadline:true urls:[] titles:[] browsers:true scripts:true host:example.com",
+     "browser tab: Firefox's address bar found without entering the page, bounded; addresses and titles (Windows' cases); one Apple Event for Safari/Chromium")
+port("export", lambda v: v.startswith("leaked:[] kept:true shapes:true scrub:{\"a\":{\"list\":[{\"name\":\"n\"}]},\"hotkey\":\"h\",\"keywords\":{\"clipboard\":[]}} name:BetterPalette settings 2026-10-0"),
+     "export: snippets, quicklinks and settings in Windows' format, no secrets at any depth")
+port("import", "Imported 1 snippet · 1 snippet already here settings:true new:[] another⏎text true [\"t\"] | Imported 1 quicklink · 1 quicklink already here Docs [] 📚 live:1"
+     " | EUR false copy aliases:em,prefs hotkeys:nil,⌥⌘35,⌥⌘8 hidden:true clipboard:cb,clip,pb position:true docs:1 again:false extra:{\"windowsCommandHotkeys\":{\"cmd:emoji\":\"Ctrl+Alt+E\"},\"windowsHotkey\":\"Alt+Space\"}"
+     " | twice:Up to date true true | not ours:true planted:true mine:2", "import: BetterPalette files merge, skip duplicates, keep taken keywords/aliases/hotkeys, carry Windows' keys; twice = once")
+port("import_live", "2 added: Imported 2 settings · JPY kept:true planted:false backup:true", "import: Import a File… applies a Windows export, writes its keys to settings.json, keeps settings.json.before-import")
+port("raycast_keys", "Command-Option-9=⌥⌘9 Option-45=⌥45 Command-8=nil Command-Shift-8=nil Control-96=⌃96 Control-Command-9=⌃⌘9 Control-9=nil Option-999=nil nonsense=nil",
+     "import: Raycast hotkeys are Carbon key codes; ⌘/⌘⇧/⌃ with a plain key are skipped")
+port("raycast_classic", "Imported 1 quicklink, 1 snippet, 1 alias, 2 hotkeys · 1 alias already here · skipped 1 for commands that aren't here, 1 hotkey that can't be a Mac hotkey | aliases:mine,np hotkeys:⌥⌘11,⌥45 n=2 wiki:true addr:true",
+     "import: Raycast export (rootSearch shape): aliases, hotkeys, quicklinks, snippets")
+port("raycast_newer", "Imported 1 quicklink, 2 aliases, 3 hotkeys · skipped 2 for commands that aren't here | wiki:wk ⌥⌘13 textedit:note ⌃⌥45 code:⌥⌘9",
+     "import: Raycast export (commands shape): apps and quicklinks, macosHotkey, a Windows hotkey with Ctrl → ⌘")
+port("raycast_clash", "1 2", "import: one hotkey for two commands goes to the first; the palette's own is never taken")
 ok = True
 for name, good in checks:
     print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name)
@@ -413,6 +451,8 @@ python3 "$TMP/live.py" - "$TMP"/live[0-9].json || FAILS=$((FAILS + 1))
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1
 check "palette snapshots (20+)" "[ \$(ls '$TMP/shots' 2>/dev/null | wc -l) -ge 20 ]"
+check "snapshots: formatted clipboard item, Email filter, quicklink argument prompt, emoji quicklink icon" \
+  "( for s in 47-clipboard-rich 48-clipboard-emails 49-quicklink-args 50-quicklink-icon; do [ -s '$TMP/shots/'\$s.png ] || exit 1; done )"
 "$BIN" --snapshot-settings "$TMP/settings" >/dev/null 2>&1
 check "settings snapshots" "[ \$(ls '$TMP/settings' 2>/dev/null | wc -l) -ge 10 ]"
 
