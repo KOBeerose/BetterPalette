@@ -205,6 +205,30 @@ struct SettingsData: Codable, Equatable {
     var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"], "windows": ["win"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
     var privateDomains = ["lyft", "!lyft.com"]
+    /// Up to five files under "Files" in root search (Spotlight, a moment after typing stops; typing never waits for it).
+    /// The same shapes as Windows' windowsRootFileSearch, windowsRecentFiles, windowsFileSearchScopes, windowsFileSearchHidden.
+    var rootFileSearch = true
+    /// "Recent Files" on the empty search: the files opened last (Spotlight's last-used dates).
+    var recentFiles = true
+    /// Folders file search looks in (root search and Search Files), "~" allowed; empty = the home folder.
+    var fileSearchScopes: [String] = []
+    /// Hidden files, dot folders and ~/Library in file search and path browsing (build output, node_modules and .git stay out).
+    var fileSearchHidden = false
+    /// The rows under "Use “q” with…", in order: "files", "ai", "web", "quicklink:UUID"; nil = files, ai, web.
+    /// The shape of Windows' windowsFallbackCommands.
+    var fallbackCommands: [String]? = nil
+    static let defaultFallbacks = ["files", "ai", "web"]
+    var fallbacks: [String] { fallbackCommands ?? Self.defaultFallbacks }
+
+    /// fileSearchScopes expanded (~), absolute ones only, without duplicates; the home folder when none is left.
+    var fileScopes: [URL] {
+        var seen = Set<String>()
+        let list = fileSearchScopes.map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
+            .filter { $0.hasPrefix("/") }
+            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
+            .filter { seen.insert($0.path.lowercased()).inserted }
+        return list.isEmpty ? [URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)] : list
+    }
 
     init() {}
 
@@ -268,6 +292,11 @@ struct SettingsData: Codable, Equatable {
         clipboardIgnoredApps = try c.decodeIfPresent([String].self, forKey: .clipboardIgnoredApps) ?? d.clipboardIgnoredApps
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         privateDomains = try c.decodeIfPresent([String].self, forKey: .privateDomains) ?? d.privateDomains
+        rootFileSearch = try c.decodeIfPresent(Bool.self, forKey: .rootFileSearch) ?? d.rootFileSearch
+        recentFiles = try c.decodeIfPresent(Bool.self, forKey: .recentFiles) ?? d.recentFiles
+        fileSearchScopes = try c.decodeIfPresent([String].self, forKey: .fileSearchScopes) ?? d.fileSearchScopes
+        fileSearchHidden = try c.decodeIfPresent(Bool.self, forKey: .fileSearchHidden) ?? d.fileSearchHidden
+        fallbackCommands = try c.decodeIfPresent([String].self, forKey: .fallbackCommands) ?? d.fallbackCommands
         keywords = (try c.decodeIfPresent([String: [String]].self, forKey: .keywords)).map { d.keywords.merging($0) { _, user in user } } ?? d.keywords
         // 2026-10-01: "svg" moved from the built-in Brand Icons to the svgl extension (faster, more logos).
         if keywords["logos"] == ["logo", "svg"] { keywords["logos"] = d.keywords["logos"] }

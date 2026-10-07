@@ -499,6 +499,8 @@ private struct GeneralPage: View {
                 Toggle("Window commands (Left Half, Maximize…)", isOn: $settings.data.windowCommands)
                 Hint("Window commands are off by default because BetterModifiers already tiles windows. They need Accessibility.")
             }
+            FilesSection()
+            FallbacksSection()
             if settings.data.systemCommands {
                 Section("Quit All Applications leaves these running") {
                     ForEach(settings.data.quitExcludedApps, id: \.self) { id in
@@ -543,6 +545,118 @@ private struct GeneralPage: View {
         }
         .formStyle(.grouped)
     }
+}
+
+/// General → Files (ROADMAP 5.5): files in root search, recent files, the folders to search, hidden files.
+private struct FilesSection: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Section("Files") {
+            Toggle("Files in root search", isOn: $settings.data.rootFileSearch)
+            Toggle("Recent files on the empty search", isOn: $settings.data.recentFiles)
+            Toggle("Hidden files, dot folders and ~/Library", isOn: $settings.data.fileSearchHidden)
+            LabeledContent("Folders to search") {
+                VStack(alignment: .trailing, spacing: 5) {
+                    if settings.data.fileSearchScopes.isEmpty { Text("Your home folder").foregroundStyle(.secondary) }
+                    ForEach(settings.data.fileSearchScopes, id: \.self) { path in
+                        HStack(spacing: 6) {
+                            Image(systemName: FileManager.default.fileExists(atPath: (path as NSString).expandingTildeInPath) ? "folder" : "questionmark.folder")
+                                .foregroundStyle(.secondary).help(FileManager.default.fileExists(atPath: (path as NSString).expandingTildeInPath) ? "" : "This folder doesn't exist")
+                            Text(verbatim: path).lineLimit(1).truncationMode(.middle)
+                            Button { settings.data.fileSearchScopes.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                    Button("Add Folder…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.allowsMultipleSelection = true
+                        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory())
+                        guard panel.runModal() == .OK else { return }
+                        for url in panel.urls {
+                            let path = (url.path as NSString).abbreviatingWithTildeInPath
+                            if !settings.data.fileSearchScopes.contains(path) { settings.data.fileSearchScopes.append(path) }
+                        }
+                    }
+                }
+            }
+            Hint("Up to five files show under “Files” in root search, after apps and commands. Spotlight is asked a moment after you stop typing, so typing never waits for it. Root search and Search Files look only in these folders; Recent Files lists the last five files you opened. Build output, node_modules and .git always stay out. ⌘Y previews the selected file.")
+        }
+    }
+}
+
+/// General → Fallback Commands (ROADMAP 5.17): which rows end root search, and in what order.
+private struct FallbacksSection: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        let items = FallbackCatalog.items(settings.data)
+        let lastOn = items.lastIndex { $0.on } ?? -1
+        Section("Fallback Commands") {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(get: { item.on }, set: { on in
+                        var next = items
+                        next[i].on = on
+                        settings.data.fallbackCommands = FallbackCatalog.setting(next)
+                    })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: item.title)
+                            Text(verbatim: item.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                    Spacer()
+                    Button { move(items, i, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(!item.on || i == 0).help("Move up")
+                    Button { move(items, i, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).disabled(!item.on || i >= lastOn).help("Move down")
+                }
+            }
+            Hint("The rows at the bottom of root search, under “Use … with…”, in this order. Quicklinks that take an {argument} can be fallbacks too.")
+        }
+    }
+
+    private func move(_ items: [FallbackCatalog.Item], _ i: Int, _ delta: Int) {
+        var next = items
+        guard next.indices.contains(i + delta) else { return }
+        next.swapAt(i, i + delta)
+        settings.data.fallbackCommands = FallbackCatalog.setting(next)
+    }
+}
+
+/// Commands & Hotkeys → Disabled Commands (ROADMAP 5.22): what ⇧⌘D switched off, to switch back on. Extension
+/// commands are switched on and off on Raycast Extensions' pages.
+private struct DisabledCommandsList: View {
+    @ObservedObject var settings = Settings.shared
+    /// Titles and kinds of hidden commands (the catalog leaves them out); set by AppDelegate.
+    static var lookup: (String) -> Hit? = { _ in nil }
+
+    var body: some View {
+        let disabled = settings.data.disabledCommands.filter { !$0.hasPrefix("ext:") }
+        if !disabled.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Disabled Commands").font(.headline)
+                ForEach(disabled, id: \.self) { action in
+                    let hit = Self.lookup(action)
+                    HStack(spacing: 7) {
+                        if let hit, let icon = Icons.forHit(hit) { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
+                        Text(verbatim: hit?.title ?? action).lineLimit(1)
+                        Text(verbatim: action).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        Spacer()
+                        Button("Enable") { settings.data.disabledCommands.removeAll { $0 == action } }
+                    }
+                }
+                Hint("Switched off with ⇧⌘D (⌘K → Disable Command) in root search: they stay out of search and the empty search until enabled again.")
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+        }
+    }
+}
+
+enum CommandLookup {
+    /// AppDelegate's way into the root index for Settings → Commands & Hotkeys → Disabled Commands.
+    static func install(_ lookup: @escaping (String) -> Hit?) { DisabledCommandsList.lookup = lookup }
 }
 
 // MARK: - Commands (aliases + hotkeys)
@@ -632,6 +746,7 @@ private struct CommandsPage: View {
                 .menuStyle(.borderlessButton).fixedSize()
                 .help(ScriptCommands.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
             }
+            DisabledCommandsList()
             Table(of: CommandNode.self) {
                 TableColumn("Name") { node in
                     HStack(spacing: 7) {
@@ -1421,6 +1536,19 @@ enum SettingsSnapshot {
                     try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-\(n)-\(page.rawValue)-swiftui.png"))
                 }
             }
+            // Files, Fallback Commands and Disabled Commands with sample values (the test run's own settings, put back after).
+            let saved = Settings.shared.data
+            Settings.shared.data.fileSearchScopes = ["~/Documents", "~/Projects"]
+            Settings.shared.data.fallbackCommands = ["files", saved.quicklinks.first(where: \.takesArgument).map { "quicklink:" + $0.id.uuidString } ?? "web", "web"]
+            Settings.shared.data.disabledCommands = ["cmd:fonts", "cmd:confetti"]
+            // General at its full height (Files and Fallback Commands are below the fold), Commands & Hotkeys as it opens.
+            capture(SettingsView(page: .general, summary: summary, catalog: catalog, permissions: permissions), "settings-general-files-fallbacks", size: NSSize(width: 1180, height: 3400), wait: 0.3)
+            capture(SettingsView(page: .commands, summary: summary, catalog: catalog, permissions: permissions), "settings-commands-disabled", wait: 0.3)
+            let renderer = ImageRenderer(content: DisabledCommandsList().padding(16).frame(width: 760, alignment: .top).environment(\.colorScheme, light ? .light : .dark).background(Color(white: light ? 0.95 : 0.12)))
+            if let image = renderer.nsImage, let tiff = image.tiffRepresentation {
+                try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/settings-disabled-commands-swiftui.png"))
+            }
+            Settings.shared.data = saved
             // Extension pages: BP_SNAPSHOT_EXT=a,b, or the one with the most preferences and the one with the most commands.
             let installed = ExtensionsLibrary.shared.installed
             let prefs = { (e: InstalledExtension) in ExtensionRegistry.declaredPreferences(e, nil).count }

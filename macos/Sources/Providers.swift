@@ -139,6 +139,7 @@ enum Providers {
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")
         index.add(.command, "Extension Store", "BetterPalette", "cmd:store", keywords: "store install raycast extensions browse plugins")
         index.add(.command, "Reload BetterPalette", "BetterPalette", "cmd:reload", keywords: "refresh index")
+        index.add(.command, "Reset Search History", "BetterPalette", "cmd:reset-history", keywords: "clear forget past searches query history recall")
         index.add(.command, "Quit BetterPalette", "BetterPalette", "cmd:quit", keywords: "exit")
         if settings.systemCommands {
             for c in SystemCommands.all { index.add(.system, c.title, "System", "sys:\(c.id)", keywords: c.keywords) }
