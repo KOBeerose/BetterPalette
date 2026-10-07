@@ -282,6 +282,7 @@ enum SelfTest {
 
     static func runIfRequested(_ delegate: AppDelegate) {
         if ExtTest.runIfRequested() { return }
+        if AITest.runIfRequested(delegate) { return } // --ai-test: saved chats, models, AI commands, the translator, remote MCP (SelfTestAI.swift)
         guard let i = CommandLine.arguments.firstIndex(of: "--selftest") else { return }
         files.search("scope md") // results arrive on the main queue while we wait below
         // OCR: an image with known text goes into the (isolated) clipboard store; searched in the report.
@@ -429,6 +430,17 @@ enum Snapshot {
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
+            // Ask AI's views (PaletteAI.swift), on made-up chats, models and a translation.
+            let ai = p.prepareAISnapshots()
+            for (name, view) in [("47-ai-chat-code", "chat"), ("48-ai-chats", "history"), ("49-ai-model", "models"), ("50-translator", "translate"), ("51-translate-languages", "languages")] {
+                ai(view)
+                p.snapshot(.ai, query: "", dark: true, prepare: false, to: "\(dir)/\(name).png")
+            }
+            ai("chat")
+            p.openActions()
+            p.snapshot(.ai, query: "", dark: true, prepare: false, to: "\(dir)/52-ai-chat-actions.png")
+            p.closeActions()
+            ai("done")
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
