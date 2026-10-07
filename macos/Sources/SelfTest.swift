@@ -771,6 +771,9 @@ enum SelfTest {
                     Settings.shared.data.fileSearchScopes = []
                     try? FileManager.default.removeItem(at: dir)
                     p.prepareSnapshot(mode: .root, query: "", actions: false)
+                    // Then the screenshot grid (its thumbnails are made while the report waits): it stays in
+                    // Screenshots until the report, so nothing else may change the mode after this.
+                    p.selfTestGridsStart()
                 }
             }
         }
@@ -801,7 +804,6 @@ enum SelfTest {
         delegate.palette.reloadIndexes()
         startScriptFolderTest(delegate.palette)
         delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
-        delegate.palette.selfTestGridsStart() // screenshot thumbnails are made while the report waits
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
