@@ -173,6 +173,7 @@ enum PerfLive {
             fm.createFile(atPath: b.path, contents: Data("two\n".utf8))
             p.hide()
             p.show()
+            p.enter(.root) // reopening keeps the last mode (an extension after BP_PERF_EXT's scenarios)
             p.useRootFilesForTest(query: "zzlook", paths: [a.path, b.path], recent: [])
             p.typeForTest("zzlook")
             var parts: [String] = []
