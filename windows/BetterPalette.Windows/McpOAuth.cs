@@ -5,7 +5,7 @@
 //    Its protected resource metadata (RFC 9728) names its authorization server; without the header, the well-known
 //    URIs under the server's origin are tried. The metadata's `resource` must cover the server's URL.
 // 2. The authorization server's metadata (RFC 8414, or OpenID discovery; issuers with a path too). Its `issuer` must
-//    be the one asked for, and it must offer PKCE S256 when it lists methods.
+//    be the one asked for, and it must list PKCE S256 in `code_challenge_methods_supported` (refused otherwise).
 // 3. With no client ID set on the server's card, BetterPalette registers itself (RFC 7591) as a public native client
 //    with the redirect betterpalette://oauth/mcp, or http://127.0.0.1:<port>/callback when the server refuses a
 //    custom scheme. A registration is kept for the next sign-in and forgotten on sign-out.
@@ -527,7 +527,7 @@ internal static class McpOAuth
             var said = doc["issuer"] is JsonValue iv && iv.TryGetValue<string>(out var s) ? s : null;
             if (said == null || said.TrimEnd('/') != issuerText.TrimEnd('/')) throw new McpException($"The authorization server's metadata names another issuer ({said ?? "none"})");
             var methods = Strings(doc["code_challenge_methods_supported"]);
-            if (doc["code_challenge_methods_supported"] != null && !methods.Contains("S256")) throw new McpException("The authorization server doesn't offer PKCE (S256)");
+            if (!methods.Contains("S256")) throw new McpException("The authorization server doesn't say it supports PKCE (S256), so BetterPalette won't sign in to it"); // the 2025-11-25 spec: refuse when not listed
             var auth = Endpoint(doc, "authorization_endpoint") ?? throw new McpException("The authorization server's metadata has no authorization_endpoint");
             var tokenUrl = Endpoint(doc, "token_endpoint") ?? throw new McpException("The authorization server's metadata has no token_endpoint");
             var secretMethods = Strings(doc["token_endpoint_auth_methods_supported"]);
