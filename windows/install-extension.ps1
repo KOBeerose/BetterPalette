@@ -264,6 +264,9 @@ try {
     if ($caps -contains 'applescript' -or $caps -contains 'native') {
         Write-Host '  !! uses AppleScript or Swift/Rust modules: those commands will fail on Windows' -ForegroundColor Yellow
     }
+    if ($caps -contains 'browser') {
+        Write-Host '  !! reads browser tabs and the page on screen: on Windows through UI Automation of a running Edge, Chrome, Brave, Vivaldi, Arc or Firefox (private windows skipped, background tabs have no address)' -ForegroundColor Yellow
+    }
     # @(…) around the whole if: `else { @() }` alone yields $null, whose .Count StrictMode refuses.
     $platforms = @(if ($pkg.PSObject.Properties['platforms']) { $pkg.platforms })
     if ($platforms.Count -gt 0 -and $platforms -notcontains 'Windows') {
