@@ -147,6 +147,15 @@ struct SettingsData: Codable, Equatable {
     var menuPins: [String: [String]] = [:]
     /// Open on the screen of the frontmost window instead of the screen under the mouse.
     var showOnActiveScreen = false
+    /// Emoji (EmojiExtras.swift), in the shapes of the Windows build's windowsEmoji* keys: the default skin
+    /// tone ("" none, "light" … "dark"), one emoji's own tone (the emoji without a tone → a tone, or "none"),
+    /// emoji pinned to the top of the grid in order, and your own search words ("🚀" → "ship launch").
+    var emojiSkinTone = ""
+    var emojiSkinTones: [String: String] = [:]
+    var emojiPins: [String] = []
+    var emojiKeywords: [String: String] = [:]
+    /// More folders for Search Screenshots and Paste Latest Screenshot, after macOS's screenshot location.
+    var screenshotFolders: [String] = []
     /// MCP servers whose tools Ask AI can call (Anthropic, OpenAI-compatible, Ollama). Env values are in secrets.json.
     var mcpServers: [MCPServerConfig] = []
     /// Ask before each tool call, except tools you chose "always allow" for.
@@ -236,6 +245,11 @@ struct SettingsData: Codable, Equatable {
         displayPresets = try c.decodeIfPresent([String: [String: Int32]].self, forKey: .displayPresets) ?? d.displayPresets
         menuPins = try c.decodeIfPresent([String: [String]].self, forKey: .menuPins) ?? d.menuPins
         showOnActiveScreen = try c.decodeIfPresent(Bool.self, forKey: .showOnActiveScreen) ?? d.showOnActiveScreen
+        emojiSkinTone = try c.decodeIfPresent(String.self, forKey: .emojiSkinTone) ?? d.emojiSkinTone
+        emojiSkinTones = try c.decodeIfPresent([String: String].self, forKey: .emojiSkinTones) ?? d.emojiSkinTones
+        emojiPins = try c.decodeIfPresent([String].self, forKey: .emojiPins) ?? d.emojiPins
+        emojiKeywords = try c.decodeIfPresent([String: String].self, forKey: .emojiKeywords) ?? d.emojiKeywords
+        screenshotFolders = try c.decodeIfPresent([String].self, forKey: .screenshotFolders) ?? d.screenshotFolders
         mcpServers = try c.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? d.mcpServers
         mcpConfirm = try c.decodeIfPresent(Bool.self, forKey: .mcpConfirm) ?? d.mcpConfirm
         mcpAlwaysAllow = try c.decodeIfPresent([String].self, forKey: .mcpAlwaysAllow) ?? d.mcpAlwaysAllow

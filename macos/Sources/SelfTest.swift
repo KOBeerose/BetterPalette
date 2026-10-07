@@ -10,6 +10,13 @@ extension Palette {
             index.query(q, limit: 8).filter { $0.kind != .web }.prefix(n).map { "\($0.title) [\($0.subtitle)]" }.joined(separator: " | ")
         }
         var out: [String: Any] = ["indexed": indexSummary]
+        // First, while the screenshot thumbnails asked for at launch (selfTestGridsStart) are still in memory.
+        out["grids"] = selfTestGrids()
+        AppStats.shared.start() // the grid check hid the palette, which stops the sampling
+        out["emoji_extras"] = selfTestEmojiExtras()
+        out["emoji_tones"] = SelfTest.emojiToneReport()
+        out["screenshot_filters"] = SelfTest.screenshotFilterReport()
+        out["screenshot_folders"] = SelfTest.screenshotFolderReport()
         var root: [String: String] = [:]
         for q in ["saf", "vsc", "blue", "wifi", "sett", "clip", "emoji", "logo", "!yt lofi", "lofi yt!", "google.com", "2*(3+4)^2",
                   "lock", "dark mode", "empty trash", "15% of 80", "sqrt(2)", "100 usd", "100 usd to eur", "$20", "5 km to mi", "72 f to c", "1 gb to mib", "10 kg", "left half", "svgl"] {
@@ -303,6 +310,7 @@ enum SelfTest {
         FileManager.default.createFile(atPath: inline.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Inline Script\n# @raycast.mode inline\n# @raycast.refreshTime 1h\necho first\necho inline ok\n".utf8), attributes: [.posixPermissions: 0o755])
         delegate.palette.reloadIndexes()
         delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
+        delegate.palette.selfTestGridsStart() // screenshot thumbnails are made while the report waits
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
         }
@@ -429,12 +437,36 @@ enum Snapshot {
             p.snapshot(.root, query: "days until 25 dec", dark: true, to: "\(dir)/39-date-card.png")
             p.snapshot(.root, query: "#ff8800", dark: true, to: "\(dir)/40-colour.png")
             p.snapshot(.shortcuts, query: "", dark: true, to: "\(dir)/41-shortcuts.png")
+            // The built-in grids and the emoji extras (ROADMAP 5.19, 5.24): made-up screenshots, never yours.
+            p.snapshot(.logos, query: "", dark: true, to: "\(dir)/60-logos-grid.png")
+            p.snapshot(.logos, query: "git", dark: false, to: "\(dir)/61-logos-grid-light.png") // GitHub's black logo in the label colour
+            let shotsDir = TestFixtures.screenshots(count: 10)
+            let made = Screenshots.scan([shotsDir], filterFirst: false)
+            Screenshots.shared.useForTest(made, texts: Dictionary(uniqueKeysWithValues: made.enumerated().map { ($1.url.path, $0 == 0 ? "Invoice 4711\nTotal due" : "") }))
+            TileImageCache.inline = true
+            p.snapshot(.screenshots, query: "", dark: true, to: "\(dir)/62-screenshots-grid.png")
+            p.snapshot(.screenshots, query: "date:2026", dark: false, to: "\(dir)/63-screenshots-light.png")
+            TileImageCache.inline = false
+            try? FileManager.default.removeItem(at: shotsDir)
+            let emoji = Settings.shared.data
+            func emojiExtras(_ on: Bool) {
+                Settings.shared.data.emojiPins = on ? ["\u{1F680}", "\u{1F44B}", "\u{2764}\u{FE0F}", "\u{1F44D}"] : emoji.emojiPins
+                Settings.shared.data.emojiSkinTone = on ? "medium" : emoji.emojiSkinTone
+            }
+            emojiExtras(true)
+            p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/64-emoji-pinned-toned.png") // first pass queues the bitmaps
+            emojiExtras(false)
             p.prepareSnapshot(mode: .files, query: "scope md", actions: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { // Spotlight results, then the Quick Look thumbnail
                 // The files shot reuses the state prepared above, so it must come before any other mode.
                 p.snapshot(.files, query: "scope md", dark: true, prepare: false, to: "\(dir)/35-files-preview.png")
                 p.snapshot(.emoji, query: "point", dark: true, to: "\(dir)/43-emoji-point.png")
                 p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/42-emoji-grid.png")
+                emojiExtras(true)
+                p.snapshot(.emoji, query: "", dark: true, to: "\(dir)/64-emoji-pinned-toned.png")
+                p.prepareSkinToneSnapshot()
+                p.snapshot(.prompt, query: "", dark: true, prepare: false, to: "\(dir)/65-emoji-skin-tone.png")
+                emojiExtras(false)
                 ExtTest.snapshots(p, dir: dir) { NSApp.terminate(nil) }
             }
         }

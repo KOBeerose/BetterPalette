@@ -5,7 +5,7 @@
 import AppKit
 
 final class GlyphGrid: NSView {
-    struct Cell { let glyph: String; var section: String? }
+    struct Cell { var glyph: String; var section: String? } // the glyph as drawn: an emoji in its skin tone
 
     var cells: [Cell] = [] { didSet { relayout(); offset = 0; needsDisplay = true } }
     var selected = 0 {

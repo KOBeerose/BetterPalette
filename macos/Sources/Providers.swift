@@ -134,6 +134,7 @@ enum Providers {
         index.add(.command, "Caffeinate", "BetterPalette · keep awake", "cmd:caffeinate", keywords: "awake sleep prevent amphetamine coffee display")
         index.add(.command, "Change Display Resolution", "BetterPalette", "cmd:displays", keywords: "screen resolution scaled hidpi monitor refresh rate")
         index.add(.command, "Search Screenshots", "BetterPalette · by text in them", "cmd:screenshots", keywords: "screenshot capture find ocr image text")
+        index.add(.command, "Paste Latest Screenshot", "BetterPalette", "cmd:paste-screenshot", keywords: "screenshot paste last newest recent image capture")
         index.add(.command, "Search Contacts", "BetterPalette", "cmd:contacts", keywords: "people person email phone call address book")
         index.add(.command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", keywords: "hotkeys keys cheat sheet help")
         index.add(.command, "BetterPalette Settings", "BetterPalette", "cmd:settings", keywords: "preferences config")

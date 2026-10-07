@@ -121,7 +121,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private let field = NSTextField()
     private let modeChip = NSTextField(labelWithString: "")
     private let results = ResultsView()
-    private let grid = ExtGridView() // extension Grid views; mirrors results.selected
+    private let grid = TileGridView() // extension Grid views, Brand Icons, Screenshots; mirrors results.selected
+    /// Brand Icons' and Screenshots' tiles (the grid's source in those modes), and the screenshots' thumbnails.
+    private let tiles = TileList()
+    private let shotThumbs = TileImageCache()
+    private static let logoTiles = ExtGridStyle(columns: 6, aspect: 1, fill: false, inset: 0.26)
+    private static let shotTiles = ExtGridStyle(columns: 4, aspect: 1.6, fill: false, inset: 0.04)
     private let emojiGrid = GlyphGrid() // the emoji mode's tiles; mirrors results.selected
     private let detail = DetailView()
     private let actionPanel = ActionPanelView()
@@ -186,6 +191,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private var pendingPrompt: (title: String, submit: (String) -> Void)?
     /// Choices for the prompt (a snippet's {argument options=…}), listed as rows to pick from.
     private var promptOptions: [String] = []
+    /// An emoji to draw on each choice's row instead of an icon (Skin Tone…: the emoji in that tone).
+    private var promptGlyphs: [String] = []
     var onQuit: () -> Void = {}
 
     private var activity: NSObjectProtocol?
@@ -352,6 +359,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         content.addSubview(grid)
         grid.onSelect = { [unowned self] in self.results.selected = $0 }
         grid.onActivate = { [unowned self] in self.runAction(0) }
+        grid.onContextMenu = { [unowned self] _ in self.openActions() } // right-click = ⌘K, as on the list
+        grid.dragURL = { [unowned self] i in self.mode == .screenshots && self.hits.indices.contains(i) ? URL(fileURLWithPath: self.hits[i].action) : nil }
+        shotThumbs.onReady = { [weak self] in self?.gridPictureLanded() }
         content.addSubview(detail)
         content.addSubview(clipFilterBar)
         content.addSubview(emojiGrid)
@@ -505,12 +515,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func showContextMenu() {
-        guard !results.isHidden, results.rows.indices.contains(results.selected) else { return }
+        guard !results.isHidden || !grid.isHidden, results.rows.indices.contains(results.selected) else { return }
         numbersWork?.cancel()
         results.showNumbers = false
         closeActions()
         let menu = contextMenu()
         guard menu.numberOfItems > 0 else { return }
+        if !grid.isHidden, let r = grid.rect(of: results.selected) { menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 8, y: r.maxY - 4), in: grid); return }
         let r = results.rect(of: results.selected) ?? NSRect(x: 0, y: 0, width: results.bounds.width, height: results.rowHeight)
         menu.popUp(positioning: nil, at: NSPoint(x: r.minX + 48, y: r.maxY - 4), in: results)
     }
@@ -541,7 +552,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layoutContent() {
         let extDetail = mode == .extensionCommand && extensionView?.isDetailView == true
-        let split = mode == .clipboard || mode == .logos || mode == .snippets || mode == .files || mode == .fonts || mode == .screenshots || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
+        let split = mode == .clipboard || mode == .snippets || mode == .files || mode == .fonts || (mode == .extensionCommand && extensionView?.showsSideDetail == true)
         let h = content.bounds.height
         let listWidth = split ? floor(width * 0.42) : width
         results.frame = NSRect(x: 4, y: 4, width: listWidth - 8, height: h - 8)
@@ -557,9 +568,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         detail.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: h)
         detail.isHidden = !split
         let extGrid = mode == .extensionCommand && extensionView?.showsGrid == true
+        let builtInGrid = mode == .logos || mode == .screenshots
         grid.frame = results.frame
-        grid.isHidden = !extGrid
-        results.isHidden = mode == .ai || mode == .scriptOutput || mode == .emoji || extDetail || extGrid
+        grid.isHidden = !extGrid && !builtInGrid
+        results.isHidden = mode == .ai || mode == .scriptOutput || mode == .emoji || extDetail || extGrid || builtInGrid
         emojiGrid.isHidden = mode != .emoji
         emojiGrid.frame = NSRect(x: 4, y: 4, width: width - 8, height: h - 8)
         if mode == .ai || mode == .scriptOutput || extDetail { detail.frame = NSRect(x: 0, y: 0, width: width, height: h); detail.isHidden = false }
@@ -657,6 +669,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         GlyphGrid.clearCache() // emoji bitmaps are cheap to redo; memory while hidden isn't
         ExtIcons.trim(keep: 60) // the last screenful of extension icons, for an instant reopen
         Icons.dropLogoThumbnails()
+        shotThumbs.clear() // screenshot thumbnails too: nothing of a grid stays in the hidden app
+        if mode == .logos || mode == .screenshots { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Memory.releaseFreedPages() } }
         clockTimer?.invalidate()
         clockTimer = nil
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
@@ -754,9 +768,12 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if newMode == .displays { displayOptions = [] }
         if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
         if newMode == .screenshots {
-            Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refresh() } }
+            // The last scan shows at once; the new one (off the main thread) and the text read since land in place.
+            Screenshots.shared.onProgress = { [weak self] in if self?.mode == .screenshots, self?.panel.isVisible == true { self?.refreshScreenshots(keepingSelection: true) } }
             Screenshots.shared.refresh()
         }
+        // Leaving a grid drops its pictures (the other grid's too).
+        if newMode != mode && (mode == .screenshots || mode == .logos) { shotThumbs.clear(); Icons.dropLogoThumbnails() }
         defer { updateAskHint() }
         if newMode == .calendar { loadAgenda() }
         if newMode != .ai { aiReplacesSelection = false }
@@ -830,25 +847,42 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .root: refreshRoot()
         case .clipboard: refreshClipboard()
         case .emoji:
-            hits = query.isEmpty ? emojiAll : rankEmoji(emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji })
-            var cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
+            let s = Settings.shared.data
+            var cells: [GlyphGrid.Cell]
             if query.isEmpty {
-                // Recently used first, then everything.
-                let recent = recentEmoji.prefix(16).map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "", action: "emoji:" + $0) }
-                cells = recent.map { GlyphGrid.Cell(glyph: $0.title, section: nil) } + cells
+                // Pinned, then recently used, then everything in Unicode's groups.
+                let pinned = s.emojiPins.map(emojiHit)
+                let recent = recentEmoji.prefix(16).map(emojiHit)
+                hits = pinned + recent + emojiAll
+                cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
                 // One header per Unicode group ("Smileys & Emotion", "People & Body"…).
                 var last: String?
-                for i in hits.indices {
-                    let g = hits[i].detail ?? "All Emoji"
-                    if g != last { cells[recent.count + i].section = g; last = g }
+                for i in emojiAll.indices {
+                    let g = emojiAll[i].detail ?? "All Emoji"
+                    if g != last { cells[pinned.count + recent.count + i].section = g; last = g }
                 }
-                if !recent.isEmpty { cells[0].section = "Recently Used" }
-                hits = recent + hits
-            } else if !cells.isEmpty { cells[0].section = "Results" }
-            var rows = hits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $0.title) }
+                if !recent.isEmpty { cells[pinned.count].section = "Recently Used" }
+                if !pinned.isEmpty { cells[0].section = "Pinned" }
+            } else {
+                hits = rankEmoji(emojiIndex.query(query, limit: 200).filter { $0.kind == .emoji })
+                // Emoji whose own keywords match come first, ahead of what the names found.
+                let mine = EmojiTones.byKeyword(s.emojiKeywords, query)
+                if !mine.isEmpty {
+                    let own = Set(mine)
+                    hits.removeAll { own.contains($0.title) }
+                    hits = mine.map { e in Hit(kind: .emoji, title: e, subtitle: emojiNames[e] ?? s.emojiKeywords[e] ?? "", action: "emoji:" + e) } + hits
+                }
+                cells = hits.map { GlyphGrid.Cell(glyph: $0.title, section: nil) }
+                if !cells.isEmpty { cells[0].section = "Results" }
+            }
+            // Skin tones are applied as the tiles are drawn (hits keep the emoji without one).
+            if !s.emojiSkinTone.isEmpty || !s.emojiSkinTones.isEmpty {
+                for i in cells.indices { cells[i].glyph = EmojiTones.forEmoji(s, cells[i].glyph) }
+            }
+            var rows = zip(hits, cells).map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", glyph: $1.glyph) }
             // AI picks for descriptions the names don't cover ("celebrating a launch").
             let q = query.trimmingCharacters(in: .whitespaces)
-            if q.count >= 3, Settings.shared.data.aiProvider != .none {
+            if q.count >= 3, s.aiProvider != .none {
                 if let picks = aiEmoji[q.lowercased()], !picks.isEmpty {
                     let aiHits = picks.map { Hit(kind: .emoji, title: $0, subtitle: emojiNames[$0] ?? "AI pick", action: "emoji:" + $0) }
                     var aiRows = aiHits.map { Row(title: $0.subtitle.capitalizedFirst, subtitle: "", accessory: "AI", glyph: $0.title) }
@@ -861,7 +895,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     cells = aiCells + cells
                 } else if hits.count < 6 {
                     hits.append(Hit(kind: .command, title: "Ask AI for emoji: “\(q)”", subtitle: "", action: "emoji-ai:" + q))
-                    rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: Settings.shared.data.aiProvider.label, icon: Icons.symbol("sparkles")))
+                    rows.append(Row(title: "Ask AI for emoji: “\(q)”", subtitle: s.aiProvider.label, icon: Icons.symbol("sparkles")))
                     cells.append(GlyphGrid.Cell(glyph: "✨", section: "Ask AI for emoji: “\(q)”"))
                 }
             }
@@ -921,7 +955,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             let options = promptOptions.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
             if !options.isEmpty {
                 hits = options.map { Hit(kind: .command, title: $0, subtitle: "", action: "prompt:option:" + $0) }
-                results.rows = hits.map { Row(title: $0.title, subtitle: "", icon: Icons.symbol("list.bullet")) }
+                results.rows = hits.map { hit in
+                    let glyph = promptOptions.firstIndex(of: hit.title).flatMap { promptGlyphs.indices.contains($0) ? promptGlyphs[$0] : nil }
+                    return glyph.map { Row(title: hit.title, subtitle: "", glyph: $0) } ?? Row(title: hit.title, subtitle: "", icon: Icons.symbol("list.bullet"))
+                }
                 break
             }
             hits = [Hit(kind: .command, title: query.isEmpty ? title : "\(title): “\(query)”", subtitle: query.isEmpty ? "Type, then ↵ · Esc to cancel" : "↵ to save", action: "prompt:submit")]
@@ -951,12 +988,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 : people.map { p in Row(title: p.name, subtitle: p.company, accessory: p.emails.first ?? p.phones.first ?? "", lazyIcon: { c.avatar(p) }) }
             if c.denied { hits = [Hit(kind: .command, title: "Open Privacy Settings", subtitle: "", action: "cmd:contacts-access")] }
         case .screenshots:
-            let shots = Screenshots.shared.search(query)
-            hits = shots.map { Hit(kind: .file, title: $0.url.lastPathComponent, subtitle: $0.date.formatted(date: .abbreviated, time: .shortened), action: $0.url.path) }
-            let pending = Screenshots.shared.pending
-            results.rows = shots.isEmpty
-                ? [Row(title: Screenshots.shared.shots.isEmpty ? "No screenshots in \(Screenshots.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))" : "No screenshots match", subtitle: pending > 0 ? "reading text in \(pending) more…" : "", icon: Icons.symbol("camera.viewfinder"))]
-                : shots.map { s in Row(title: s.url.lastPathComponent, subtitle: "", accessory: relative(s.date), lazyIcon: { Screenshots.thumbnail(s.url) }) }
+            refreshScreenshots(keepingSelection: false)
         case .uninstall:
             let checked = uninstallItems.filter(\.checked)
             let total = ByteCountFormatter.string(fromByteCount: checked.map(\.size).reduce(0, +), countStyle: .file)
@@ -1054,10 +1086,21 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .logos:
             loadLogos()
             hits = query.isEmpty ? logoAll : logoIndex.query(query, limit: 200).filter { $0.kind == .logo }
-            results.rows = hits.map { hit in
-                let slug = String(hit.action.dropFirst(5))
-                let hex = logoMeta[slug]?.hex ?? "888888"
-                return Row(title: hit.title, subtitle: "", lazyIcon: { [weak self] in Icons.logoThumbnail(slug: slug, hex: hex) { self?.logoRendered() } })
+            // A grid of logo tiles with the name under each. Text only: a tile's logo is asked for when it's
+            // drawn (Icons' renderer, newest first, with its PNG cache), so 3,400 tiles cost their layout and no more.
+            results.rows = hits.map { Row(title: $0.title, subtitle: "") }
+            tiles.set(hits.map { GridTile(title: $0.title, style: Self.logoTiles) },
+                      empty: logoMeta.isEmpty ? ("No logos bundled", "The build packs them from .examples/simple-icons") : ("No logo named like “\(query)”", "Names, slugs and aliases are searched"))
+            tiles.image = { [unowned self] i, side in
+                guard self.hits.indices.contains(i) else { return nil }
+                let slug = String(self.hits[i].action.dropFirst(5))
+                // Sizes rounded to 8 points, so a slightly different palette size reuses the same pictures.
+                return Icons.logoThumbnail(slug: slug, hex: self.logoMeta[slug]?.hex ?? "888888", points: ceil(side / 8) * 8) { [weak self] in self?.logoRendered() }
+            }
+            // Near-black brand colours are drawn in the label colour, so they show in both appearances.
+            tiles.template = { [unowned self] i in
+                guard self.hits.indices.contains(i), let hex = self.logoMeta[String(self.hits[i].action.dropFirst(5))]?.hex else { return false }
+                return (NSColor(hex: hex)?.brightnessComponentSafe ?? 1) < 0.2
             }
         }
         results.selected = mode == .extensionCommand ? extensionView?.takePreferredSelection() ?? 0 : 0
@@ -1318,7 +1361,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if hit.kind == .clipboard, let id = Int64(hit.action.dropFirst(5)), let c = inlineClips[id] {
             return Row(title: clipTitle(c), subtitle: "", accessory: relative(c.created), icon: clipIcon(c))
         }
-        if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: hit.title) }
+        if hit.kind == .emoji { return Row(title: hit.subtitle.capitalizedFirst, subtitle: "", accessory: "Emoji", glyph: EmojiTones.forEmoji(Settings.shared.data, hit.title)) }
         if hit.action.hasPrefix("menupin:") {
             let parent = hit.subtitle.components(separatedBy: " › ").dropLast().joined(separator: " › ")
             return Row(title: hit.title, subtitle: parent, accessory: "Menu Item", icon: NSWorkspace.shared.frontmostApplication?.icon.map { Icons.thumbnail($0) })
@@ -1370,7 +1413,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func renderResultsForTest() {
-        let view: NSView = mode == .emoji ? emojiGrid : results
+        let view: NSView = mode == .emoji ? emojiGrid : !grid.isHidden ? grid : results
         if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
     }
 
@@ -1508,6 +1551,218 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         prepareSnapshot(mode: .root, query: "", actions: false)
         return out
     }
+    // MARK: Self-test: emoji extras and the built-in grids (SelfTestPhase5.swift has the pure parts)
+
+    /// Answers the prompt that is open (Skin Tone…, keywords, an alias): picks the choice starting with
+    /// `text`, or types it and submits. False when no prompt is open or no choice matches.
+    func answerPromptForTest(_ text: String) -> Bool {
+        guard mode == .prompt else { return false }
+        if let i = hits.firstIndex(where: { $0.action.hasPrefix("prompt:option:" + text) }) { results.selected = i; runAction(0); return true }
+        if hits.first?.action.hasPrefix("prompt:option:") == true { return false }
+        typeForTest(text)
+        runAction(0)
+        return true
+    }
+
+    private func actionNamesForTest() -> [String] { actions().map { $0.shortcut.isEmpty ? $0.title : "\($0.title) [\($0.shortcut)]" } }
+
+    /// Key presses through the palette's own key handling; the selection after each.
+    private func keysForTest(_ codes: [Int]) -> String {
+        let chars = [123: "\u{F702}", 124: "\u{F703}", 125: "\u{F701}", 126: "\u{F700}", 116: "\u{F72C}", 121: "\u{F72D}"]
+        return codes.map { code in
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code >= 123 ? [.numericPad, .function] : [.function], timestamp: 0,
+                                        windowNumber: panel.windowNumber, context: nil, characters: chars[code] ?? "", charactersIgnoringModifiers: chars[code] ?? "",
+                                        isARepeat: false, keyCode: UInt16(code)) { _ = handleKey(e) }
+            return String(results.selected)
+        }.joined(separator: ",")
+    }
+
+    /// Pins, your own keywords, the default and one emoji's own skin tone (asked in the field, each choice in
+    /// its tone), the actions, and Paste and Keep Open's way back (nothing is pasted). "ok" or what went wrong.
+    func selfTestEmojiExtras() -> String {
+        let rocket = "\u{1F680}", wave = "\u{1F44B}"
+        let saved = Settings.shared.data
+        defer {
+            Settings.shared.data.emojiPins = saved.emojiPins
+            Settings.shared.data.emojiKeywords = saved.emojiKeywords
+            Settings.shared.data.emojiSkinTone = saved.emojiSkinTone
+            Settings.shared.data.emojiSkinTones = saved.emojiSkinTones
+            prepareSnapshot(mode: .root, query: "", actions: false)
+        }
+        func select(_ e: String) -> Bool {
+            guard let i = hits.firstIndex(where: { $0.action == "emoji:" + e }) else { return false }
+            emojiGrid.selected = i
+            results.selected = i
+            return true
+        }
+        Settings.shared.data.emojiPins = [rocket]
+        Settings.shared.data.emojiKeywords = [rocket: "zzship launch"]
+        Settings.shared.data.emojiSkinTone = "medium"
+        Settings.shared.data.emojiSkinTones = [:]
+        prepareSnapshot(mode: .emoji, query: "", actions: false)
+        let cells = emojiGrid.cells
+        guard cells.count > 2, cells[0].section == "Pinned", cells[0].glyph == rocket, cells[1].section != nil else {
+            return "grid: " + cells.prefix(3).map { "\($0.section ?? "-") \($0.glyph)" }.joined(separator: " / ")
+        }
+        if let i = hits.firstIndex(where: { $0.action == "emoji:" + wave }), cells[i].glyph != wave + "\u{1F3FD}" { return "tile drawn without its tone: " + EmojiTones.codePoints(cells[i].glyph) }
+        prepareSnapshot(mode: .emoji, query: "zzship", actions: false)
+        guard emojiGrid.cells.first?.section == "Results", emojiGrid.cells.first?.glyph == rocket else { return "by keyword: " + (emojiGrid.cells.first?.glyph ?? "nothing") }
+
+        prepareSnapshot(mode: .emoji, query: "waving hand", actions: false)
+        guard select(wave) else { return "no waving hand for “waving hand”" }
+        let names = actionNamesForTest()
+        for want in ["Paste \(wave)\u{1F3FD} [↵]", "Copy \(wave)\u{1F3FD} [⌘↵]", "Paste and Keep Open [⇧↵]", "Skin Tone… [⌘T]", "Pin Emoji [⌘⇧P]", "Add Keywords…", "Copy Code Point [⌘⇧C]"] where !names.contains(want) {
+            return "no “\(want)” in " + names.joined(separator: ", ")
+        }
+        // One emoji's own tone, picked in the field; afterwards the grid is back on the same search.
+        actions().first { $0.title == "Skin Tone…" }?.run()
+        guard mode == .prompt, results.rows.count == 7, results.rows[2].glyph == wave + "\u{1F3FB}" else { return "Skin Tone… didn't ask: \(mode.id) \(results.rows.map { $0.glyph ?? $0.title })" }
+        guard answerPromptForTest("Dark"), Settings.shared.data.emojiSkinTones[wave] == "dark" else { return "tone not saved: \(Settings.shared.data.emojiSkinTones)" }
+        guard mode == .emoji, query == "waving hand", selectedHit?.action == "emoji:" + wave else { return "after the prompt: \(mode.id) “\(query)” \(selectedHit?.title ?? "-")" }
+        guard actionNamesForTest().contains("Paste \(wave)\u{1F3FF} [↵]") else { return "the emoji's own tone isn't used" }
+        actions().first { $0.title == "Skin Tone…" }?.run()
+        guard answerPromptForTest("Default"), Settings.shared.data.emojiSkinTones[wave] == nil else { return "Default didn't clear the emoji's tone" }
+        // Pin and keywords from ⌘K.
+        _ = select(wave)
+        actions().first { $0.title == "Pin Emoji" }?.run()
+        guard Settings.shared.data.emojiPins == [rocket, wave] else { return "pin: " + Settings.shared.data.emojiPins.joined() }
+        guard selectedHit?.action == "emoji:" + wave, actionNamesForTest().contains("Unpin Emoji [⌘⇧P]") else { return "no Unpin on the pinned emoji" }
+        actions().first { $0.title == "Add Keywords…" }?.run()
+        guard answerPromptForTest("Hello, zzhi"), Settings.shared.data.emojiKeywords[wave] == "hello zzhi" else { return "keywords: " + (Settings.shared.data.emojiKeywords[wave] ?? "none") }
+        prepareSnapshot(mode: .emoji, query: "zzhi", actions: false)
+        guard hits.first?.action == "emoji:" + wave else { return "the new keyword doesn't find it" }
+        guard actionNamesForTest().contains(where: { $0.hasPrefix("Edit Keywords (hello zzhi)…") }) else { return "no Edit Keywords" }
+        // Paste and Keep Open comes back to the same search and tile (here from root search, nothing pasted).
+        prepareSnapshot(mode: .emoji, query: "wav", actions: false)
+        guard let at = hits.firstIndex(where: { $0.action == "emoji:" + wave }) else { return "no waving hand for “wav”" }
+        enter(.root)
+        returnToEmoji(mode: .emoji, query: "wav", raw: wave, index: at)
+        guard mode == .emoji, query == "wav", results.selected == at, emojiGrid.selected == at else { return "back after pasting: \(mode.id) “\(query)” \(results.selected)/\(at)" }
+        // Root search draws and pastes it in the tone too.
+        guard row(for: emojiHit(wave)).glyph == wave + "\u{1F3FD}" else { return "root row without its tone" }
+        let keys = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings.shared.data))) as? [String: Any] ?? [:]
+        for k in ["emojiSkinTone", "emojiSkinTones", "emojiPins", "emojiKeywords", "screenshotFolders"] where keys[k] == nil { return "no key " + k }
+        return "ok"
+    }
+
+    private var gridTest: [String: String] = [:]
+    private var gridTestDir: URL?
+
+    /// The screenshot grid's first half, at launch: 10 made-up screenshots (TestFixtures) as tiles, the
+    /// layout, the arrows, the footer, and the first draw asking for thumbnails. They're made on the
+    /// tile workers while the self-test waits; selfTestGrids checks what landed.
+    func selfTestGridsStart() {
+        let dir = TestFixtures.screenshots(count: 10)
+        gridTestDir = dir
+        let shots = Screenshots.scan([dir], filterFirst: false)
+        var texts = Dictionary(uniqueKeysWithValues: shots.map { ($0.url.path, "") })
+        if shots.count == 10 { texts[shots[3].url.path] = "Invoice 4711\nTotal due 120.00" }
+        Screenshots.shared.useForTest(shots, texts: texts)
+        prepareSnapshot(mode: .screenshots, query: "", actions: false)
+        let style = tiles.tiles.first?.style
+        gridTest["shots_layout"] = "\(tiles.tileCount) tiles, \(grid.tileCount) laid out, \(style?.columns ?? 0) a line at \(style?.aspect ?? 0), grid \(grid.isHidden ? "hidden" : "shown"), list \(results.isHidden ? "hidden" : "shown")"
+        gridTest["shots_text"] = "\(tiles.tiles.first?.title ?? "-") | \(tiles.tiles.first?.subtitle ?? "-")"
+        // Lines of 4, 4, 2: ↓ from the second tile lands on the last line's nearest (9), ↓ again stays.
+        results.selected = 0
+        gridTest["shots_arrows"] = keysForTest([124, 125, 125, 125, 126, 123, 126, 121])
+        results.selected = 0
+        gridTest["shots_footer"] = footer.left
+        results.selected = 3
+        gridTest["shots_footer_text"] = footer.left
+        results.selected = 0
+        // Nothing until a tile is drawn; the draw asks, and the pictures are made off the main thread.
+        let before = shotThumbs.count
+        renderResultsForTest()
+        gridTest["shots_first_draw"] = "\(before) before, \(grid.lastDraw.drawn) drawn, \(grid.lastDraw.withImage) with a picture, workers busy: \(!shotThumbs.idle)"
+    }
+
+    /// The rest, once the thumbnails had time to land: their size and orientation, the filters keeping the
+    /// grid, the bound, emptied on hide; then Brand Icons as a grid: tiles, arrows, footer, filtering,
+    /// actions, the bounded logo cache, a keystroke's cost, emptied on hide.
+    func selfTestGrids() -> [String: String] {
+        var out = gridTest
+        defer {
+            if let dir = gridTestDir { try? FileManager.default.removeItem(at: dir) }
+            prepareSnapshot(mode: .root, query: "", actions: false)
+        }
+        // Screenshots: the thumbnails that landed, about the tile's width, 16:10 and the right way up.
+        renderResultsForTest()
+        out["shots_landed"] = "\(shotThumbs.count) made, \(grid.lastDraw.withImage) of \(grid.lastDraw.drawn) drawn with a picture"
+        if let first = hits.first, let cg = shotThumbs.cached(keyPrefix: first.action + "@")?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let top = TestFixtures.pixel(cg, x: 0.5, y: 0.03), bottom = TestFixtures.pixel(cg, x: 0.5, y: 0.97)
+            let upright = top.b > 150 && top.r < 120 && bottom.r > 200 && bottom.g > 200
+            out["shots_thumbnail"] = String(format: "%d×%d ratio %.2f %@", cg.width, cg.height, Double(cg.width) / Double(cg.height), upright ? "upright" : "top \(top) bottom \(bottom)")
+        } else { out["shots_thumbnail"] = "none" }
+        // The filters keep the grid.
+        var filters: [String] = []
+        for q in ["text:invoice", "name:shot-07", "date:yesterday", "invoice", "date:today"] {
+            typeForTest(q)
+            filters.append("\(q)=\(hits.map(\.title).joined(separator: "+"))\(grid.isHidden ? " (list)" : "")")
+        }
+        typeForTest("zzqqxx")
+        filters.append("nothing=\(tiles.tileEmptyText?.title ?? "-")")
+        out["shots_filters"] = filters.joined(separator: " ")
+        typeForTest("")
+        // Bounded: ten 1 MB thumbnails into a 2 MB cache (made on the spot here).
+        let small = TileImageCache(budget: 2 << 20)
+        TileImageCache.inline = true
+        let space = Icons.displaySpace()
+        for h in hits { _ = small.image(h.action) { TileImageCache.thumbnail(URL(fileURLWithPath: h.action), pixels: 640, space: space) } }
+        TileImageCache.inline = false
+        out["shots_bounded"] = "\(small.made) made, \(small.count) kept, \(small.bytes <= small.budget ? "within" : "over") \(small.budget >> 20) MB"
+        hide()
+        out["shots_hidden"] = "\(shotThumbs.count) pictures, \(Icons.logoCacheState.count) logos"
+        out["paste_latest_command"] = root.catalog.contains { $0.action == "cmd:paste-screenshot" } ? "indexed" : "missing"
+
+        // Brand Icons: 6 square tiles a line, the name under each.
+        prepareSnapshot(mode: .logos, query: "", actions: false)
+        let total = logoMeta.count
+        let style = tiles.tiles.first?.style
+        out["logos_layout"] = "\(tiles.tileCount) of \(total) tiles, \(results.rows.count) rows, \(style?.columns ?? 0) a line at \(style?.aspect ?? 0), grid \(grid.isHidden ? "hidden" : "shown"), names \(tiles.tiles.prefix(20).allSatisfy { !$0.title.isEmpty } ? "under each" : "missing")"
+        // → along, ↓ the same column, ← back, ↑ up; ← at the first tile stays (the caret doesn't move); ⇟ three lines.
+        results.selected = 0
+        out["logos_arrows"] = keysForTest([124, 125, 125, 123, 126, 126, 123, 123, 121, 116]) + " field:“\(query)”"
+        out["logos_footer"] = footer.left
+        typeForTest("github")
+        if let i = hits.firstIndex(where: { $0.action == "logo:github" }) {
+            results.selected = i
+            out["logos_github"] = "template:\(tiles.tileIsTemplate(at: i)) footer:\(footer.left) actions:" + actionNamesForTest().prefix(4).joined(separator: ", ")
+        } else { out["logos_github"] = "not found" }
+        typeForTest("git")
+        out["logos_git"] = "\(hits.first?.title ?? "-") \(tiles.tileCount) tiles"
+        typeForTest("zzqqxx")
+        out["logos_nothing"] = "\(tiles.tileCount) \(tiles.tileEmptyText?.title ?? "-")"
+        typeForTest("")
+        // Bounded: 130 logos at 120 points (about 30 MB as bitmaps) into the 24 MB cache, rendered on the spot here.
+        Icons.renderLogosInline = true
+        for i in 0..<min(130, tiles.tileCount) { _ = tiles.tileImage(at: i, side: 120) }
+        Icons.renderLogosInline = false
+        let logos = Icons.logoCacheState
+        out["logos_bounded"] = "\(logos.count) kept, \(String(format: "%.1f", Double(logos.bytes) / 1048576)) MB, \(logos.bytes <= Icons.logoBudget ? "within" : "over") \(Icons.logoBudget >> 20) MB"
+        // A keystroke's work in the grid: the rows, their layout (3,400 tiles for the empty search) and one draw.
+        var times: [Double] = []
+        for q in ["g", "gi", "git", "gi", "g", "", "s", "sl", "sla", "slack", "", "m", "mi", ""] {
+            let t0 = CACurrentMediaTime()
+            typeForTest(q)
+            renderResultsForTest()
+            times.append((CACurrentMediaTime() - t0) * 1000)
+        }
+        times.sort()
+        out["logos_keystroke_ms"] = String(format: "median %.1f worst %.1f", times[times.count / 2], times.last ?? 0)
+        hide()
+        out["logos_hidden"] = "\(Icons.logoCacheState.count) logos"
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        out["root_after"] = grid.isHidden && !results.isHidden ? "list" : "grid left behind"
+        return out
+    }
+
+    /// --snapshot: the emoji grid's Skin Tone… prompt for the waving hand (each choice drawn in its tone).
+    func prepareSkinToneSnapshot() {
+        prepareSnapshot(mode: .emoji, query: "waving hand", actions: false)
+        if let i = hits.firstIndex(where: { $0.action == "emoji:\u{1F44B}" }) { emojiGrid.selected = i; results.selected = i }
+        actions().first { $0.title == "Skin Tone…" }?.run()
+    }
+
     func filterActionsForSnapshot(_ text: String) { actionPanel.filter = text }
 
     func prepareSnapshot(mode newMode: Mode, query text: String, actions: Bool) {
@@ -1759,20 +2014,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             }
         } else if mode == .fonts, let hit = selectedHit {
             detail.showAttributed(Self.fontSample(hit.title), scrollToEnd: false)
-        } else if mode == .screenshots {
-            if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
+        } else if mode == .logos || mode == .screenshots {
+            grid.sync(tiles, selected: results.selected) // the colour and slug, or the text found, are in the footer
         } else if mode == .files {
             if let hit = selectedHit, hit.kind == .file { showFilePreview(URL(fileURLWithPath: hit.action)) } else { detail.show(text: nil, image: nil, meta: []) }
-        } else if mode == .logos, let hit = selectedHit {
-            let slug = String(hit.action.dropFirst(5))
-            let m = logoMeta[slug]
-            // The large preview renders off the main thread too; the list thumbnail stands in meanwhile.
-            let hex = m?.hex ?? "888888"
-            let large = Icons.logoThumbnail(slug: slug, hex: hex, points: 160) { [weak self] in
-                if self?.mode == .logos, self?.selectedHit?.action == hit.action { self?.selectionChanged() }
-            }
-            detail.show(text: nil, image: large ?? Icons.logoThumbnail(slug: slug, hex: hex) {},
-                        meta: [("Name", hit.title), ("Slug", slug), ("Colour", "#\(m?.hex ?? "")"), ("Also known as", (m?.aliases ?? []).joined(separator: ", ")), ("Source", "simple-icons (CC0) — logos are trademarks of their owners")])
         }
         updateFooter()
     }
@@ -1788,9 +2033,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         case .extensionCommand: footer.left = extensionView?.footer ?? ""
         case .emoji:
             footer.left = selectedHit.map { $0.kind == .emoji ? ($0.subtitle.isEmpty ? $0.title : $0.subtitle.capitalizedFirst) : $0.title } ?? ""
-        case .screenshots:
-            let pending = Screenshots.shared.pending
-            footer.left = pending > 0 ? "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" : "\(Screenshots.shared.shots.count) screenshots"
+        case .screenshots: footer.left = screenshotFooter()
+        case .logos:
+            let count = "\(hits.count.formatted()) logo\(hits.count == 1 ? "" : "s")"
+            // The colour and slug the list's preview pane used to show.
+            if let hit = selectedHit, hit.kind == .logo, let m = logoMeta[String(hit.action.dropFirst(5))] { footer.left = "\(count) · #\(m.hex) · \(m.slug)" } else { footer.left = count }
         case .windows:
             let slow = SwitchWindows.unresponsive
             let total = SwitchWindows.cached.count
@@ -1816,6 +2063,15 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Actions for the selection. Index 0 runs on ↵, 1 on ⌘↵, 2 on ⇧↵.
     private func actions() -> [PaletteAction] {
         var list = baseActions()
+        // A screenshot: the picture itself onto the clipboard or into the app you were in, and the text read from it.
+        if mode == .screenshots, let hit = selectedHit, hit.kind == .file {
+            let url = URL(fileURLWithPath: hit.action)
+            list.append(PaletteAction(title: "Paste Image", shortcut: "") { [unowned self] in self.putImageFile(url, paste: true) })
+            list.append(PaletteAction(title: "Copy Image", shortcut: "") { [unowned self] in self.putImageFile(url, paste: false) })
+            if let text = Screenshots.shared.textOf(hit.action), !text.isEmpty {
+                list.append(PaletteAction(title: "Copy Text in Screenshot", shortcut: "") { [unowned self] in self.copy(text, label: "Copied the text in the screenshot") })
+            }
+        }
         // Any command-like result can be pinned to the empty search.
         if mode == .root, let hit = selectedHit, [.app, .setting, .command, .system, .window, .quicklink, .snippet].contains(hit.kind),
            !hit.action.hasPrefix("cmd:files:"), !hit.action.hasPrefix("cmd:ai:") {
@@ -2103,10 +2359,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 PaletteAction(title: "Paste \(value)", shortcut: "⌘↵") { [unowned self] in self.paste(value) },
             ]
         case .emoji:
-            return [
-                PaletteAction(title: "Paste \(hit.title)", shortcut: "↵") { [unowned self] in self.rememberEmoji(hit.title); self.paste(hit.title) },
-                PaletteAction(title: "Copy \(hit.title)", shortcut: "⌘↵") { [unowned self] in self.rememberEmoji(hit.title); self.copy(hit.title) },
-            ]
+            return emojiActions(hit)
         case .logo:
             let slug = String(hit.action.dropFirst(5))
             return [
@@ -2302,9 +2555,182 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// Logos finish rendering in bursts: redraw the list once per burst, not per logo.
     private func logoRendered() {
         guard logoRedraw == nil else { return }
-        let work = DispatchWorkItem { [weak self] in self?.logoRedraw = nil; if self?.mode == .logos { self?.results.needsDisplay = true } }
+        let work = DispatchWorkItem { [weak self] in self?.logoRedraw = nil; if self?.mode == .logos { self?.grid.needsDisplay = true } }
         logoRedraw = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: work)
+    }
+
+    // MARK: Emoji extras (ROADMAP 5.19; the pure part is EmojiExtras.swift)
+
+    /// An emoji as a result, keyed (as recents, pins, keywords and tones are) by the emoji without a tone.
+    private func emojiHit(_ e: String) -> Hit { Hit(kind: .emoji, title: e, subtitle: emojiNames[e] ?? "", action: "emoji:" + e) }
+
+    /// The emoji grid's actions (and emoji rows' in root search): pasted and copied in its skin tone.
+    private func emojiActions(_ hit: Hit) -> [PaletteAction] {
+        let s = Settings.shared.data
+        let raw = hit.title, emoji = EmojiTones.forEmoji(s, raw)
+        var list = [
+            PaletteAction(title: "Paste \(emoji)", shortcut: "↵") { [unowned self] in self.rememberEmoji(raw); self.paste(emoji) },
+            PaletteAction(title: "Copy \(emoji)", shortcut: "⌘↵") { [unowned self] in self.rememberEmoji(raw); self.copy(emoji) },
+            PaletteAction(title: "Paste and Keep Open", shortcut: "⇧↵") { [unowned self] in self.pasteEmojiKeepingOpen(raw, emoji) },
+        ]
+        if EmojiTones.takes(raw) { list.append(PaletteAction(title: "Skin Tone…", shortcut: "⌘T") { [unowned self] in self.askSkinTone(raw) }) }
+        let pinned = s.emojiPins.contains(raw)
+        list.append(PaletteAction(title: pinned ? "Unpin Emoji" : "Pin Emoji", shortcut: "⌘⇧P") { [unowned self] in
+            let (m, q, index) = (self.mode, self.query, self.results.selected)
+            if pinned { Settings.shared.data.emojiPins.removeAll { $0 == raw } } else { Settings.shared.data.emojiPins.append(raw) }
+            self.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+            self.showStatus(pinned ? "Unpinned \(emoji)" : "Pinned \(emoji) to the top of the grid", .success)
+        })
+        let words = s.emojiKeywords[raw] ?? ""
+        list.append(PaletteAction(title: words.isEmpty ? "Add Keywords…" : "Edit Keywords (\(words))…", shortcut: "") { [unowned self] in self.askEmojiKeywords(raw) })
+        let points = EmojiTones.codePoints(emoji)
+        list.append(PaletteAction(title: "Copy Code Point", shortcut: "⌘⇧C") { [unowned self] in self.copy(points, label: "Copied \(points)") })
+        return list
+    }
+
+    /// Pastes into the app you were in, then brings the palette back as it was (the same search, the same
+    /// tile), to paste another.
+    private func pasteEmojiKeepingOpen(_ raw: String, _ emoji: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        rememberEmoji(raw)
+        paste(emoji)
+        // Let the app take the ⌘V before the palette is in front again.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.show(mode: m == .emoji ? .emoji : .root)
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+        }
+    }
+
+    /// Back in `mode` with `query` typed and the emoji selected again: its tile nearest to where it was
+    /// (using it may have added it to Recently Used, a line up; pinning adds it to the top).
+    private func returnToEmoji(mode m: Mode, query q: String, raw: String, index: Int) {
+        let target: Mode = m == .emoji ? .emoji : .root
+        if mode != target { enter(target) }
+        field.stringValue = q
+        refresh()
+        field.currentEditor()?.moveToEndOfDocument(nil)
+        let action = "emoji:" + raw
+        let near = (max(0, index - 1)...max(0, index + 1)).first { hits.indices.contains($0) && hits[$0].action == action }
+        guard let at = near ?? hits.lastIndex(where: { $0.action == action }) else { return }
+        if mode == .emoji { emojiGrid.selected = at } else { results.selected = at }
+    }
+
+    /// This one emoji's tone, picked from rows in the field (each drawn in its tone); Default follows Settings.
+    private func askSkinTone(_ raw: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        let s = Settings.shared.data
+        let usual = s.emojiSkinTone.isEmpty ? "none" : EmojiTones.label(s.emojiSkinTone).lowercased()
+        let options: [(text: String, tone: String?, glyph: String)] = [("Default (\(usual), from Settings)", nil, EmojiTones.apply(raw, s.emojiSkinTone)), ("None", "none", raw)]
+            + EmojiTones.all.map { ($0.label, $0.id, EmojiTones.apply(raw, $0.id)) }
+        let current = options.first { $0.tone == s.emojiSkinTones[raw] }?.text ?? options[0].text
+        ask("Skin tone for \(raw)", initial: current, options: options.map(\.text), glyphs: options.map(\.glyph)) { [weak self] text in
+            if let picked = options.first(where: { $0.text == text }) { Settings.shared.data.emojiSkinTones[raw] = picked.tone }
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+        }
+    }
+
+    /// Your own search words for one emoji, typed in the field; empty removes them.
+    private func askEmojiKeywords(_ raw: String) {
+        let (m, q, index) = (mode, query, results.selected)
+        ask("Keywords for \(raw)", initial: Settings.shared.data.emojiKeywords[raw] ?? "") { [weak self] text in
+            let words = EmojiTones.normalizedKeywords(text)
+            Settings.shared.data.emojiKeywords[raw] = words.isEmpty ? nil : words
+            self?.returnToEmoji(mode: m, query: q, raw: raw, index: index)
+            self?.showStatus(words.isEmpty ? "Keywords removed from \(raw)" : "“\(words.split(separator: " ")[0])” now finds \(raw)", .success)
+        }
+    }
+
+    // MARK: Screenshots (ROADMAP 5.24; the folders, filters and OCR are in Screens.swift)
+
+    /// The grid of thumbnails, 4 a line with the name and date under each. `keepingSelection`: the scan
+    /// or the text read since landed; the selection and scroll stay, and nothing is laid out again
+    /// unless what's shown changed.
+    private func refreshScreenshots(keepingSelection: Bool) {
+        let s = Screenshots.shared
+        let shots = s.search(query)
+        if keepingSelection, shots.map(\.url.path) == hits.map(\.action) { updateFooter(); return }
+        let kept = keepingSelection ? selectedHit?.action : nil
+        hits = shots.map { Hit(kind: .file, title: $0.name, subtitle: $0.label, action: $0.url.path) }
+        let rows = hits.map { Row(title: $0.title, subtitle: $0.subtitle) }
+        let folder = (s.currentFolders.first?.path ?? Screenshots.systemFolder.path).replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let pending = s.pending
+        let empty: (String, String)? = !s.scanned ? nil
+            : s.shots.isEmpty ? ("No screenshots in \(folder)", "Add the folders other capture apps save to in Settings → General → Screenshots")
+            : ("No screenshots match", pending > 0 ? "Reading text in \(pending) more…" : "name: text: date: look in one place — date:today, date:2026-10, text:\"total due\"")
+        tiles.set(hits.map { GridTile(title: $0.title, subtitle: $0.subtitle, style: Self.shotTiles, pictureRadius: 5) }, empty: empty)
+        let space = Icons.displaySpace()
+        tiles.image = { [unowned self] i, side in
+            guard self.hits.indices.contains(i) else { return nil }
+            let path = self.hits[i].action
+            // At the pixels the tile covers, in steps of 32 so a resize reuses them.
+            let px = Int(ceil(side * self.panel.backingScaleFactor / 32) * 32)
+            return self.shotThumbs.image("\(path)@\(px)") { TileImageCache.thumbnail(URL(fileURLWithPath: path), pixels: px, space: space) }
+        }
+        tiles.template = { _ in false }
+        guard keepingSelection else { results.rows = rows; return } // refresh() selects the first and syncs
+        results.setRows(rows, keepingSelection: kept.flatMap { k in hits.firstIndex { $0.action == k } } ?? 0)
+        selectionChanged()
+    }
+
+    /// The footer pill in Screenshots: the reading progress, else the count and whether the selected
+    /// one has text (the list's preview pane said so; the grid has none).
+    private func screenshotFooter() -> String {
+        let s = Screenshots.shared
+        let pending = s.pending
+        if pending > 0 { return "Reading text in \(pending) screenshot\(pending == 1 ? "" : "s")…" }
+        let count = hits.count == s.shots.count ? "\(s.shots.count) screenshot\(s.shots.count == 1 ? "" : "s")" : "\(hits.count) of \(s.shots.count) screenshots"
+        guard let hit = selectedHit, hit.kind == .file, let text = s.textOf(hit.action) else { return count }
+        let lines = text.split(separator: "\n").count
+        return lines == 0 ? "\(count) · no text in this one" : "\(count) · \(lines) line\(lines == 1 ? "" : "s") of text (⌘K copies it)"
+    }
+
+    private var gridRedrawQueued = false
+    /// Thumbnails land in bursts: redraw the grid once a frame, not once a picture.
+    private func gridPictureLanded() {
+        guard !gridRedrawQueued else { return }
+        gridRedrawQueued = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in
+            guard let self else { return }
+            self.gridRedrawQueued = false
+            if !self.grid.isHidden { self.grid.needsDisplay = true }
+        }
+    }
+
+    /// A picture file onto the clipboard as an image (PNG and TIFF, read and converted off the main thread),
+    /// then pasted into the app you were in, or only copied. It's a file already, so it stays out of the history.
+    private func putImageFile(_ url: URL, paste: Bool) {
+        hide()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let png = Screenshots.png(url)
+            let tiff = png.flatMap { NSBitmapImageRep(data: $0)?.tiffRepresentation }
+            DispatchQueue.main.async { [weak self] in
+                guard let png else { HUD.show("Couldn't read \(url.lastPathComponent)"); return }
+                ClipboardHistory.shared.ignoreUntil = Date().addingTimeInterval(1)
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setData(png, forType: .png)
+                if let tiff { pb.setData(tiff, forType: .tiff) }
+                if paste { self?.pasteOrExplain() } else { HUD.show("Image copied") }
+            }
+        }
+    }
+
+    /// Paste Latest Screenshot (cmd:paste-screenshot): the newest picture in the screenshot folders,
+    /// pasted as an image into the app you were in. The folders are read off the main thread.
+    private func pasteLatestScreenshot() {
+        let folders = Screenshots.shared.currentFolders, filtered = !Settings.isTestRun
+        hide()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let latest = Screenshots.scan(folders, filterFirst: filtered).first
+            DispatchQueue.main.async { [weak self] in
+                guard let latest else {
+                    HUD.show("No screenshots in \((folders.first?.path ?? "").replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+                    return
+                }
+                self?.putImageFile(latest.url, paste: true)
+            }
+        }
     }
 
     /// Emoji whose name has a word starting with what you typed come first ("point" → the pointing hands,
@@ -2336,9 +2762,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Asks for one line of text in the search field itself (no modal window). `initial` is prefilled
     /// and selected (typing replaces it); with `options` the rows are the choices, `initial` preselected.
-    private func ask(_ title: String, initial: String = "", options: [String] = [], submit: @escaping (String) -> Void) {
+    private func ask(_ title: String, initial: String = "", options: [String] = [], glyphs: [String] = [], submit: @escaping (String) -> Void) {
         pendingPrompt = (title, submit)
         promptOptions = options
+        promptGlyphs = glyphs
         enter(.prompt)
         modeChip.stringValue = title
         layoutContent()
@@ -2623,6 +3050,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             case "cmd:reload": reloadIndexes(); HUD.show("Reloaded: \(loaded["apps"] ?? 0) apps")
             case "cmd:quit": onQuit()
             case "cmd:confetti": hide(); Celebration.confetti()
+            case "cmd:paste-screenshot": pasteLatestScreenshot()
             case "cmd:selection": searchSelection()
             case "cmd:contacts-access": hide(); NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")!)
             case "cmd:caffeinate":
@@ -2959,8 +3387,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             return true
         }
 
-        // Extension grids: arrows move in two dimensions.
-        if mode == .extensionCommand, flags.isEmpty, !grid.isHidden, let next = grid.neighbor(of: results.selected, keyCode: key) {
+        // Tile grids (extensions, Brand Icons, Screenshots): arrows move in two dimensions, Page Up / Down three lines.
+        if mode == .extensionCommand || mode == .logos || mode == .screenshots, flags.isEmpty, !grid.isHidden, let next = grid.neighbor(of: results.selected, keyCode: key) {
             results.selected = next
             return true
         }
