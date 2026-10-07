@@ -133,7 +133,7 @@ internal static class Translator
     private static async Task<string> Translate(Request r)
     {
         if (!AiProviders.IsOn(Settings.Data)) return "⚠ Pick an AI provider in Settings → AI to translate";
-        try { return await AiChat.Quick(Prompt(r)).ConfigureAwait(false); }
+        try { return await AiChat.Quick(Prompt(r), feature: AiFeatures.Translator).ConfigureAwait(false); }
         catch (InvalidOperationException e) { return "⚠ " + e.Message; } // off, or blocked by a managed policy: say which
         catch (Exception e) when (e is not OutOfMemoryException) { return "⚠ Translation failed"; }
     }

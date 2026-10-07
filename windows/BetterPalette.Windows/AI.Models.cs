@@ -79,7 +79,7 @@ internal sealed partial class AiChat
     public SavedChat? Saved { get; set; }
 
     /// <summary>The model a question would go to now, as people read it (the footer, the empty chat's hint).</summary>
-    public string ModelLabel(SettingsData s) => AiModels.Describe(Model.Trim().Length > 0 ? Model : Agent?.Model, s);
+    public string ModelLabel(SettingsData s) => AiModels.Describe(ModelReference, s);
 
     /// <summary>Asks the last question again: its answer (and anything after it) is dropped, screenshots go again.</summary>
     public Task Regenerate(Action update)
@@ -89,8 +89,7 @@ internal sealed partial class AiChat
         if (at < 0) return Task.CompletedTask;
         var question = Messages[at];
         Messages.RemoveRange(at, Messages.Count - at);
-        Attachments.Clear();
-        Attachments.AddRange(question.Images);
+        RestoreContext(question); // its screenshots and context chips go again (AiContext.cs)
         return Send(question.Content, update);
     }
 
