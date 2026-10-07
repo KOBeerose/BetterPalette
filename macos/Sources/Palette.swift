@@ -634,6 +634,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         // Accessory apps get App Nap when idle; opt out while the panel is on screen.
         if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "palette visible") }
         panel.makeKeyAndOrderFront(nil)
+        TileGridView.warmFonts()
         panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         panel.invalidateShadow()

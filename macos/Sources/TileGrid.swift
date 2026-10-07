@@ -108,11 +108,18 @@ final class TileGridView: NSView, NSDraggingSource {
     override init(frame: NSRect) {
         super.init(frame: frame)
         clipsToBounds = true // tiles scroll under the footer otherwise
-        // The labels' faces (medium 12, regular 11) load on first use, ~30 ms of a grid's first frame: load
-        // them in the background at launch instead.
+    }
+
+    private static var warmed = false
+    /// The labels' faces (medium 12, regular 11) load on first use, in the frame that first draws a grid. The
+    /// palette calls this when it first shows, so they load in the background before a grid opens (not at
+    /// launch: memory while hidden).
+    static func warmFonts() {
+        guard !warmed else { return }
+        warmed = true
         DispatchQueue.global(qos: .utility).async {
             guard let ctx = CGContext(data: nil, width: 32, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-            for font in [Self.titleFont, Self.subtitleFont] {
+            for font in [titleFont, subtitleFont] {
                 CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Ag…", attributes: [.font: font])), ctx)
             }
         }
