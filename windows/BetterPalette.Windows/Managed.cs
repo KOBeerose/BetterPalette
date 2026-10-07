@@ -51,7 +51,7 @@ internal sealed class ManagedPolicy
         "AIEnabled", "AIAllowedProviders", "AIProvider", "AIBaseURL", "AIModel", "ClipboardHistoryEnabled", "ClipboardMaxDays",
         "ClipboardIgnoredApps", "ExtensionsEnabled", "ExtensionAllowList", "ExtensionSandboxRequired", "MCPEnabled", "AllowedMCPServers",
     };
-    private static readonly string[] ProviderNames = { "apple", "ollama", "openai", "anthropic" };
+    private static readonly string[] ProviderNames = { "apple", "ollama", "openai", "anthropic", AiCli.Claude, AiCli.Codex };
 
     public static ManagedPolicy None { get; } = new(new Dictionary<string, object>());
 
@@ -288,6 +288,7 @@ internal sealed class ManagedPolicy
     public string? AiBlockReason(string provider)
     {
         if (AiEnabled == false) return "AI is turned off by your organization.";
+        if (AiBaseUrl != null && AiCli.IsCli(provider)) return $"Your organization sends AI requests to its own endpoint, so {AiProviders.Label(provider)} can't be used.";
         if (AllowsProvider(provider)) return null;
         var allowed = string.Join(", ", (AiAllowedProviders ?? Array.Empty<string>()).Select(AiProviders.Label));
         return $"Your organization doesn't allow {AiProviders.Label(provider)} for AI{(allowed.Length == 0 ? "" : ". Allowed: " + allowed)}.";

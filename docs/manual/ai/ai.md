@@ -18,10 +18,22 @@ Open **Settings → AI** and pick a **Provider**:
 | Ollama (local) | On this Mac, with models you download from ollama.com | Base URL (`http://localhost:11434`) and model (`llama3.2` by default) |
 | OpenAI-compatible | OpenAI, or any server with the same API, such as LM Studio | Base URL (`https://api.openai.com/v1`), model (`gpt-4o-mini`) and API key |
 | Anthropic | Anthropic's API | Base URL, model and API key |
+| Claude Code (your subscription), Windows | Your Claude plan, through the Claude Code CLI installed on the PC | Nothing: sign in once in a terminal with `claude`. Model `default` lets it choose (or `sonnet`, `opus`…) |
+| Codex CLI (your subscription), Windows | Your ChatGPT plan, through the Codex CLI installed on the PC | Nothing: sign in once with `codex login`. Model `default` lets it choose |
 
 **Save Key** stores the key in `secrets.json` in BetterPalette's data folder, owner-only and never backed up.
 
 > **Note:** Apple's on-device model is good for quick answers and rewriting. Tools ([MCP](#mcp-servers)), [skills](#skills), [memory](#personalization-and-memory) and [images](#screen-awareness) need Anthropic, an OpenAI-compatible provider or Ollama.
+
+### Your own subscription (Windows)
+
+If your company already pays for Claude or ChatGPT seats, BetterPalette can answer through the **Claude Code** or **Codex** command-line tool you're signed in to, so you don't need an API key. Install the tool, sign in once in a terminal, then pick it in Settings → AI and press **Check**. The page says where it found the tool, or how to get it.
+
+- The tool runs in an empty folder of BetterPalette's own, never in one of your projects, and with its tools switched off: it can't run commands, read or change files, browse the web or use your MCP servers. If it tries anyway, BetterPalette stops it and says so in the chat.
+- Esc, a new chat or a new question stops it at once, along with anything it started.
+- Each question takes a few seconds longer than with an API key, because the tool starts each time. Earlier turns of the chat are sent along with the question; screenshots aren't sent.
+- MCP tools, skills and memory aren't available with these providers.
+- An organization can allow or forbid them like the others (`claude-code` and `codex` in the allowed providers). They're refused when the organization forces its own AI endpoint.
 
 ![Settings → AI](../images/settings/ai.jpg)
 

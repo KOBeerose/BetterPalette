@@ -725,6 +725,7 @@ public partial class SettingsWindow : Window
         AiBaseUrlCard.Description = provider == "none" ? "Pick a provider first." : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
         AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
         AiKeyRow.Description = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+        UpdateCliHints(provider); // SettingsWindow.AiCli.cs: Claude Code / Codex CLI
     }
 
     /// <summary>The gap and layouts only matter with window commands on (the Mac hides them; here they dim).</summary>
@@ -835,5 +836,6 @@ public partial class SettingsWindow : Window
             SnapshotExtras(dir, page.Id); // the script cards, below the fold too
         }
         SnapshotPhase5(dir);
+        SnapshotCli(dir); // SettingsWindow.AiCli.cs
     }
 }

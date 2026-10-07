@@ -501,13 +501,15 @@
                     <!-- ================= AI ================= -->
                     <StackPanel x:Name="PageAi" Tag="AI" Visibility="Collapsed">
                         <TextBlock Text="AI" Style="{StaticResource PageTitle}" />
-                        <local:SettingsCard Header="Provider" Icon="&#xE99A;" Keywords="ai provider ollama openai anthropic claude model chat"
-                                            Description="Ollama runs on this PC, so nothing leaves it. OpenAI-compatible and Anthropic get what you ask, only when you send it.">
-                            <ComboBox x:Name="AiProviderBox" Width="220">
+                        <local:SettingsCard Header="Provider" Icon="&#xE99A;" Keywords="ai provider ollama openai anthropic claude model chat claude code codex cli subscription seat plan"
+                                            Description="Ollama runs on this PC, so nothing leaves it. OpenAI-compatible and Anthropic get what you ask, only when you send it. Claude Code and Codex use the plan you are signed in with, through their own CLI.">
+                            <ComboBox x:Name="AiProviderBox" Width="290">
                                 <ComboBoxItem Content="Off" Tag="none" />
                                 <ComboBoxItem Content="Ollama (local)" Tag="ollama" />
                                 <ComboBoxItem Content="OpenAI-compatible" Tag="openai" />
                                 <ComboBoxItem Content="Anthropic" Tag="anthropic" />
+                                <ComboBoxItem Content="Claude Code (your subscription)" Tag="claude-code" />
+                                <ComboBoxItem Content="Codex CLI (your subscription)" Tag="codex" />
                             </ComboBox>
                         </local:SettingsCard>
                         <StackPanel x:Name="AiDetails">

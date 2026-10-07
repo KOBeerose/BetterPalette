@@ -56,6 +56,8 @@
           <item displayName="$(string.Provider_OpenAI)"><value><string>openai</string></value></item>
           <item displayName="$(string.Provider_Anthropic)"><value><string>anthropic</string></value></item>
           <item displayName="$(string.Provider_Apple)"><value><string>apple</string></value></item>
+          <item displayName="$(string.Provider_ClaudeCode)"><value><string>claude-code</string></value></item>
+          <item displayName="$(string.Provider_Codex)"><value><string>codex</string></value></item>
         </enum>
       </elements>
     </policy>

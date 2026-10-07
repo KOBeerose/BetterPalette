@@ -18,9 +18,9 @@ namespace BetterPalette;
 internal static class AiProviders
 {
     /// <summary>The providers Windows has, in the settings' order ("apple" is Mac-only and counts as off).</summary>
-    public static readonly string[] All = { "none", "ollama", "openai", "anthropic" };
+    public static readonly string[] All = { "none", "ollama", "openai", "anthropic", AiCli.Claude, AiCli.Codex };
 
-    public static string Normalize(string? provider) => provider is "ollama" or "openai" or "anthropic" ? provider : "none";
+    public static string Normalize(string? provider) => provider is "ollama" or "openai" or "anthropic" || AiCli.IsCli(provider) ? provider! : "none";
 
     public static bool IsOn(SettingsData s) => Normalize(s.AiProvider) != "none";
 
@@ -29,6 +29,7 @@ internal static class AiProviders
         "ollama" => "Ollama (local)",
         "openai" => "OpenAI-compatible",
         "anthropic" => "Anthropic",
+        AiCli.Claude or AiCli.Codex => AiCli.Label(provider), // AI.Cli.cs: your own subscription
         _ => "Off",
     };
 
@@ -46,6 +47,7 @@ internal static class AiProviders
         "ollama" => "llama3.2",
         "openai" => "gpt-4o-mini",
         "anthropic" => "claude-sonnet-5-5",
+        AiCli.Claude or AiCli.Codex => AiCli.DefaultModel,
         _ => "",
     };
 
@@ -233,6 +235,7 @@ internal sealed partial class AiChat
         bool useMcp = !Plain && (Agent?.UseMcp ?? true) && McpHub.Runnable(s).Count > 0;
         var skills = !Plain && (Agent?.UseSkills ?? true) ? Skills.Enabled(s) : new List<Skill>();
         var mine = cts = new CancellationTokenSource();
+        if (AiCli.IsCli(e.Provider)) return RunCli(e.Provider, e.Model, system, history, answer, mine, update); // AI.Cli.cs
         return Run(e, system, history, useMcp, skills, !Plain && s.AiMemory, answer, mine, update);
     }
 
@@ -425,6 +428,7 @@ internal sealed partial class AiChat
         var e = new AiChat().Resolve(s);
         if (e.Provider == "none") throw new InvalidOperationException("AI is off");
         if (e.Blocked is { } blocked) throw new InvalidOperationException(blocked);
+        if (AiCli.IsCli(e.Provider)) return await QuickCli(e.Provider, e.Model, prompt, system, token); // AI.Cli.cs
         var wire = new JsonArray { new JsonObject { ["role"] = "user", ["content"] = prompt } };
         var json = await PostJson(ToolRequest(e.Provider, e.BaseUrl, e.Model, system, wire, Array.Empty<McpTool>(), e.Key), token);
         var turn = ParseToolTurn(json, e.Provider) ?? throw new InvalidDataException("Unexpected response");
