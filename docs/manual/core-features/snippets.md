@@ -138,6 +138,6 @@ Return, Tab, the arrow keys and clicks end the word being typed, so they never c
 
 ## Importing
 
-**Settings → Import** can bring snippets over from Raycast (its export file), Alfred and macOS Text Replacements.
+**Settings → Import & Export** can bring snippets over from Raycast (its export file), Alfred and macOS Text Replacements. **Export → Snippets…** saves yours as a JSON file that BetterPalette on another Mac or on Windows imports.
 
 ![Settings → Snippets](../images/settings/snippets.jpg)

@@ -41,21 +41,27 @@ The words that jump into a mode when followed by a space: `cb`, `e`, `f`, `ai` a
 
 ![Settings → Keywords](../images/settings/keywords.jpg)
 
-## Import
+## Import & Export
 
 One card for each source found on this Mac, saying what it would bring before you import anything:
 
 | Source | What comes over |
 |---|---|
-| Raycast | Quicklinks and snippets from its export file (`~/Desktop/raycast_export.json` by default) |
+| Raycast | Quicklinks and snippets from its export file (`~/Desktop/raycast_export.json` by default), and the aliases and hotkeys you gave its commands, for the apps, quicklinks and built-ins that exist here |
 | Wox | Web searches, as quicklinks |
 | Alfred | Custom searches (as quicklinks) and snippets |
 | Maccy | Clipboard history, text and images, encrypted on import |
 | macOS Text Replacements | Searchable snippets (macOS keeps expanding them itself) |
 
-**Import a File…** takes a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
+**Import a File…** takes a BetterPalette export (from a Mac or from Windows), a Raycast export (`.json`), a text-replacements `.plist`, a Maccy database (`.sqlite`) or a CSV of `name,url,keyword`. Importing only reads the other app's data.
 
-![Settings → Import](../images/settings/importing.jpg)
+Importing merges and never replaces. A quicklink to a link you have, or a snippet with text you have, is skipped; a keyword, alias or hotkey that's already taken stays with its owner. A settings file also brings its preferences (switches and choices), while lists and tables only gain what's missing; where this window sits and the tour don't come over. Your organization's managed settings still win. `settings.json` is copied to `settings.json.before-import` first. Importing the same file twice changes nothing the second time.
+
+Raycast hotkeys come over when they can be global without taking an app's shortcut: [[⌘]] or [[⌘⇧]] with a plain key (⌘C, ⌘⇧T), or [[⌃]] alone with one (the text fields' ⌃A, ⌃E), are skipped and counted. One already used by another command, or by the palette, stays with it.
+
+**Export** saves **Snippets…**, **Quicklinks…** or **Settings…** as a JSON file (`BetterPalette settings 2026-10-07.json`), in the format BetterPalette on Windows reads too. Secrets are never in it: no AI key, no MCP servers' environments, no extension preferences, no clipboard, and anything named like a key, token or password is dropped, as are a user name and password inside the AI address.
+
+![Settings → Import & Export](../images/settings/importing.jpg)
 
 ## Privacy & Permissions
 
