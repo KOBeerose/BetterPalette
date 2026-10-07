@@ -106,7 +106,17 @@ Before each tool call, the palette asks:
 
 ### Remote servers (Windows)
 
-**Add remote server** takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.dat`, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and its tools. Servers that need an OAuth sign-in aren't supported yet: use one that takes a token in a header.
+**Add remote server** takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.dat`, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and its tools.
+
+#### Signing in (OAuth)
+
+Some servers ask you to sign in instead of taking a token in a header. When one does, its card says **Needs sign-in**. Click **Sign in**: your browser opens on the server's sign-in page, and once you approve, Windows hands the answer back to BetterPalette (allow it to open). The card then says **Signed in**, and the status line "Connected · … · signed in".
+
+- BetterPalette registers itself with the server, so there's nothing to set up. A server that doesn't allow that needs a client ID you registered yourself: type it (and its secret, if it has one) under **OAuth client ID** on the card. Register the redirect `betterpalette://oauth/mcp`, or `http://127.0.0.1/callback` and tick **127.0.0.1 redirect**.
+- The sign-in is renewed by itself. If the server stops accepting it, the card says **Needs sign-in** again.
+- **Sign out** forgets the sign-in on this PC and tells the server to cancel it.
+- Tokens are kept in `secrets.dat`, encrypted for your Windows account. They're never in `settings.json`, in an export or in a settings backup, and they're sent only to that server's address.
+- If your organization limits which MCP servers you can use, a server that isn't allowed can't be signed in to.
 
 ## Screen awareness
 
