@@ -22,7 +22,7 @@ public partial class App : Application
     private TrayIcon? tray;
     private CurrencyRates? rates;
     private SettingsWindow? settingsWindow;
-    private readonly DoubleTap doubleTap = new();
+    private readonly KeyHook keyHook = new(); // double-taps and left/right hotkeys (App.Hotkeys.cs)
     private Inhibit? inhibit;
     private readonly SnippetExpander expander = new();
     private DispatcherTimer? snippetReload;
@@ -177,7 +177,6 @@ public partial class App : Application
         rates.Start((date, r) => palette.SetRates(date, r));
         Settings.Changed += Apply;
         Caffeinate.Changed += UpdateTray;
-        ConfigureDoubleTap();
         AutoQuit.Shared.Configure(Settings.Data, Dispatcher);
         WireSnippets();
 
@@ -205,7 +204,7 @@ public partial class App : Application
             if (now.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher); else ClipboardHistory.Shared.Stop(messages);
         }
         if (now.ClipboardRetentionDays != old.ClipboardRetentionDays || now.ClipboardKeepForever != old.ClipboardKeepForever) ClipboardHistory.Shared.Prune();
-        if (now.DoubleTap != old.DoubleTap) ConfigureDoubleTap();
+        if (now.DoubleTap != old.DoubleTap) ConfigureKeyHook();
         if (now.SnippetExpansion != old.SnippetExpansion || JsonSerializer.Serialize(now.SnippetOptions, Settings.Json) != JsonSerializer.Serialize(old.SnippetOptions, Settings.Json))
         {
             expander.Configure(now, Dispatcher);
@@ -224,10 +223,11 @@ public partial class App : Application
     {
         var s = Settings.Data;
         // A VM or remote desktop in front: every key goes to it (the Mac's inhibitApps).
-        if (inhibit?.IsActive == true) { messages!.UnregisterAll(); registeredCommandHotkeys = 0; return; }
+        if (inhibit?.IsActive == true) { messages!.UnregisterAll(); registeredCommandHotkeys = 0; ConfigureKeyHook(); return; }
         var main = Hotkey.Parse(s.Hotkey);
         // On the welcome tour's last page, the hotkey ends the tour (which then opens the palette).
-        if (main == null || !messages!.RegisterHotkey(HotkeyMain, main, () => { if (onboarding?.HotkeyPressed() != true) palette!.PrimaryHotkey(); }))
+        if (main == null) messages!.UnregisterHotkey(HotkeyMain); // none, or the keyboard hook's ("Ctrl Ctrl")
+        if (main == null ? !IsHookHotkey(s.Hotkey) : !messages!.RegisterHotkey(HotkeyMain, main, MainHotkeyPressed))
         {
             Hud.Show($"{s.Hotkey} is taken by another app (or invalid). Pick another in Settings");
         }
@@ -247,6 +247,7 @@ public partial class App : Application
             if (!messages.RegisterHotkey(HotkeyCommandBase + registeredCommandHotkeys++, hk, () => palette!.RunCommand(a))) taken.Add(text);
         }
         if (taken.Count > 0) Hud.Show($"{string.Join(", ", taken)} {(taken.Count == 1 ? "is" : "are")} taken by another app");
+        ConfigureKeyHook(); // the hotkeys RegisterHotKey can't take: double-taps, left/right
         UpdateTray();
     }
 
@@ -271,10 +272,6 @@ public partial class App : Application
             settingsWindow?.EditSnippet(id);
         };
     }
-
-    /// <summary>The low-level keyboard hook exists only while a double-tap modifier is chosen.</summary>
-    private void ConfigureDoubleTap() =>
-        doubleTap.Configure(DoubleTap.Parse(Settings.Data.DoubleTap), Dispatcher, () => { if (inhibit?.IsActive != true) palette?.PrimaryHotkey(); });
 
     private void UpdateTray()
     {
@@ -332,10 +329,7 @@ public partial class App : Application
             settingsWindow = new SettingsWindow(() => palette?.IndexSummary ?? new Dictionary<string, int>(), () => palette?.CommandCatalog ?? Array.Empty<Hit>());
             settingsWindow.Closed += (_, _) => settingsWindow = null;
             settingsWindow.WelcomeTourRequested += ShowOnboarding;
-            settingsWindow.SuspendHotkeys = on =>
-            {
-                if (on) messages?.UnregisterAll(); else RegisterHotkeys();
-            };
+            settingsWindow.SuspendHotkeys = SuspendAllHotkeys;
         }
         settingsWindow.Show();
         settingsWindow.Activate();
@@ -349,7 +343,7 @@ public partial class App : Application
         if (onboarding == null)
         {
             onboarding = new OnboardingWindow();
-            onboarding.SuspendHotkeys = on => { if (on) messages?.UnregisterAll(); else RegisterHotkeys(); };
+            onboarding.SuspendHotkeys = SuspendAllHotkeys;
             onboarding.Finished += () => palette?.ShowPalette(Mode.Root);
             onboarding.Closed += (_, _) => onboarding = null;
         }
@@ -434,7 +428,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Settings.RemoveTestFolder();
-        doubleTap.Dispose();
+        keyHook.Dispose();
         inhibit?.Dispose();
         expander.Dispose();
         AutoQuit.Shared.Dispose();

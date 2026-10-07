@@ -2,22 +2,14 @@
 // macos/Sources/DoubleTap.swift. A tap is the modifier alone going down and up within 0.3 s with no other
 // key or modifier in between; two taps within 0.4 s fire.
 //
-// Windows has no "modifier changed" event for other apps' input, so this uses a low-level keyboard hook
-// (WH_KEYBOARD_LL). Kept cheap and safe:
-// - Installed only while Settings → General → Double-tap is on (doubleTap is "" by default).
-// - It runs on its own thread with its own message loop, so a busy UI thread (or a GC on it) never delays
-//   anyone's typing; Windows drops a hook that is slow anyway (LowLevelHooksTimeout).
-// - The callback looks at the virtual-key code and up/down only, keeps no text, never blocks or swallows
-//   a key (always CallNextHookEx), and ignores injected input (our own Ctrl+V paste, remote tools).
-// Alt Alt also toggles the focused app's menu bar (Windows does that on a lone Alt); Ctrl Ctrl is the
+// The setting (doubleTap, the Mac's key) and this detector stay; the watching is Native/KeyHook.cs's low-level
+// keyboard hook, which also serves per-command double-taps and left/right hotkeys (ROADMAP 5.10), with the same
+// timings. Alt Alt also toggles the focused app's menu bar (Windows does that on a lone Alt); Ctrl Ctrl is the
 // quietest choice.
-
-using System.Runtime.InteropServices;
-using System.Windows.Threading;
 
 namespace BetterPalette.Native;
 
-internal sealed class DoubleTap : IDisposable
+internal static class DoubleTap
 {
     [Flags]
     public enum Mods { None = 0, Control = 1, Alt = 2, Shift = 4, Win = 8 }
@@ -73,70 +65,5 @@ internal sealed class DoubleTap : IDisposable
             lastTapAt = t;
             return false;
         }
-    }
-
-    private Thread? thread;
-    private uint threadId;
-    private IntPtr hook;
-    private Win32.LowLevelKeyboardProc? proc; // kept alive: the OS holds only a raw function pointer
-    private Detector? detector;
-    private Dispatcher? ui;
-    private Action? onFire;
-
-    public bool IsRunning => thread != null;
-
-    /// <summary>Installs the hook for `key` (or removes it for None). UI thread.</summary>
-    public void Configure(Mods key, Dispatcher dispatcher, Action fire)
-    {
-        Dispose();
-        if (key == Mods.None) return;
-        ui = dispatcher;
-        onFire = fire;
-        detector = new Detector(key);
-        var ready = new ManualResetEventSlim();
-        thread = new Thread(() =>
-        {
-            threadId = Win32.GetCurrentThreadId();
-            proc = HookProc;
-            hook = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, proc, Win32.GetModuleHandle(null), 0);
-            ready.Set();
-            if (hook == IntPtr.Zero) return;
-            // The hook is called from this thread's message loop; WM_QUIT (from Dispose) ends it.
-            while (Win32.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0) { _ = msg; }
-            Win32.UnhookWindowsHookEx(hook);
-            hook = IntPtr.Zero;
-        })
-        { IsBackground = true, Name = "BetterPalette double-tap", Priority = ThreadPriority.AboveNormal };
-        thread.Start();
-        ready.Wait(TimeSpan.FromSeconds(2));
-        if (hook == IntPtr.Zero) Hud.Show("Couldn't watch for the double-tap (SetWindowsHookEx failed)");
-    }
-
-    private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
-    {
-        var d = detector; // Dispose may clear it from the UI thread
-        if (nCode >= 0 && d != null)
-        {
-            var info = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(lParam);
-            int msg = wParam.ToInt32();
-            bool down = msg is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN;
-            bool up = msg is Win32.WM_KEYUP or Win32.WM_SYSKEYUP;
-            if ((info.flags & Win32.LLKHF_INJECTED) == 0 && (down || up) && d.Feed(info.vkCode, down, info.time))
-            {
-                var fire = onFire;
-                if (fire != null) ui?.BeginInvoke(fire); // never do the work inside the hook
-            }
-        }
-        return Win32.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
-    }
-
-    public void Dispose()
-    {
-        if (thread == null) return;
-        if (threadId != 0) Win32.PostThreadMessage(threadId, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
-        thread.Join(TimeSpan.FromSeconds(1));
-        thread = null;
-        threadId = 0;
-        detector = null;
     }
 }

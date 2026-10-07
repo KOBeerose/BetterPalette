@@ -154,6 +154,8 @@ internal readonly record struct Hotkey(uint Modifiers, uint VirtualKey, string L
                 default:
                     if (raw.Length == 1 && char.IsDigit(raw[0])) key = Key.D0 + (raw[0] - '0');
                     else if (!Enum.TryParse(raw, true, out key)) return null;
+                    // "RightAlt+K" has a side: the keyboard hook's (HookHotkey), never RegisterHotKey's Alt+K.
+                    if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return null;
                     break;
             }
         }

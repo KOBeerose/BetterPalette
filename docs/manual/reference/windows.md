@@ -51,6 +51,17 @@ These work on Windows today and aren't on the Mac yet.
 
 **Shortcut conflicts.** Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
+**Double-taps and left/right hotkeys.** Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
+
+| Press in the box | Recorded as | Goes off when |
+|---|---|---|
+| A modifier twice, alone | `Ctrl Ctrl` | you tap either Ctrl twice quickly |
+| A right-hand modifier twice | `RightAlt RightAlt` | you tap right Alt twice; the left one does nothing |
+| A right-hand modifier once, then wait | `RightCtrl` | you tap right Ctrl alone |
+| Keys with a right-hand modifier | `RightAlt+Space` | right Alt and Space; left Alt+Space stays the app's |
+
+A left-hand modifier records as either side, because that's what hands do without thinking; type `LeftCtrl+K` or `LeftAlt LeftAlt` in `settings.json` for the left side only. AltGr counts as right Alt. These need a low-level keyboard hook, which is on only while one of them is set; it looks only at which key went down or up, and keeps nothing. Conflicts understand them: `RightAlt+Space` clashes with `Alt+Space`, and `RightCtrl` with `Ctrl Ctrl`.
+
 **Root search keys:**
 
 | Keys | What it does |

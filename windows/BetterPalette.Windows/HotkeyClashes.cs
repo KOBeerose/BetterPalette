@@ -4,7 +4,9 @@
 // BetterPalette's global hotkeys are the main one (windowsHotkey), Clipboard History's (windowsClipboardHotkey,
 // while clipboard history is on) and one per command (windowsCommandHotkeys: commands, quicklinks, snippets, AI
 // commands, extension commands, window commands). They're compared as key codes, so "ctrl+alt+v" typed into
-// settings.json clashes with "Ctrl+Alt+V".
+// settings.json clashes with "Ctrl+Alt+V". The keyboard hook's hotkeys (Native/KeyHook.cs: double-taps, lone taps
+// and chords with a side) count too, and so does the Mac's doubleTap for the palette: "RightAlt+Space" overlaps
+// "Alt+Space" (right Alt and Space set off both), "RightCtrl" overlaps "Ctrl Ctrl" (a lone tap is half a double-tap).
 
 using BetterPalette.Native;
 
@@ -12,11 +14,20 @@ namespace BetterPalette;
 
 internal static class HotkeyClashes
 {
-    public const string MainId = "hotkey:main", ClipboardId = "hotkey:clipboard";
+    public const string MainId = "hotkey:main", ClipboardId = "hotkey:clipboard", DoubleTapId = "hotkey:double-tap";
 
-    /// <summary>One hotkey BetterPalette registers: whose it is (MainId, ClipboardId or a command's action), its
-    /// name for messages, and the keys.</summary>
-    public sealed record Entry(string Id, string Title, Hotkey Keys);
+    /// <summary>One hotkey BetterPalette watches for: whose it is (MainId, ClipboardId, DoubleTapId or a command's
+    /// action), its name for messages, the keys as the hook sees them, and RegisterHotKey's form when it has one.</summary>
+    public sealed record Entry(string Id, string Title, HookHotkey Keys, Hotkey? Plain)
+    {
+        public string Label => Keys.Label;
+    }
+
+    /// <summary>Settings text as either kind: a plain hotkey (as a chord taking either side) or a hook hotkey.</summary>
+    public static (HookHotkey Keys, Hotkey? Plain)? Parse(string? text) =>
+        Hotkey.Parse(text) is { } plain ? (HookHotkey.FromPlain(plain), plain) : HookHotkey.Parse(text) is { } hook ? (hook, null) : null;
+
+    private static Entry? Make(string id, string title, string? text) => Parse(text) is { } k ? new Entry(id, title, k.Keys, k.Plain) : null;
 
     /// <summary>What Settings shows: the keys, and what is wrong with them.</summary>
     public sealed record Problem(string Keys, string Message);
@@ -26,23 +37,26 @@ internal static class HotkeyClashes
     public static List<Entry> All(SettingsData s, Func<string, string?>? titleOf = null)
     {
         var output = new List<Entry>();
-        if (Hotkey.Parse(s.Hotkey) is { } main) output.Add(new(MainId, "Open BetterPalette", main));
-        if (s.ClipboardHistory && Hotkey.Parse(s.ClipboardHotkey) is { } clip) output.Add(new(ClipboardId, "Clipboard History", clip));
+        void Add(Entry? e) { if (e != null) output.Add(e); }
+        Add(Make(MainId, "Open BetterPalette", s.Hotkey));
+        if (HookHotkey.FromMacDoubleTap(s.DoubleTap) is { } tap) output.Add(new(DoubleTapId, "Open BetterPalette", tap, null));
+        if (s.ClipboardHistory) Add(Make(ClipboardId, "Clipboard History", s.ClipboardHotkey));
         foreach (var (action, text) in s.CommandHotkeys.OrderBy(k => k.Key, StringComparer.Ordinal))
         {
-            if (Hotkey.Parse(text) is { } keys) output.Add(new(action, titleOf?.Invoke(action) ?? action, keys));
+            Add(Make(action, titleOf?.Invoke(action) ?? action, text));
         }
         return output;
     }
 
-    private static bool Same(Hotkey a, Hotkey b) => a.Modifiers == b.Modifiers && a.VirtualKey == b.VirtualKey;
-
-    /// <summary>The name of the command that already has these keys (other than `exceptId`), or null when they're free.</summary>
+    /// <summary>The name of the command these keys would also set off (other than `exceptId`), or null when they're free.</summary>
     public static string? Owner(SettingsData s, string keys, string? exceptId, Func<string, string?>? titleOf = null)
     {
-        if (Hotkey.Parse(keys) is not { } wanted) return null;
-        return All(s, titleOf).FirstOrDefault(e => e.Id != exceptId && Same(e.Keys, wanted))?.Title;
+        if (Parse(keys) is not { } wanted) return null;
+        return All(s, titleOf).FirstOrDefault(e => Command(e.Id) != Command(exceptId) && e.Keys.Overlaps(wanted.Keys))?.Title;
     }
+
+    /// <summary>Whose hotkey it is: the main hotkey and the Mac's doubleTap both open the palette.</summary>
+    private static string? Command(string? id) => id == DoubleTapId ? MainId : id;
 
     // ---- Refused by Windows -------------------------------------------------------------------------
 
@@ -76,19 +90,26 @@ internal static class HotkeyClashes
     {
         var all = All(s, titleOf);
         var output = new List<Problem>();
-        var seen = new HashSet<(uint, uint)>();
+        var seen = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         foreach (var e in all)
         {
-            if (!seen.Add((e.Keys.Modifiers, e.Keys.VirtualKey))) continue;
-            var same = all.Where(o => Same(o.Keys, e.Keys)).ToList();
-            if (same.Count > 1)
+            if (seen.Contains(e)) continue;
+            var same = all.Where(o => !seen.Contains(o) && o.Keys.Overlaps(e.Keys)).ToList();
+            seen.UnionWith(same);
+            if (same.Select(o => Command(o.Id)).Distinct().Count() < 2) same = new() { e }; // one command, twice: harmless
+            if (same.Count > 1 && same.All(o => o.Label == e.Label))
             {
                 var others = string.Join(", ", same.Skip(1).Select(o => o.Title));
-                output.Add(new(e.Keys.Label, $"{e.Keys.Label} is set for {same[0].Title} and {others}. Only {same[0].Title} gets it: give the other{(same.Count > 2 ? "s" : "")} different keys."));
+                output.Add(new(e.Label, $"{e.Label} is set for {same[0].Title} and {others}. Only {same[0].Title} gets it: give the other{(same.Count > 2 ? "s" : "")} different keys."));
             }
-            else if (IsRefused(e.Keys))
+            else if (same.Count > 1)
             {
-                output.Add(new(e.Keys.Label, $"{e.Keys.Label} ({e.Title}) is in use by another app or by Windows, so it does nothing here. Pick other keys, or free them in that app."));
+                var list = string.Join(", ", same.Select(o => $"{o.Label} ({o.Title})"));
+                output.Add(new(e.Label, $"{list} overlap: one press sets off more than one. Give all but one of them different keys."));
+            }
+            else if (e.Plain is { } plain && IsRefused(plain))
+            {
+                output.Add(new(e.Label, $"{e.Label} ({e.Title}) is in use by another app or by Windows, so it does nothing here. Pick other keys, or free them in that app."));
             }
         }
         return output;
