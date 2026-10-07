@@ -433,6 +433,7 @@ internal static partial class SelfTestChecks
         Phase5Checks(Check, palette); // root files, fallbacks, hotkey clashes, ergonomics, emoji, screenshots (SelfTestChecks.Phase5.cs)
         GridChecks(Check, palette); // Brand Icons, Screenshots and emoji as grids (SelfTestChecks.Grids.cs)
         KeysChecks(Check, palette); // double-tap and left/right hotkeys, Quick Look, emoji by name (SelfTestChecks.Keys.cs)
+        RunChecks(Check, palette); // Run: targets, command lines, root rows, the Run mode, custom commands (SelfTestChecks.Run.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

@@ -267,6 +267,7 @@ public sealed partial class SettingsData
         ["running"] = new() { "ra", "running", "quit" },
         ["snippets"] = new() { "sn", "snip" },
         ["menu"] = new() { "m", "menu" },
+        ["run"] = new() { "run" },
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

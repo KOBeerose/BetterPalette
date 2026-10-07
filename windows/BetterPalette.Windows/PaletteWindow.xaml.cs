@@ -30,7 +30,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run }
 
 internal static class ModeInfo
 {
@@ -56,6 +56,7 @@ internal static class ModeInfo
         Mode.Uninstall => "uninstall",
         Mode.Extension => "extension",
         Mode.Store => "store", // PaletteWindow.Store.cs
+        Mode.Run => "run", // PaletteWindow.Run.cs
         _ => "root",
     };
 
@@ -78,6 +79,7 @@ internal static class ModeInfo
         "cmd:screenshots" => Mode.Screenshots,
         "cmd:displays" => Mode.Displays,
         "cmd:store" => Mode.Store,
+        "cmd:run" => Mode.Run,
         _ => null,
     };
 
@@ -98,6 +100,7 @@ internal static class ModeInfo
         Mode.Screenshots => "Search screenshots by text, name or date…",
         Mode.Displays => "Search resolutions…",
         Mode.Store => "Search Raycast's extension store…",
+        Mode.Run => "Type a program, folder, document or command line…",
         Mode.Prompt or Mode.ScriptOutput or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -123,6 +126,7 @@ internal static class ModeInfo
         Mode.ScriptOutput => "Script",
         Mode.Extension => "Extension",
         Mode.Store => "Extension Store",
+        Mode.Run => "Run",
         _ => "BetterPalette",
     };
 }
@@ -607,6 +611,7 @@ public partial class PaletteWindow : Window
             Refresh();
             return;
         }
+        if (RunJump(Query)) return; // ">" opens the Run mode (PaletteWindow.Run.cs)
         if (Mode == Mode.Root && ExtensionKeywordJump(Query)) return;
         if (Mode == Mode.Root && KeywordJump(Query) is { } jump)
         {
@@ -630,7 +635,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running, Mode.Menu })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running, Mode.Menu, Mode.Run })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -661,6 +666,7 @@ public partial class PaletteWindow : Window
             case Mode.Menu or Mode.Screenshots or Mode.Displays or Mode.Uninstall: RefreshDesktop(); break;
             case Mode.Extension: RefreshExtension(); break;
             case Mode.Store: RefreshStore(); break;
+            case Mode.Run: RefreshRun(); break;
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -776,6 +782,7 @@ public partial class PaletteWindow : Window
             if (at >= 0) { var pinned = found[at]; found.RemoveAt(at); found.Insert(0, pinned); }
             else if (root.Find(pinnedAction) is { } entry) found.Insert(0, entry);
         }
+        AddRunRow(found, trimmed);           // "Run “services.msc”" first, a bare program on PATH after the results (PaletteWindow.Run.cs)
         AddRootFiles(found, trimmed);        // "Files": what the index returned for this search, never waited for (PaletteWindow.RootFiles.cs)
         ApplyFallbacks(found, trimmed, s);   // "Search Files for “q”", "Ask AI “q”", the web search, chosen quicklinks (PaletteWindow.Fallbacks.cs)
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
@@ -800,6 +807,7 @@ public partial class PaletteWindow : Window
             rows.Add(row);
         }
         LabelRootFiles();
+        LabelRunRows();
         if (Perf.Trace is { } trace)
         {
             trace("root:core", Stopwatch.GetElapsedTime(r0, r1).TotalMilliseconds);
@@ -1315,6 +1323,9 @@ public partial class PaletteWindow : Window
             case Mode.Store:
                 left = StoreFooter();
                 break;
+            case Mode.Run:
+                left = RunFooter();
+                break;
             default:
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
@@ -1361,6 +1372,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Store) return StoreActions();
         if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
+        if (RunActionsFor(SelectedHit) is { } runActions) return runActions; // Run rows, custom run commands (PaletteWindow.Run.cs)
         if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
@@ -1483,7 +1495,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }
@@ -1880,6 +1892,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;
         if (Mode == Mode.Ai && HandleChatKey(key, mods)) return true;
         if (HandleScriptKey(key, mods)) return true;
+        if (HandleRunKey(key, mods)) return true; // Tab in the Run mode
         if (HandleGridKey(key, mods)) return true; // Brand Icons and Screenshots tiles: arrows in two dimensions
 
         if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { JumpSection(key == Key.Down ? 1 : -1); return true; }
