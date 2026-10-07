@@ -152,7 +152,7 @@ internal static partial class ExtensionBrowser
             catch (Exception e) when (IsAutomationFailure(e)) { Answer(null, "The browser stopped answering: " + e.Message); }
             finally { Interlocked.Decrement(ref busy); }
         });
-        Task.Delay(limit).ContinueWith(_ => Answer(null, $"The browser didn't answer within {limit.TotalSeconds:0.#} s"), TaskScheduler.Default);
+        Task.Delay(limit).ContinueWith(_ => Answer(null, FormattableString.Invariant($"The browser didn't answer within {limit.TotalSeconds:0.#} s")), TaskScheduler.Default);
     }
 
     internal static bool IsAutomationFailure(Exception e) =>
