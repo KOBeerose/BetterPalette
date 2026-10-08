@@ -290,6 +290,7 @@ public partial class SettingsWindow
                     })),
                 }) fields.Children.Add(field);
             }
+            foreach (var field in McpInstructionsField(server)) fields.Children.Add(field); // SettingsWindow.AiChat.cs
             var buttons = Vertical(
                 Glyph("\uE768", server.IsRemote ? "Connect: reach it and list its tools" : "Connect: start it and list its tools", async () =>
                 {
@@ -309,7 +310,8 @@ public partial class SettingsWindow
             list.Children.Add(Row(fields, buttons));
         }
         if (s.McpServers.Count == 0) list.Children.Add(Caption("No servers yet. Add one, or import the ones Claude Desktop uses."));
-        var more = Horizontal(Plain("Add remote server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "remote", Url = "https://", Enabled = false }))),
+        var more = Horizontal(McpCatalogButton(), // SettingsWindow.AiChat.cs
+                              Plain("Add remote server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "remote", Url = "https://", Enabled = false }))),
                               Plain("Import from Claude Desktop", ImportClaudeDesktop));
         more.HorizontalAlignment = HorizontalAlignment.Right;
         more.Margin = new Thickness(0, 0, 0, 4);

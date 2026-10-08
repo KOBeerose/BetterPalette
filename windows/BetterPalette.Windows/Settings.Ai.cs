@@ -147,5 +147,6 @@ public sealed partial class SettingsData
     /// <summary>Whether root search needs rebuilding: AI commands and agents are root commands.</summary>
     internal static bool AiIndexChanged(SettingsData a, SettingsData b) =>
         JsonSerializer.Serialize(a.AiCommands, Settings.Json) != JsonSerializer.Serialize(b.AiCommands, Settings.Json)
-        || JsonSerializer.Serialize(a.Agents, Settings.Json) != JsonSerializer.Serialize(b.Agents, Settings.Json);
+        || JsonSerializer.Serialize(a.Agents, Settings.Json) != JsonSerializer.Serialize(b.Agents, Settings.Json)
+        || JsonSerializer.Serialize(a.McpServers, Settings.Json) != JsonSerializer.Serialize(b.McpServers, Settings.Json); // "Ask <server>" (McpExtras.cs)
 }

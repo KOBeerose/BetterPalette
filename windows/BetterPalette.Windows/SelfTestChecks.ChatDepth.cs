@@ -14,6 +14,7 @@ internal static partial class SelfTestChecks
         ChatWindowChecks(Check, palette, ChatWindow.Current != null); // SelfTestChecks.ChatWindow.cs
         AiContextChecks(Check, palette); // SelfTestChecks.AiContext.cs
         AiToolChecks(Check); // SelfTestChecks.AiTools.cs
+        McpExtrasChecks(Check, palette); // SelfTestChecks.McpExtras.cs
         Check("ai: creativity and reasoning effort on the wire (OpenAI-compatible, Anthropic by model, Ollama)", () =>
         {
             string Sent(string provider, string model, string creativity, string effort, int max = 2048)

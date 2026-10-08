@@ -25,6 +25,7 @@ internal static class AiCatalog
         // Windows first (PaletteWindow.Chats.cs, PaletteWindow.Translate.cs): saved chats, the translator, Create AI Command.
         index.Add(Kind.Command, "AI Chats", "AI · saved conversations", "cmd:ai-chats", "chat history conversations previous past ask ai");
         index.Add(Kind.Command, "AI Chat", "AI · chat window", "cmd:ai-chat-window", "chat window ai conversation separate open always on top"); // ChatWindow.cs
+        McpAskCatalog.Add(index, s); // "Ask <server>" (PaletteWindow.McpAsk.cs)
         index.Add(Kind.Command, "Translate", "AI · translator", "cmd:translate", "translator translation language french english spanish german");
         index.Add(Kind.Command, "Translate Selection", "AI · selected text", "cmd:translate-selection", "translator translation language selected text");
         index.Add(Kind.Command, "Create AI Command", "AI · selected text", "cmd:aicmd-create", "new add ai command prompt instruction");
@@ -62,6 +63,7 @@ public partial class PaletteWindow
         "cmd:ai-screen" => "",
         "cmd:ai-chats" => "",
         "cmd:ai-chat-window" => "",
+        _ when action.StartsWith(McpAskCatalog.Prefix, StringComparison.Ordinal) => "",
         "cmd:translate" or "cmd:translate-selection" => "",
         "cmd:aicmd-create" => "",
         _ when action.StartsWith("aicmd:", StringComparison.Ordinal) => AiCatalog.Glyph(AiCommandFor(action)?.Symbol ?? ""),
@@ -75,6 +77,7 @@ public partial class PaletteWindow
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { LeaveAgent(); Enter(Mode.Ai); SendAi(action[7..]); return true; }
         if (action == "cmd:ai") { LeaveAgent(); Enter(Mode.Ai); return true; }
         if (OpenAiExtra(action)) return true; // AI Chats, Translate, Create AI Command (PaletteWindow.Chats.cs)
+        if (OpenMcpAsk(action)) return true; // Ask <server> (PaletteWindow.McpAsk.cs)
         if (action.StartsWith("emoji-ai:", StringComparison.Ordinal)) { FetchAiEmoji(action[9..]); return true; }
         if (action.StartsWith("aicmd:", StringComparison.Ordinal))
         {

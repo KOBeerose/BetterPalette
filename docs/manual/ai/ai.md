@@ -111,6 +111,12 @@ Before each tool call, the palette asks:
 
 > **Note:** Servers asking the client for things such as sampling aren't supported. On the Mac, neither are remote (HTTP) servers.
 
+### The catalog, instructions and Ask commands (Windows)
+
+- **Add from catalog…** lists popular servers (GitHub, Linear, Notion, Sentry, Atlassian, Stripe, Filesystem, Fetch, Playwright and more). Picking one adds it filled in and switched off, and says what it still needs: a header, an environment variable or a sign-in. The list ships with BetterPalette; nothing is downloaded to show it.
+- **Instructions** on a server's card are added to what the AI is told, only when that server's tools are offered ("Use the docs server for anything about our API").
+- Each server you switch on gets an **Ask <server>** command in root search: a chat that only has that server's tools.
+
 ### Remote servers (Windows)
 
 **Add remote server** takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.dat`, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and its tools.

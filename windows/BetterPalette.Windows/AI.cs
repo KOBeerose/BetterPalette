@@ -195,6 +195,7 @@ internal sealed partial class AiChat
         Messages.Clear();
         Model = "";
         Creativity = Reasoning = ""; // AI.Tuning.cs
+        OnlyServer = null; // McpExtras.cs
         Saved = null;
     }
 
@@ -253,7 +254,7 @@ internal sealed partial class AiChat
         try
         {
             // Tools: a non-streamed tool loop; without any, the usual stream.
-            var tools = useMcp ? await McpHub.Shared.ToolsAsync() : new List<McpTool>();
+            var tools = useMcp ? ScopeTools(await McpHub.Shared.ToolsAsync()) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs)
             if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);
@@ -313,7 +314,8 @@ internal sealed partial class AiChat
         var wire = new JsonArray(history.Select(m => (JsonNode)m.Wire(e.Provider)).ToArray());
         var byName = new Dictionary<string, McpTool>();
         foreach (var t in tools) byName.TryAdd(t.Qualified, t);
-        var toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found.";
+        var toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found."
+            + McpInstructions.Addition(tools, Settings.Data); // per-server instructions (McpExtras.cs)
         for (int round = 0; round < 8; round++)
         {
             token.ThrowIfCancellationRequested();
