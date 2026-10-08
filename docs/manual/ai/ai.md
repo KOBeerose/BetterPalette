@@ -50,6 +50,13 @@ These are on Windows first; the Mac will follow.
 - **Pick a model.** Ctrl+M in a chat lists the default model, the other models you named in Settings → AI → More models, and the models of your other providers (Settings → AI → Other providers: each has its own address, models and key). You can also type any model name. In an agent's or an AI command's Model box, write a model of another provider as `model@Name`.
 - **Check the connection.** Settings → AI → Check sends one tiny request and says whether the address, the model and the key work, or shows the provider's error.
 - **Translate.** The **Translate** command opens a translator: type or paste text and its translation appears when you pause. ↵ copies it, Ctrl+↵ pastes it into the app you were in, Tab goes through your languages, Ctrl+L lists every language, and ↵ on an empty field translates the clipboard. **Translate Selection** opens it on the text you selected. The text goes to your AI provider.
+- **Edit and ask again.** Ctrl+E puts your last question back in the field; change it and press ↵: that question and everything after it are replaced by the new answer. Ctrl+K → **Edit or Branch a Question…** lists every question: ↵ edits one, Ctrl+B starts a new chat from it (the original stays as it was). **Duplicate Chat** copies the whole conversation.
+- **Find in a chat.** Ctrl+F: matches are highlighted as you type; ↵ or F3 goes to the next one, Shift+↵ to the previous one, Esc goes back to the chat.
+- **Creativity and reasoning.** Ctrl+K → **Creativity…** and **Reasoning Effort…** set them for this chat, and they're saved with it. They're sent only where the provider takes them: an OpenAI-compatible provider gets `temperature` and `reasoning_effort`; Anthropic gets adaptive thinking at that effort (a thinking budget on older Claude models), and a temperature only on models that accept one and never together with thinking; Ollama gets the temperature only.
+- **Archive and Recently Deleted.** In AI Chats, Ctrl+E archives a chat and Tab goes through the chats, **Archived** and **Recently Deleted**. Deleting a chat moves it to Recently Deleted, where it stays 30 days: ↵ restores it, Ctrl+D deletes it for good, Ctrl+Shift+D empties the list.
+- **A model per feature.** Settings → AI → **Default models** sets the model Quick AI (Ask AI in the palette), the AI Chat window, AI commands and the Translator start with. A chat's own pick, an agent's model or an AI command's model still wins.
+- **The AI Chat window.** Ctrl+J in a chat (**Move to Chat Window**) moves the conversation into a window of its own, even while an answer is being written; the **AI Chat** command opens it on a new chat. It lists your chats on the left (the same ones as AI Chats), has the model, creativity and reasoning at the top, a pin for **Always on top**, Edit and Branch on each question, Copy on each answer, Ctrl+F to find and Ctrl+N for a new chat. Enter sends; Shift+Enter adds a line. Closing it frees its memory; nothing of it is loaded until you open it.
+- **Context.** **Send to AI Chat** (Ctrl+Shift+A) on a clipboard item or a file (in root search, Search Files or Search Screenshots) opens the chat with it waiting as a chip under the conversation: a text file's text (the first 60,000 characters), or a picture. In the chat window, **Attach…** does the same. Nothing is sent until you ask your question, ⌫ on an empty field (or Ctrl+K → Remove) takes a chip off, and only the chips' names are saved with the chat.
 
 ## AI commands on selected text
 
@@ -127,6 +134,8 @@ Three commands send a picture of your screen with your question:
 - **Ask AI About Screen**: the whole screen.
 
 The picture goes only to your provider, which needs a vision-capable model. The first capture asks for Screen Recording permission.
+
+On Windows, **Ask AI About Front Window** and **Ask AI About Screen** also read the window you were in, and show what they read as chips you can remove before you ask: the window's own text (through the accessibility interface; never a password field, a password manager or BetterPalette itself), or, when it's a browser (Edge, Chrome, Brave, Vivaldi, Arc, Firefox), the address and text of the tab you're on. Private windows (InPrivate, Incognito, Private Browsing) are never read.
 
 ## Personalization and memory
 
