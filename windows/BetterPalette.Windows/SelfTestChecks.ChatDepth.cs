@@ -12,6 +12,7 @@ internal static partial class SelfTestChecks
     private static void ChatDepthChecks(Action<string, Func<string?>> Check, PaletteWindow palette)
     {
         ChatWindowChecks(Check, palette, ChatWindow.Current != null); // SelfTestChecks.ChatWindow.cs
+        AiContextChecks(Check, palette); // SelfTestChecks.AiContext.cs
         Check("ai: creativity and reasoning effort on the wire (OpenAI-compatible, Anthropic by model, Ollama)", () =>
         {
             string Sent(string provider, string model, string creativity, string effort, int max = 2048)

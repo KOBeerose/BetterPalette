@@ -1351,6 +1351,7 @@ public partial class PaletteWindow : Window
         AddPhase5Actions(list); // disable, Copy Deeplink, favourites order (PaletteWindow.Ergonomics.cs)
         AddLinkActions(list); // Save as Quicklink (PaletteWindow.Quicklinks.cs)
         AddQuickLookAction(list); // Ctrl+Y (PaletteWindow.QuickLook.cs)
+        AddSendToAiAction(list); // Ctrl+Shift+A on clipboard items and files (PaletteWindow.AiContext.cs)
         return list;
     }
 

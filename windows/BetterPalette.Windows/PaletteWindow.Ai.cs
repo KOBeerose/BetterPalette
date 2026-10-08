@@ -231,6 +231,7 @@ public partial class PaletteWindow
             var shot = action == "cmd:ai-window" ? ScreenCapture.Window(target) ?? ScreenCapture.Monitor(target) : ScreenCapture.Monitor(target);
             if (shot is not { } s) { Hud.Show("Couldn't capture the screen"); return; }
             AttachScreenshot(ScreenCapture.Png(s.Width, s.Height, s.Pixels));
+            AddScreenContext(target); // the window's text or the browser tab, as chips (PaletteWindow.AiContext.cs)
         });
     }
 
