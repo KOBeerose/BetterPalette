@@ -254,6 +254,7 @@ internal sealed partial class AiChat
         {
             // Tools: a non-streamed tool loop; without any, the usual stream.
             var tools = useMcp ? await McpHub.Shared.ToolsAsync() : new List<McpTool>();
+            if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);
             if (tools.Count > 0) await ToolLoop(e, tools, system, history, answer, token, update);
@@ -364,7 +365,7 @@ internal sealed partial class AiChat
                     {
                         try
                         {
-                            (text, isError) = await McpHub.Shared.CallAsync(tool, call.Arguments);
+                            (text, isError) = AiLocalTools.Owns(tool) ? await AiLocalTools.CallAsync(tool, call.Arguments) : await McpHub.Shared.CallAsync(tool, call.Arguments);
                             answer.Content += isError ? " — returned an error" : " ✓";
                         }
                         catch (Exception ex) when (ex is McpException or IOException or InvalidOperationException or TimeoutException)

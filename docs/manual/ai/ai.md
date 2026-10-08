@@ -137,6 +137,10 @@ The picture goes only to your provider, which needs a vision-capable model. The 
 
 On Windows, **Ask AI About Front Window** and **Ask AI About Screen** also read the window you were in, and show what they read as chips you can remove before you ask: the window's own text (through the accessibility interface; never a password field, a password manager or BetterPalette itself), or, when it's a browser (Edge, Chrome, Brave, Vivaldi, Arc, Firefox), the address and text of the tab you're on. Private windows (InPrivate, Incognito, Private Browsing) are never read.
 
+## Built-in tools: @clipboard and @files (Windows)
+
+Type **@clipboard** in a question to let the AI search what you copied ("@clipboard what was the flight number I copied this morning?"), or **@files** to let it find files through Windows Search ("@files where's my 2026 budget?"). They're offered only to the chat you mention them in, unless you switch them on for every chat in **Settings → AI → Built-in tools**. Each search asks first, like an MCP tool, while **Ask before each tool call** is on. The clipboard tool never sees items from password managers or apps you've told clipboard history to ignore, and isn't offered while clipboard history is off. The file tool sees names, folders, sizes and dates, not what's in the files.
+
 ## Personalization and memory
 
 Under **Settings → AI → Personalization**:

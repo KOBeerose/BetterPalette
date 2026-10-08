@@ -114,6 +114,8 @@ public partial class SettingsWindow
         foreach (var card in PersonalizationCards(s)) AiSections.Children.Add(card);
         AiSections.Children.Add(GroupHeader("Skills"));
         foreach (var card in SkillCards(s)) AiSections.Children.Add(card);
+        AiSections.Children.Add(GroupHeader("Built-in tools"));
+        foreach (var card in BuiltInToolCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("MCP servers (tools for Ask AI)"));
         foreach (var card in McpCards(s)) AiSections.Children.Add(card);
     }
