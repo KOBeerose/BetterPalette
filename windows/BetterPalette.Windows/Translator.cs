@@ -10,7 +10,8 @@ namespace BetterPalette;
 
 internal static class Translator
 {
-    public sealed record Request(string Text, string Target); // target: a language code ("fr")
+    /// <summary>target: a language code ("fr"); source: the language it's in, "" to let the provider tell (the card always does).</summary>
+    public sealed record Request(string Text, string Target, string Source = "");
 
     private static readonly Dictionary<Request, string> Cache = new();
     private static readonly HashSet<Request> Pending = new();
@@ -128,7 +129,17 @@ internal static class Translator
     }
 
     /// <summary>The prompt the provider gets (the Mac's, word for word).</summary>
-    public static string Prompt(Request r) => $"Translate into {LanguageName(r.Target)}. Reply with the translation only, no quotes or notes.\n\n{r.Text}";
+    public static string Prompt(Request r) =>
+        $"Translate {(r.Source.Length > 0 ? $"from {LanguageName(r.Source)} " : "")}into {LanguageName(r.Target)}. Reply with the translation only, no quotes or notes.\n\n{r.Text}";
+
+    /// <summary>"12 words · 64 characters" (the Translator view, under each text, as Raycast's): words are runs of
+    /// non-space with a letter or digit; characters are what you'd count on screen (text elements), spaces included.</summary>
+    public static string Counts(string text)
+    {
+        int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit));
+        int characters = Placeholders.TextElements(text.ReplaceLineEndings("\n"));
+        return $"{words:N0} word{(words == 1 ? "" : "s")} · {characters:N0} character{(characters == 1 ? "" : "s")}";
+    }
 
     private static async Task<string> Translate(Request r)
     {

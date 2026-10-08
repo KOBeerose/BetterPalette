@@ -26,6 +26,14 @@ internal sealed record Snippet
     public bool Pinned { get; init; }
     public List<string> Tags { get; init; } = new();
     public string Text { get; init; } = "";
+    /// <summary>The formatting it was copied with (CF_HTML and RTF), for a rich snippet; null for plain ones (Snippets.Rich.cs).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? WindowsHtml { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? WindowsRtf { get; init; }
+
+    [JsonIgnore] public RichClip? Rich => WindowsHtml == null && WindowsRtf == null ? null : new RichClip(WindowsHtml, WindowsRtf);
+
+    /// <summary>This snippet with `rich` as its formatting (null: plain).</summary>
+    public Snippet WithRich(RichClip? rich) => this with { WindowsHtml = rich?.Html, WindowsRtf = rich?.Rtf };
 
     /// <summary>Keys a newer Mac build may add, written back unchanged.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
@@ -155,9 +163,9 @@ internal sealed class SnippetStore
         Changed?.Invoke();
     }
 
-    public Snippet Add(string name, string text, string keyword = "", List<string>? tags = null)
+    public Snippet Add(string name, string text, string keyword = "", List<string>? tags = null, RichClip? rich = null)
     {
-        var s = new Snippet { Name = name, Keyword = keyword, Text = text, Tags = tags ?? new() };
+        var s = new Snippet { Name = name, Keyword = keyword, Text = text, Tags = tags ?? new() }.WithRich(rich);
         Set(all.Append(s));
         return s;
     }
@@ -200,6 +208,7 @@ internal static class SnippetContext
         Selection = () => selection,
         Snippet = SnippetStore.Lookup,
         Arguments = arguments ?? new Dictionary<string, string>(),
+        BrowserTab = format => BrowserTabPlaceholder.Read(format), // read only when a text has {browser-tab}
     };
 
     /// <summary>Settings and the palette's detail pane: nothing is read; ‹clipboard› and ‹argument› show instead.</summary>
@@ -297,13 +306,14 @@ internal static class SnippetPaste
 {
     /// <summary>`target`: the window to paste into (given the foreground first), or zero for the one in front.
     /// `restoreClipboard`: keep the paste out of every clipboard history and put the previous clipboard back after.</summary>
-    public static void Paste(string text, int caretBack, bool restoreClipboard, double delay, IntPtr target, Dispatcher ui, Action? done = null)
+    public static void Paste(string text, int caretBack, bool restoreClipboard, double delay, IntPtr target, Dispatcher ui, Action? done = null, RichClip? rich = null)
     {
         var previous = restoreClipboard ? ClipboardSnapshot.Take() : null;
         var windowsText = text.ReplaceLineEndings("\r\n"); // classic edit controls need CRLF; ← still counts one per line break
         void Run()
         {
-            if (restoreClipboard) ClipboardHistory.CopyTransient(windowsText); else ClipboardHistory.CopyText(windowsText);
+            if (rich != null) Copy(windowsText, rich, transient: restoreClipboard); // the text and its formatting: the app picks (Snippets.Rich.cs)
+            else if (restoreClipboard) ClipboardHistory.CopyTransient(windowsText); else ClipboardHistory.CopyText(windowsText);
             void Pasted()
             {
                 if (caretBack > 0) After(ui, 50, () => Native.Paste.SendKey(Win32.VK_LEFT, caretBack, extended: true));
@@ -315,6 +325,17 @@ internal static class SnippetPaste
             else { Native.Paste.SendCtrlV(); Pasted(); }
         }
         if (delay > 0) After(ui, delay * 1000, Run); else Run();
+    }
+
+    /// <summary>Text with its formats on the clipboard; `transient` keeps it out of every clipboard history (as CopyTransient).</summary>
+    public static void Copy(string text, RichClip rich, bool transient) => ClipboardHistory.SetClipboard(DataFor(text, rich, transient), own: transient);
+
+    internal static System.Windows.DataObject DataFor(string text, RichClip rich, bool transient)
+    {
+        var data = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, text.ReplaceLineEndings("\r\n"));
+        rich.AddTo(data);
+        if (transient) ClipboardHistory.MarkTransient(data);
+        return data;
     }
 
     /// <summary>Runs `action` once on the UI thread after `ms` milliseconds.</summary>
@@ -381,9 +402,11 @@ internal sealed class SnippetExpander : IDisposable
                 return;
             }
             // While typing there's rarely a selection, and Ctrl+C would copy a whole line in some editors: none is read.
-            var r = s.Expanded(SnippetContext.Live()); // before the clipboard is replaced, for {clipboard}
+            var (r, rich) = SnippetRich.Expand(s, SnippetContext.Live()); // before the clipboard is replaced, for {clipboard}
             int back = r.Cursor == null ? 0 : r.AfterCursor + Placeholders.TextElements(m.Suffix);
-            SnippetPaste.Paste(r.Text + m.Suffix, back, restoreClipboard: true, delay, IntPtr.Zero, dispatcher, Done);
+            var sound = Settings.Data.WindowsSnippetSound;
+            SnippetPaste.Paste(r.Text + m.Suffix, back, restoreClipboard: true, delay, IntPtr.Zero, dispatcher, () => { Done(); SnippetSound.Play(sound); },
+                SnippetRich.WithSuffix(rich, m.Suffix));
         });
     }
 

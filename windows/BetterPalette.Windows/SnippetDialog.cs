@@ -20,6 +20,8 @@ internal static class SnippetDialog
         ("Custom date (in 3 days)", "{date format=\"yyyy-MM-dd\" offset=\"+3d\"}"), ("Argument", "{argument name=\"name\" default=\"\"}"),
         ("Argument with options", "{argument name=\"tone\" options=\"friendly, formal\"}"), ("Another snippet", "{snippet name=\"\"}"),
         ("UUID", "{uuid}"), ("Clipboard, trimmed and uppercased", "{clipboard | trim | uppercase}"),
+        ("Calculation", "{calculator \"2*(3+4)\"}"), ("Browser tab (Markdown)", "{browser-tab}"), ("Browser tab (text)", "{browser-tab format=\"text\"}"),
+        ("Browser tab address", "{browser-tab format=\"url\"}"),
     };
 
     /// <summary>The edited copy of `snippet` when saved, else null.</summary>
@@ -64,6 +66,28 @@ internal static class SnippetDialog
         textPanel.Children.Add(text);
         form.Children.Add(textPanel);
         form.Children.Add(Field("Preview", previewFrame, "Nothing is read for it: the clipboard shows as ‹clipboard›, an argument as its default or name."));
+        // Rich text (Snippets.Rich.cs): the text above stays what you edit; the formatting rides along until the text changes.
+        RichClip? rich = snippet.Rich;
+        string richText = snippet.Text.ReplaceLineEndings("\n");
+        var richStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        richStatus.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var fromClipboard = new Button { Content = "Use formatted text from clipboard", Margin = new Thickness(12, 0, 0, 0) };
+        var removeRich = new Button { Content = "Remove formatting", Margin = new Thickness(8, 0, 0, 0) };
+        var richRow = new DockPanel();
+        DockPanel.SetDock(removeRich, Dock.Right);
+        DockPanel.SetDock(fromClipboard, Dock.Right);
+        richRow.Children.Add(removeRich);
+        richRow.Children.Add(fromClipboard);
+        richRow.Children.Add(richStatus);
+        form.Children.Add(Field("Formatting", richRow, null));
+        void UpdateRich()
+        {
+            bool edited = rich != null && text.Text.ReplaceLineEndings("\n") != richText;
+            richStatus.Text = rich == null ? "Plain text. Copy formatted text (from Word, a browser…) and use it here to keep its look."
+                : edited ? "You changed the text: saving removes the formatting (it would no longer match)."
+                : $"Pastes with its formatting ({RichClip.Label(rich.Flags)}) where the app takes it; Shift+↵ in Search Snippets pastes plain text.";
+            removeRich.IsEnabled = rich != null;
+        }
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(24, 12, 24, 20) };
         buttons.Children.Add(save);
@@ -100,8 +124,22 @@ internal static class SnippetDialog
             preview.Text = Placeholders.Expand(text.Text.ReplaceLineEndings("\n"), SnippetContext.Preview, name.Text.Trim()).Text;
         }
         name.TextChanged += (_, _) => Update();
-        text.TextChanged += (_, _) => Update();
+        text.TextChanged += (_, _) => { Update(); UpdateRich(); };
         Update();
+        UpdateRich();
+        fromClipboard.Click += (_, _) =>
+        {
+            RichClip? found = null;
+            try { found = RichClip.Read(Clipboard.GetDataObject()); }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException) { }
+            var plain = ClipboardHistory.ReadText().ReplaceLineEndings("\n");
+            if (found == null || plain.Trim().Length == 0) { richStatus.Text = "The clipboard has no formatted text: copy some first."; return; }
+            rich = found;
+            richText = plain;
+            text.Text = plain.ReplaceLineEndings("\r\n");
+            UpdateRich();
+        };
+        removeRich.Click += (_, _) => { rich = null; UpdateRich(); };
         insert.SelectionChanged += (_, _) =>
         {
             if (insert.SelectedItem is not ComboBoxItem { Tag: string token }) return;
@@ -121,14 +159,15 @@ internal static class SnippetDialog
         };
 
         if (window.ShowDialog() != true) return null;
-        return snippet with
+        var finalText = text.Text.ReplaceLineEndings("\n");
+        return (snippet with
         {
             Name = name.Text.Trim(),
             Keyword = keyword.Text.Trim(),
             Tags = Snippet.ParseTags(tags.Text),
             // The Mac's line endings, so one snippets.json reads the same on both.
-            Text = text.Text.ReplaceLineEndings("\n"),
-        };
+            Text = finalText,
+        }).WithRich(finalText == richText ? rich : null);
     }
 
     private static FrameworkElement Field(string label, FrameworkElement input, string? hint)

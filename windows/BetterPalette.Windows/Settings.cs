@@ -208,7 +208,7 @@ public sealed partial class SettingsData
     public Dictionary<string, double> AutoQuit { get; set; } = new();
     /// <summary>"none" | "ollama" | "openai" | "anthropic" ("apple" is Mac-only and counts as off). The API key is
     /// in secrets.dat (DPAPI), never here.</summary>
-    public string AiProvider { get; set; } = "none";
+    [JsonIgnore] public string AiProvider { get; set; } = "none"; // written as aiProvider / windowsAiProvider (AI.Cli.cs)
     [JsonPropertyName("aiBaseURL")] public string AiBaseUrl { get; set; } = "";
     public string AiModel { get; set; } = "";
     /// <summary>Window commands (Left Half, Maximize, Next Display…) in root search. Off by default, as on the Mac.</summary>

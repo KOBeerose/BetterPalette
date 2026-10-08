@@ -435,6 +435,10 @@ internal static partial class SelfTestChecks
         KeysChecks(Check, palette); // double-tap and left/right hotkeys, Quick Look, emoji by name (SelfTestChecks.Keys.cs)
         RunChecks(Check, palette); // Run: targets, command lines, root rows, the Run mode, custom commands (SelfTestChecks.Run.cs)
         RootOptionChecks(Check, palette); // sensitivity, compact mode, red actions, app folders, app hotkey toggle (SelfTestChecks.RootOptions.cs)
+        CliChecks(Check); // Claude Code / Codex CLI as AI providers, against fake CLIs (SelfTestChecks.Cli.cs)
+        PlaceholderExtraChecks(Check); // {calculator}, {browser-tab} (SelfTestChecks.Placeholders.cs)
+        SnippetRichChecks(Check, palette); // rich-text snippets, ↵ in Search Snippets, the expansion sound (SelfTestChecks.Snippets.cs)
+        TranslateExtraChecks(Check, palette); // decimal comma, translator counts / source / swap (SelfTestChecks.Translate.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

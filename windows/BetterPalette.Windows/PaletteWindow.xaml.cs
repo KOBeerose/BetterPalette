@@ -1407,8 +1407,9 @@ public partial class PaletteWindow : Window
                 list.Add(new("Save as Snippet", "Ctrl+S", () =>
                 {
                     var title = ClipTitle(c);
-                    SnippetStore.Shared.Add(title.Length > 40 ? title[..40] : title, c.Text.ReplaceLineEndings("\n"));
-                    Hud.Show("Saved as snippet");
+                    var rich = c.Rich != 0 ? ClipboardHistory.Shared.Rich(c) : null; // keeps its formatting (Snippets.Rich.cs)
+                    SnippetStore.Shared.Add(title.Length > 40 ? title[..40] : title, c.Text.ReplaceLineEndings("\n"), rich: rich);
+                    Hud.Show(rich != null ? "Saved as snippet, with its formatting" : "Saved as snippet");
                 }));
             }
             if (Mode == Mode.Clipboard) list.Add(new("Filter by Type", "Ctrl+T", () => CycleClipFilter(1)));

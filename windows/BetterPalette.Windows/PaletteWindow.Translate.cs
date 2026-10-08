@@ -4,6 +4,9 @@
 // pastes it into the app you were in, Tab goes through your languages, Ctrl+L lists every language, and ↵ on an
 // empty field (or Ctrl+Shift+V) translates the clipboard. "Translate Selection" opens it on the selected text.
 // A view inside Mode.Ai (PaletteWindow.Chats.cs): the result uses the conversation pane, the languages are rows.
+// 2026-10-07: word and character counts under both texts; a source language (Ctrl+P: "Detect" by default, else the
+// provider is told), and Swap Languages (Ctrl+S, Raycast's ⌘S): the translation becomes the text and the languages
+// trade places. Ctrl+S is Save as Quicklink only on URL rows in root search, never in this view.
 
 using System.Windows;
 using System.Windows.Documents;
@@ -16,6 +19,10 @@ namespace BetterPalette;
 public partial class PaletteWindow
 {
     private string translateTarget = "en";
+    /// <summary>The language the text is in, "" to let the provider detect it.</summary>
+    private string translateFrom = "";
+    /// <summary>The language list is picking the source (Ctrl+P) rather than the target (Ctrl+L).</summary>
+    private bool pickingSource;
     /// <summary>The text the translation on screen is of ("" before the first one).</summary>
     private string translateSource = "";
     /// <summary>Text that came from the clipboard or the selection rather than the field; typing replaces it.</summary>
@@ -33,12 +40,15 @@ public partial class PaletteWindow
         }
     }
 
-    private string TranslatePlaceholder() => $"Text to translate into {Translator.LanguageName(translateTarget)}…";
+    private string TranslatePlaceholder() => translateFrom.Length > 0
+        ? $"{Translator.LanguageName(translateFrom)} text to translate into {Translator.LanguageName(translateTarget)}…"
+        : $"Text to translate into {Translator.LanguageName(translateTarget)}…";
 
     private void OpenTranslator(string text = "")
     {
         if (NeedsProvider()) return;
         translateTarget = Translator.Targets(Settings.Data)[0];
+        translateFrom = "";
         translatePasted = text.Trim().Length > 0 ? text : null;
         translateSource = "";
         ShowAiView(AiView.Translate);
@@ -73,7 +83,7 @@ public partial class PaletteWindow
         if (TranslateText.Length > 0 && TranslateText != translateSource && !Settings.IsTestRun) translateTimer.Start();
     }
 
-    private Translator.Request? TranslateRequest => translateSource.Length == 0 ? null : new Translator.Request(translateSource, translateTarget);
+    private Translator.Request? TranslateRequest => translateSource.Length == 0 ? null : new Translator.Request(translateSource, translateTarget, translateFrom);
 
     /// <summary>The translation on screen, when it's in and it is of what the field says now.</summary>
     private string? TranslationShown => TranslateRequest is { } r && translateSource == TranslateText ? Translator.Cached(r) : null;
@@ -108,11 +118,18 @@ public partial class PaletteWindow
             inlines.Add(new Run(language) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
             inlines.Add(new LineBreak());
             inlines.Add(result == null ? new Run("Translating…") { FontSize = 16, Foreground = secondary } : new Run(result) { FontSize = 16 });
+            if (result != null && !result.StartsWith('⚠'))
+            {
+                inlines.Add(new LineBreak());
+                inlines.Add(new Run(Translator.Counts(result)) { FontSize = 11, Foreground = secondary });
+            }
             inlines.Add(new LineBreak());
             inlines.Add(new LineBreak());
-            inlines.Add(new Run("Original") { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
+            inlines.Add(new Run(translateFrom.Length > 0 ? $"Original · {Translator.LanguageName(translateFrom)}" : "Original") { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary });
             inlines.Add(new LineBreak());
             inlines.Add(new Run(r.Text.Length > 4000 ? r.Text[..4000] + "…" : r.Text) { Foreground = secondary });
+            inlines.Add(new LineBreak());
+            inlines.Add(new Run(Translator.Counts(r.Text)) { FontSize = 11, Foreground = secondary });
         }
         ChatScroll.ScrollToHome();
         UpdateFooter();
@@ -120,7 +137,7 @@ public partial class PaletteWindow
 
     private string TranslateFooter()
     {
-        var language = Translator.LanguageName(translateTarget);
+        var language = (translateFrom.Length > 0 ? Translator.LanguageName(translateFrom) + " → " : "") + Translator.LanguageName(translateTarget);
         return TranslateRequest is { } r && Translator.Cached(r) == null ? $"Translate · {language} · translating…" : $"Translate · {language}";
     }
 
@@ -149,8 +166,10 @@ public partial class PaletteWindow
         {
             list.Add(new("Translate Clipboard", "↵", TranslateClipboard));
         }
-        list.Add(new($"Change Language… ({Translator.LanguageName(translateTarget)})", "Ctrl+L", () => ShowAiView(AiView.Languages, AiView.Translate)));
+        list.Add(new($"Change Language… ({Translator.LanguageName(translateTarget)})", "Ctrl+L", () => { pickingSource = false; ShowAiView(AiView.Languages, AiView.Translate); }));
         list.Add(new("Next Language", "Tab", () => CycleLanguage(1)));
+        list.Add(new($"Source Language… ({(translateFrom.Length > 0 ? Translator.LanguageName(translateFrom) : "Detect")})", "Ctrl+P", () => { pickingSource = true; ShowAiView(AiView.Languages, AiView.Translate); }));
+        list.Add(new("Swap Languages", "Ctrl+S", SwapLanguages));
         if (text.Length > 0) list.Add(new("Translate Clipboard", "Ctrl+Shift+V", TranslateClipboard));
         return list;
     }
@@ -170,6 +189,24 @@ public partial class PaletteWindow
         var targets = Translator.Targets(Settings.Data);
         int i = Math.Max(0, targets.IndexOf(translateTarget));
         SetTranslateTarget(targets[(i + step + targets.Count) % targets.Count], remember: false);
+    }
+
+    /// <summary>Ctrl+S: the translation (when there is one) becomes the text, and the languages trade places. With the
+    /// source on Detect, the new target is the first of your languages that isn't the current one.</summary>
+    private void SwapLanguages()
+    {
+        var result = TranslationShown;
+        var oldTarget = translateTarget;
+        translateTarget = translateFrom.Length > 0 ? translateFrom : Translator.Targets(Settings.Data).FirstOrDefault(c => c != oldTarget) ?? (oldTarget == "en" ? "fr" : "en");
+        translateFrom = oldTarget;
+        if (result != null && !result.StartsWith('⚠'))
+        {
+            if (result.Contains('\n') || result.Length > 300) { SetQuery(""); translatePasted = result; }
+            else { translatePasted = null; SetQuery(result); }
+        }
+        if (aiView != AiView.Translate) return;
+        Placeholder.Text = TranslatePlaceholder();
+        if (TranslateText.Length > 0) TranslateNow(); else RenderTranslator();
     }
 
     private void SetTranslateTarget(string code, bool remember)
@@ -199,8 +236,10 @@ public partial class PaletteWindow
         void Add(string code, string name, string? section)
         {
             hits.Add(new Hit(Kind.Command, name, code, "lang:" + code));
-            rows.Add(new Row { Title = name, Subtitle = code, Accessory = code == translateTarget ? "Current" : "", Glyph = "", Section = section });
+            rows.Add(new Row { Title = name, Subtitle = code, Accessory = code == (pickingSource ? translateFrom : translateTarget) ? "Current" : "", Glyph = "", Section = section });
         }
+        // Picking the source (Ctrl+P): "Detect language" first.
+        if (pickingSource && q.Length == 0) Add("", "Detect language", "Source");
         if (q.Length == 0)
         {
             var recent = Translator.Targets(Settings.Data);
@@ -225,12 +264,25 @@ public partial class PaletteWindow
 
     private List<PaletteAction> LanguageActions() =>
         SelectedHit is { } hit && hit.Action.StartsWith("lang:", StringComparison.Ordinal)
-            ? new() { new($"Translate into {hit.Title}", "↵", () => { translateTarget = hit.Action[5..]; SetTranslateTarget(translateTarget, remember: true); LeaveAiList(); }) }
+            ? pickingSource
+                ? new() { new(hit.Action == "lang:" ? "Detect the Language" : $"Translate from {hit.Title}", "↵", () => SetTranslateSource(hit.Action[5..])) }
+                : new() { new($"Translate into {hit.Title}", "↵", () => { translateTarget = hit.Action[5..]; SetTranslateTarget(translateTarget, remember: true); LeaveAiList(); }) }
             : new();
+
+    private void SetTranslateSource(string code)
+    {
+        translateFrom = code;
+        pickingSource = false;
+        LeaveAiList();
+        if (aiView != AiView.Translate) return;
+        Placeholder.Text = TranslatePlaceholder();
+        if (TranslateText.Length > 0) TranslateNow(); else RenderTranslator();
+    }
 
     // ---- Self-test ---------------------------------------------------------------------------------------
 
     internal string TestTranslateTarget => translateTarget;
+    internal string TestTranslateFrom => translateFrom;
 
     /// <summary>Translates what's in the field now (the app waits for a pause in typing first).</summary>
     internal void TestTranslateNow() => TranslateNow();

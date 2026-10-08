@@ -54,6 +54,9 @@ pub struct Core {
     /// so switching one on or off doesn't rebuild the index.
     hidden: HashSet<String>,
     converter: convert::Converter,
+    /// Opt-in (`lc_set_decimal_comma`): calculator input and answers with a decimal comma ("1,5 + 2" = "3,5").
+    /// Off by default, so the Mac, which never sets it, is unchanged.
+    decimal_comma: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +136,11 @@ impl Core {
     /// Target for money queries with no explicit target ("$100"). Defaults to CAD.
     pub fn set_default_currency(&mut self, code: &str) {
         self.converter.set_default_currency(code);
+    }
+
+    /// Calculator rows read and write a decimal comma (locales such as fr-FR, de-DE). Off by default.
+    pub fn set_decimal_comma(&mut self, on: bool) {
+        self.decimal_comma = on;
     }
 
     pub fn set_alias(&mut self, alias: &str, action: &str) {
@@ -217,8 +225,8 @@ impl Core {
         if let Some(hit) = url_hit(query) {
             hits.push(hit);
         }
-        if let Some(value) = calc::eval(query) {
-            let text = calc::format(value);
+        if let Some(value) = calc::eval_with(query, self.decimal_comma) {
+            let text = calc::format_with(value, self.decimal_comma);
             hits.push(Hit { kind: KIND_CALC, title: text.clone(), subtitle: format!("= {query}"), action: format!("copy:{text}"), score: i32::MAX - 2 });
         }
         for c in self.converter.convert(query) {
@@ -578,6 +586,14 @@ pub unsafe extern "C" fn lc_set_default_currency(core: *mut Core, code: *const c
     (*core).set_default_currency(str_arg(code));
 }
 
+/// Opt-in: non-zero makes calculator rows read and write a decimal comma ("1,5 + 2" → "3,5"). Off by default.
+/// # Safety
+/// As for `lc_add_item`.
+#[no_mangle]
+pub unsafe extern "C" fn lc_set_decimal_comma(core: *mut Core, on: u8) {
+    (*core).set_decimal_comma(on != 0);
+}
+
 /// # Safety
 /// `ptr` comes from `lc_query`.
 #[no_mangle]
@@ -817,5 +833,17 @@ mod tests {
         }
         // History must not lift a fuzzy match over an exact prefix.
         assert_eq!(c.query("saf", 5)[0].title, "Safari");
+    }
+
+    #[test]
+    fn decimal_comma_is_opt_in() {
+        let mut c = core();
+        assert!(c.query("1,5 + 2", 5).iter().all(|h| h.kind != KIND_CALC));
+        assert_eq!(c.query("1.5 + 2", 5)[0].title, "3.5");
+        unsafe { lc_set_decimal_comma(&mut c, 1) };
+        let hit = &c.query("1,5 + 2", 5)[0];
+        assert_eq!((hit.kind, hit.title.as_str(), hit.action.as_str()), (KIND_CALC, "3,5", "copy:3,5"));
+        unsafe { lc_set_decimal_comma(&mut c, 0) };
+        assert_eq!(c.query("1.5 + 2", 5)[0].title, "3.5");
     }
 }

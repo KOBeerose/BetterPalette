@@ -22,7 +22,7 @@ Not configured: people decide.
 
 Value: AIEnabled (REG_DWORD, 1 or 0).</string>
       <string id="AIAllowedProviders">Allowed AI providers</string>
-      <string id="AIAllowedProviders_Help">The providers people may choose: ollama, openai, anthropic (and apple, which exists only on the Mac). Others are hidden in Settings and refused when a request would be sent. If someone's current provider isn't allowed, the first one in this list is used.
+      <string id="AIAllowedProviders_Help">The providers people may choose: ollama, openai, anthropic, claude-code and codex (the Claude Code and Codex CLIs, signed in with the person's own plan; Windows only), and apple (Mac only). Others are hidden in Settings and refused when a request would be sent. If someone's current provider isn't allowed, the first one in this list is used.
 
 Value: the AIAllowedProviders subkey, one provider per value.</string>
       <string id="AIProvider">Require an AI provider</string>
@@ -33,6 +33,8 @@ Value: AIProvider (REG_SZ).</string>
       <string id="Provider_OpenAI">OpenAI-compatible (for example an internal AI gateway)</string>
       <string id="Provider_Anthropic">Anthropic</string>
       <string id="Provider_Apple">Apple Intelligence (Mac only; AI is off on Windows)</string>
+      <string id="Provider_ClaudeCode">Claude Code CLI with the person's own plan (Windows only; refused while an AI endpoint is forced)</string>
+      <string id="Provider_Codex">Codex CLI with the person's own plan (Windows only; refused while an AI endpoint is forced)</string>
       <string id="AIBaseURL">AI endpoint (base URL)</string>
       <string id="AIBaseURL_Help">Forces the endpoint every AI request goes to, for example https://ai-gateway.example.com/v1. Locked in Settings.
 

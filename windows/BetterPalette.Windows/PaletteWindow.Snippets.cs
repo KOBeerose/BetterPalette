@@ -99,10 +99,13 @@ public partial class PaletteWindow
     private List<PaletteAction> SnippetActions(Snippet s)
     {
         bool here = Mode == Mode.Snippets;
-        return new()
+        // ↵ pastes, or copies with windowsSnippetPrimaryAction = "copy"; Ctrl+↵ does the other (Snippets.Rich.cs).
+        bool copyFirst = Settings.Data.WindowsSnippetPrimaryAction == SettingsData.SnippetPrimaryCopy;
+        PaletteAction paste = new("Paste Snippet", copyFirst ? "Ctrl+↵" : "↵", () => InsertSnippet(s)), copy = new("Copy Snippet", copyFirst ? "↵" : "Ctrl+↵", () => InsertSnippet(s, copyOnly: true));
+        var first = copyFirst ? new List<PaletteAction> { copy, paste } : new List<PaletteAction> { paste, copy };
+        if (s.Rich != null) first.Add(new("Paste as Plain Text", "Shift+↵", () => InsertSnippet(s, plain: true)));
+        return first.Concat(new List<PaletteAction>
         {
-            new("Paste Snippet", "↵", () => InsertSnippet(s)),
-            new("Copy Snippet", "Ctrl+↵", () => InsertSnippet(s, copyOnly: true)),
             new(s.Pinned ? "Unpin Snippet" : "Pin Snippet", here ? "Ctrl+P" : "", () =>
             {
                 if (Store.Find(s.Id) is { } current) Store.Put(current with { Pinned = !current.Pinned });
@@ -115,7 +118,7 @@ public partial class PaletteWindow
             }),
             new("Duplicate Snippet", "Ctrl+Shift+D", () =>
             {
-                Store.Add(s.Name + " copy", s.Text, "", s.Tags.ToList());
+                Store.Add(s.Name + " copy", s.Text, "", s.Tags.ToList(), s.Rich);
                 Refresh(keepSelection: true);
             }),
             new("Create Snippet…", here ? "Ctrl+N" : "", CreateSnippet),
@@ -126,7 +129,7 @@ public partial class PaletteWindow
                 Enter(Mode.Snippets);
                 if (delete) Hud.Show($"Deleted “{s.Name}”");
             })),
-        };
+        }).ToList();
     }
 
     // ---- Inserting --------------------------------------------------------------------------------
@@ -137,24 +140,33 @@ public partial class PaletteWindow
 
     /// <summary>Pastes (or copies) a snippet: first asks for its {argument}s in the field, one at a time, reads
     /// {selection} only if it's used, and leaves the caret at {cursor}. `deliver`: tests (nothing is pasted).</summary>
-    private void InsertSnippet(Snippet s, bool copyOnly = false, string suffix = "", bool restoreClipboard = false, Action<Placeholders.Result>? deliver = null)
+    private void InsertSnippet(Snippet s, bool copyOnly = false, string suffix = "", bool restoreClipboard = false, Action<Placeholders.Result>? deliver = null,
+        bool plain = false, Action<Placeholders.Result, RichClip?>? deliverRich = null)
     {
         var args = s.Arguments();
-        if (args.Count > 0 && !shown && deliver == null) ShowPalette(Mode.Root);
+        if (args.Count > 0 && !shown && deliver == null && deliverRich == null) ShowPalette(Mode.Root);
         CollectArguments(args, 0, new Dictionary<string, string>(), values =>
         {
             void Finish(string selection)
             {
-                var r = s.Expanded(SnippetContext.Live(selection, values));
+                // The text, and for a rich snippet its formatting with the same values (Snippets.Rich.cs); Shift+↵ leaves it out.
+                var (r, rich) = plain ? (s.Expanded(SnippetContext.Live(selection, values)), (RichClip?)null) : SnippetRich.Expand(s, SnippetContext.Live(selection, values));
                 if (deliver != null) { deliver(r); return; }
-                if (copyOnly) { Copy(r.Text.ReplaceLineEndings("\r\n")); return; }
+                if (deliverRich != null) { deliverRich(r, SnippetRich.WithSuffix(rich, suffix)); return; }
+                if (copyOnly)
+                {
+                    if (rich != null) { SnippetPaste.Copy(r.Text, rich, transient: false); Hud.Show("Copied with formatting"); }
+                    else Copy(r.Text.ReplaceLineEndings("\r\n"));
+                    return;
+                }
                 HidePalette();
                 int back = r.Cursor == null ? 0 : r.AfterCursor + Placeholders.TextElements(suffix);
                 // The app it was opened over; with none, whatever Windows put in front when the palette hid.
                 var target = previousForeground != IntPtr.Zero ? previousForeground : Win32.GetForegroundWindow();
-                SnippetPaste.Paste(r.Text + suffix, back, restoreClipboard, 0, target, Dispatcher);
+                var sound = restoreClipboard ? Settings.Data.WindowsSnippetSound : ""; // a typed keyword: its sound
+                SnippetPaste.Paste(r.Text + suffix, back, restoreClipboard, 0, target, Dispatcher, () => SnippetSound.Play(sound), SnippetRich.WithSuffix(rich, suffix));
             }
-            if (s.UsesSelection && deliver == null)
+            if (s.UsesSelection && deliver == null && deliverRich == null)
             {
                 HidePalette(); // the app it was opened over takes the focus back for Ctrl+C
                 SelectionReader.Read(previousForeground, Dispatcher, Finish);
@@ -246,6 +258,17 @@ public partial class PaletteWindow
     }
 
     // ---- Self-test --------------------------------------------------------------------------------------
+
+    /// <summary>A snippet's actions as "Title [keys]" (SelfTestChecks.Snippets.cs).</summary>
+    internal List<string> TestSnippetActions(Snippet s) => SnippetActions(s).Select(a => $"{a.Title} [{a.Shortcut}]").ToList();
+
+    /// <summary>What pasting `s` would put on the clipboard: its text and formatting, nothing pasted (SelfTestChecks.Snippets.cs).</summary>
+    internal (Placeholders.Result Text, RichClip? Rich) TestInsertRich(Snippet s, bool plain = false, string suffix = "")
+    {
+        (Placeholders.Result, RichClip?) got = default;
+        InsertSnippet(s, suffix: suffix, plain: plain, deliverRich: (r, rich) => got = (r, rich));
+        return got;
+    }
 
     /// <summary>Snippets through the real code paths, in the test run's own snippets.json; nothing is pasted (the
     /// insert is delivered to the test). The same interactions as the Mac's snippet_form and snippet_pin_delete.</summary>

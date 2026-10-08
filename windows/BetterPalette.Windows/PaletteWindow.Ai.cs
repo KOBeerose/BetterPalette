@@ -130,7 +130,8 @@ public partial class PaletteWindow
     // ---- AI commands and agents ---------------------------------------------------------------------
 
     /// <summary>The selection is needed unless the prompt reads the clipboard instead ("Summarize {clipboard}").</summary>
-    internal static bool AiCommandNeedsSelection(string prompt) => Placeholders.Uses("selection", prompt) || !Placeholders.Uses("clipboard", prompt);
+    internal static bool AiCommandNeedsSelection(string prompt) => Placeholders.Uses("selection", prompt)
+        || !(Placeholders.Uses("clipboard", prompt) || Placeholders.Uses("browser-tab", prompt) || Placeholders.Uses("calculator", prompt));
 
     /// <summary>Runs an AI command on the selection in the app you were in; the answer can replace it (Shift+↵).
     /// Its {argument}s are asked first, one at a time in the field (as for snippets), while the palette is still up.</summary>

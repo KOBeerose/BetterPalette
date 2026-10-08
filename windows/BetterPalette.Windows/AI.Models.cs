@@ -101,6 +101,7 @@ internal sealed partial class AiChat
         var e = new AiChat { Model = modelReference }.Resolve(Settings.Data);
         if (e.Provider == "none") return (false, "Pick a provider first.");
         if (e.Blocked is { } blocked) return (false, blocked);
+        if (AiCli.IsCli(e.Provider)) return await AiCli.Check(e.Provider, e.Model); // AI.Cli.cs: one question to the CLI
         if (AiProviders.NeedsKey(e.Provider) && e.Key.Length == 0 && e.BaseUrl.TrimEnd('/') == AiProviders.DefaultBaseUrl(e.Provider))
             return (false, "No API key saved yet.");
         var wire = new JsonArray { new JsonObject { ["role"] = "user", ["content"] = "Reply with OK." } };

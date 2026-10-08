@@ -86,7 +86,8 @@ public sealed class SnippetRow
         Keyword = s.Keyword;
         Glyph = s.Pinned ? "" : "";
         var firstLine = s.Text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
-        Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "");
+        Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "")
+                 + (s.Rich != null ? "   ·   formatted" : "");
     }
     public Guid Id { get; }
     public string Glyph { get; }
@@ -162,6 +163,7 @@ public partial class SettingsWindow : Window
         BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
         BuildRunCards(); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
         BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
+        BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -728,6 +730,7 @@ public partial class SettingsWindow : Window
         AiBaseUrlCard.Description = provider == "none" ? "Pick a provider first." : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
         AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
         AiKeyRow.Description = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
+        UpdateCliHints(provider); // SettingsWindow.AiCli.cs: Claude Code / Codex CLI
     }
 
     /// <summary>The gap and layouts only matter with window commands on (the Mac hides them; here they dim).</summary>
@@ -840,5 +843,6 @@ public partial class SettingsWindow : Window
         SnapshotPhase5(dir);
         SnapshotRun(dir);
         SnapshotRootOptions(dir);
+        SnapshotCli(dir); // SettingsWindow.AiCli.cs
     }
 }
