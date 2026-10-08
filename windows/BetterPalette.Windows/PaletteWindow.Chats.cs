@@ -176,6 +176,10 @@ public partial class PaletteWindow
                 RecordChoice(action);
                 OpenTranslator();
                 return true;
+            case "cmd:ai-chat-window":
+                RecordChoice(action);
+                OpenChatWindow(); // PaletteWindow.ChatWindow.cs
+                return true;
             case "cmd:translate-selection":
                 RecordChoice(action);
                 TranslateSelection();

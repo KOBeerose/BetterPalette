@@ -21,6 +21,7 @@ internal static partial class Snapshots
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));
         }
         palette.TestLeaveAi();
+        await RunChatWindow(dispatcher, dir, only); // Snapshots.ChatWindow.cs
     }
 }
 

@@ -342,6 +342,7 @@ public partial class PaletteWindow
             list.Add(new("Edit or Branch a Question…", "", () => ShowAiView(AiView.Questions, AiView.Chat)));
         }
         if (chat.Messages.Count > 0) list.Add(new("Find in Chat", "Ctrl+F", OpenFind));
+        list.Add(new("Move to Chat Window", "Ctrl+J", MoveToChatWindow)); // PaletteWindow.ChatWindow.cs
         if (any && !chat.IsStreaming) list.Add(new("Duplicate Chat", "", () => BranchChat(-1)));
         list.Add(new($"Creativity… ({AiTuning.CreativityLabel(chat.Creativity)})", "", () => ShowOptions("creativity")));
         list.Add(new($"Reasoning Effort… ({AiTuning.EffortLabel(chat.Reasoning)})", "", () => ShowOptions("reasoning")));

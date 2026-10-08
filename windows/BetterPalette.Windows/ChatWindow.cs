@@ -32,7 +32,7 @@ internal sealed class ChatWindow : Window
     private AiChat chat;
     private readonly TextBox search;
     private readonly ComboBox filter;
-    private readonly ListBox list;
+    private readonly StackPanel list; // plain rows, not a ListBox: removed ListBoxItems stayed referenced (UI Automation peers) and kept the closed window alive
     private readonly TextBlock title;
     private readonly TextBlock subtitle;
     private readonly ComboBox model, creativity, reasoning;
@@ -54,6 +54,7 @@ internal sealed class ChatWindow : Window
     private readonly List<(Run Run, TextBlock Owner)> findRuns = new();
     private bool syncing;
     private bool wasBusy;
+    private AiChat.Approval? shownApproval;
 
     internal AiChat Chat => chat;
     internal int FindCount => findRuns.Count;
@@ -106,52 +107,59 @@ internal sealed class ChatWindow : Window
         SourceInitialized += (_, _) => Dwm.ApplyMica(new WindowInteropHelper(this).Handle, Dwm.AppsUseDarkTheme());
 
         // ---- Sidebar: search, which list, the chats, New Chat ----
-        search = new TextBox { MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 12, 12, 6), ToolTip = "Search chats" };
-        search.TextChanged += (_, _) => RenderList();
+        search = new TextBox { MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 4, 6, 4), ToolTip = "Search chats" };
+        var searchHint = new TextBlock { Text = "Search chats…", IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        searchHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+        search.TextChanged += (_, _) => { searchHint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; RenderList(); };
+        var searchField = new Grid { Margin = new Thickness(12, 12, 12, 6), Children = { search, searchHint } };
         filter = new ComboBox { Margin = new Thickness(12, 0, 12, 8) };
         foreach (var label in new[] { "Chats", "Archived", "Recently Deleted" }) filter.Items.Add(label);
         filter.SelectedIndex = 0;
         filter.SelectionChanged += (_, _) => RenderList();
-        list = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Margin = new Thickness(4, 0, 4, 0) };
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-        list.SelectionChanged += (_, _) =>
+        list = new StackPanel { Margin = new Thickness(4, 0, 4, 0), Background = Brushes.Transparent };
+        list.ContextMenu = new ContextMenu();
+        list.ContextMenuOpening += MenuOpening;
+        list.MouseLeftButtonUp += (_, e) =>
         {
-            if (syncing || list.SelectedItem is not ListBoxItem { Tag: Guid id }) return;
+            if (RowOf(e.OriginalSource) is not { Tag: Guid id }) return;
             if (CurrentFilter == ChatStore.Filter.Deleted) return; // restore from the menu first
             OpenSaved(id);
         };
+        var listScroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var newChat = new Button { Content = "New Chat", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(12, 8, 12, 12), HorizontalAlignment = HorizontalAlignment.Stretch, ToolTip = "Ctrl+N" };
         newChat.Click += (_, _) => StartNew();
         var side = new DockPanel { Width = 270 };
-        DockPanel.SetDock(search, Dock.Top);
+        DockPanel.SetDock(searchField, Dock.Top);
         DockPanel.SetDock(filter, Dock.Top);
         DockPanel.SetDock(newChat, Dock.Bottom);
-        side.Children.Add(search);
+        side.Children.Add(searchField);
         side.Children.Add(filter);
         side.Children.Add(newChat);
-        side.Children.Add(list);
+        side.Children.Add(listScroll);
 
         // ---- Header: title, model, creativity, reasoning, always on top ----
         title = new TextBlock { FontSize = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         subtitle = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        model = new ComboBox { Width = 200, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Model for this chat" };
+        model = new ComboBox { MinWidth = 180, MaxWidth = 300, ToolTip = "Model for this chat" };
         model.SelectionChanged += (_, _) => { if (!syncing && model.SelectedItem is ComboBoxItem { Tag: string r }) { chat.Model = r; Remember(); RenderHeader(); } };
-        creativity = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Creativity (temperature), sent only where the provider takes it" };
+        creativity = new ComboBox { MinWidth = 170, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Creativity (temperature), sent only where the provider takes it" };
         foreach (var c in AiTuning.Creativities) creativity.Items.Add(new ComboBoxItem { Content = "Creativity: " + AiTuning.CreativityLabel(c), Tag = c });
         creativity.SelectionChanged += (_, _) => { if (!syncing && creativity.SelectedItem is ComboBoxItem { Tag: string v }) { chat.Creativity = v; Remember(); RenderHeader(); } };
-        reasoning = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Reasoning effort: OpenAI-compatible reasoning_effort, Anthropic thinking; not Ollama" };
+        reasoning = new ComboBox { MinWidth = 170, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Reasoning effort: OpenAI-compatible reasoning_effort, Anthropic thinking; not Ollama" };
         foreach (var e in AiTuning.Efforts) reasoning.Items.Add(new ComboBoxItem { Content = "Reasoning: " + AiTuning.EffortLabel(e), Tag = e });
         reasoning.SelectionChanged += (_, _) => { if (!syncing && reasoning.SelectedItem is ComboBoxItem { Tag: string v }) { chat.Reasoning = v; Remember(); RenderHeader(); } };
         onTop = new ToggleButton { Content = "", FontSize = 14, Width = 34, Height = 32, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Always on top", IsChecked = Topmost };
         onTop.SetResourceReference(FontFamilyProperty, "IconFont");
         onTop.Click += (_, _) => SetAlwaysOnTop(onTop.IsChecked == true);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { model, creativity, reasoning, onTop } };
+        // Two rows: the chat's name and what answers it, then its settings (one row squeezed the title to nothing).
+        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { model, creativity, reasoning } };
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle } };
-        var header = new DockPanel { Margin = new Thickness(20, 12, 16, 10) };
-        DockPanel.SetDock(controls, Dock.Right);
-        header.Children.Add(controls);
-        header.Children.Add(heading);
+        var titleRow = new DockPanel();
+        DockPanel.SetDock(onTop, Dock.Right);
+        titleRow.Children.Add(onTop);
+        titleRow.Children.Add(heading);
+        var header = new StackPanel { Margin = new Thickness(20, 12, 16, 10), Children = { titleRow, controls } };
 
         // ---- Find bar (Ctrl+F) ----
         findBox = new TextBox { Width = 260, MinHeight = 30, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Find in this chat" };
@@ -264,6 +272,7 @@ internal sealed class ChatWindow : Window
     {
         if (chat.IsStreaming) { chat.Stop(); SaveIfDone(force: true); }
         chat = handed;
+        wasBusy = true; // the next tick redraws and saves, even if the answer ends before it
         if (chat.FeatureModel.Length == 0) chat.FeatureModel = AiFeatures.ModelFor(AiFeatures.Chat, Settings.Data);
         CancelEdit();
         Render();
@@ -332,7 +341,7 @@ internal sealed class ChatWindow : Window
         if (chat.Saved is { } saved && ChatStore.Shared.Find(saved.Id) is { IsDeleted: false } && !chat.IsStreaming) SaveIfDone();
     }
 
-    private void SetAlwaysOnTop(bool on)
+    internal void SetAlwaysOnTop(bool on)
     {
         Topmost = on;
         onTop.IsChecked = on;
@@ -363,6 +372,8 @@ internal sealed class ChatWindow : Window
     /// <summary>The chat's update: each streamed chunk (≤ 30 a second), tool steps, approvals and the end.</summary>
     private void Update()
     {
+        if (chat.PendingApproval is { } ask && !ReferenceEquals(ask, shownApproval)) { shownApproval = ask; RenderConversation(); return; } // a new question: scrolled into view
+        shownApproval = chat.PendingApproval;
         if (chat.IsStreaming || chat.PendingApproval != null) RenderConversation(follow: true);
         else { Render(); SaveIfDone(); }
     }
@@ -667,13 +678,11 @@ internal sealed class ChatWindow : Window
 
     private void RenderList()
     {
-        syncing = true;
-        list.Items.Clear();
+        list.Children.Clear();
         var f = CurrentFilter;
         var found = ChatStore.Shared.Search(search.Text.Trim(), f);
         var today = DateTime.Now.Date;
         string? last = null;
-        ListBoxItem? selected = null;
         foreach (var c in found)
         {
             var day = c.UpdatedUtc.ToLocalTime().Date;
@@ -682,25 +691,36 @@ internal sealed class ChatWindow : Window
             {
                 var head = new TextBlock { Text = section, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 10, 0, 2) };
                 head.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-                list.Items.Add(new ListBoxItem { Content = head, IsEnabled = false, Focusable = false });
+                list.Children.Add(head);
             }
             last = section;
             var name = new TextBlock { Text = c.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, FontSize = 13 };
             var about = new TextBlock { Text = c.IsDeleted ? DeletedNote(c) : c.AgentName.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.Preview, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12 };
             about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            var item = new ListBoxItem { Content = new StackPanel { Children = { name, about }, Margin = new Thickness(2, 2, 2, 2) }, Tag = c.Id, ContextMenu = Menu(c) };
-            list.Items.Add(item);
-            if (c.Id == chat.Saved?.Id) selected = item;
+            var row = new Border { Child = new StackPanel { Children = { name, about } }, Tag = c.Id, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            if (c.Id == chat.Saved?.Id) row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            else
+            {
+                row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorTertiaryBrush");
+                row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+            }
+            list.Children.Add(row);
         }
         if (found.Count == 0)
         {
             var empty = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 8, 8, 0), FontSize = 12,
                 Text = search.Text.Trim().Length > 0 ? "No chats match." : f == ChatStore.Filter.Archived ? "No archived chats." : f == ChatStore.Filter.Deleted ? "Recently Deleted is empty. Deleted chats stay here 30 days." : !Settings.Data.AiChatHistory ? "Chat history is off (Settings → AI)." : "No chats yet." };
             empty.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            list.Items.Add(new ListBoxItem { Content = empty, IsEnabled = false, Focusable = false });
+            list.Children.Add(empty);
         }
-        list.SelectedItem = selected;
-        syncing = false;
+    }
+
+    /// <summary>The chat row an event came from (walking up from what was clicked).</summary>
+    private Border? RowOf(object source)
+    {
+        for (var d = source as DependencyObject; d != null && d != list; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is Border { Tag: Guid } row) return row;
+        return null;
     }
 
     private static string DeletedNote(SavedChat c)
@@ -709,33 +729,40 @@ internal sealed class ChatWindow : Window
         return $"Deleted · {left} day{(left == 1 ? "" : "s")} left";
     }
 
-    private ContextMenu Menu(SavedChat c)
+    /// <summary>The right-click menu, filled for the chat under the pointer when it opens (one menu for the list).</summary>
+    private void MenuOpening(object sender, ContextMenuEventArgs e)
     {
-        var menu = new ContextMenu();
+        if (RowOf(e.OriginalSource) is not { Tag: Guid id } || ChatStore.Shared.Find(id) is not { } c) { e.Handled = true; return; }
+        Menu(list.ContextMenu, c);
+    }
+
+    private void Menu(ContextMenu menu, SavedChat c)
+    {
+        menu.Items.Clear();
         void Add(string header, Action run) { var i = new MenuItem { Header = header }; i.Click += (_, _) => run(); menu.Items.Add(i); }
         if (c.IsDeleted)
         {
             Add("Restore", () => ChatStore.Shared.Restore(c.Id));
             Add("Delete Permanently", () => { ChatStore.Shared.DeletePermanently(c.Id); if (chat.Saved?.Id == c.Id) StartNew(); });
-            return menu;
+            return;
         }
         if (!c.Archived) Add(c.Pinned ? "Unpin" : "Pin", () => ChatStore.Shared.SetPinned(c.Id, !c.Pinned));
         Add(c.Archived ? "Unarchive" : "Archive", () => ChatStore.Shared.SetArchived(c.Id, !c.Archived));
         Add("Duplicate", () => { OpenSaved(c.Id); Branch(-1); });
         Add("Delete", () => { ChatStore.Shared.Delete(c.Id); if (chat.Saved?.Id == c.Id) StartNew(); });
-        return menu;
     }
 
     // ---- Tests and snapshots -----------------------------------------------------------------------------------------
 
     internal string Composer { get => composer.Text; set => composer.Text = value; }
     internal string HeaderText => title.Text + " | " + subtitle.Text;
-    internal List<string> ListTitles() => list.Items.OfType<ListBoxItem>().Where(i => i.Tag is Guid).Select(i => ((TextBlock)((StackPanel)i.Content).Children[0]).Text).ToList();
+    internal List<string> ListTitles() => list.Children.OfType<Border>().Where(i => i.Tag is Guid).Select(i => ((TextBlock)((StackPanel)i.Child).Children[0]).Text).ToList();
     internal List<string> ChipTexts() => chips.Children.OfType<Border>().Select(b => ((TextBlock)((StackPanel)b.Child).Children[0]).Text).ToList();
     internal string ConversationText() => string.Join(" | ", conversation.Children.OfType<Border>().Select(b => string.Concat(((StackPanel)b.Child).Children.OfType<TextBlock>().LastOrDefault()?.Inlines.OfType<Run>().Select(r => r.Text) ?? Array.Empty<string>())));
     internal void SetFilter(int index) => filter.SelectedIndex = index;
     internal void SetSearch(string text) => search.Text = text;
     internal bool IsEditing => editIndex >= 0;
+    internal void ScrollToEndForSnapshot() { UpdateLayout(); scroll.ScrollToEnd(); }
 
     /// <summary>The window as a PNG (off-screen windows render too).</summary>
     internal void Snapshot(string file)
