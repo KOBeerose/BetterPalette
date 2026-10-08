@@ -10,6 +10,7 @@ internal static class Calculator
 {
     private static readonly object Gate = new();
     private static CoreIndex? core;
+    private static bool comma;
 
     /// <summary>The answer to `expression` ("2*(3+4)" → "14", "5 km to mi" → "3.107 mi"), or null when it isn't one.</summary>
     public static string? Evaluate(string expression)
@@ -18,7 +19,8 @@ internal static class Calculator
         if (q.Length == 0) return null;
         lock (Gate)
         {
-            core ??= new CoreIndex();
+            if (core == null || comma != CoreIndex.DecimalComma) { core = new CoreIndex(); comma = CoreIndex.DecimalComma; } // the region's decimal separator
+
             var hit = core.Query(q, 4).FirstOrDefault(h => h.Kind is Kind.Calc or Kind.Convert);
             return hit?.Title;
         }

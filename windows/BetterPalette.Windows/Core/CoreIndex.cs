@@ -80,6 +80,10 @@ internal static class NativeMethods
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     public static extern void lc_set_default_currency(IntPtr core, [MarshalAs(UnmanagedType.LPUTF8Str)] string code);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    public static extern void lc_set_decimal_comma(IntPtr core, byte on);
 }
 
 /// <summary>One ranked index. Each palette mode (root, emoji) owns its own instance. Not thread-safe:
@@ -88,6 +92,19 @@ internal static class NativeMethods
 public sealed class CoreIndex
 {
     private readonly IntPtr core = NativeMethods.lc_new();
+
+    /// <summary>Calculator rows read and write a decimal comma when the region format uses one ("1,5 + 2" = "3,5" in
+    /// fr-FR): the core's opt-in lc_set_decimal_comma, which the Mac never sets. Test runs keep the point unless a check
+    /// asks (TestDecimalComma), so their expected answers don't depend on the PC's region.</summary>
+    public static bool DecimalComma => TestDecimalComma ?? (!BetterPalette.Settings.IsTestRun && UsesDecimalComma(System.Globalization.CultureInfo.CurrentCulture));
+    internal static bool? TestDecimalComma { get; set; }
+
+    public static bool UsesDecimalComma(System.Globalization.CultureInfo culture) => culture.NumberFormat.NumberDecimalSeparator == ",";
+
+    public CoreIndex()
+    {
+        if (DecimalComma) NativeMethods.lc_set_decimal_comma(core, 1);
+    }
     private readonly List<Hit> catalog = new();
     private static readonly HashSet<Kind> CatalogKinds = new() { Kind.App, Kind.Setting, Kind.Command, Kind.System, Kind.Window, Kind.Quicklink, Kind.Snippet };
 

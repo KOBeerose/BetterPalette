@@ -6,7 +6,14 @@
 //! function), so searches like "safari", "42", "2fa" or "e" never turn into results.
 
 pub fn eval(input: &str) -> Option<f64> {
-    let tokens = tokenize(input)?;
+    eval_with(input, false)
+}
+
+/// `decimal_comma` (opt-in, for locales that write 1,5): a comma between digits is the decimal point, and a
+/// no-break or narrow no-break space before three digits is a thousands separator ("1 000,5"). A point is still
+/// a decimal point. Off, it's `eval`: commas only separate thousands.
+pub fn eval_with(input: &str, decimal_comma: bool) -> Option<f64> {
+    let tokens = tokenize(input, decimal_comma)?;
     let has_operand = tokens.iter().any(|t| matches!(t, Tok::Num(_)) || matches!(t, Tok::Ident(s) if constant(s).is_some()));
     let has_operator = tokens.iter().enumerate().any(|(i, t)| match t {
         Tok::Op(_) => i > 0 || !matches!(t, Tok::Op('-')),
@@ -20,6 +27,12 @@ pub fn eval(input: &str) -> Option<f64> {
     let mut p = Parser { tokens, pos: 0 };
     let value = p.expr()?.v;
     (p.pos == p.tokens.len() && value.is_finite()).then_some(value)
+}
+
+/// `format`, with a decimal comma when `decimal_comma` (no thousands separators either way).
+pub fn format_with(value: f64, decimal_comma: bool) -> String {
+    let text = format(value);
+    if decimal_comma { text.replace('.', ",") } else { text }
 }
 
 pub fn format(value: f64) -> String {
@@ -42,7 +55,7 @@ enum Tok {
     RParen,
 }
 
-fn tokenize(input: &str) -> Option<Vec<Tok>> {
+fn tokenize(input: &str, decimal_comma: bool) -> Option<Vec<Tok>> {
     let chars: Vec<char> = input.trim().chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -65,12 +78,33 @@ fn tokenize(input: &str) -> Option<Vec<Tok>> {
                 let digits: String = chars[start..i].iter().filter(|&&c| c != '_').collect();
                 out.push(Tok::Num(i64::from_str_radix(&digits, radix).ok()? as f64));
             }
-            '0'..='9' | '.' => {
+            '0'..='9' | '.' if !decimal_comma => {
                 let start = i;
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || (chars[i] == ',' && i + 3 < chars.len() + 1 && is_thousands(&chars, i))) {
                     i += 1;
                 }
                 let text: String = chars[start..i].iter().filter(|&&c| c != ',').collect();
+                out.push(Tok::Num(text.parse().ok()?));
+            }
+            '0'..='9' | '.' | ',' if decimal_comma => {
+                // Decimal comma: "1,5" is 1.5; "1 000,5" (no-break spaces) is 1000.5; "1.5" still works.
+                let mut text = String::new();
+                while i < chars.len() {
+                    let d = chars[i];
+                    if d.is_ascii_digit() || d == '.' {
+                        text.push(d);
+                    } else if d == ',' && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit()) {
+                        text.push('.');
+                    } else if matches!(d, '\u{a0}' | '\u{202f}') && is_thousands(&chars, i) {
+                        // a thousands separator: skipped
+                    } else {
+                        break;
+                    }
+                    i += 1;
+                }
+                if text.is_empty() || text == "." {
+                    return None;
+                }
                 out.push(Tok::Num(text.parse().ok()?));
             }
             '+' | '-' | '/' | '^' => {
@@ -380,6 +414,30 @@ mod tests {
         assert_eq!(eval("0o17 - 0x0F"), Some(0.0));
         assert_eq!(eval("0xff"), None); // a bare literal is the radix converter's
         assert_eq!(eval("0xzz + 1"), None);
+    }
+
+    #[test]
+    fn decimal_comma_is_opt_in() {
+        // Off (the default, and the Mac): unchanged.
+        assert_eq!(eval("1,5 + 2"), None);
+        assert_eq!(eval("1,000*2"), Some(2000.0));
+        assert_eq!(format(3.5), "3.5");
+        // On: a comma between digits is the decimal point.
+        assert_eq!(eval_with("1,5 + 2", true), Some(3.5));
+        assert_eq!(eval_with("2 x 1,25", true), Some(2.5));
+        assert_eq!(eval_with("1.5 + 1,5", true), Some(3.0));
+        assert_eq!(eval_with("1\u{a0}000,5 * 2", true), Some(2001.0));
+        assert_eq!(eval_with("10\u{202f}000 / 4", true), Some(2500.0));
+        assert!(close(eval_with("15% of 80,5", true), 12.075));
+        assert_eq!(eval_with("1,2,3 + 1", true), None);
+        assert_eq!(eval_with("1, + 2", true), None);
+        assert_eq!(eval_with("2+3*4", true), Some(14.0));
+        assert_eq!(format_with(3.5, true), "3,5");
+        assert_eq!(format_with(14.0, true), "14");
+        assert_eq!(format_with(3.5, false), "3.5");
+        for q in ["safari", "42", "4,5", "e", "1password"] {
+            assert_eq!(eval_with(q, true), None, "{q:?} should not be a calculation");
+        }
     }
 
     #[test]

@@ -32,3 +32,5 @@ void lc_free_string(char *ptr);
 void lc_set_rates(Core *core, const char *base, const char *date, const char *rates);
 // Target for money queries with no explicit target ("$100"), as an ISO code. Default "CAD".
 void lc_set_default_currency(Core *core, const char *code);
+// Opt-in: non-zero makes calculator rows read and write a decimal comma ("1,5 + 2" -> "3,5"). Off by default.
+void lc_set_decimal_comma(Core *core, uint8_t on);

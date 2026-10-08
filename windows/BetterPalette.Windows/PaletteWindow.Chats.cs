@@ -53,7 +53,7 @@ public partial class PaletteWindow
             AiView.History => "AI Chats",
             AiView.Models => "Model",
             AiView.Translate => "Translate",
-            AiView.Languages => "Translate into",
+            AiView.Languages => pickingSource ? "Translate from" : "Translate into", // PaletteWindow.Translate.cs
             _ => chat.Agent?.Name ?? Mode.Ai.Title(),
         };
         Placeholder.Text = view switch

@@ -436,6 +436,7 @@ internal static partial class SelfTestChecks
         CliChecks(Check); // Claude Code / Codex CLI as AI providers, against fake CLIs (SelfTestChecks.Cli.cs)
         PlaceholderExtraChecks(Check); // {calculator}, {browser-tab} (SelfTestChecks.Placeholders.cs)
         SnippetRichChecks(Check, palette); // rich-text snippets, ↵ in Search Snippets, the expansion sound (SelfTestChecks.Snippets.cs)
+        TranslateExtraChecks(Check, palette); // decimal comma, translator counts / source / swap (SelfTestChecks.Translate.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

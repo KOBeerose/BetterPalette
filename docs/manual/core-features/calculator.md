@@ -28,6 +28,8 @@ On an answer, [[↵]] copies it and [[⌘↵]] pastes it into the app you were i
 
 Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `ln`, `log` (base 10), `log2`, `exp`, `abs`, `round`, `floor`, `ceil`. Thousands commas like `1,250 * 3` are fine.
 
+On Windows, when your region format writes decimals with a comma (French, German, Spanish…), so does the calculator: `1,5 + 2` gives 3,5, `1 000,5` (with a non-breaking space) is a thousand and a half, and `1.5` still works. The answer you copy has the comma too. Unit and currency conversions keep the point. The Mac doesn't do this yet.
+
 The calculator only answers when what you typed is clearly maths, so searches like `42`, `2fa` or `e` stay searches.
 
 [[↵]] copies the answer and [[⌘↵|Ctrl+↵]] pastes it. On Windows, [[Ctrl+Shift+C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`; the Mac doesn't have it yet.
