@@ -1,0 +1,21 @@
+{
+  "_comment": "BetterPalette's built-in catalog of popular MCP servers (Settings → AI → MCP servers → Add from catalog). Static: never fetched from the network. Names, addresses or commands, and what each needs (header names, environment variable names, OAuth); never a secret. Addresses as their makers documented them in 2026; a server that moved shows its error on Connect.",
+  "servers": [
+    { "name": "GitHub", "description": "Repositories, issues, pull requests and Actions (GitHub's hosted server).", "url": "https://api.githubcopilot.com/mcp/", "headers": ["Authorization"], "setup": "Add an Authorization header: Bearer <a GitHub personal access token>." },
+    { "name": "Linear", "description": "Issues, projects and cycles in Linear.", "url": "https://mcp.linear.app/mcp", "oauth": true, "setup": "Sign in with OAuth on the server's card." },
+    { "name": "Notion", "description": "Search and edit your Notion pages and databases.", "url": "https://mcp.notion.com/mcp", "oauth": true, "setup": "Sign in with OAuth on the server's card." },
+    { "name": "Sentry", "description": "Errors, issues and releases from Sentry.", "url": "https://mcp.sentry.dev/mcp", "oauth": true, "setup": "Sign in with OAuth on the server's card." },
+    { "name": "Atlassian", "description": "Jira issues and Confluence pages.", "url": "https://mcp.atlassian.com/v1/sse", "oauth": true, "setup": "Sign in with OAuth on the server's card (it speaks the older HTTP+SSE transport)." },
+    { "name": "Stripe", "description": "Customers, payments and the Stripe docs.", "url": "https://mcp.stripe.com", "headers": ["Authorization"], "setup": "Add an Authorization header: Bearer <a restricted Stripe API key>, or sign in with OAuth." },
+    { "name": "Hugging Face", "description": "Models, datasets and Spaces on the Hugging Face Hub.", "url": "https://huggingface.co/mcp", "headers": ["Authorization"], "setup": "Optional: an Authorization header with Bearer <a Hugging Face token> for your own content." },
+    { "name": "Context7", "description": "Up-to-date documentation for programming libraries.", "url": "https://mcp.context7.com/mcp", "setup": "Works without a key; an API key header raises the limits." },
+    { "name": "Cloudflare Docs", "description": "Search Cloudflare's documentation.", "url": "https://docs.mcp.cloudflare.com/mcp", "setup": "No key needed." },
+    { "name": "Filesystem", "description": "Read and write files in folders you choose.", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\Public\\Documents"], "setup": "Needs Node.js. Change the last argument to the folders it may use." },
+    { "name": "Memory", "description": "A local knowledge graph the AI can add to and read.", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"], "setup": "Needs Node.js." },
+    { "name": "Fetch", "description": "Fetch a web page and turn it into Markdown.", "command": "uvx", "args": ["mcp-server-fetch"], "setup": "Needs uv (Python)." },
+    { "name": "Git", "description": "Read and work with a local Git repository.", "command": "uvx", "args": ["mcp-server-git", "--repository", "C:\\path\\to\\repo"], "setup": "Needs uv (Python). Change the repository path." },
+    { "name": "Sequential Thinking", "description": "Step-by-step problem solving.", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"], "setup": "Needs Node.js." },
+    { "name": "Playwright", "description": "Drive a browser: open pages, click, fill forms, take snapshots.", "command": "npx", "args": ["-y", "@playwright/mcp@latest"], "setup": "Needs Node.js. It opens its own browser window." },
+    { "name": "Brave Search", "description": "Web search through Brave's API.", "command": "npx", "args": ["-y", "@brave/brave-search-mcp-server"], "env": ["BRAVE_API_KEY"], "setup": "Needs Node.js and a Brave Search API key in the environment field (BRAVE_API_KEY=…)." }
+  ]
+}

@@ -24,6 +24,8 @@ internal static class AiCatalog
         index.Add(Kind.Command, "Ask AI About Screen", "AI · screen", "cmd:ai-screen", "screenshot vision see look explain display monitor ai");
         // Windows first (PaletteWindow.Chats.cs, PaletteWindow.Translate.cs): saved chats, the translator, Create AI Command.
         index.Add(Kind.Command, "AI Chats", "AI · saved conversations", "cmd:ai-chats", "chat history conversations previous past ask ai");
+        index.Add(Kind.Command, "AI Chat", "AI · chat window", "cmd:ai-chat-window", "chat window ai conversation separate open always on top"); // ChatWindow.cs
+        McpAskCatalog.Add(index, s); // "Ask <server>" (PaletteWindow.McpAsk.cs)
         index.Add(Kind.Command, "Translate", "AI · translator", "cmd:translate", "translator translation language french english spanish german");
         index.Add(Kind.Command, "Translate Selection", "AI · selected text", "cmd:translate-selection", "translator translation language selected text");
         index.Add(Kind.Command, "Create AI Command", "AI · selected text", "cmd:aicmd-create", "new add ai command prompt instruction");
@@ -60,6 +62,8 @@ public partial class PaletteWindow
         "cmd:ai-window" => "",
         "cmd:ai-screen" => "",
         "cmd:ai-chats" => "",
+        "cmd:ai-chat-window" => "",
+        _ when action.StartsWith(McpAskCatalog.Prefix, StringComparison.Ordinal) => "",
         "cmd:translate" or "cmd:translate-selection" => "",
         "cmd:aicmd-create" => "",
         _ when action.StartsWith("aicmd:", StringComparison.Ordinal) => AiCatalog.Glyph(AiCommandFor(action)?.Symbol ?? ""),
@@ -73,6 +77,7 @@ public partial class PaletteWindow
         if (action.StartsWith("cmd:ai:", StringComparison.Ordinal)) { LeaveAgent(); Enter(Mode.Ai); SendAi(action[7..]); return true; }
         if (action == "cmd:ai") { LeaveAgent(); Enter(Mode.Ai); return true; }
         if (OpenAiExtra(action)) return true; // AI Chats, Translate, Create AI Command (PaletteWindow.Chats.cs)
+        if (OpenMcpAsk(action)) return true; // Ask <server> (PaletteWindow.McpAsk.cs)
         if (action.StartsWith("emoji-ai:", StringComparison.Ordinal)) { FetchAiEmoji(action[9..]); return true; }
         if (action.StartsWith("aicmd:", StringComparison.Ordinal))
         {
@@ -159,6 +164,7 @@ public partial class PaletteWindow
         chat.Reset();
         chat.Agent = null;
         chat.Model = command.Model.Trim(); // the command's own model, if it has one (else the default)
+        chat.FeatureModel = AiFeatures.ModelFor(AiFeatures.Commands, Settings.Data); // else AI commands' default (AI.Tuning.cs)
         EnterChat();
         aiReplacesSelection = true;
         ModeChipText.Text = command.Name;
@@ -229,6 +235,7 @@ public partial class PaletteWindow
             var shot = action == "cmd:ai-window" ? ScreenCapture.Window(target) ?? ScreenCapture.Monitor(target) : ScreenCapture.Monitor(target);
             if (shot is not { } s) { Hud.Show("Couldn't capture the screen"); return; }
             AttachScreenshot(ScreenCapture.Png(s.Width, s.Height, s.Pixels));
+            AddScreenContext(target); // the window's text or the browser tab, as chips (PaletteWindow.AiContext.cs)
         });
     }
 
@@ -254,8 +261,9 @@ public partial class PaletteWindow
         aiView != AiView.Chat ? AiViewFooter()
         : chat.PendingApproval != null ? "AI · waiting for your OK to run a tool"
         : chat.IsStreaming ? "AI · answering…"
-        : chat.Model.Trim().Length > 0 ? $"AI · {AiModels.Describe(chat.Model, Settings.Data)}" // a model picked for this chat
-        : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}";
+        : (chat.Model.Trim().Length > 0 ? $"AI · {AiModels.Describe(chat.Model, Settings.Data)}" // a model picked for this chat
+           : $"AI · {AiProviders.Label(Settings.Data.AiProvider)}")
+          + (AiTuning.Describe(chat.Creativity, chat.Reasoning) is { Length: > 0 } tuning ? " · " + tuning : "");
 
     /// <summary>A tool call waiting for approval: ↵ allows, Ctrl+↵ always allows that tool, Esc denies.</summary>
     private bool HandleApprovalKey(Key key, ModifierKeys mods)
@@ -306,6 +314,8 @@ public partial class PaletteWindow
         LeaveAgent();
         chat.Reset();
         chat.Attachments.Clear();
+        chat.Chips.Clear();
+        historyFilter = ChatStore.Filter.Active;
         Enter(Mode.Root);
     }
 

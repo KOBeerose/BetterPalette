@@ -30,8 +30,16 @@ internal sealed class SavedChat
     /// <summary>The start of the last answer, for the list and its search.</summary>
     public string Preview { get; set; } = "";
     public int Count { get; set; }
+    /// <summary>Archived: out of the list, under "Archived Chats" (Tab in AI Chats), until unarchived.</summary>
+    public bool Archived { get; set; }
+    /// <summary>When it was deleted (seconds since 2001), 0 if it wasn't: kept in "Recently Deleted" for 30 days, then purged.</summary>
+    public double Deleted { get; set; }
+    /// <summary>The chat's creativity and reasoning effort (AiTuning), "" for the provider's defaults.</summary>
+    public string Creativity { get; set; } = "";
+    public string Reasoning { get; set; } = "";
 
     [JsonIgnore] public DateTime UpdatedUtc => AiMemory.Reference.AddSeconds(Updated);
+    [JsonIgnore] public bool IsDeleted => Deleted > 0;
 
     public SavedChat Copy() => (SavedChat)MemberwiseClone();
 }
@@ -42,6 +50,8 @@ internal sealed class SavedMessage
     public string Content { get; set; } = "";
     /// <summary>Screenshots that went with it (not kept).</summary>
     public int Images { get; set; }
+    /// <summary>The names of the context that went with it ("Clipboard · 1,204 characters"); the text itself isn't kept.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Context { get; set; }
 }
 
 /// <summary>A chat's file: the list entry and the conversation.</summary>
@@ -74,19 +84,32 @@ internal sealed class ChatStore
     /// <summary>Forgets what was read; the next use reads the folder again (the self-test's "after a restart").</summary>
     public void Unload() { lock (gate) index = null; }
 
-    /// <summary>Pinned first, then the most recently used.</summary>
-    public List<SavedChat> List()
+    /// <summary>Which chats a list shows: the usual ones, the archived ones, or Recently Deleted.</summary>
+    public enum Filter { Active, Archived, Deleted }
+
+    /// <summary>Recently Deleted keeps a chat this long, then it's purged (the next time the list is read or a chat saved).</summary>
+    public const double KeepDeletedDays = 30;
+
+    /// <summary>Pinned first, then the most recently used (Recently Deleted: the most recently deleted first).</summary>
+    public List<SavedChat> List(Filter filter = Filter.Active)
     {
-        lock (gate) return Sorted(Loaded()).Select(c => c.Copy()).ToList();
+        lock (gate)
+        {
+            var all = Loaded().Where(c => filter switch { Filter.Deleted => c.IsDeleted, Filter.Archived => !c.IsDeleted && c.Archived, _ => !c.IsDeleted && !c.Archived });
+            return (filter == Filter.Deleted ? all.OrderByDescending(c => c.Deleted) : Sorted(all)).Select(c => c.Copy()).ToList();
+        }
     }
 
-    public int Count { get { lock (gate) return Loaded().Count; } }
+    /// <summary>Chats not deleted (archived ones count).</summary>
+    public int Count { get { lock (gate) return Loaded().Count(c => !c.IsDeleted); } }
+
+    public int CountOf(Filter filter) => List(filter).Count;
 
     /// <summary>Every word of `query` in the title, the agent's name or the preview.</summary>
-    public List<SavedChat> Search(string query)
+    public List<SavedChat> Search(string query, Filter filter = Filter.Active)
     {
         var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var all = List();
+        var all = List(filter);
         if (words.Length == 0) return all;
         return all.Where(c => words.All(w => c.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) || c.Preview.Contains(w, StringComparison.CurrentCultureIgnoreCase)
                                              || c.AgentName.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
@@ -127,6 +150,7 @@ internal sealed class ChatStore
             Role = m.Role,
             Content = m.Content.Length > MaxMessageLength ? m.Content[..MaxMessageLength] : m.Content,
             Images = m.Images.Count + m.MissingImages,
+            Context = m.ContextLabels.Count == 0 ? null : m.ContextLabels.ToList(),
         }).ToList();
         if (!entry.Renamed || entry.Title.Trim().Length == 0) entry.Title = TitleFor(kept.FirstOrDefault(m => m.Role == "user")?.Content ?? "");
         var last = kept.LastOrDefault(m => m.Role == "assistant" && m.Content.Trim().Length > 0)?.Content.Trim() ?? "";
@@ -139,6 +163,7 @@ internal sealed class ChatStore
             all.RemoveAll(c => c.Id == entry.Id);
             all.Add(entry);
             WriteFile(FileFor(entry.Id), new SavedChatFile { Chat = entry, Messages = kept });
+            Purge(all, write: false);
             Prune(all);
             WriteFile(IndexFile, all);
         }
@@ -172,7 +197,16 @@ internal sealed class ChatStore
         Changed?.Invoke();
     }
 
-    public void Delete(Guid id)
+    /// <summary>Moves a chat to Recently Deleted (kept 30 days, restorable). Unpinned and unarchived on the way.</summary>
+    public void Delete(Guid id) => Edit(id, c => { c.Deleted = Now(); c.Pinned = false; });
+
+    /// <summary>Back from Recently Deleted, into the list.</summary>
+    public void Restore(Guid id) => Edit(id, c => { c.Deleted = 0; c.Archived = false; });
+
+    public void SetArchived(Guid id, bool archived) => Edit(id, c => { c.Archived = archived; if (archived) c.Pinned = false; });
+
+    /// <summary>Gone for good: the list entry and the chat's file.</summary>
+    public void DeletePermanently(Guid id)
     {
         lock (gate)
         {
@@ -182,6 +216,71 @@ internal sealed class ChatStore
             WriteFile(IndexFile, all);
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Every chat in the list (not archived), or all but the pinned ones, to Recently Deleted. Returns how many.</summary>
+    public int MoveAllToDeleted(bool keepPinned)
+    {
+        int moved;
+        lock (gate)
+        {
+            var all = Loaded();
+            var now = Now();
+            var going = all.Where(c => !c.IsDeleted && !c.Archived && (!keepPinned || !c.Pinned)).ToList();
+            foreach (var c in going) { c.Deleted = now; c.Pinned = false; Rewrite(c); }
+            moved = going.Count;
+            WriteFile(IndexFile, all);
+        }
+        Changed?.Invoke();
+        return moved;
+    }
+
+    /// <summary>Empties Recently Deleted. Returns how many went.</summary>
+    public int EmptyDeleted()
+    {
+        int removed;
+        lock (gate)
+        {
+            var all = Loaded();
+            var gone = all.Where(c => c.IsDeleted).ToList();
+            foreach (var c in gone) Remove(FileFor(c.Id));
+            all.RemoveAll(gone.Contains);
+            removed = gone.Count;
+            WriteFile(IndexFile, all);
+        }
+        Changed?.Invoke();
+        return removed;
+    }
+
+    /// <summary>For the self-test and --snapshot: a chat as if deleted `days` ago.</summary>
+    internal void AgeDeletedForTest(Guid id, double days) => Edit(id, c => c.Deleted = Now() - days * 86400);
+
+    /// <summary>Drops chats deleted more than 30 days ago (their files too). Returns how many.</summary>
+    public int PurgeExpired()
+    {
+        int n;
+        lock (gate) n = Purge(Loaded(), write: true);
+        if (n > 0) Changed?.Invoke();
+        return n;
+    }
+
+    private static int Purge(List<SavedChat> all, bool write)
+    {
+        var limit = Now() - KeepDeletedDays * 86400;
+        var expired = all.Where(c => c.IsDeleted && c.Deleted < limit).ToList();
+        if (expired.Count == 0) return 0;
+        foreach (var c in expired) Remove(FileFor(c.Id));
+        all.RemoveAll(expired.Contains);
+        if (write) WriteFile(IndexFile, all);
+        return expired.Count;
+    }
+
+    /// <summary>A list entry's change written into the chat's own file too (so a rebuilt index agrees). Under the gate.</summary>
+    private void Rewrite(SavedChat entry)
+    {
+        if (Load(entry.Id) is not { } file) return;
+        file.Chat = entry;
+        WriteFile(FileFor(entry.Id), file);
     }
 
     /// <summary>Deletes every chat, or (keepPinned) all but the pinned ones. Returns how many went.</summary>
@@ -205,12 +304,13 @@ internal sealed class ChatStore
 
     private static IEnumerable<SavedChat> Sorted(IEnumerable<SavedChat> all) => all.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.Updated);
 
-    /// <summary>Over the limit: the least recently used unpinned chats go (pinned ones only when nothing else is left).</summary>
+    /// <summary>Over the limit: deleted chats first, then the least recently used unpinned ones (pinned ones only when
+    /// nothing else is left).</summary>
     private static void Prune(List<SavedChat> all)
     {
         while (all.Count > MaxChats)
         {
-            var oldest = all.OrderBy(c => c.Pinned).ThenBy(c => c.Updated).First();
+            var oldest = all.OrderBy(c => c.IsDeleted ? 0 : 1).ThenBy(c => c.Pinned).ThenBy(c => c.IsDeleted ? c.Deleted : c.Updated).First();
             all.Remove(oldest);
             Remove(FileFor(oldest.Id));
         }
@@ -221,7 +321,12 @@ internal sealed class ChatStore
         if (index != null) return index;
         try
         {
-            if (File.Exists(IndexFile)) return index = JsonSerializer.Deserialize<List<SavedChat>>(File.ReadAllText(IndexFile), Settings.Json) ?? new();
+            if (File.Exists(IndexFile))
+            {
+                index = JsonSerializer.Deserialize<List<SavedChat>>(File.ReadAllText(IndexFile), Settings.Json) ?? new();
+                Purge(index, write: true); // Recently Deleted: older than 30 days goes now
+                return index;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         // No index, or one that doesn't parse: rebuilt from the chats' own files.
@@ -242,6 +347,7 @@ internal sealed class ChatStore
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Purge(rebuilt, write: false);
         return index = rebuilt;
     }
 

@@ -20,14 +20,14 @@ namespace BetterPalette;
 
 public partial class PaletteWindow
 {
-    private enum AiView { Chat, History, Models, Translate, Languages }
+    private enum AiView { Chat, History, Models, Translate, Languages, Questions, Options, Edit, Find } // the last four: PaletteWindow.ChatDepth.cs
 
     private AiView aiView;
     /// <summary>Where Esc (or ⌫ on an empty field) goes back to from a list, and the text that was in the field there.</summary>
     private AiView? aiViewBack;
     private string aiDraft = "";
 
-    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages;
+    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages or AiView.Questions or AiView.Options;
 
     /// <summary>The conversation, from wherever the palette is (another mode, or one of Ask AI's other views).</summary>
     private void EnterChat()
@@ -50,8 +50,9 @@ public partial class PaletteWindow
         ChatScroll.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         ModeChipText.Text = view switch
         {
-            AiView.History => "AI Chats",
+            AiView.History => HistoryChip(),
             AiView.Models => "Model",
+            AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthChip(view),
             AiView.Translate => "Translate",
             AiView.Languages => pickingSource ? "Translate from" : "Translate into", // PaletteWindow.Translate.cs
             _ => chat.Agent?.Name ?? Mode.Ai.Title(),
@@ -62,6 +63,7 @@ public partial class PaletteWindow
             AiView.Models => "Pick a model, or type its name…",
             AiView.Translate => TranslatePlaceholder(),
             AiView.Languages => "Search languages…",
+            AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthPlaceholder(view),
             _ => Mode.Ai.Placeholder(),
         };
         SetQuery(query ?? "");
@@ -95,6 +97,9 @@ public partial class PaletteWindow
             case AiView.Models: RefreshModels(); break;
             case AiView.Languages: RefreshLanguages(); break;
             case AiView.Translate: TranslateTyped(); break;
+            case AiView.Questions: RefreshQuestions(); break; // PaletteWindow.ChatDepth.cs
+            case AiView.Options: RefreshOptions(); break;
+            case AiView.Find: RenderChat(); break; // the highlights follow what's typed
         }
     }
 
@@ -104,12 +109,20 @@ public partial class PaletteWindow
         AiView.Models => ModelActions(),
         AiView.Languages => LanguageActions(),
         AiView.Translate => TranslateActions(),
+        AiView.Questions => QuestionActions(),
+        AiView.Options => OptionActions(),
+        AiView.Edit => new() { new("Ask Again from Here", "↵", SendEdit) },
+        AiView.Find => FindActions(),
         _ => new(),
     };
 
     private string AiViewFooter() => aiView switch
     {
-        AiView.History => hits.Count == 0 ? "AI Chats" : $"{hits.Count} chat{(hits.Count == 1 ? "" : "s")}",
+        AiView.History => (hits.Count == 0 ? HistoryChip() : $"{hits.Count} chat{(hits.Count == 1 ? "" : "s")}") + (historyFilter == ChatStore.Filter.Deleted ? " · kept 30 days" : ""),
+        AiView.Questions => "↵ edit · Ctrl+B branch",
+        AiView.Options => optionKind == "creativity" ? "Creativity for this chat" : "Reasoning effort for this chat",
+        AiView.Edit => "↵ asks it again: the answers after it are replaced",
+        AiView.Find => FindFooter(),
         AiView.Models => "The model for this chat",
         AiView.Languages => $"{hits.Count} language{(hits.Count == 1 ? "" : "s")}",
         AiView.Translate => TranslateFooter(),
@@ -129,6 +142,11 @@ public partial class PaletteWindow
         {
             case AiView.Chat:
                 return null;
+            case AiView.Edit or AiView.Find:
+                return HandleDepthKey(key, mods); // PaletteWindow.ChatDepth.cs
+            case AiView.History when key == Key.Tab && mods is ModifierKeys.None or ModifierKeys.Shift:
+                CycleHistoryFilter(mods == ModifierKeys.Shift ? -1 : 1);
+                return true;
             case AiView.Translate:
                 if (key == Key.Tab && mods is ModifierKeys.None or ModifierKeys.Shift) { CycleLanguage(mods == ModifierKeys.Shift ? -1 : 1); return true; }
                 if (key == Key.N && mods == ModifierKeys.Control) return true; // New Chat belongs to the conversation
@@ -151,11 +169,16 @@ public partial class PaletteWindow
         {
             case "cmd:ai-chats":
                 RecordChoice(action);
+                historyFilter = ChatStore.Filter.Active;
                 ShowAiView(AiView.History);
                 return true;
             case "cmd:translate":
                 RecordChoice(action);
                 OpenTranslator();
+                return true;
+            case "cmd:ai-chat-window":
+                RecordChoice(action);
+                OpenChatWindow(); // PaletteWindow.ChatWindow.cs
                 return true;
             case "cmd:translate-selection":
                 RecordChoice(action);
@@ -181,6 +204,8 @@ public partial class PaletteWindow
         entry.Model = chat.Model.Trim();
         entry.Agent = chat.Agent?.Id.ToString().ToUpperInvariant() ?? "";
         entry.AgentName = chat.Agent?.Name ?? "";
+        entry.Creativity = chat.Creativity;
+        entry.Reasoning = chat.Reasoning;
         chat.Saved = ChatStore.Shared.Save(entry, chat.Messages);
     }
 
@@ -188,11 +213,15 @@ public partial class PaletteWindow
     internal bool OpenSavedChat(Guid id)
     {
         if (ChatStore.Shared.Load(id) is not { } file) { Hud.Show("That chat's file is gone"); return false; }
+        if (file.Chat.IsDeleted) ChatStore.Shared.Restore(id); // opened from Recently Deleted: it's back
         chat.Reset();
         chat.Attachments.Clear();
+        chat.Chips.Clear();
         chat.Agent = Settings.Data.Agents.FirstOrDefault(a => a.Id.ToString().ToUpperInvariant() == file.Chat.Agent);
         chat.Model = file.Chat.Model;
-        foreach (var m in file.Messages) chat.Messages.Add(new ChatMessage(m.Role == "assistant" ? "assistant" : "user", m.Content) { MissingImages = m.Images });
+        chat.Creativity = AiTuning.Normalize(file.Chat.Creativity, AiTuning.Creativities);
+        chat.Reasoning = AiTuning.Normalize(file.Chat.Reasoning, AiTuning.Efforts);
+        foreach (var m in file.Messages) chat.Messages.Add(new ChatMessage(m.Role == "assistant" ? "assistant" : "user", m.Content) { MissingImages = m.Images, MissingContext = m.Context ?? new List<string>() });
         chat.Saved = ChatStore.Shared.Find(id) ?? file.Chat;
         aiReplacesSelection = false;
         ShowAiView(AiView.Chat);
@@ -209,20 +238,22 @@ public partial class PaletteWindow
 
     private void RefreshChatHistory()
     {
-        var found = ChatStore.Shared.Search(Query.Trim());
+        var found = ChatStore.Shared.Search(Query.Trim(), historyFilter);
         var today = DateTime.Now.Date;
         string? last = null;
         foreach (var c in found)
         {
             var day = c.UpdatedUtc.ToLocalTime().Date;
-            var section = c.Pinned ? "Pinned" : day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : "Earlier";
+            var section = historyFilter != ChatStore.Filter.Active ? null : c.Pinned ? "Pinned" : day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : "Earlier";
             var about = c.AgentName.Length > 0 ? (c.Preview.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.AgentName) : c.Preview;
             hits.Add(new Hit(Kind.Command, c.Title, about, "chat:" + c.Id.ToString().ToUpperInvariant()));
-            rows.Add(new Row { Title = c.Title, Subtitle = about, Accessory = Relative(c.UpdatedUtc), Glyph = c.Pinned ? "" : GlyphAi, Section = section != last ? section : null });
+            rows.Add(new Row { Title = c.Title, Subtitle = about, Accessory = c.IsDeleted ? DeletedAccessory(c) : Relative(c.UpdatedUtc), Glyph = c.IsDeleted ? "" : c.Archived ? "" : c.Pinned ? "" : GlyphAi, Section = section != last ? section : null });
             last = section;
         }
         if (rows.Count > 0) return;
         var empty = Query.Trim().Length > 0 ? "No chats match"
+            : historyFilter == ChatStore.Filter.Archived ? "No archived chats (Ctrl+E archives one)"
+            : historyFilter == ChatStore.Filter.Deleted ? "Recently Deleted is empty: deleted chats stay here 30 days"
             : !Settings.Data.AiChatHistory ? "Chat history is off (Settings → AI)"
             : "No chats yet: what you ask in Ask AI is kept here";
         rows.Add(new Row { Title = empty, Glyph = GlyphAi });
@@ -234,24 +265,27 @@ public partial class PaletteWindow
     private List<PaletteAction> ChatHistoryActions()
     {
         var list = new List<PaletteAction>();
+        if (historyFilter == ChatStore.Filter.Deleted) return DeletedChatActions(SelectedSavedChat); // PaletteWindow.ChatDepth.cs
         if (SelectedSavedChat is { } c)
         {
             list.Add(new("Open Chat", "↵", () => OpenSavedChat(c.Id)));
             list.Add(new("Rename…", "Ctrl+R", () => RenameChat(c, AiView.History)));
-            list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ChatStore.Shared.SetPinned(c.Id, !c.Pinned); SyncSaved(c.Id); Refresh(keepSelection: true); }));
+            if (!c.Archived) list.Add(new(c.Pinned ? "Unpin" : "Pin", "Ctrl+P", () => { ChatStore.Shared.SetPinned(c.Id, !c.Pinned); SyncSaved(c.Id); Refresh(keepSelection: true); }));
+            list.Add(new(c.Archived ? "Unarchive" : "Archive", "Ctrl+E", () => { ArchiveChat(c, !c.Archived); Refresh(keepSelection: true); }));
             list.Add(new("Delete", "Ctrl+D", () => { DeleteChat(c.Id); Refresh(keepSelection: true); }));
         }
         list.Add(new("New Chat", "Ctrl+N", StartNewChat));
-        if (ChatStore.Shared.Count > 0)
+        if (historyFilter == ChatStore.Filter.Active && ChatStore.Shared.CountOf(ChatStore.Filter.Active) > 0)
         {
             list.Add(new("Delete All Unpinned Chats", "Ctrl+Shift+D", () =>
             {
-                int gone = ChatStore.Shared.DeleteAll(keepPinned: true);
-                if (chat.Saved is { } open && ChatStore.Shared.Find(open.Id) == null) chat.Saved = null; // the one on screen is saved again with its next answer
-                Hud.Show(gone == 0 ? "Nothing to delete: every chat is pinned" : $"Deleted {gone} chat{(gone == 1 ? "" : "s")}");
+                int gone = ChatStore.Shared.MoveAllToDeleted(keepPinned: true);
+                if (chat.Saved is { } open && ChatStore.Shared.Find(open.Id) is not { IsDeleted: false }) chat.Saved = null; // the one on screen is saved again with its next answer
+                Hud.Show(gone == 0 ? "Nothing to delete: every chat is pinned" : $"Moved {gone} chat{(gone == 1 ? "" : "s")} to Recently Deleted");
                 Refresh();
             }));
         }
+        list.Add(new("Show Archived and Recently Deleted", "", () => CycleHistoryFilter(1)));
         return list;
     }
 
@@ -261,6 +295,7 @@ public partial class PaletteWindow
         if (chat.Saved?.Id == id) chat.Saved = ChatStore.Shared.Find(id);
     }
 
+    /// <summary>To Recently Deleted (restorable for 30 days).</summary>
     private void DeleteChat(Guid id)
     {
         ChatStore.Shared.Delete(id);
@@ -358,6 +393,7 @@ public partial class PaletteWindow
         }
         if (!aiReplacesSelection && chat.Messages.FirstOrDefault(m => m.Role == "user") is { } first)
             list.Add(new("Save Question as AI Command…", "", () => CreateAiCommand(first.Content)));
+        AddDepthActions(list); // edit, branch, find, creativity, reasoning, archive (PaletteWindow.ChatDepth.cs)
     }
 
     private void RegenerateAnswer()
@@ -368,7 +404,7 @@ public partial class PaletteWindow
 
     /// <summary>An answer with ``` fences: prose as usual, each block in the code font under "code n · language"
     /// (the number Copy Code Block uses).</summary>
-    private static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
+    internal static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
     {
         int n = 0;
         var segments = AiChat.Segments(text);

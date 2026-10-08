@@ -77,6 +77,16 @@ When an answer ends, the conversation is saved on your computer, readable by you
 - **Copy code.** Code blocks are numbered ("code 1 · python"). [[⌘⇧C]] (Ctrl+Shift+C) copies the block, or lists them when there are several.
 - **Save Question as AI Command…** in [[⌘K]] turns the chat's first question into an [AI command](#ai-commands-on-selected-text).
 
+On Windows, chats also have:
+
+- **Edit and ask again.** Ctrl+E puts your last question back in the field; change it and press ↵: that question and everything after it are replaced by the new answer. Ctrl+K → **Edit or Branch a Question…** lists every question: ↵ edits one, Ctrl+B starts a new chat from it (the original stays as it was). **Duplicate Chat** copies the whole conversation.
+- **Find in a chat.** Ctrl+F: matches are highlighted as you type; ↵ or F3 goes to the next one, Shift+↵ to the previous one, Esc goes back to the chat.
+- **Creativity and reasoning.** Ctrl+K → **Creativity…** and **Reasoning Effort…** set them for this chat, and they're saved with it. They're sent only where the provider takes them: an OpenAI-compatible provider gets `temperature` and `reasoning_effort`; Anthropic gets adaptive thinking at that effort (a thinking budget on older Claude models), and a temperature only on models that accept one and never together with thinking; Ollama gets the temperature only.
+- **Archive and Recently Deleted.** In AI Chats, Ctrl+E archives a chat and Tab goes through the chats, **Archived** and **Recently Deleted**. Deleting a chat moves it to Recently Deleted, where it stays 30 days: ↵ restores it, Ctrl+D deletes it for good, Ctrl+Shift+D empties the list.
+- **A model per feature.** Settings → AI → **Default models** sets the model Quick AI (Ask AI in the palette), the AI Chat window, AI commands and the Translator start with. A chat's own pick, an agent's model or an AI command's model still wins.
+- **The AI Chat window.** Ctrl+J in a chat (**Move to Chat Window**) moves the conversation into a window of its own, even while an answer is being written; the **AI Chat** command opens it on a new chat. It lists your chats on the left (the same ones as AI Chats), has the model, creativity and reasoning at the top, a pin for **Always on top**, Edit and Branch on each question, Copy on each answer, Ctrl+F to find and Ctrl+N for a new chat. Enter sends; Shift+Enter adds a line. Closing it frees its memory; nothing of it is loaded until you open it.
+- **Context.** **Send to AI Chat** (Ctrl+Shift+A) on a clipboard item or a file (in root search, Search Files or Search Screenshots) opens the chat with it waiting as a chip under the conversation: a text file's text (the first 60,000 characters), or a picture. In the chat window, **Attach…** does the same. Nothing is sent until you ask your question, ⌫ on an empty field (or Ctrl+K → Remove) takes a chip off, and only the chips' names are saved with the chat.
+
 ## Models and providers
 
 - **Pick a model.** [[⌘M]] in a chat (Ctrl+M) lists the default model, the other models you named in **Settings → AI → More models**, Apple Intelligence when the Mac has it, and the models of your other providers. Type any other name to use it. The model you pick stays for the next chat.
@@ -159,6 +169,12 @@ Before each tool call, the palette asks:
 
 > **Note:** Servers asking the client for things such as sampling aren't supported.
 
+### The catalog, instructions and Ask commands (Windows)
+
+- **Add from catalog…** lists popular servers (GitHub, Linear, Notion, Sentry, Atlassian, Stripe, Filesystem, Fetch, Playwright and more). Picking one adds it filled in and switched off, and says what it still needs: a header, an environment variable or a sign-in. The list ships with BetterPalette; nothing is downloaded to show it.
+- **Instructions** on a server's card are added to what the AI is told, only when that server's tools are offered ("Use the docs server for anything about our API").
+- Each server you switch on gets an **Ask <server>** command in root search: a chat that only has that server's tools.
+
 ### Remote servers
 
 **Add Remote Server** (Windows: **Add remote server**) takes a URL instead of a command. BetterPalette speaks streamable HTTP and falls back to the older HTTP+SSE transport when the server only has that. Redirects aren't followed. Add the headers the server wants (`Authorization` and its value, for instance) under the URL: they're kept in `secrets.json` on the Mac and `secrets.dat` on Windows, shown by name only, and sent to that server alone. **Connect** shows whether it answered, over which transport, and a line for each tool.
@@ -182,6 +198,12 @@ Three commands send a picture of your screen with your question:
 - **Ask AI About Screen**: the whole screen.
 
 The picture goes only to your provider, which needs a vision-capable model. The first capture asks for Screen Recording permission.
+
+On Windows, **Ask AI About Front Window** and **Ask AI About Screen** also read the window you were in, and show what they read as chips you can remove before you ask: the window's own text (through the accessibility interface; never a password field, a password manager or BetterPalette itself), or, when it's a browser (Edge, Chrome, Brave, Vivaldi, Arc, Firefox), the address and text of the tab you're on. Private windows (InPrivate, Incognito, Private Browsing) are never read.
+
+## Built-in tools: @clipboard and @files (Windows)
+
+Type **@clipboard** in a question to let the AI search what you copied ("@clipboard what was the flight number I copied this morning?"), or **@files** to let it find files through Windows Search ("@files where's my 2026 budget?"). They're offered only to the chat you mention them in, unless you switch them on for every chat in **Settings → AI → Built-in tools**. Each search asks first, like an MCP tool, while **Ask before each tool call** is on. The clipboard tool never sees items from password managers or apps you've told clipboard history to ignore, and isn't offered while clipboard history is off. The file tool sees names, folders, sizes and dates, not what's in the files.
 
 ## Personalization and memory
 

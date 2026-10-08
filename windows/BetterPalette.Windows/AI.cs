@@ -112,27 +112,34 @@ internal sealed class ChatMessage
     public IReadOnlyList<byte[]> Images { get; }
     /// <summary>Screenshots this message had before the chat was saved and reopened (they aren't kept on disk).</summary>
     public int MissingImages { get; init; }
+    /// <summary>Context sent with this question (clipboard, files, the window's text, the page: AiContext.cs). Text goes
+    /// on the wire before the question; pictures are already in Images. Only the names are saved.</summary>
+    public IReadOnlyList<AiContextChip> Chips { get; init; } = Array.Empty<AiContextChip>();
+    /// <summary>The names of context a reopened chat had (its text isn't kept).</summary>
+    public IReadOnlyList<string> MissingContext { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> ContextLabels => Chips.Count == 0 ? MissingContext : Chips.Select(c => c.Label).ToList();
 
     /// <summary>The Mac's ChatMessage.wire: this message in a provider's format, images included.</summary>
     public JsonObject Wire(string provider)
     {
-        if (Images.Count == 0) return new JsonObject { ["role"] = Role, ["content"] = Content };
-        var b64 = Images.Select(Convert.ToBase64String).ToList();
+        var text = AiContextChip.WireText(Chips, Content);
+        if (Images.Count == 0) return new JsonObject { ["role"] = Role, ["content"] = text };
+        var b64 = Images.Select(i => (Data: Convert.ToBase64String(i), Type: AiContextChip.MediaType(i))).ToList();
         switch (AiProviders.Normalize(provider))
         {
             case "anthropic":
                 var parts = new JsonArray();
-                foreach (var data in b64)
-                    parts.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/png", ["data"] = data } });
-                parts.Add(new JsonObject { ["type"] = "text", ["text"] = Content });
+                foreach (var (data, type) in b64)
+                    parts.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = type, ["data"] = data } });
+                parts.Add(new JsonObject { ["type"] = "text", ["text"] = text });
                 return new JsonObject { ["role"] = Role, ["content"] = parts };
             case "openai":
-                var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = Content } };
-                foreach (var data in b64)
-                    content.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/png;base64," + data } });
+                var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = text } };
+                foreach (var (data, type) in b64)
+                    content.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{type};base64," + data } });
                 return new JsonObject { ["role"] = Role, ["content"] = content };
             default: // Ollama: an `images` array on the message
-                return new JsonObject { ["role"] = Role, ["content"] = Content, ["images"] = new JsonArray(b64.Select(d => (JsonNode)JsonValue.Create(d)!).ToArray()) };
+                return new JsonObject { ["role"] = Role, ["content"] = text, ["images"] = new JsonArray(b64.Select(d => (JsonNode)JsonValue.Create(d.Data)!).ToArray()) };
         }
     }
 }
@@ -189,6 +196,8 @@ internal sealed partial class AiChat
         cts = null;
         Messages.Clear();
         Model = "";
+        Creativity = Reasoning = ""; // AI.Tuning.cs
+        OnlyServer = null; // McpExtras.cs
         Saved = null;
     }
 
@@ -200,7 +209,7 @@ internal sealed partial class AiChat
     private Endpoint Resolve(SettingsData s)
     {
         var policy = ManagedPolicy.Current;
-        var reference = Model.Trim().Length > 0 ? Model : Agent is { Model.Length: > 0 } a ? a.Model : "";
+        var reference = ModelReference; // the chat's, its agent's, else its feature's default (AI.Tuning.cs)
         var (extra, chosen) = AiModels.Parse(reference, s);
         if (extra != null && (policy.LocksAiProvider || policy.LocksAiBaseUrl)) (extra, chosen) = (null, ""); // the organization's endpoint only
         var provider = AiProviders.Normalize(extra != null ? extra.Provider : s.AiProvider);
@@ -223,8 +232,10 @@ internal sealed partial class AiChat
         if (e.Provider == "none") return Task.CompletedTask;
         AnswerApproval(false);
         cts?.Cancel();
-        Messages.Add(new ChatMessage("user", prompt, Attachments.ToList()));
+        var chips = Chips.ToList(); // context shown as chips (AiContext.cs): its pictures go with the screenshots
+        Messages.Add(new ChatMessage("user", prompt, Attachments.Concat(chips.Where(c => c.Image != null).Select(c => c.Image!)).ToList()) { Chips = chips });
         Attachments.Clear();
+        Chips.Clear();
         var answer = new ChatMessage("assistant", "");
         Messages.Add(answer);
         var history = Messages.Take(Messages.Count - 1).ToList();
@@ -246,7 +257,8 @@ internal sealed partial class AiChat
         try
         {
             // Tools: a non-streamed tool loop; without any, the usual stream.
-            var tools = useMcp ? await McpHub.Shared.ToolsAsync() : new List<McpTool>();
+            var tools = useMcp ? ScopeTools(await McpHub.Shared.ToolsAsync()) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs)
+            if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);
             if (tools.Count > 0) await ToolLoop(e, tools, system, history, answer, token, update);
@@ -273,6 +285,7 @@ internal sealed partial class AiChat
     {
         long last = 0;
         var (url, headers, body) = Request(e.Provider, e.BaseUrl, e.Model, system, history, e.Key);
+        Tune(body, e.Provider, e.Model); // creativity and reasoning effort (AI.Tuning.cs)
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
         foreach (var (name, value) in headers) request.Headers.TryAddWithoutValidation(name, value);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -304,11 +317,14 @@ internal sealed partial class AiChat
         var wire = new JsonArray(history.Select(m => (JsonNode)m.Wire(e.Provider)).ToArray());
         var byName = new Dictionary<string, McpTool>();
         foreach (var t in tools) byName.TryAdd(t.Qualified, t);
-        var toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found.";
+        var toolSystem = system + " You can call tools from the user's MCP servers when they help; say briefly what you found."
+            + McpInstructions.Addition(tools, Settings.Data); // per-server instructions (McpExtras.cs)
         for (int round = 0; round < 8; round++)
         {
             token.ThrowIfCancellationRequested();
-            var json = await PostJson(ToolRequest(e.Provider, e.BaseUrl, e.Model, toolSystem, wire, tools, e.Key), token);
+            var request = ToolRequest(e.Provider, e.BaseUrl, e.Model, toolSystem, wire, tools, e.Key);
+            Tune(request.Body, e.Provider, e.Model); // creativity and reasoning effort (AI.Tuning.cs)
+            var json = await PostJson(request, token);
             var turn = ParseToolTurn(json, e.Provider) ?? throw new InvalidDataException($"Unexpected response from {AiProviders.Label(e.Provider)}");
             if (turn.Text.Length > 0) { answer.Content += turn.Text; update(); }
             if (turn.Calls.Count == 0) return;
@@ -354,7 +370,7 @@ internal sealed partial class AiChat
                     {
                         try
                         {
-                            (text, isError) = await McpHub.Shared.CallAsync(tool, call.Arguments);
+                            (text, isError) = AiLocalTools.Owns(tool) ? await AiLocalTools.CallAsync(tool, call.Arguments) : await McpHub.Shared.CallAsync(tool, call.Arguments);
                             answer.Content += isError ? " — returned an error" : " ✓";
                         }
                         catch (Exception ex) when (ex is McpException or IOException or InvalidOperationException or TimeoutException)
@@ -422,10 +438,10 @@ internal sealed partial class AiChat
     }
 
     /// <summary>One question, one answer, no history, no tools (the translation card and other quick helpers).</summary>
-    public static async Task<string> Quick(string prompt, string system = "You are a precise assistant. Follow the instruction exactly.", CancellationToken token = default)
+    public static async Task<string> Quick(string prompt, string system = "You are a precise assistant. Follow the instruction exactly.", CancellationToken token = default, string feature = AiFeatures.QuickAi)
     {
         var s = Settings.Data;
-        var e = new AiChat().Resolve(s);
+        var e = new AiChat { FeatureModel = AiFeatures.ModelFor(feature, s) }.Resolve(s); // the feature's default model (AI.Tuning.cs)
         if (e.Provider == "none") throw new InvalidOperationException("AI is off");
         if (e.Blocked is { } blocked) throw new InvalidOperationException(blocked);
         if (AiCli.IsCli(e.Provider)) return await QuickCli(e.Provider, e.Model, prompt, system, token); // AI.Cli.cs

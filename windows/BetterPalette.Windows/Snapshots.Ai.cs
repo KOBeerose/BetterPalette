@@ -8,7 +8,7 @@ namespace BetterPalette;
 
 internal static partial class Snapshots
 {
-    private static readonly string[] AiStates = { "ai-commands", "translate", "ai-agent", "ai-chat", "ai-code", "ai-chats", "ai-models", "translator", "translator-languages" };
+    private static readonly string[] AiStates = { "ai-commands", "translate", "ai-agent", "ai-chat", "ai-code", "ai-chats", "ai-models", "translator", "translator-languages", "ai-find", "ai-deleted", "ai-creativity", "ai-edit" };
 
     private static async Task RunAi(PaletteWindow palette, Dispatcher dispatcher, string dir, string? only)
     {
@@ -21,6 +21,7 @@ internal static partial class Snapshots
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));
         }
         palette.TestLeaveAi();
+        await RunChatWindow(dispatcher, dir, only); // Snapshots.ChatWindow.cs
     }
 }
 
@@ -92,6 +93,29 @@ public partial class PaletteWindow
             case "translator-languages":
                 OpenTranslator();
                 ShowAiView(AiView.Languages, AiView.Translate);
+                break;
+            case "ai-find" or "ai-edit" or "ai-creativity":
+                // Chat depth (PaletteWindow.ChatDepth.cs): Find with its highlights, Edit, the creativity list.
+                Enter(Mode.Ai);
+                chat.Messages.Add(new ChatMessage("user", "Which is faster for lookups, a list or a set?"));
+                chat.Messages.Add(new ChatMessage("assistant", "A **set**: lookups take constant time on average, while a list checks each item in turn. Use a list when order matters or items repeat."));
+                chat.Messages.Add(new ChatMessage("user", "And for a sorted list?"));
+                chat.Messages.Add(new ChatMessage("assistant", "A sorted list allows binary search, so a lookup takes logarithmic time: still slower than a set, but the list keeps its order."));
+                chat.Creativity = "low";
+                chat.Reasoning = "high";
+                if (state == "ai-find") { OpenFind(); SetQuery("list"); Refresh(); StepFind(1); }
+                else if (state == "ai-edit") BeginEdit(2);
+                else ShowOptions("creativity");
+                break;
+            case "ai-deleted":
+                ChatStore.Shared.DeleteAll(keepPinned: false);
+                var gone = ChatStore.Shared.Save(new SavedChat(), new[] { new ChatMessage("user", "Draft a reply to the landlord"), new ChatMessage("assistant", "Thanks for the notice. I'll be home on Tuesday after 5 pm.") });
+                ChatStore.Shared.Delete(gone.Id);
+                ChatStore.Shared.AgeDeletedForTest(gone.Id, 12);
+                var recent = ChatStore.Shared.Save(new SavedChat(), new[] { new ChatMessage("user", "Explain this regex: ^\\d{3}-\\d{4}$"), new ChatMessage("assistant", "Three digits, a dash, four digits, and nothing else.") });
+                ChatStore.Shared.Delete(recent.Id);
+                historyFilter = ChatStore.Filter.Deleted;
+                ShowAiView(AiView.History);
                 break;
         }
     }

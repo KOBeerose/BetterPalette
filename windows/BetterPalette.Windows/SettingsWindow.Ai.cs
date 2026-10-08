@@ -105,6 +105,7 @@ public partial class SettingsWindow
         AiSections.Children.Clear();
         AiSections.Children.Add(GroupHeader("Models and chats"));
         foreach (var card in ModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiModels.cs
+        foreach (var card in FeatureModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));
         AiSections.Children.Add(GroupHeader("Agents"));
@@ -113,6 +114,8 @@ public partial class SettingsWindow
         foreach (var card in PersonalizationCards(s)) AiSections.Children.Add(card);
         AiSections.Children.Add(GroupHeader("Skills"));
         foreach (var card in SkillCards(s)) AiSections.Children.Add(card);
+        AiSections.Children.Add(GroupHeader("Built-in tools"));
+        foreach (var card in BuiltInToolCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("MCP servers (tools for Ask AI)"));
         foreach (var card in McpCards(s)) AiSections.Children.Add(card);
     }
@@ -287,6 +290,7 @@ public partial class SettingsWindow
                     })),
                 }) fields.Children.Add(field);
             }
+            foreach (var field in McpInstructionsField(server)) fields.Children.Add(field); // SettingsWindow.AiChat.cs
             var buttons = Vertical(
                 Glyph("\uE768", server.IsRemote ? "Connect: reach it and list its tools" : "Connect: start it and list its tools", async () =>
                 {
@@ -306,7 +310,8 @@ public partial class SettingsWindow
             list.Children.Add(Row(fields, buttons));
         }
         if (s.McpServers.Count == 0) list.Children.Add(Caption("No servers yet. Add one, or import the ones Claude Desktop uses."));
-        var more = Horizontal(Plain("Add remote server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "remote", Url = "https://", Enabled = false }))),
+        var more = Horizontal(McpCatalogButton(), // SettingsWindow.AiChat.cs
+                              Plain("Add remote server", () => ChangeAndRebuild(n => n.McpServers.Add(new McpServerConfig { Name = "remote", Url = "https://", Enabled = false }))),
                               Plain("Import from Claude Desktop", ImportClaudeDesktop));
         more.HorizontalAlignment = HorizontalAlignment.Right;
         more.Margin = new Thickness(0, 0, 0, 4);
