@@ -752,6 +752,7 @@ public partial class PaletteWindow : Window
         }
         long r0 = Stopwatch.GetTimestamp();
         var found = root.Query(Query);
+        CalcNumbers.Apply(found, root, trimmed, s.CalculatorGrouping); // the region's thousands separators (Answers/CalcNumbers.cs)
         long r1 = Stopwatch.GetTimestamp();
         RemoveDisabled(found); // commands switched off with Ctrl+Shift+D (PaletteWindow.Ergonomics.cs)
         RootSensitivity.Apply(found, trimmed, s, root); // Medium / High drop scattered matches (RootSensitivity.cs)
@@ -1448,6 +1449,9 @@ public partial class PaletteWindow : Window
             case Kind.Calc or Kind.Convert or Kind.Glance:
                 var value = hit.Action.StartsWith("copy:", StringComparison.Ordinal) ? hit.Action[5..] : hit.Title;
                 var answerActions = new List<PaletteAction> { new($"Copy {value}", "↵", () => Copy(value)), new($"Paste {value}", "Ctrl+↵", () => PasteText(value)) };
+                // "1.234.567,5" shown with the region's separators: the same number without them (Answers/CalcNumbers.cs).
+                if (hit.Kind == Kind.Calc && CalcNumbers.Format is { } nf && CalcNumbers.Unformatted(value, nf) is var plain && plain != value)
+                    answerActions.Insert(1, new("Copy Unformatted Answer", "Ctrl+Shift+↵", () => Copy(plain)));
                 // "2*(3+4) = 14", "100 usd = 136.11 CAD": the sum and its answer, for a note or a chat.
                 if (Query.Trim() is { Length: > 0 } question && Mode == Mode.Root)
                     answerActions.Add(new("Copy Question and Answer", "Ctrl+Shift+C", () => Copy($"{question} = {value}")));
