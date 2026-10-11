@@ -174,7 +174,8 @@ public partial class SettingsWindow
                 Horizontal(new TextBlock { Text = "Can load skills", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource("Body") },
                            Switch(a.UseSkills, on => Edit(x => x.UseSkills = on)),
                            new TextBlock { Text = "Can use MCP tools", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32, 0, 12, 0), Style = (Style)FindResource("Body") },
-                           Switch(a.UseMcp, on => Edit(x => x.UseMcp = on))));
+                           Switch(a.UseMcp, on => Edit(x => x.UseMcp = on))),
+                AgentOptionsFields(a, s)); // reasoning and MCP scope (SettingsWindow.Agents.cs)
             list.Children.Add(Row(fields, Glyph("\uE74D", "Delete", () => ChangeAndRebuild(n => n.Agents.RemoveAll(x => x.Id == id)))));
         }
         if (s.Agents.Count == 0) list.Children.Add(Caption("No agents yet."));

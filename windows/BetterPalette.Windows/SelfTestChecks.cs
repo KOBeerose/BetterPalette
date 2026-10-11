@@ -443,6 +443,7 @@ internal static partial class SelfTestChecks
         McpControlChecks(Check); // Stop and Restart on an MCP server's card (SelfTestChecks.McpControl.cs)
         TranslateAiChecks(Check, palette); // the translator's Continue in AI Chat (SelfTestChecks.TranslateAi.cs)
         AiCommandChecks(Check, palette); // Quick Fix in place, tuning per command, what changed (SelfTestChecks.AiCommands.cs)
+        AgentChecks(Check, palette); // per-tool MCP scope, reasoning, switch agent mid-chat (SelfTestChecks.Agents.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

@@ -243,7 +243,8 @@ internal sealed partial class AiChat
         var system = System;
         if (Agent is { Instructions.Length: > 0 } agent) system += $"\n\nYou are {agent.Name}. " + agent.Instructions;
         if (!Plain) system += AiMemory.SystemAddition(s);
-        bool useMcp = !Plain && (Agent?.UseMcp ?? true) && McpHub.Runnable(s).Count > 0;
+        bool useMcp = !Plain && (Agent?.UseMcp ?? true) && McpHub.Runnable(s).Count > 0
+                      && !(Agent != null && AgentSettings.For(Agent, s).McpScope is { Count: 0 }); // an agent scoped to no server starts none
         var skills = !Plain && (Agent?.UseSkills ?? true) ? Skills.Enabled(s) : new List<Skill>();
         var mine = cts = new CancellationTokenSource();
         if (AiCli.IsCli(e.Provider)) return RunCli(e.Provider, e.Model, system, history, answer, mine, update); // AI.Cli.cs
@@ -257,7 +258,7 @@ internal sealed partial class AiChat
         try
         {
             // Tools: a non-streamed tool loop; without any, the usual stream.
-            var tools = useMcp ? ScopeTools(await McpHub.Shared.ToolsAsync()) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs)
+            var tools = useMcp ? AgentScope(ScopeTools(await McpHub.Shared.ToolsAsync())) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs); the agent's scope (AgentExtras.cs)
             if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);

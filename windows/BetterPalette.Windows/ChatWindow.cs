@@ -35,7 +35,7 @@ internal sealed class ChatWindow : Window
     private readonly StackPanel list; // plain rows, not a ListBox: removed ListBoxItems stayed referenced (UI Automation peers) and kept the closed window alive
     private readonly TextBlock title;
     private readonly TextBlock subtitle;
-    private readonly ComboBox model, creativity, reasoning;
+    private readonly ComboBox model, creativity, reasoning, agent;
     private readonly ToggleButton onTop;
     private readonly StackPanel conversation;
     private readonly ScrollViewer scroll;
@@ -149,11 +149,13 @@ internal sealed class ChatWindow : Window
         reasoning = new ComboBox { MinWidth = 170, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Reasoning effort: OpenAI-compatible reasoning_effort, Anthropic thinking; not Ollama" };
         foreach (var e in AiTuning.Efforts) reasoning.Items.Add(new ComboBoxItem { Content = "Reasoning: " + AiTuning.EffortLabel(e), Tag = e });
         reasoning.SelectionChanged += (_, _) => { if (!syncing && reasoning.SelectedItem is ComboBoxItem { Tag: string v }) { chat.Reasoning = v; Remember(); RenderHeader(); } };
+        agent = new ComboBox { MinWidth = 150, Margin = new Thickness(8, 0, 0, 0), ToolTip = "The agent that answers from the next question (the conversation stays)" };
+        agent.SelectionChanged += (_, _) => { if (!syncing && agent.SelectedItem is ComboBoxItem { Tag: var tag }) SetAgent(tag as AiAgent); };
         onTop = new ToggleButton { Content = "", FontSize = 14, Width = 34, Height = 32, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Always on top", IsChecked = Topmost };
         onTop.SetResourceReference(FontFamilyProperty, "IconFont");
         onTop.Click += (_, _) => SetAlwaysOnTop(onTop.IsChecked == true);
         // Two rows: the chat's name and what answers it, then its settings (one row squeezed the title to nothing).
-        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { model, creativity, reasoning } };
+        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { model, creativity, reasoning, agent } };
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle } };
         var titleRow = new DockPanel();
         DockPanel.SetDock(onTop, Dock.Right);
@@ -444,6 +446,15 @@ internal sealed class ChatWindow : Window
         RenderList();
     }
 
+    /// <summary>The agent that answers from the next question (AgentExtras.cs); a saved chat remembers it at once.</summary>
+    internal void SetAgent(AiAgent? next)
+    {
+        if (chat.IsStreaming || chat.Agent?.Id == next?.Id) { RenderHeader(); return; }
+        chat.Agent = next;
+        Remember();
+        RenderHeader();
+    }
+
     /// <summary>Previous / next chat (Ctrl+[ / Ctrl+]): the chat above or below this one in the sidebar's order.</summary>
     internal void StepChat(int step)
     {
@@ -547,6 +558,12 @@ internal sealed class ChatWindow : Window
         model.SelectedItem = found ?? model.Items[0];
         creativity.SelectedItem = creativity.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == chat.Creativity);
         reasoning.SelectedItem = reasoning.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == chat.Reasoning);
+        agent.Items.Clear();
+        agent.Items.Add(new ComboBoxItem { Content = "No agent", Tag = null });
+        foreach (var a in s.Agents.Where(a => a.Name.Trim().Length > 0)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + a.Name, Tag = a });
+        if (chat.Agent is { } current && !s.Agents.Any(a => a.Id == current.Id)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + current.Name, Tag = current });
+        agent.SelectedItem = agent.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as AiAgent)?.Id == chat.Agent?.Id) ?? agent.Items[0];
+        agent.Visibility = agent.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         syncing = false;
     }
 

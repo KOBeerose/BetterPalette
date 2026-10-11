@@ -148,6 +148,12 @@ An agent is an AI command with its own standing instructions. Add one under **Se
 
 Run it like any command, or give it an alias or hotkey in **Settings → Commands & Hotkeys**.
 
+On Windows, an agent also has:
+
+- **Reasoning**: its reasoning effort, used when the chat hasn't picked one.
+- **Only some MCP tools**: tick it to choose which servers the agent may use, each with all its tools or only the ones you tick. A server's tools are listed once it has run (**List tools** starts it). A server you don't tick is never offered to the agent.
+- **Switch agent in a chat**: Ctrl+G in a chat lists **No agent** and your agents; the one you pick answers from your next question, and the conversation stays. The AI Chat window has the same choice at the top.
+
 ## Skills
 
 Skills are folders with a `SKILL.md` file whose front matter has a `name` and a `description`, the convention Claude and other agents use. BetterPalette looks in:

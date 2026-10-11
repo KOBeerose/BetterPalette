@@ -148,6 +148,7 @@ public partial class PaletteWindow
         };
         AddChatActions(list); // Regenerate, Copy Code Block, Chat History, Change Model…
         AddChangesAction(list); // an AI command's Show / Hide Changes (PaletteWindow.AiCommands.cs)
+        AddAgentActions(list); // Switch Agent… (PaletteWindow.Agents.cs)
         return list;
     }
 

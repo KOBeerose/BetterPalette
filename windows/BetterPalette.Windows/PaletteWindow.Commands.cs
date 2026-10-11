@@ -26,6 +26,7 @@ public partial class PaletteWindow
         ("Shift+Esc", "Back to root search from any mode"), ("Alt+J Alt+K", "Next / previous row (also Ctrl+N Ctrl+P)"), ("Ctrl+Shift+D", "Disable the command, or hide the app"), ("Ctrl+Alt+↑ Ctrl+Alt+↓", "Reorder a favorite"),
         ("Ctrl+Y", "Quick Look: the selected file or clipboard item, large"),
         ("Ctrl+[ Ctrl+]", "Previous / next AI chat (in a chat and the AI Chat window)"), ("Ctrl+Shift+R", "Regenerate the AI answer with another model"),
+        ("Ctrl+G", "Switch the AI chat's agent"), ("Ctrl+Shift+H", "Show / hide what an AI command changed"),
     };
 
     private void RefreshShortcuts()

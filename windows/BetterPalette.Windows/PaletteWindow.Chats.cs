@@ -20,7 +20,7 @@ namespace BetterPalette;
 
 public partial class PaletteWindow
 {
-    private enum AiView { Chat, History, Models, Translate, Languages, Questions, Options, Edit, Find } // the last four: PaletteWindow.ChatDepth.cs
+    private enum AiView { Chat, History, Models, Translate, Languages, Questions, Options, Edit, Find, Agents } // Questions…Find: PaletteWindow.ChatDepth.cs; Agents: PaletteWindow.Agents.cs
 
     private AiView aiView;
     /// <summary>Where Esc (or ⌫ on an empty field) goes back to from a list, and the text that was in the field there.</summary>
@@ -29,7 +29,7 @@ public partial class PaletteWindow
     /// <summary>The model picker was opened by "Regenerate with Model…": picking one asks the last question again with it.</summary>
     private bool modelRegenerates;
 
-    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages or AiView.Questions or AiView.Options;
+    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages or AiView.Questions or AiView.Options or AiView.Agents;
 
     /// <summary>The conversation, from wherever the palette is (another mode, or one of Ask AI's other views).</summary>
     private void EnterChat()
@@ -55,6 +55,7 @@ public partial class PaletteWindow
         {
             AiView.History => HistoryChip(),
             AiView.Models => modelRegenerates ? "Regenerate with" : "Model",
+            AiView.Agents => "Agent",
             AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthChip(view),
             AiView.Translate => "Translate",
             AiView.Languages => pickingSource ? "Translate from" : "Translate into", // PaletteWindow.Translate.cs
@@ -64,6 +65,7 @@ public partial class PaletteWindow
         {
             AiView.History => "Search chats…",
             AiView.Models => "Pick a model, or type its name…",
+            AiView.Agents => "Pick the agent that answers from now on…",
             AiView.Translate => TranslatePlaceholder(),
             AiView.Languages => "Search languages…",
             AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthPlaceholder(view),
@@ -102,6 +104,7 @@ public partial class PaletteWindow
             case AiView.Translate: TranslateTyped(); break;
             case AiView.Questions: RefreshQuestions(); break; // PaletteWindow.ChatDepth.cs
             case AiView.Options: RefreshOptions(); break;
+            case AiView.Agents: RefreshAgentPicker(); break; // PaletteWindow.Agents.cs
             case AiView.Find: RenderChat(); break; // the highlights follow what's typed
         }
     }
@@ -114,6 +117,7 @@ public partial class PaletteWindow
         AiView.Translate => TranslateActions(),
         AiView.Questions => QuestionActions(),
         AiView.Options => OptionActions(),
+        AiView.Agents => AgentPickActions(),
         AiView.Edit => new() { new("Ask Again from Here", "↵", SendEdit) },
         AiView.Find => FindActions(),
         _ => new(),
@@ -124,6 +128,7 @@ public partial class PaletteWindow
         AiView.History => (hits.Count == 0 ? HistoryChip() : $"{hits.Count} chat{(hits.Count == 1 ? "" : "s")}") + (historyFilter == ChatStore.Filter.Deleted ? " · kept 30 days" : ""),
         AiView.Questions => "↵ edit · Ctrl+B branch",
         AiView.Options => optionKind == "creativity" ? "Creativity for this chat" : "Reasoning effort for this chat",
+        AiView.Agents => "The conversation stays; the agent answers from the next question",
         AiView.Edit => "↵ asks it again: the answers after it are replaced",
         AiView.Find => FindFooter(),
         AiView.Models => modelRegenerates ? "The last answer again, from this model (it stays this chat's model)" : "The model for this chat",
