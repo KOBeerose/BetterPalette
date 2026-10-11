@@ -4,6 +4,8 @@
 //   windowsClipboardGroupCopies  bool  copies from one app within 500 ms are one clipboard entry (default on).
 //   windowsFileSearchExcluded    [path]           left out of file search, with what's under them (Exclude from Index).
 //   windowsFolderSort            {path: "date"}   browsed folders sorted newest first (by name when absent).
+//   windowsEmojiColumns          int    emoji a line in the grid, 6–10 (8).
+//   windowsEmojiPrimaryAction    string "paste" (default) | "copy": what ↵ does on an emoji.
 
 using System.Text.Json.Serialization;
 
@@ -26,6 +28,16 @@ public sealed partial class SettingsData
     /// <summary>How a browsed folder is sorted, by its lower-case path: "date" (newest first); absent is by name.</summary>
     [JsonPropertyName("windowsFolderSort")] public Dictionary<string, string> FolderSort { get => folderSort; set => folderSort = value ?? new(); }
     private Dictionary<string, string> folderSort = new();
+
+    /// <summary>Emoji a line in the emoji grid: 6 to 10 (8, the Mac's, by default).</summary>
+    [JsonPropertyName("windowsEmojiColumns")] public int EmojiColumns { get; set; } = 8;
+
+    [JsonIgnore] public int EmojiColumnCount => Math.Clamp(EmojiColumns, 6, 10);
+
+    /// <summary>What ↵ does on an emoji: "paste" (default) into the app you were in, or "copy"; Ctrl+↵ does the other.</summary>
+    [JsonPropertyName("windowsEmojiPrimaryAction")]
+    public string EmojiPrimaryAction { get => emojiPrimaryAction; set => emojiPrimaryAction = value == PrimaryCopy ? PrimaryCopy : PrimaryPaste; }
+    private string emojiPrimaryAction = PrimaryPaste;
 
     /// <summary>Whether `path` is excluded from file search, or is under an excluded folder.</summary>
     internal bool ExcludedFromFiles(string path)

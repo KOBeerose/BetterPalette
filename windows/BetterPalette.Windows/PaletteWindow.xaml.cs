@@ -576,7 +576,7 @@ public partial class PaletteWindow : Window
         // Clipboard, Snippets, Files and Fonts split into list | preview; Ask AI swaps the list for the conversation. Brand
         // Icons and Screenshots are tile grids (PaletteWindow.Grids.cs).
         bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Snippets;
-        Results.Columns = next == Mode.Emoji ? 8 : 1;
+        Results.Columns = next == Mode.Emoji ? Settings.Data.EmojiColumnCount : 1; // windowsEmojiColumns (Settings.Productivity.cs)
         LeaveGrid(next);
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         DetailColumn.Width = split ? new GridLength(58, GridUnitType.Star) : new GridLength(0);

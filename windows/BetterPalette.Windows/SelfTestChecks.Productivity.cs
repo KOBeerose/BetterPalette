@@ -15,6 +15,38 @@ internal static partial class SelfTestChecks
         Check("calculator: thousands separators from the region (input, output, Copy Unformatted Answer)", () => CalcGroupingCheck(palette));
         Check("clipboard: copies at the same moment grouped, delete the last hour or day, Paste as PNG, Share's package", () => ClipboardExtrasCheck(palette));
         Check("files: sort a folder by date or name (remembered), Exclude from Index, Open in Terminal, Save as Quicklink", () => FileExtrasCheck(palette));
+        Check("emoji: emoji a line and the primary action (paste or copy), in the grid and in Settings", () =>
+        {
+            var before = Settings.Data.Clone();
+            try
+            {
+                palette.TestEnter(Mode.Emoji, "");
+                if (palette.TestGridColumns != 8) return "default columns " + palette.TestGridColumns;
+                string FirstTwo()
+                {
+                    var hit = palette.TestHits.First(h => h.Kind == Kind.Emoji);
+                    return string.Join(", ", palette.TestActionsOn(hit.Action).Take(2));
+                }
+                if (!FirstTwo().StartsWith("Paste ", StringComparison.Ordinal) || !FirstTwo().Contains("[↵], Copy ", StringComparison.Ordinal)) return "paste first: " + FirstTwo();
+                var next = Settings.Data.Clone();
+                next.EmojiColumns = 99;
+                next.EmojiPrimaryAction = "copy";
+                Settings.Update(next);
+                palette.TestEnter(Mode.Root, "");
+                palette.TestEnter(Mode.Emoji, "");
+                if (palette.TestGridColumns != 10) return "columns clamped to 10: " + palette.TestGridColumns;
+                if (!FirstTwo().StartsWith("Copy ", StringComparison.Ordinal) || !FirstTwo().EndsWith("[Ctrl+↵]", StringComparison.Ordinal) || !FirstTwo().Contains("[↵], Paste ", StringComparison.Ordinal)) return "copy first: " + FirstTwo();
+                var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
+                try { if (w.EmojiChoicesSummary() != "copy 10") return "Settings shows " + w.EmojiChoicesSummary(); }
+                finally { w.Close(); }
+                return null;
+            }
+            finally
+            {
+                Settings.Update(before);
+                palette.TestEnter(Mode.Root, "");
+            }
+        });
     }
 
     private static string? FileExtrasCheck(PaletteWindow palette)

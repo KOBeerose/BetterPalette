@@ -2,7 +2,8 @@
 // stays as it was:
 //   General → Search: Thousands separators (the calculator's answers);
 //   Clipboard History: copies at the same moment are one item;
-//   General → Files: left out of file search.
+//   General → Files: left out of file search;
+//   General → Emoji: primary action, emoji a line.
 
 using System.Windows.Controls;
 
@@ -12,6 +13,14 @@ public partial class SettingsWindow
 {
     private CheckBox? groupingBox, groupCopiesBox;
     private TextBox? excludedBox;
+    private ComboBox? emojiPrimaryBox, emojiColumnsBox;
+
+    /// <summary>For the self-test: what the emoji controls show ("copy 10").</summary>
+    internal string EmojiChoicesSummary()
+    {
+        RefreshProductivity();
+        return $"{(emojiPrimaryBox!.SelectedItem as ComboBoxItem)?.Tag} {(emojiColumnsBox!.SelectedItem as ComboBoxItem)?.Tag}";
+    }
 
     /// <summary>Once, from the constructor.</summary>
     private void BuildProductivityCards()
@@ -45,6 +54,32 @@ public partial class SettingsWindow
         if (scopesCard?.Parent is Panel files) files.Children.Insert(files.Children.IndexOf(scopesCard) + 1, excluded);
         else PageGeneral.Children.Add(excluded);
 
+        emojiPrimaryBox = Choice(190, (SettingsData.PrimaryPaste, "Paste"), (SettingsData.PrimaryCopy, "Copy"));
+        emojiPrimaryBox.SelectionChanged += (_, _) => { if (emojiPrimaryBox.SelectedItem is ComboBoxItem item) Change(d => d.EmojiPrimaryAction = (string)item.Tag); };
+        emojiColumnsBox = Choice(190, Enumerable.Range(6, 5).Select(n => (n.ToString(System.Globalization.CultureInfo.InvariantCulture), n == 8 ? "8 (default)" : n.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToArray());
+        emojiColumnsBox.SelectionChanged += (_, _) => { if (emojiColumnsBox.SelectedItem is ComboBoxItem item) Change(d => d.EmojiColumns = int.Parse((string)item.Tag, System.Globalization.CultureInfo.InvariantCulture)); };
+        var emojiCards = new[]
+        {
+            new SettingsCard
+            {
+                Header = "Primary action", Icon = "", Keywords = "emoji enter return paste copy primary action default",
+                Description = "↵ on an emoji pastes it into the app in front, or copies it; Ctrl+↵ does the other. Shift+↵ pastes and keeps the grid open.",
+                Content = emojiPrimaryBox,
+            },
+            new SettingsCard
+            {
+                Header = "Emoji a line", Icon = "", Keywords = "emoji grid columns size bigger smaller tiles per row",
+                Description = "How many emoji the grid shows a line: fewer are bigger.",
+                Content = emojiColumnsBox,
+            },
+        };
+        if (emojiCard?.Parent is Panel emojiGroup)
+        {
+            int e = emojiGroup.Children.IndexOf(emojiCard);
+            foreach (var card in emojiCards) emojiGroup.Children.Insert(e++, card);
+        }
+        else foreach (var card in emojiCards) PageGeneral.Children.Add(card);
+
         RefreshProductivity();
         Settings.Changed += OnSettingsChangedProductivity;
         Closed += (_, _) => Settings.Changed -= OnSettingsChangedProductivity;
@@ -62,6 +97,8 @@ public partial class SettingsWindow
         groupingBox.IsChecked = s.CalculatorGrouping;
         groupCopiesBox!.IsChecked = s.ClipboardGroupCopies;
         if (!excludedBox!.IsKeyboardFocusWithin) excludedBox.Text = string.Join(Environment.NewLine, s.FileSearchExcluded);
+        Pick(emojiPrimaryBox!, s.EmojiPrimaryAction);
+        Pick(emojiColumnsBox!, s.EmojiColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         loading = was;
     }
 }
