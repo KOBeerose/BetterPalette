@@ -37,6 +37,9 @@ internal sealed class SavedChat
     /// <summary>The chat's creativity and reasoning effort (AiTuning), "" for the provider's defaults.</summary>
     public string Creativity { get; set; } = "";
     public string Reasoning { get; set; } = "";
+    /// <summary>The project the chat belongs to (its id, upper-case) and its name, "" for none (AiProjects.cs).</summary>
+    public string Project { get; set; } = "";
+    public string ProjectName { get; set; } = "";
 
     [JsonIgnore] public DateTime UpdatedUtc => AiMemory.Reference.AddSeconds(Updated);
     [JsonIgnore] public bool IsDeleted => Deleted > 0;
@@ -112,7 +115,19 @@ internal sealed class ChatStore
         var all = List(filter);
         if (words.Length == 0) return all;
         return all.Where(c => words.All(w => c.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) || c.Preview.Contains(w, StringComparison.CurrentCultureIgnoreCase)
-                                             || c.AgentName.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+                                             || c.AgentName.Contains(w, StringComparison.CurrentCultureIgnoreCase) || c.ProjectName.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+    }
+
+    /// <summary>Previous / next chat (Ctrl+[ / Ctrl+]): the chat above (`step` -1) or below (+1) `current` in its list
+    /// (AI Chats, or Archived for an archived one), in the list's order. A chat not in the list (new, unsaved) sits
+    /// above the first, so "next" is the newest. Null at either end.</summary>
+    public SavedChat? Neighbor(Guid? current, int step)
+    {
+        var filter = current is { } id && Find(id) is { Archived: true, IsDeleted: false } ? Filter.Archived : Filter.Active;
+        var all = List(filter);
+        int at = current is { } c ? all.FindIndex(x => x.Id == c) : -1;
+        int next = at + step;
+        return at < 0 && step < 0 || next < 0 || next >= all.Count ? null : all[next];
     }
 
     public SavedChat? Find(Guid id)

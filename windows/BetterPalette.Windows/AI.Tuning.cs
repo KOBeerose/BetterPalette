@@ -168,5 +168,5 @@ internal sealed partial class AiChat
     internal string ModelReference => Model.Trim().Length > 0 ? Model : Agent is { Model.Length: > 0 } a ? a.Model : FeatureModel;
 
     /// <summary>The body tweaks for this chat (AI.cs calls it on every request it builds).</summary>
-    private void Tune(JsonObject body, string provider, string model) => AiTuning.Apply(body, provider, model, Creativity, Reasoning);
+    private void Tune(JsonObject body, string provider, string model) => AiTuning.Apply(body, provider, model, Creativity, EffectiveReasoning); // the agent's effort when the chat has none (AgentExtras.cs)
 }

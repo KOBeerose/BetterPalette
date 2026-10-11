@@ -108,8 +108,11 @@ public partial class SettingsWindow
         foreach (var card in FeatureModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));
+        AiSections.Children.Add(ShowChangesCard(s)); // SettingsWindow.AiCommands.cs
         AiSections.Children.Add(GroupHeader("Agents"));
         AiSections.Children.Add(AgentsCard(s));
+        AiSections.Children.Add(GroupHeader("Projects"));
+        AiSections.Children.Add(ProjectsCard(s)); // SettingsWindow.Projects.cs
         AiSections.Children.Add(GroupHeader("Personalization"));
         foreach (var card in PersonalizationCards(s)) AiSections.Children.Add(card);
         AiSections.Children.Add(GroupHeader("Skills"));
@@ -142,7 +145,8 @@ public partial class SettingsWindow
             model.HorizontalAlignment = HorizontalAlignment.Left;
             model.IsEnabled = !ManagedPolicy.Current.LocksAiModel;
             var fields = Vertical(Box(c.Name, t => Edit(x => x.Name = t.Trim())), Box(c.Prompt, t => Edit(x => x.Prompt = t.Trim()), multiline: true),
-                                  Caption($"Model (empty: {AiModels.DefaultModel(s)}; model@Name for another provider)"), model);
+                                  Caption($"Model (empty: {AiModels.DefaultModel(s)}; model@Name for another provider)"), model,
+                                  AiCommandOptionsRow(c, s)); // Quick Fix, creativity, reasoning (SettingsWindow.AiCommands.cs)
             var content = new DockPanel();
             content.Children.Add(icon);
             content.Children.Add(fields);
@@ -150,8 +154,8 @@ public partial class SettingsWindow
         }
         if (s.AiCommands.Count == 0) list.Children.Add(Caption("No AI commands. Add one, or restore the defaults."));
         return Card("AI Commands", "\uE8BD",
-            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. The selection goes after the instruction, or where {selection} is. {argument name=tone} asks you first; {clipboard} and {date} work too. “Create AI Command” in the palette adds one.",
-            "ai commands selection selected text rewrite fix grammar spelling summarize explain translate prompt instruction",
+            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. With Quick Fix in place, the answer replaces the selection straight away, without the palette. The selection goes after the instruction, or where {selection} is. {argument name=tone} asks you first; {clipboard} and {date} work too. “Create AI Command” in the palette adds one.",
+            "ai commands selection selected text rewrite fix grammar spelling summarize explain translate prompt instruction quick fix in place creativity reasoning",
             Horizontal(Plain("Restore defaults", () => ChangeAndRebuild(n => n.AiCommands = AiCommand.Defaults())),
                        Accent("Add command", () => ChangeAndRebuild(n => n.AiCommands.Add(new AiCommand { Name = "New AI Command", Prompt = "Rewrite the text below…" })))),
             list);
@@ -172,7 +176,8 @@ public partial class SettingsWindow
                 Horizontal(new TextBlock { Text = "Can load skills", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource("Body") },
                            Switch(a.UseSkills, on => Edit(x => x.UseSkills = on)),
                            new TextBlock { Text = "Can use MCP tools", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32, 0, 12, 0), Style = (Style)FindResource("Body") },
-                           Switch(a.UseMcp, on => Edit(x => x.UseMcp = on))));
+                           Switch(a.UseMcp, on => Edit(x => x.UseMcp = on))),
+                AgentOptionsFields(a, s)); // reasoning and MCP scope (SettingsWindow.Agents.cs)
             list.Children.Add(Row(fields, Glyph("\uE74D", "Delete", () => ChangeAndRebuild(n => n.Agents.RemoveAll(x => x.Id == id)))));
         }
         if (s.Agents.Count == 0) list.Children.Add(Caption("No agents yet."));
@@ -299,6 +304,18 @@ public partial class SettingsWindow
                     await McpHub.Shared.ToolsAsync(current);
                     status.Text = McpStatus(current);
                 }),
+                Glyph("\uE71A", "Stop: end it now; Ask AI won't start it again until Restart or Connect", () =>
+                {
+                    McpHub.Shared.StopByHand(id);
+                    status.Text = McpStatus(Settings.Data.McpServers.FirstOrDefault(x => x.Id == id) ?? server);
+                }),
+                Glyph("\uE72C", server.IsRemote ? "Restart: close the connection and connect again" : "Restart: end the process and start it again", async () =>
+                {
+                    var current = Settings.Data.McpServers.FirstOrDefault(x => x.Id == id) ?? server;
+                    status.Text = "Restarting…";
+                    await McpHub.Shared.RestartAsync(current);
+                    status.Text = McpStatus(current);
+                }),
                 Glyph("\uE74D", "Delete", () =>
                 {
                     McpHub.Shared.Stop(id);
@@ -332,7 +349,7 @@ public partial class SettingsWindow
         }
     }
 
-    private static string McpStatus(McpServerConfig server)
+    internal static string McpStatus(McpServerConfig server)
     {
         var (running, tools, error) = McpHub.Shared.Status(server);
         if (running)
@@ -343,6 +360,7 @@ public partial class SettingsWindow
                 + string.Concat(tools.Take(40).Select(t => $"\n• {t.Name}{(t.Description.Trim().Length == 0 ? "" : ": " + OneLine(t.Description, 90))}"))
                 + (tools.Count > 40 ? $"\n… and {tools.Count - 40} more" : "");
         }
+        if (McpHub.Shared.IsStopped(server.Id)) return "Stopped · Ask AI won't start it until you press Restart or Connect";
         if (error != null) return "⚠ " + error;
         if (!server.Enabled) return "Off";
         return server.IsRemote ? "Connects when Ask AI needs it (Connect to try it now)" : "Starts when Ask AI needs it (Connect to try it now)";

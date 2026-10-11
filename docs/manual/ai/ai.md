@@ -85,6 +85,9 @@ On Windows, chats also have:
 - **Archive and Recently Deleted.** In AI Chats, Ctrl+E archives a chat and Tab goes through the chats, **Archived** and **Recently Deleted**. Deleting a chat moves it to Recently Deleted, where it stays 30 days: ↵ restores it, Ctrl+D deletes it for good, Ctrl+Shift+D empties the list.
 - **A model per feature.** Settings → AI → **Default models** sets the model Quick AI (Ask AI in the palette), the AI Chat window, AI commands and the Translator start with. A chat's own pick, an agent's model or an AI command's model still wins.
 - **The AI Chat window.** Ctrl+J in a chat (**Move to Chat Window**) moves the conversation into a window of its own, even while an answer is being written; the **AI Chat** command opens it on a new chat. It lists your chats on the left (the same ones as AI Chats), has the model, creativity and reasoning at the top, a pin for **Always on top**, Edit and Branch on each question, Copy on each answer, Ctrl+F to find and Ctrl+N for a new chat. Enter sends; Shift+Enter adds a line. Closing it frees its memory; nothing of it is loaded until you open it.
+- **Ask again with another model.** Ctrl+Shift+R (**Regenerate with Model…**) opens the model list; the one you pick writes the last answer again, replacing it, and stays the chat's model. In the chat window, the button next to Regenerate does the same.
+- **Previous and next chat.** Ctrl+[ and Ctrl+] open the chat above or below this one in AI Chats (newest first; an archived chat steps through the archived ones), in a chat and in the chat window. From a new chat, Ctrl+] opens your newest one.
+- **Headings and lists.** Answers show `#` headings in bold, `-`, `*` and `+` list items as bullets (indented by level) and `---` as a line. Numbered lists, tables and links stay as written.
 - **Context.** **Send to AI Chat** (Ctrl+Shift+A) on a clipboard item or a file (in root search, Search Files or Search Screenshots) opens the chat with it waiting as a chip under the conversation: a text file's text (the first 60,000 characters), or a picture. In the chat window, **Attach…** does the same. Nothing is sent until you ask your question, ⌫ on an empty field (or Ctrl+K → Remove) takes a chip off, and only the chips' names are saved with the chat.
 
 ## Models and providers
@@ -110,6 +113,7 @@ The **Translate** command opens a translator: type or paste text and its transla
 | [[⌘⇧C]] | Ctrl+Shift+C | Copy the original and the translation |
 | — | Ctrl+P | The language to translate from (Detect by default; Windows) |
 | — | Ctrl+S | Swap Languages: translate the translation back (Windows) |
+| — | Ctrl+Shift+A | Continue in AI Chat: a new chat with the original and the translation as context (Windows) |
 
 Your languages are `translatorLanguages` in the settings file, shared by both apps. On Windows the translator also shows how many words and characters each text has.
 
@@ -126,6 +130,13 @@ Instructions can use [snippet placeholders](../core-features/snippets.md#placeho
 - An instruction that reads `{clipboard}` and not `{selection}` runs without a selection (`Summarize {clipboard}`).
 - **Create AI Command** adds a command from the palette: a name, then the instruction.
 
+On Windows, each command in Settings also has:
+
+- **Quick Fix in place**: the answer replaces your selection straight away, without the palette opening. A note says the command is working; when the answer arrives it's pasted over the selection and your clipboard is put back. Ctrl+Z in the app undoes it. If the provider fails, nothing is pasted and the note says why.
+- **Creativity** and **Reasoning**, as for a chat, used every time the command runs.
+
+The answer of a command that opens the palette shows what it changed in your selection: removed words struck through in red, added words in green, and a count underneath. Ctrl+Shift+H switches between that and the answer as it is (remembered; also **Settings → AI → Show what changed**). Copy and Replace Selection always use the answer as it is.
+
 ## Agents
 
 An agent is an AI command with its own standing instructions. Add one under **Settings → AI → Agents**:
@@ -136,6 +147,23 @@ An agent is an AI command with its own standing instructions. Add one under **Se
 - **Can load skills** and **Can use MCP tools**.
 
 Run it like any command, or give it an alias or hotkey in **Settings → Commands & Hotkeys**.
+
+On Windows, an agent also has:
+
+- **Reasoning**: its reasoning effort, used when the chat hasn't picked one.
+- **Only some MCP tools**: tick it to choose which servers the agent may use, each with all its tools or only the ones you tick. A server's tools are listed once it has run (**List tools** starts it). A server you don't tick is never offered to the agent.
+- **Switch agent in a chat**: Ctrl+G in a chat lists **No agent** and your agents; the one you pick answers from your next question, and the conversation stays. The AI Chat window has the same choice at the top.
+
+## Projects (Windows)
+
+A project groups chats that share instructions, a memory and a working directory. Add one under **Settings → AI → Projects**:
+
+- **Name**, which is also a command in root search: it starts a new chat in the project;
+- **Instructions**, told to the AI in each of its chats;
+- **Working directory**: its `AGENTS.md` and `CLAUDE.md`, the files coding agents read, go with each question (the first 20,000 characters of each, 30,000 in all). They're read when you send a question, so edits count straight away;
+- **Memory**: notes for the project. In a project's chat, "remember …" adds to it rather than to your own memory, and only that project's chats see it. It's kept on this computer only, never in settings backups.
+
+In a chat, [[⌘K]] → **Project…** (Ctrl+K on Windows) moves it into a project or out of one; Ctrl+N keeps you in the project. AI Chats shows each chat's project and finds chats by its name; the AI Chat window has a project box at the top.
 
 ## Skills
 
@@ -174,6 +202,7 @@ Before each tool call, the palette asks:
 - **Add from catalog…** lists popular servers (GitHub, Linear, Notion, Sentry, Atlassian, Stripe, Filesystem, Fetch, Playwright and more). Picking one adds it filled in and switched off, and says what it still needs: a header, an environment variable or a sign-in. The list ships with BetterPalette; nothing is downloaded to show it.
 - **Instructions** on a server's card are added to what the AI is told, only when that server's tools are offered ("Use the docs server for anything about our API").
 - Each server you switch on gets an **Ask <server>** command in root search: a chat that only has that server's tools.
+- **Stop** on a server's card ends it now (a local server's process, or a remote server's connection), and Ask AI doesn't start it again until you press **Restart** or **Connect**, or start BetterPalette again. **Restart** ends it and starts it afresh with its current settings. The line under the server's name says which: Running, Connected, or Stopped.
 
 ### Remote servers
 

@@ -195,13 +195,13 @@ public partial class PaletteWindow
         int end = index < 0 ? chat.Messages.Count : Math.Min(chat.Messages.Count, index + (index + 1 < chat.Messages.Count && chat.Messages[index + 1].Role == "assistant" ? 2 : 1));
         var copy = chat.Messages.Take(end).Select(m => new ChatMessage(m.Role, m.Content, m.Images) { MissingImages = m.MissingImages, Chips = m.Chips, MissingContext = m.MissingContext }).ToList();
         var title = (chat.Saved?.Title is { Length: > 0 } t ? t : ChatStore.TitleFor(copy.FirstOrDefault(m => m.Role == "user")?.Content ?? "")) + (index < 0 ? " (copy)" : " (branch)");
-        var agent = chat.Agent;
+        var (agent, project) = (chat.Agent, chat.Project);
         var (model, creativity, reasoning) = (chat.Model, chat.Creativity, chat.Reasoning);
         if (!Settings.Data.AiChatHistory)
         {
             // Nothing is saved: the branch replaces the conversation on screen.
             chat.Reset();
-            chat.Agent = agent;
+            (chat.Agent, chat.Project) = (agent, project);
             (chat.Model, chat.Creativity, chat.Reasoning) = (model, creativity, reasoning);
             chat.Messages.AddRange(copy);
             ShowAiView(AiView.Chat);
@@ -211,11 +211,11 @@ public partial class PaletteWindow
         var saved = ChatStore.Shared.Save(new SavedChat
         {
             Title = title, Renamed = true, Model = model.Trim(), Agent = agent?.Id.ToString().ToUpperInvariant() ?? "", AgentName = agent?.Name ?? "",
-            Creativity = creativity, Reasoning = reasoning,
+            Creativity = creativity, Reasoning = reasoning, Project = project?.Key ?? "", ProjectName = project?.Name ?? "",
         }, copy);
         // In memory the pictures and context are still there: keep them for this session.
         chat.Reset();
-        chat.Agent = agent;
+        (chat.Agent, chat.Project) = (agent, project);
         (chat.Model, chat.Creativity, chat.Reasoning) = (model, creativity, reasoning);
         chat.Messages.AddRange(copy);
         chat.Saved = saved;

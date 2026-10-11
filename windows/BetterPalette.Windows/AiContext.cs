@@ -40,6 +40,8 @@ internal sealed record AiContextChip(string Kind, string Label, string? Text = n
         "page" => "🌐",
         "url" => "🔗",
         "screenshot" => "📷",
+        "original" => "📝", // Continue in AI Chat from the translator (PaletteWindow.Translate.cs)
+        "translation" => "🔤",
         _ => "📎",
     };
 

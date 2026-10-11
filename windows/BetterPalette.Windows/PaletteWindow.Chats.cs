@@ -20,14 +20,16 @@ namespace BetterPalette;
 
 public partial class PaletteWindow
 {
-    private enum AiView { Chat, History, Models, Translate, Languages, Questions, Options, Edit, Find } // the last four: PaletteWindow.ChatDepth.cs
+    private enum AiView { Chat, History, Models, Translate, Languages, Questions, Options, Edit, Find, Agents, Projects } // Questions…Find: PaletteWindow.ChatDepth.cs; Agents: PaletteWindow.Agents.cs; Projects: PaletteWindow.Projects.cs
 
     private AiView aiView;
     /// <summary>Where Esc (or ⌫ on an empty field) goes back to from a list, and the text that was in the field there.</summary>
     private AiView? aiViewBack;
     private string aiDraft = "";
+    /// <summary>The model picker was opened by "Regenerate with Model…": picking one asks the last question again with it.</summary>
+    private bool modelRegenerates;
 
-    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages or AiView.Questions or AiView.Options;
+    private static bool IsAiList(AiView view) => view is AiView.History or AiView.Models or AiView.Languages or AiView.Questions or AiView.Options or AiView.Agents or AiView.Projects;
 
     /// <summary>The conversation, from wherever the palette is (another mode, or one of Ask AI's other views).</summary>
     private void EnterChat()
@@ -43,6 +45,7 @@ public partial class PaletteWindow
         if (Mode != Mode.Ai) Enter(Mode.Ai);
         aiView = view;
         aiViewBack = back;
+        if (view != AiView.Models) modelRegenerates = false;
         if (back != null) aiDraft = draft;
         CloseActions();
         bool list = IsAiList(view);
@@ -51,16 +54,20 @@ public partial class PaletteWindow
         ModeChipText.Text = view switch
         {
             AiView.History => HistoryChip(),
-            AiView.Models => "Model",
+            AiView.Models => modelRegenerates ? "Regenerate with" : "Model",
+            AiView.Agents => "Agent",
+            AiView.Projects => "Project",
             AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthChip(view),
             AiView.Translate => "Translate",
             AiView.Languages => pickingSource ? "Translate from" : "Translate into", // PaletteWindow.Translate.cs
-            _ => chat.Agent?.Name ?? Mode.Ai.Title(),
+            _ => chat.Agent?.Name ?? chat.Project?.Name ?? Mode.Ai.Title(),
         };
         Placeholder.Text = view switch
         {
             AiView.History => "Search chats…",
             AiView.Models => "Pick a model, or type its name…",
+            AiView.Agents => "Pick the agent that answers from now on…",
+            AiView.Projects => "Move this chat to a project…",
             AiView.Translate => TranslatePlaceholder(),
             AiView.Languages => "Search languages…",
             AiView.Questions or AiView.Options or AiView.Edit or AiView.Find => DepthPlaceholder(view),
@@ -99,6 +106,8 @@ public partial class PaletteWindow
             case AiView.Translate: TranslateTyped(); break;
             case AiView.Questions: RefreshQuestions(); break; // PaletteWindow.ChatDepth.cs
             case AiView.Options: RefreshOptions(); break;
+            case AiView.Agents: RefreshAgentPicker(); break; // PaletteWindow.Agents.cs
+            case AiView.Projects: RefreshProjectPicker(); break; // PaletteWindow.Projects.cs
             case AiView.Find: RenderChat(); break; // the highlights follow what's typed
         }
     }
@@ -111,6 +120,8 @@ public partial class PaletteWindow
         AiView.Translate => TranslateActions(),
         AiView.Questions => QuestionActions(),
         AiView.Options => OptionActions(),
+        AiView.Agents => AgentPickActions(),
+        AiView.Projects => ProjectPickActions(),
         AiView.Edit => new() { new("Ask Again from Here", "↵", SendEdit) },
         AiView.Find => FindActions(),
         _ => new(),
@@ -121,9 +132,11 @@ public partial class PaletteWindow
         AiView.History => (hits.Count == 0 ? HistoryChip() : $"{hits.Count} chat{(hits.Count == 1 ? "" : "s")}") + (historyFilter == ChatStore.Filter.Deleted ? " · kept 30 days" : ""),
         AiView.Questions => "↵ edit · Ctrl+B branch",
         AiView.Options => optionKind == "creativity" ? "Creativity for this chat" : "Reasoning effort for this chat",
+        AiView.Agents => "The conversation stays; the agent answers from the next question",
+        AiView.Projects => "The project's instructions, memory and files go with the next question",
         AiView.Edit => "↵ asks it again: the answers after it are replaced",
         AiView.Find => FindFooter(),
-        AiView.Models => "The model for this chat",
+        AiView.Models => modelRegenerates ? "The last answer again, from this model (it stays this chat's model)" : "The model for this chat",
         AiView.Languages => $"{hits.Count} language{(hits.Count == 1 ? "" : "s")}",
         AiView.Translate => TranslateFooter(),
         _ => "",
@@ -200,13 +213,7 @@ public partial class PaletteWindow
     {
         if (chat.IsStreaming || chat.PendingApproval != null || aiReplacesSelection || !Settings.Data.AiChatHistory) return;
         if (chat.Messages.Count < 2 || chat.Messages[^1].Role != "assistant" || chat.Messages[^1].Content.Length == 0) return;
-        var entry = chat.Saved ?? new SavedChat();
-        entry.Model = chat.Model.Trim();
-        entry.Agent = chat.Agent?.Id.ToString().ToUpperInvariant() ?? "";
-        entry.AgentName = chat.Agent?.Name ?? "";
-        entry.Creativity = chat.Creativity;
-        entry.Reasoning = chat.Reasoning;
-        chat.Saved = ChatStore.Shared.Save(entry, chat.Messages);
+        chat.Saved = ChatStore.Shared.Save(chat.Stamp(chat.Saved ?? new SavedChat()), chat.Messages); // model, agent, tuning, project
     }
 
     /// <summary>A saved chat back on screen: its messages (screenshots weren't kept), its model, and its agent if that still exists.</summary>
@@ -221,6 +228,7 @@ public partial class PaletteWindow
         chat.Model = file.Chat.Model;
         chat.Creativity = AiTuning.Normalize(file.Chat.Creativity, AiTuning.Creativities);
         chat.Reasoning = AiTuning.Normalize(file.Chat.Reasoning, AiTuning.Efforts);
+        chat.Project = AiProjects.Find(file.Chat.Project, Settings.Data);
         foreach (var m in file.Messages) chat.Messages.Add(new ChatMessage(m.Role == "assistant" ? "assistant" : "user", m.Content) { MissingImages = m.Images, MissingContext = m.Context ?? new List<string>() });
         chat.Saved = ChatStore.Shared.Find(id) ?? file.Chat;
         aiReplacesSelection = false;
@@ -246,6 +254,7 @@ public partial class PaletteWindow
             var day = c.UpdatedUtc.ToLocalTime().Date;
             var section = historyFilter != ChatStore.Filter.Active ? null : c.Pinned ? "Pinned" : day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : "Earlier";
             var about = c.AgentName.Length > 0 ? (c.Preview.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.AgentName) : c.Preview;
+            if (c.ProjectName.Length > 0) about = $"📁 {c.ProjectName} · {about}"; // AiProjects.cs
             hits.Add(new Hit(Kind.Command, c.Title, about, "chat:" + c.Id.ToString().ToUpperInvariant()));
             rows.Add(new Row { Title = c.Title, Subtitle = about, Accessory = c.IsDeleted ? DeletedAccessory(c) : Relative(c.UpdatedUtc), Glyph = c.IsDeleted ? "" : c.Archived ? "" : c.Pinned ? "" : GlyphAi, Section = section != last ? section : null });
             last = section;
@@ -343,13 +352,31 @@ public partial class PaletteWindow
 
     private List<PaletteAction> ModelActions() =>
         SelectedHit is { } hit && hit.Action.StartsWith("model:", StringComparison.Ordinal)
-            ? new() { new("Use This Model", "↵", () => PickModel(hit.Action[6..])) }
+            ? new() { new(modelRegenerates ? "Regenerate with This Model" : "Use This Model", "↵", () => PickModel(hit.Action[6..])) }
             : new();
 
     private void PickModel(string reference)
     {
+        bool regenerate = modelRegenerates;
         chat.Model = reference.Trim();
         LeaveAiList();
+        if (regenerate) RegenerateAnswer(); // the new answer replaces the last one, as Regenerate does
+    }
+
+    /// <summary>Ctrl+Shift+R: the model picker, then the last question again with the model picked.</summary>
+    private void RegenerateWithModel()
+    {
+        if (chat.IsStreaming || !chat.Messages.Any(m => m.Role == "user")) return;
+        modelRegenerates = true;
+        ShowAiView(AiView.Models, AiView.Chat);
+    }
+
+    /// <summary>Ctrl+[ / Ctrl+]: the chat above or below this one in AI Chats (ChatStore.Neighbor).</summary>
+    private void StepChat(int step)
+    {
+        if (chat.IsStreaming) { Hud.Show("Wait for the answer first"); return; }
+        if (ChatStore.Shared.Neighbor(chat.Saved?.Id, step) is not { } next) { Hud.Show(step < 0 ? "No newer chat" : "No older chat"); return; }
+        OpenSavedChat(next.Id);
     }
 
     // ---- The conversation's extra actions ----------------------------------------------------------------
@@ -357,7 +384,11 @@ public partial class PaletteWindow
     private void AddChatActions(List<PaletteAction> list)
     {
         var s = Settings.Data;
-        if (!chat.IsStreaming && chat.Messages.Any(m => m.Role == "user")) list.Add(new("Regenerate Answer", "Ctrl+R", RegenerateAnswer));
+        if (!chat.IsStreaming && chat.Messages.Any(m => m.Role == "user"))
+        {
+            list.Add(new("Regenerate Answer", "Ctrl+R", RegenerateAnswer));
+            if (!ManagedPolicy.Current.LocksAiModel) list.Add(new("Regenerate with Model…", "Ctrl+Shift+R", RegenerateWithModel));
+        }
         var blocks = AiChat.CodeBlocks(chat.LastAnswer);
         if (blocks.Count == 1)
         {
@@ -379,6 +410,11 @@ public partial class PaletteWindow
             }
         }
         list.Add(new("Chat History", "Ctrl+H", () => ShowAiView(AiView.History, AiView.Chat)));
+        if (Settings.Data.AiChatHistory && !chat.IsStreaming)
+        {
+            list.Add(new("Previous Chat", "Ctrl+[", () => StepChat(-1)));
+            list.Add(new("Next Chat", "Ctrl+]", () => StepChat(1)));
+        }
         if (!ManagedPolicy.Current.LocksAiModel) list.Add(new($"Change Model… ({chat.ModelLabel(s)})", "Ctrl+M", () => ShowAiView(AiView.Models, AiView.Chat)));
         if (chat.Saved is { } saved)
         {
@@ -404,7 +440,7 @@ public partial class PaletteWindow
 
     /// <summary>An answer with ``` fences: prose as usual, each block in the code font under "code n · language"
     /// (the number Copy Code Block uses).</summary>
-    internal static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary)
+    internal static void AddAnswerWithCode(InlineCollection inlines, string text, Brush secondary, double size = 0)
     {
         int n = 0;
         var segments = AiChat.Segments(text);
@@ -413,7 +449,7 @@ public partial class PaletteWindow
             var segment = segments[i];
             if (!segment.IsCode)
             {
-                AddMarkdown(inlines, segment.Text.Trim('\n'));
+                AddMarkdown(inlines, segment.Text.Trim('\n'), size);
             }
             else if (segment.Text.Trim().Length > 0)
             {
