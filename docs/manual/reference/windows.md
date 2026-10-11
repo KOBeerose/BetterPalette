@@ -142,6 +142,10 @@ When something doesn't work on your PC, the **Diagnostics** command (or Settings
 
 Your user folder shows as `%USERPROFILE%` throughout.
 
+## Scheduled export
+
+Settings → Import & Export → **Scheduled export** saves your settings and snippets every day or every week to a folder, keeping the newest few; see [Settings Tour](settings.md#import--export).
+
 ## Building and testing it
 
 On the PC, from the repo:

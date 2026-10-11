@@ -64,6 +64,8 @@ Raycast hotkeys come over when they can be global without taking an app's shortc
 
 **Export** saves **Snippets…**, **Quicklinks…** or **Settings…** as a JSON file (`BetterPalette settings 2026-10-07.json`), in the format BetterPalette on Windows reads too. Secrets are never in it: no AI key, no MCP servers' environments, no extension preferences, no clipboard, and anything named like a key, token or password is dropped, as are a user name and password inside the AI address.
 
+**Scheduled export** (Windows): **Every day** or **Every week**, your settings and snippets go into one file (`BetterPalette backup 2026-10-11 0930.json`, the same no-secrets export) in a folder you choose, `Documents\BetterPalette Backups` unless you change it. Past the newest few (**Keep the newest**, 10 by default), older ones go to the Recycle Bin; nothing else in the folder is touched. It runs while BetterPalette is running: the first a minute after you switch it on, then when one is due, and a PC that was off or asleep catches up when it wakes. **Export now** makes one at once. **Import a File…** brings one back, settings and snippets together.
+
 ![Settings → Import & Export](../images/settings/importing.jpg)
 
 ## Privacy & Permissions

@@ -69,6 +69,15 @@ internal static class Exchange
         return root.ToJsonString(Settings.Json);
     }
 
+    /// <summary>A scheduled backup (ScheduledExport.cs): the settings export with the snippets beside it, in one file that
+    /// Import a File… reads back on either OS.</summary>
+    public static string ExportBackup(SettingsData settings, IReadOnlyList<Snippet> snippets)
+    {
+        var root = (JsonObject)JsonNode.Parse(Export(Kind.Settings, settings, snippets))!;
+        root["snippets"] = JsonNode.Parse(SnippetStore.Encode(snippets));
+        return root.ToJsonString(Settings.Json);
+    }
+
     private static readonly HashSet<string> SecretNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "env", "environment", "apiKey", "api_key", "aiKey", "aiApiKey", "token", "accessToken", "refreshToken", "secret", "secrets", "password",

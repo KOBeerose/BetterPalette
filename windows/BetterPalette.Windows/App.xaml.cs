@@ -178,6 +178,7 @@ public partial class App : Application
         Settings.Changed += Apply;
         Caffeinate.Changed += UpdateTray;
         AutoQuit.Shared.Configure(Settings.Data, Dispatcher);
+        ScheduledExport.Configure(Settings.Data, Dispatcher); // a timer only while scheduled exports are on (ScheduledExport.cs)
         WireSnippets();
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
@@ -210,6 +211,7 @@ public partial class App : Application
             expander.Configure(now, Dispatcher);
         }
         AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
+        if (JsonSerializer.Serialize(now.ScheduledExport) != JsonSerializer.Serialize(old.ScheduledExport)) ScheduledExport.Configure(now, Dispatcher);
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
             || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts)

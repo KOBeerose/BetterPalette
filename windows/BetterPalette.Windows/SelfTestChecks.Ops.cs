@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BetterPalette.Core;
 
 namespace BetterPalette;
 
@@ -83,6 +84,82 @@ internal static partial class SelfTestChecks
 
         Check("diagnostics: a .zip with no secret in it (secret store, tokens, links), logs, the last self-test, hooks", DiagnosticsCheck);
         Check("diagnostics: the root command", () => palette.CommandCatalog.Any(h => h.Action == "cmd:diagnostics" && h.Title == "Diagnostics") ? null : "no Diagnostics command");
+        Check("scheduled export: when it's due, the file (settings and snippets, imports back), keep N, a missing folder, no timer when off", ScheduledExportCheck);
+    }
+
+    private static string? ScheduledExportCheck()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "bp-sched-" + Environment.ProcessId);
+        var removeBefore = ScheduledExport.Remove;
+        var before = Settings.Data.Clone();
+        try
+        {
+            // When: now if there's none; a daily one is due an hour early (so it keeps its time of day); waits are an hour at most.
+            var now = new DateTime(2026, 10, 11, 9, 30, 0);
+            var daily = new ExportSchedule { Every = "daily" };
+            var weekly = new ExportSchedule { Every = "weekly" };
+            if (ScheduledExport.Wait(null, daily, now) != TimeSpan.Zero) return "none yet isn't due";
+            if (ScheduledExport.Wait(now.AddHours(-2), daily, now) != TimeSpan.FromHours(1)) return "daily, 2 h ago: " + ScheduledExport.Wait(now.AddHours(-2), daily, now);
+            if (ScheduledExport.Wait(now.AddHours(-23).AddMinutes(-10), daily, now) != TimeSpan.Zero) return "daily, 23 h ago isn't due";
+            if (ScheduledExport.Wait(now.AddHours(-22).AddMinutes(-30), daily, now) != TimeSpan.FromMinutes(30)) return "daily, 22.5 h ago: " + ScheduledExport.Wait(now.AddHours(-22).AddMinutes(-30), daily, now);
+            if (ScheduledExport.Wait(now.AddDays(-6), weekly, now) != TimeSpan.FromHours(1) || ScheduledExport.Wait(now.AddDays(-7), weekly, now) != TimeSpan.Zero) return "weekly";
+
+            // The file, in a folder with 12 older ones and two files that aren't the schedule's; keep 10.
+            Directory.CreateDirectory(dir);
+            for (int i = 1; i <= 12; i++) File.WriteAllText(Path.Combine(dir, $"BetterPalette backup 2026-09-{i:00} 0930.json"), "{}");
+            File.WriteAllText(Path.Combine(dir, "BetterPalette settings 2026-09-01.json"), "{}");
+            File.WriteAllText(Path.Combine(dir, "BetterPalette backup notes.json"), "{}");
+            if (ScheduledExport.Last(dir) != new DateTime(2026, 9, 12, 9, 30, 0)) return "last: " + ScheduledExport.Last(dir);
+            var removed = new List<string>();
+            ScheduledExport.Remove = p => { removed.Add(Path.GetFileName(p)); File.Delete(p); }; // not the real Recycle Bin
+            var s = new SettingsData { DefaultCurrency = "EUR" };
+            s.Quicklinks.Add(new Quicklink { Name = "Zz Sched", Url = "https://example.com/{argument}", Keyword = "zzs" });
+            var snippets = new List<Snippet> { new() { Name = "Sig", Keyword = ";zzsig", Text = "Best, me" } };
+            var schedule = new ExportSchedule { Every = "daily", Folder = dir, Keep = 10 };
+            var path = ScheduledExport.Run(s, snippets, schedule, now);
+            if (path == null || Path.GetFileName(path) != "BetterPalette backup 2026-10-11 0930.json") return "file: " + path + " " + ScheduledExport.LastError;
+            var again = ScheduledExport.Run(s, snippets, schedule, now); // the same minute: a second name, never overwritten
+            if (again == null || Path.GetFileName(again) != "BetterPalette backup 2026-10-11 0930 2.json") return "same minute: " + again;
+            var files = ScheduledExport.Files(dir);
+            if (files.Count != 10 || files.Any(f => Path.GetFileName(f.Path).StartsWith("BetterPalette backup 2026-09-0", StringComparison.Ordinal) && f.At.Day < 5)) return "kept: " + string.Join(",", files.Select(f => Path.GetFileName(f.Path)));
+            if (removed.Count != 4 || !File.Exists(Path.Combine(dir, "BetterPalette settings 2026-09-01.json")) || !File.Exists(Path.Combine(dir, "BetterPalette backup notes.json"))) return "removed: " + string.Join(",", removed);
+            if (ScheduledExport.Wait(ScheduledExport.Last(dir), schedule, now) != TimeSpan.FromHours(1)) return "due again right after";
+
+            // It's a settings export with the snippets: no secrets, and Import a File… takes both.
+            var text = File.ReadAllText(path);
+            var root = JsonNode.Parse(text)!.AsObject();
+            if ((string?)root["betterPalette"] != "settings" || root["settings"] is not JsonObject || root["snippets"] is not JsonArray { Count: 1 }) return "shape";
+            var store = new SnippetStore(Path.Combine(dir, "snippets.json"));
+            var result = Exchange.Import(text, new SettingsData(), store, Array.Empty<Hit>());
+            if (result?.Settings is not { } back || back.DefaultCurrency != "EUR" || back.Quicklinks.All(q => q.Name != "Zz Sched") || store.All.All(x => x.Keyword != ";zzsig")) return "import: " + result?.Outcome.Detail;
+
+            // A folder you chose that isn't there (an unplugged drive) isn't made: an error to show instead.
+            if (ScheduledExport.Run(s, snippets, new ExportSchedule { Every = "daily", Folder = Path.Combine(dir, "gone", "deeper") }, now) != null || ScheduledExport.LastError == null) return "a missing folder";
+            if (Directory.Exists(Path.Combine(dir, "gone"))) return "the missing folder was made";
+            if (ScheduledExport.FolderOf(new ExportSchedule()) != ScheduledExport.DefaultFolder || ScheduledExport.FolderOf(new ExportSchedule { Folder = "relative" }) != ScheduledExport.DefaultFolder) return "default folder";
+
+            // Off: no timer. On: one, armed a minute out at least (nothing is written during this check).
+            var next = Settings.Data.Clone();
+            next.ScheduledExport = new ExportSchedule { Every = "weekly", Folder = dir, Keep = 10 };
+            Settings.Update(next);
+            ScheduledExport.Configure(Settings.Data, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            if (!PumpUntil(() => ScheduledExport.IsArmed, TimeSpan.FromSeconds(5))) return "no timer while on";
+            next = Settings.Data.Clone();
+            next.ScheduledExport.Every = "off";
+            Settings.Update(next);
+            ScheduledExport.Configure(Settings.Data, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            if (ScheduledExport.IsArmed) return "a timer while off";
+            if (ScheduledExport.Files(dir).Count != 10) return "the timer wrote a file";
+            if (new SettingsData().ScheduledExport.IsOn) return "on by default";
+            return null;
+        }
+        finally
+        {
+            ScheduledExport.Remove = removeBefore;
+            Settings.Update(before);
+            ScheduledExport.Configure(Settings.Data, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static string? DiagnosticsCheck()
