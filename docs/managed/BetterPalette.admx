@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   BetterPalette managed settings for Windows: an Administrative Template for Group Policy and Intune.
-  The Windows counterpart of BetterPalette.mobileconfig, with the same 13 value names (docs/manual/reference/managed-settings.md).
+  The Windows counterpart of BetterPalette.mobileconfig, with the same 13 value names (docs/manual/reference/managed-settings.md),
+  plus three Windows-only ones: AIMemory, AIProviders and AIAPIKey.
 
   Install: copy this file to C:\Windows\PolicyDefinitions (or the domain's Central Store,
   \\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions) and en-US\BetterPalette.adml to the en-US folder next to it.
@@ -75,6 +76,30 @@
       <supportedOn ref="SUPPORTED_BetterPalette" />
       <elements>
         <text id="AIModelText" valueName="AIModel" required="true" maxLength="256" />
+      </elements>
+    </policy>
+    <!-- Windows only (the Mac doesn't read these yet) -->
+    <policy name="AIMemory" class="Both" displayName="$(string.AIMemory)" explainText="$(string.AIMemory_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" valueName="AIMemory">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="AIProviders" class="Both" displayName="$(string.AIProviders)" explainText="$(string.AIProviders_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIProviders)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <list id="AIProvidersList" key="SOFTWARE\Policies\KobeTools\BetterPalette\AIProviders" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="AIAPIKey" class="Both" displayName="$(string.AIAPIKey)" explainText="$(string.AIAPIKey_Help)"
+            key="SOFTWARE\Policies\KobeTools\BetterPalette" presentation="$(presentation.AIAPIKey)">
+      <parentCategory ref="AI" />
+      <supportedOn ref="SUPPORTED_BetterPalette" />
+      <elements>
+        <text id="AIAPIKeyText" valueName="AIAPIKey" required="true" maxLength="1024" />
       </elements>
     </policy>
 

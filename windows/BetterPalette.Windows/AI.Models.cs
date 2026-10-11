@@ -48,8 +48,10 @@ internal static class AiModels
         {
             if (!string.Equals(m, output[0].Model, StringComparison.OrdinalIgnoreCase)) output.Add(new(m, m, main, false));
         }
-        if (policy.LocksAiProvider || policy.LocksAiBaseUrl) return output;
-        foreach (var p in s.ExtraProviders.Where(p => p.Name.Trim().Length > 0 && policy.AllowsProvider(AiProviders.Normalize(p.Provider))))
+        // The organization's own providers (Managed.cs: AIProviders) stay offered whatever it locks.
+        bool locked = policy.LocksAiProvider || policy.LocksAiBaseUrl;
+        foreach (var p in s.ExtraProviders.Where(p => p.Name.Trim().Length > 0
+                     && (policy.IsManagedProvider(p.Id) ? policy.AiEnabled != false : !locked && policy.AllowsProvider(AiProviders.Normalize(p.Provider)))))
         {
             foreach (var m in p.Models.Select(m => m.Trim()).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
                 output.Add(new(Reference(p, m), m, p.Name.Trim(), false));

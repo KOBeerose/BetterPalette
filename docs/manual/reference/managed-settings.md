@@ -67,6 +67,14 @@ The same 13 keys are Windows policies under `HKLM\SOFTWARE\Policies\KobeTools\Be
 
 Booleans are `REG_DWORD` 1 or 0, `ClipboardMaxDays` a `REG_DWORD`, strings `REG_SZ`. Lists are a subkey of the same name with one value per entry, which is what the template writes; a `REG_MULTI_SZ` or a comma-separated string works too. `ClipboardIgnoredApps` holds process names on Windows (`VpnClient`), and bundle ids in the same list are ignored there. As on the Mac, values are read at launch, never written to `settings.json`, and locked controls say "Managed by your organization".
 
+### Windows-only keys
+
+Three more policies are in the same template, under AI. The Mac doesn't read them yet.
+
+- **`AIMemory`** (`REG_DWORD`): `0` turns AI memory off and locks the switch, so nothing is remembered or sent from `ai-memory.json`; `1` keeps it on and locked.
+- **`AIProviders`** (a list, one JSON object per entry, or a `REG_SZ` with a JSON array): AI providers your organization supplies, each `{"name": "Work", "provider": "openai", "baseURL": "https://llm.example.com/v1", "models": ["model-a"]}`, where `provider` is `ollama`, `openai` (any OpenAI-compatible endpoint) or `anthropic`. They show in Settings → AI → Other providers, read-only, and their models join the model picker (`model-a@Work`) even while `AIProvider` or `AIBaseURL` locks the main provider. A person's own provider with the same name is set aside while the policy is in force. They're never written to `settings.json`.
+- **`AIAPIKey`** (`REG_SZ`): the key for those providers, and for the main provider when `AIProvider` or `AIBaseURL` is set. It's only used to send requests: never shown, logged, written to `settings.json` or put in a diagnostics bundle. Without it, people save a key for each provider themselves, sealed in `secrets.dat`. Anyone who can read the policy's registry key can read this value, so prefer a key made for BetterPalette, or leave it unset.
+
 ## Corporate proxy and certificates for extensions
 
 Extensions run on their own copy of Node, which normally ignores macOS's proxy settings and keychain. BetterPalette passes these to it, so extensions work behind a company proxy or a TLS-inspecting gateway:

@@ -85,6 +85,81 @@ internal static partial class SelfTestChecks
         Check("diagnostics: a .zip with no secret in it (secret store, tokens, links), logs, the last self-test, hooks", DiagnosticsCheck);
         Check("diagnostics: the root command", () => palette.CommandCatalog.Any(h => h.Action == "cmd:diagnostics" && h.Title == "Diagnostics") ? null : "no Diagnostics command");
         Check("scheduled export: when it's due, the file (settings and snippets, imports back), keep N, a missing folder, no timer when off", ScheduledExportCheck);
+        Check("managed: AI memory forced, the organization's providers and key (parsed, laid over, never in settings.json, logs or diagnostics)", ManagedAiCheck);
+    }
+
+    private static string? ManagedAiCheck()
+    {
+        const string key = "corp-KEY-0123456789abcdef";
+        var work = """{"name": "Work", "provider": "openai", "baseURL": "https://llm.corp.example/v1", "models": ["corp-large", "corp-small"]}""";
+        var values = new Dictionary<string, object>
+        {
+            ["AIMemory"] = 0, ["AIProvider"] = "openai", ["AIBaseURL"] = "https://gateway.corp.example/v1", ["AIAPIKey"] = key,
+            ["AIProviders"] = new[] { work, """{"name": "Bad", "provider": "skynet"}""", """{"name": "Local", "provider": "ollama"}""" },
+        };
+        var policy = new ManagedPolicy(values, "test");
+        if (policy.AiMemory != false || !policy.LocksAiMemory || policy.AiKey != key) return "values";
+        if (string.Join(",", policy.OrgProviders.Select(p => $"{p.Name}:{p.Provider}:{p.Models.Count}")) != "Work:openai:2,Local:ollama:0") return "providers: " + string.Join(",", policy.OrgProviders.Select(p => p.Name));
+        if (!policy.Ignored.Contains("AIProviders")) return "the bad entry wasn't reported";
+        if (policy.Summary.Contains(key, StringComparison.Ordinal) || !policy.Summary.Contains("AI memory off", StringComparison.Ordinal) || !policy.Summary.Contains("2 AI providers supplied", StringComparison.Ordinal) || !policy.Summary.Contains("AI key supplied", StringComparison.Ordinal)) return "summary: " + policy.Summary;
+        // The same ids every launch (a key saved for one stays with it), and the JSON form (BP_MANAGED_JSON) reads the same.
+        if (new ManagedPolicy(values).OrgProviders[0].Id != policy.OrgProviders[0].Id) return "ids aren't stable";
+        var dir = Path.Combine(Path.GetTempPath(), "bp-managed-ai-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var json = Path.Combine(dir, "policy.json");
+            File.WriteAllText(json, $$"""{"AIMemory": true, "AIAPIKey": "{{key}}", "AIProviders": [{{work}}]}""");
+            var fromJson = new ManagedPolicy(ManagedPolicy.FromJson(json)!);
+            if (fromJson.AiMemory != true || fromJson.OrgProviders.Count != 1 || fromJson.OrgProviders[0].Id != policy.OrgProviders[0].Id || fromJson.AiKey != key) return "from JSON";
+        }
+        finally { try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
+        // Laid over: memory off, the organization's providers first (the person's own "Work" set aside), and settings.json
+        // gets the person's values back: their memory choice, their providers, never the organization's or the key.
+        var overlay = new ManagedOverlay(policy);
+        var mine = new SettingsData { AiMemory = true };
+        var myWork = new AiProviderConfig { Name = "work", Provider = "anthropic", Models = new() { "mine" } };
+        var other = new AiProviderConfig { Name = "Mine", Provider = "ollama", Models = new() { "llama" } };
+        mine.ExtraProviders = new() { myWork, other };
+        var effective = overlay.Begin(mine.Clone());
+        if (effective.AiMemory) return "memory not forced off";
+        if (string.Join(",", effective.ExtraProviders.Select(p => p.Name)) != "Work,Local,Mine" || !policy.IsManagedProvider(effective.ExtraProviders[0].Id)) return "effective providers: " + string.Join(",", effective.ExtraProviders.Select(p => p.Name));
+        var tried = effective.Clone();
+        tried.AiMemory = true;
+        tried.ExtraProviders.RemoveAt(0);
+        tried = overlay.Enforce(tried);
+        if (tried.AiMemory || tried.ExtraProviders.Count(p => policy.IsManagedProvider(p.Id)) != 2) return "enforce";
+        var file = JsonSerializer.Serialize(overlay.ForFile(effective), Settings.Json);
+        var back = JsonSerializer.Deserialize<SettingsData>(file, Settings.Json)!;
+        if (!back.AiMemory || string.Join(",", back.ExtraProviders.Select(p => p.Name).Order(StringComparer.Ordinal)) != "Mine,work") return "file: " + string.Join(",", back.ExtraProviders.Select(p => p.Name));
+        if (file.Contains(key, StringComparison.Ordinal) || file.Contains("llm.corp.example", StringComparison.Ordinal)) return "the organization's provider or key in settings.json";
+
+        // Requests: the organization's key for its providers and its forced provider, not for the person's own.
+        var org = effective.ExtraProviders[0];
+        if (policy.KeyFor(org) != key || policy.KeyFor(other) != null || policy.KeyFor(null) != key || new ManagedPolicy(new Dictionary<string, object> { ["AIAPIKey"] = key }).KeyFor(null) != null) return "keys";
+        var oldOverlay = ManagedOverlay.Current;
+        var before = Settings.Data.Clone();
+        try
+        {
+            ManagedOverlay.Current = overlay;
+            Settings.Update(overlay.Begin(before.Clone()));
+            // Its models are offered while the provider and endpoint are locked; a request goes to its own address.
+            var choices = AiModels.Choices(Settings.Data).Select(c => c.Reference).ToList();
+            if (!choices.Contains("corp-small@Work") || choices.Any(c => c.EndsWith("@Mine", StringComparison.Ordinal))) return "choices: " + string.Join(",", choices);
+            var (url, model) = AiChat.TestEndpoint("corp-small@Work");
+            if (url != "https://llm.corp.example/v1" || model != "corp-small") return $"endpoint {url} {model}";
+            if (AiChat.TestEndpoint("llama@Mine").BaseUrl != "https://gateway.corp.example/v1") return "a person's provider got past the locks";
+            // Diagnostics never carries the key.
+            if (Diagnostics.Redact($"auth {key} end", Diagnostics.SecretValues()).Contains(key, StringComparison.Ordinal)) return "the key in diagnostics";
+            if (File.ReadAllText(Path.Combine(Settings.Directory, "settings.json")).Contains(key, StringComparison.Ordinal)) return "the key in the real settings.json";
+            return null;
+        }
+        finally
+        {
+            ManagedOverlay.Current = oldOverlay;
+            Settings.Update(before);
+        }
     }
 
     private static string? ScheduledExportCheck()

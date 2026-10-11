@@ -11,6 +11,11 @@
 // runs (AI requests, clipboard capture and cleanup; extensions and MCP servers when Windows has them), so a value
 // changed some other way still can't get past it.
 //
+// Windows adds three keys of its own (WindowsKeys, ROADMAP 6.25; the Mac has none of them yet): AIMemory (memory forced off
+// or on), AIProviders (the organization's providers, each in settings.json's aiProviders shape, shown read-only beside
+// the person's own and never written to settings.json) and AIAPIKey (the key for those providers and for a forced
+// provider or endpoint: used for requests only, never logged, shown, written or put in a diagnostics bundle).
+//
 // Tests never read the real registry: BP_MANAGED_JSON points at a JSON file with the same keys, honoured only in
 // test runs (which then ignore the registry) or with BP_HOME set (where the registry still wins key by key).
 
@@ -39,6 +44,12 @@ internal sealed class ManagedPolicy
     public bool? McpEnabled { get; private init; }
     /// <summary>Command lines MCP servers may run (a trailing * matches any rest); null = any.</summary>
     public IReadOnlyList<string>? AllowedMcpServers { get; private init; }
+    /// <summary>Windows: AI memory forced off (false) or on (true); null = the person's choice.</summary>
+    public bool? AiMemory { get; private init; }
+    /// <summary>Windows: the organization's AI providers (ids derived from their names, so a key saved for one stays put).</summary>
+    public IReadOnlyList<AiProviderConfig> OrgProviders { get; private init; } = Array.Empty<AiProviderConfig>();
+    /// <summary>Windows: the organization's API key for its providers and for a forced provider or endpoint. Never logged.</summary>
+    public string? AiKey { get; private init; }
     /// <summary>Where the values came from: "registry", "BP_MANAGED_JSON", or both.</summary>
     public string Source { get; private init; } = "";
     /// <summary>Value names that aren't one of the 13, or had the wrong type (logged, ignored).</summary>
@@ -51,6 +62,8 @@ internal sealed class ManagedPolicy
         "AIEnabled", "AIAllowedProviders", "AIProvider", "AIBaseURL", "AIModel", "ClipboardHistoryEnabled", "ClipboardMaxDays",
         "ClipboardIgnoredApps", "ExtensionsEnabled", "ExtensionAllowList", "ExtensionSandboxRequired", "MCPEnabled", "AllowedMCPServers",
     };
+    /// <summary>Windows-only value names (the Mac's Managed.swift doesn't read them yet).</summary>
+    public static readonly string[] WindowsKeys = { "AIMemory", "AIProviders", "AIAPIKey" };
     private static readonly string[] ProviderNames = { "apple", "ollama", "openai", "anthropic", AiCli.Claude, AiCli.Codex };
 
     public static ManagedPolicy None { get; } = new(new Dictionary<string, object>());
@@ -60,7 +73,8 @@ internal sealed class ManagedPolicy
 
     public bool IsActive => AiEnabled != null || AiAllowedProviders != null || AiProvider != null || AiBaseUrl != null || AiModel != null
         || ClipboardHistoryEnabled != null || ClipboardMaxDays != null || ClipboardIgnoredApps.Count > 0 || ExtensionsEnabled != null
-        || ExtensionAllowList != null || ExtensionSandboxRequired != null || McpEnabled != null || AllowedMcpServers != null;
+        || ExtensionAllowList != null || ExtensionSandboxRequired != null || McpEnabled != null || AllowedMcpServers != null
+        || AiMemory != null || OrgProviders.Count > 0 || AiKey != null;
 
     /// <summary>Values by name: bool, int/long, string, or a list of strings (string[] / List / JsonElement array).
     /// Unknown names and wrong types are ignored.</summary>
@@ -105,6 +119,7 @@ internal sealed class ManagedPolicy
             if (raw == null) { ignored.Add(k); return null; }
             return raw.Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         }
+        string? Ignore(string k) { ignored.Add(k); return null; }
         Source = source;
         AiEnabled = Bool("AIEnabled");
         AiAllowedProviders = Strings("AIAllowedProviders")?.Select(p => p.ToLowerInvariant()).Where(p => ProviderNames.Contains(p)).Distinct().ToList();
@@ -119,7 +134,10 @@ internal sealed class ManagedPolicy
         ExtensionSandboxRequired = Bool("ExtensionSandboxRequired");
         McpEnabled = Bool("MCPEnabled");
         AllowedMcpServers = Strings("AllowedMCPServers");
-        ignored.AddRange(values.Keys.Where(k => !Keys.Contains(k)));
+        AiMemory = Bool("AIMemory");
+        OrgProviders = ManagedProviders(values.GetValueOrDefault("AIProviders"), ignored);
+        AiKey = values.TryGetValue("AIAPIKey", out var key) ? key is string k && k.Trim().Length > 0 ? k.Trim() : Ignore("AIAPIKey") : null;
+        ignored.AddRange(values.Keys.Where(k => !Keys.Contains(k) && !WindowsKeys.Contains(k)));
         Ignored = ignored;
     }
 
@@ -146,7 +164,7 @@ internal sealed class ManagedPolicy
         if (registry != null)
         {
             bool any = false;
-            foreach (var key in Keys)
+            foreach (var key in Keys.Concat(WindowsKeys))
             {
                 foreach (var source in registry)
                 {
@@ -180,6 +198,7 @@ internal sealed class ManagedPolicy
                     JsonValueKind.False => false,
                     JsonValueKind.Number when p.Value.TryGetInt64(out var n) => n,
                     JsonValueKind.String => p.Value.GetString(),
+                    JsonValueKind.Array when p.Value.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object) => p.Value.GetRawText(), // AIProviders
                     JsonValueKind.Array => p.Value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToArray(),
                     _ => null,
                 };
@@ -244,6 +263,9 @@ internal sealed class ManagedPolicy
             if (ExtensionSandboxRequired == true) parts.Add("sandbox required");
             if (McpEnabled is { } mcp) parts.Add($"MCP {(mcp ? "on" : "off")}");
             if (AllowedMcpServers is { } servers) parts.Add(N(servers.Count, "allowed MCP server"));
+            if (AiMemory is { } memory) parts.Add($"AI memory {(memory ? "on" : "off")}");
+            if (OrgProviders.Count > 0) parts.Add(N(OrgProviders.Count, "AI provider") + " supplied");
+            if (AiKey != null) parts.Add("AI key supplied"); // never the key itself
             return string.Join(" · ", parts);
         }
     }
@@ -259,6 +281,14 @@ internal sealed class ManagedPolicy
         if (AiBaseUrl != null) d.AiBaseUrl = AiBaseUrl;
         if (AiModel != null) d.AiModel = AiModel;
         if (ClipboardHistoryEnabled is { } on) d.ClipboardHistory = on;
+        if (AiMemory is { } memory) d.AiMemory = memory;
+        if (OrgProviders.Count > 0)
+        {
+            // The organization's providers first, as the policy has them; a person's own provider of the same name is
+            // set aside (one name, one provider: "model@Name" must stay unambiguous). ForFile brings it back.
+            d.ExtraProviders.RemoveAll(p => IsManagedProvider(p.Id) || OrgProviders.Any(m => string.Equals(m.Name.Trim(), p.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+            d.ExtraProviders.InsertRange(0, OrgProviders.Select(Copy));
+        }
         if (ClipboardMaxDays is { } cap)
         {
             // The cap wins over "keep forever" too (Settings.Extras.cs): forever becomes the cap itself.
@@ -273,6 +303,58 @@ internal sealed class ManagedPolicy
     public bool LocksAiBaseUrl => AiBaseUrl != null;
     public bool LocksAiModel => AiModel != null;
     public bool LocksClipboardHistory => ClipboardHistoryEnabled != null;
+    public bool LocksAiMemory => AiMemory != null;
+
+    /// <summary>One of the organization's providers (read-only in Settings, never in settings.json).</summary>
+    public bool IsManagedProvider(Guid id) => OrgProviders.Any(p => p.Id == id);
+
+    /// <summary>The key a request uses: the organization's for its own providers and for its forced provider or endpoint
+    /// (extra == null: the main provider), else null (the secret store's, as before).</summary>
+    public string? KeyFor(AiProviderConfig? extra) =>
+        AiKey == null ? null
+        : extra != null ? (IsManagedProvider(extra.Id) ? AiKey : null)
+        : AiProvider != null || AiBaseUrl != null ? AiKey : null;
+
+    private static AiProviderConfig Copy(AiProviderConfig p) => new() { Id = p.Id, Name = p.Name, Provider = p.Provider, BaseUrl = p.BaseUrl, Models = p.Models.ToList() };
+
+    /// <summary>AIProviders: a JSON array of providers (a string), or a list whose entries are one provider each (an
+    /// ADMX list, a REG_MULTI_SZ), each {"name", "provider": ollama | openai | anthropic, "baseURL", "models"}.</summary>
+    private static IReadOnlyList<AiProviderConfig> ManagedProviders(object? value, List<string> ignored)
+    {
+        if (value == null) return Array.Empty<AiProviderConfig>();
+        var objects = new List<JsonElement>();
+        try
+        {
+            IEnumerable<string> texts = value switch { string s => new[] { s }, IEnumerable<string> list => list, _ => Array.Empty<string>() };
+            foreach (var text in texts)
+            {
+                using var doc = JsonDocument.Parse(text);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array) objects.AddRange(doc.RootElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).Select(e => e.Clone()));
+                else if (doc.RootElement.ValueKind == JsonValueKind.Object) objects.Add(doc.RootElement.Clone());
+            }
+        }
+        catch (JsonException) { ignored.Add("AIProviders"); return Array.Empty<AiProviderConfig>(); }
+        var output = new List<AiProviderConfig>();
+        foreach (var o in objects)
+        {
+            string Field(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
+            var name = Field("name");
+            var provider = Field("provider").ToLowerInvariant();
+            var baseUrl = Field("baseURL");
+            if (name.Length == 0 || provider is not ("ollama" or "openai" or "anthropic") || output.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                || baseUrl.Length > 0 && !(Uri.TryCreate(baseUrl, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)))
+            {
+                ignored.Add("AIProviders"); // that entry; the others still count
+                continue;
+            }
+            var models = o.TryGetProperty("models", out var m) && m.ValueKind == JsonValueKind.Array
+                ? m.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!.Trim()).Where(x => x.Length > 0).ToList() : new List<string>();
+            // A stable id from the name: a key the person saves for it (secrets.dat, ai-api-key-<ID>) survives a relaunch.
+            var id = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("BetterPalette managed provider:" + name.ToLowerInvariant())));
+            output.Add(new AiProviderConfig { Id = id, Name = name, Provider = provider, BaseUrl = baseUrl, Models = models });
+        }
+        return output;
+    }
 
     // ---- Checks where features run --------------------------------------------------------------------
 
@@ -372,6 +454,15 @@ internal sealed class ManagedOverlay
         Keep(d => d.AiBaseUrl, (d, v) => d.AiBaseUrl = v);
         Keep(d => d.AiModel, (d, v) => d.AiModel = v);
         Keep(d => d.ClipboardHistory, (d, v) => d.ClipboardHistory = v);
+        Keep(d => d.AiMemory, (d, v) => d.AiMemory = v);
+        // The organization's providers are the policy's, never the file's; the person's own ones it set aside come back.
+        if (Policy.OrgProviders.Count > 0)
+        {
+            output.ExtraProviders.RemoveAll(p => Policy.IsManagedProvider(p.Id));
+            foreach (var mine in user.ExtraProviders.Where(p => !Policy.IsManagedProvider(p.Id) && output.ExtraProviders.All(o => o.Id != p.Id)
+                         && Policy.OrgProviders.Any(m => string.Equals(m.Name.Trim(), p.Name.Trim(), StringComparison.OrdinalIgnoreCase))))
+                output.ExtraProviders.Add(mine);
+        }
         // A number of days the user picked under the policy also ends their "keep forever" (the policy itself turns it off).
         bool pickedDays = output.ClipboardRetentionDays != managed.ClipboardRetentionDays;
         Keep(d => d.ClipboardRetentionDays, (d, v) => d.ClipboardRetentionDays = v);

@@ -226,7 +226,7 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 | 6.22 | **Scheduled exports** (daily or weekly, old ones deleted), on top of 5.15 | S | ☐ Mac (after 5.15) · ✅ Windows 2026-10-11 (settings and snippets in one file, a folder you choose, the newest N kept and older ones recycled; a timer only while on) |
 | 6.23 | **Script commands**: `description` and `author`, URL and dark icons, scripts as fallback commands, a "Create Script Command" template | S | ☐ Mac (after 5.21) · ☐ Windows |
 | 6.24 | **Quicklinks and keys**: Search Quicklinks, Prefer Existing Tab, Copy Name, sections in ⌘K, an inline hotkey recorder, Remove Alias / Remove Hotkey actions, ⇧⌘/ opens the manual | S | ☐ Mac · ☐ Windows |
-| 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ☐ Windows |
+| 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ✅ Windows 2026-10-11 (`AIMemory`, `AIProviders`, `AIAPIKey` in the ADMX: memory forced off or on, the organization's providers read-only and never saved, its key never logged, shown or saved) |
 | 6.26 | **Extensions**: proxy and CA for Node on Windows (the Mac's `CorporateNetwork.swift`), Form.FilePicker and date pickers on the Mac | S | ☐ Mac · ☐ Windows |
 
 **Tier 3: low priority**

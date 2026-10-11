@@ -198,7 +198,8 @@ internal static partial class Diagnostics
     /// <summary>Every value in the secret store (the AI keys, MCP headers and environments, OAuth tokens, extension
     /// passwords), only to take them out of the bundle. Many are JSON (environments, headers, OAuth state): their
     /// string leaves count too, since a log line would hold one value rather than the whole blob.</summary>
-    internal static IReadOnlyCollection<string> SecretValues() => Flatten(SecretStore.AllValues());
+    internal static IReadOnlyCollection<string> SecretValues() =>
+        Flatten(SecretStore.AllValues().Concat(ManagedPolicy.Current.AiKey is { } managed ? new[] { managed } : Array.Empty<string>())); // the managed AIAPIKey too
 
     internal static List<string> Flatten(IEnumerable<string> values)
     {

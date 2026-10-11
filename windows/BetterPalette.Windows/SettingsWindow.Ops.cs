@@ -28,6 +28,34 @@ public partial class SettingsWindow
         BuildScheduledExportCard();
     }
 
+    // ---- AI → Other providers: one the organization supplies (Managed.cs, AIProviders) -----------------------------
+
+    /// <summary>Read-only: its name, kind, address and models, and where its key comes from. Without a key from the
+    /// policy, the person can still save their own for it (kept under the provider's stable id).</summary>
+    private UIElement ManagedProviderRow(AiProviderConfig p, ManagedPolicy policy)
+    {
+        var keyName = p.KeyName;
+        var status = Caption(policy.AiKey != null ? "Your organization supplies the key." : SecretStore.Has(keyName) ? "A key is saved (sealed with DPAPI)." : AiProviders.NeedsKey(p.Provider) ? "No key saved yet." : "No key needed.");
+        var fields = Vertical(
+            new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold }.Styled("Body"),
+            Caption($"{AiProviders.Label(p.Provider)} · {(p.BaseUrl.Length > 0 ? p.BaseUrl : AiProviders.DefaultBaseUrl(p.Provider))}"),
+            Caption("Models: " + (p.Models.Count > 0 ? string.Join(", ", p.Models) : AiProviders.DefaultModel(p.Provider))),
+            Caption(ManagedPolicy.Note + ": it can't be changed or removed here."));
+        UIElement keyRow;
+        if (policy.AiKey == null)
+        {
+            var key = new PasswordBox { Width = 220, Margin = new Thickness(0, 2, 0, 6) };
+            keyRow = Horizontal(key,
+                Plain("Save", () => { if (key.Password.Trim().Length == 0) return; SecretStore.Set(keyName, key.Password.Trim()); key.Clear(); status.Text = "A key is saved (sealed with DPAPI)."; }),
+                Plain("Remove", () => { SecretStore.Set(keyName, null); key.Clear(); status.Text = "No key saved."; }),
+                CheckButton(() => AiModels.Reference(p, p.Models.FirstOrDefault() ?? ""), text => status.Text = text));
+        }
+        else keyRow = Horizontal(CheckButton(() => AiModels.Reference(p, p.Models.FirstOrDefault() ?? ""), text => status.Text = text));
+        fields.Children.Add(keyRow);
+        fields.Children.Add(status);
+        return fields;
+    }
+
     // ---- Import & Export → Scheduled export (ScheduledExport.cs) ----------------------------------------------
 
     private SettingsCard scheduleCard = null!;
