@@ -165,7 +165,7 @@ internal sealed class FileSearch : IDisposable
     }
 
     /// <summary>Not caches, app data, dependency folders, build output or anything under a dot folder.</summary>
-    internal static bool Useful(string path) => Useful(path, Settings.Data.FileSearchHidden);
+    internal static bool Useful(string path) => Useful(path, Settings.Data.FileSearchHidden) && !Settings.Data.ExcludedFromFiles(path);
 
     /// <summary>`hidden` (windowsFileSearchHidden): dot folders and AppData are results too; dependency folders,
     /// build output and .git never are.</summary>
@@ -188,7 +188,17 @@ internal sealed class FileSearch : IDisposable
         return t;
     }
 
-    /// <summary>The folder's entries starting with the last part, folders first, hidden and system ones left out.</summary>
+    /// <summary>The folder a browsed path lists ("~\Doc" → the home folder), or null when it isn't one.</summary>
+    public static string? BrowseFolder(string text)
+    {
+        var expanded = Expand(text);
+        bool endsWithSlash = expanded.EndsWith('\\') || text == "~";
+        string dir = endsWithSlash ? expanded : Path.GetDirectoryName(expanded) ?? expanded;
+        return string.IsNullOrEmpty(dir) || !Directory.Exists(dir) ? null : dir;
+    }
+
+    /// <summary>The folder's entries starting with the last part, folders first, hidden and system ones left out; by name,
+    /// or newest first when that folder is sorted by date (windowsFolderSort, FileExtras.cs).</summary>
     public static List<string> Browse(string text)
     {
         var expanded = Expand(text);
@@ -199,12 +209,13 @@ internal sealed class FileSearch : IDisposable
         try
         {
             bool hidden = Settings.Data.FileSearchHidden;
+            bool byDate = Settings.Data.SortsByDate(dir);
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = hidden ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System };
-            return new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options)
+            var entries = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options)
                 .Where(e => partial.Length == 0 || e.Name.StartsWith(partial, StringComparison.OrdinalIgnoreCase))
                 .Where(e => hidden || !e.Name.StartsWith('.') || partial.StartsWith('.')) // dot folders, as the Mac hides them
-                .OrderBy(e => e is DirectoryInfo ? 0 : 1)
-                .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(e => e is DirectoryInfo ? 0 : 1);
+            return (byDate ? entries.ThenByDescending(e => e.LastWriteTimeUtc) : entries.ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
                 .Take(200)
                 .Select(e => e.FullName)
                 .ToList();

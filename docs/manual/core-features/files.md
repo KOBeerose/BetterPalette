@@ -61,6 +61,13 @@ Type a path starting with `~/` or `/` and the list shows what's in that folder:
 
 Drag a row out of the palette to drop the file somewhere else, like dragging it from Finder.
 
+On Windows, [[Ctrl+K]] on a file or folder also has:
+
+- **Open in Terminal** ([[Ctrl+Alt+T]]): Windows Terminal in that folder (a file's own folder), or a command prompt in your default terminal when Windows Terminal isn't installed.
+- **Save as Quicklink**: a name and an optional keyword, and the file or folder is a [quicklink](quicklinks.md).
+- **Exclude from Index**: root search, Search Files, Recent Files and `@files` stop showing it, and everything under a folder. The list is in **Settings → General → Left out of file search**, where you can take entries off. Windows Search's own index isn't changed.
+- While browsing a folder, **Sort by Date Modified** (newest first) or **Sort by Name**. Each folder remembers its own; folders stay above files either way.
+
 ## Images
 
 On an image file, [[⌘K]] adds:

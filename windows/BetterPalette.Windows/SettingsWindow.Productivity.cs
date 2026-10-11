@@ -1,7 +1,8 @@
 // Settings cards for the productivity extras of 2026-10-11 (keys in Settings.Productivity.cs), built in code so the XAML
 // stays as it was:
 //   General → Search: Thousands separators (the calculator's answers);
-//   Clipboard History: copies at the same moment are one item.
+//   Clipboard History: copies at the same moment are one item;
+//   General → Files: left out of file search.
 
 using System.Windows.Controls;
 
@@ -10,6 +11,7 @@ namespace BetterPalette;
 public partial class SettingsWindow
 {
     private CheckBox? groupingBox, groupCopiesBox;
+    private TextBox? excludedBox;
 
     /// <summary>Once, from the constructor.</summary>
     private void BuildProductivityCards()
@@ -33,6 +35,16 @@ public partial class SettingsWindow
             Description = "When an app copies several times within half a second, only the last copy is kept (copied files add up). Off: every copy is its own item.",
             Content = groupCopiesBox,
         });
+        excludedBox = FolderBox(lines => Change(d => d.FileSearchExcluded = lines));
+        var excluded = new SettingsCard
+        {
+            Header = "Left out of file search", Icon = "", Keywords = "exclude index ignore hide files folders file search private",
+            Description = "Files and folders (and what's under them) that root search, Search Files, Recent Files and @files never show. One per line; ~ and %VARIABLES% work. Exclude from Index in Ctrl+K on a file adds one. Windows Search's own index is left as it is.",
+            Body = excludedBox,
+        };
+        if (scopesCard?.Parent is Panel files) files.Children.Insert(files.Children.IndexOf(scopesCard) + 1, excluded);
+        else PageGeneral.Children.Add(excluded);
+
         RefreshProductivity();
         Settings.Changed += OnSettingsChangedProductivity;
         Closed += (_, _) => Settings.Changed -= OnSettingsChangedProductivity;
@@ -49,6 +61,7 @@ public partial class SettingsWindow
         loading = true;
         groupingBox.IsChecked = s.CalculatorGrouping;
         groupCopiesBox!.IsChecked = s.ClipboardGroupCopies;
+        if (!excludedBox!.IsKeyboardFocusWithin) excludedBox.Text = string.Join(Environment.NewLine, s.FileSearchExcluded);
         loading = was;
     }
 }

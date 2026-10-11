@@ -157,7 +157,7 @@ public partial class PaletteWindow
     private List<PaletteAction> FileActions(Hit hit)
     {
         var path = hit.Action;
-        return new()
+        var list = new List<PaletteAction>
         {
             new("Open", "↵", () => { Remember(hit); HidePalette(); ShellOpen(path); }),
             new("Show in Explorer", "Ctrl+↵", () => { HidePalette(); ShowInExplorer(path); }),
@@ -171,5 +171,7 @@ public partial class PaletteWindow
             }),
             new("Open With…", "Ctrl+Shift+O", () => { HidePalette(); Shell.OpenWith(path); }),
         };
+        AddFileExtras(list, hit); // Open in Terminal, Save as Quicklink, Exclude from Index, the folder's sort (PaletteWindow.FileExtras.cs)
+        return list;
     }
 }

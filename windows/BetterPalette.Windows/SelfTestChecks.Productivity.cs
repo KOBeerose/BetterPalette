@@ -14,6 +14,74 @@ internal static partial class SelfTestChecks
     {
         Check("calculator: thousands separators from the region (input, output, Copy Unformatted Answer)", () => CalcGroupingCheck(palette));
         Check("clipboard: copies at the same moment grouped, delete the last hour or day, Paste as PNG, Share's package", () => ClipboardExtrasCheck(palette));
+        Check("files: sort a folder by date or name (remembered), Exclude from Index, Open in Terminal, Save as Quicklink", () => FileExtrasCheck(palette));
+    }
+
+    private static string? FileExtrasCheck(PaletteWindow palette)
+    {
+        var dir = ScratchDir("files-productivity");
+        var before = Settings.Data.Clone();
+        try
+        {
+            var sub = Directory.CreateDirectory(Path.Combine(dir, "Sub")).FullName;
+            var a = Path.Combine(dir, "a.txt");
+            var b = Path.Combine(dir, "b.txt");
+            File.WriteAllText(a, "a");
+            File.WriteAllText(b, "b");
+            File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddDays(-2));
+            File.SetLastWriteTimeUtc(b, DateTime.UtcNow.AddDays(-1));
+            string Names() => string.Join(",", palette.TestHits.Select(h => h.Title));
+            // By name, then by date (newest first, folders still first), remembered for that folder only.
+            palette.TestEnter(Mode.Files, dir + "\\");
+            if (Names() != "Sub,a.txt,b.txt") return "by name: " + Names();
+            var actions = palette.TestActionsOn(a);
+            foreach (var want in new[] { "Open in Terminal [Ctrl+Alt+T]", "Save as Quicklink", "Exclude from Index", "Sort by Date Modified" })
+                if (!actions.Contains(want)) return $"no {want}: " + string.Join(", ", actions);
+            if (!palette.TestRunAction(a, "Sort by Date Modified")) return "Sort by Date Modified didn't run";
+            if (Names() != "Sub,b.txt,a.txt") return "by date: " + Names();
+            if (!Settings.Data.SortsByDate(dir + "\\") || Settings.Data.SortsByDate(sub) || !Settings.Data.FolderSort.ContainsKey(dir.ToLowerInvariant())) return "the sort isn't kept per folder: " + string.Join(";", Settings.Data.FolderSort.Keys);
+            palette.TestEnter(Mode.Files, dir + "\\");
+            if (Names() != "Sub,b.txt,a.txt" || !palette.TestActionsOn(a).Contains("Sort by Name")) return "not remembered: " + Names();
+            palette.TestRunAction(a, "Sort by Name");
+            if (Names() != "Sub,a.txt,b.txt" || Settings.Data.FolderSort.Count != before.FolderSort.Count) return "back to by name: " + Names();
+            palette.TestEnter(Mode.Root, "");
+
+            // Exclude from Index: the path, and what's under a folder; ~ and %VARIABLES% in the list.
+            var next = Settings.Data.Clone();
+            next.FileSearchExcluded = new() { FileSearch.Tilde(sub), "%BP_TEST_EXCLUDED%\\Private", @"C:\BpExcluded\" };
+            Settings.Update(next);
+            Environment.SetEnvironmentVariable("BP_TEST_EXCLUDED", dir);
+            var s = Settings.Data;
+            if (!s.ExcludedFromFiles(sub) || !s.ExcludedFromFiles(Path.Combine(sub, "deep", "x.txt")) || s.ExcludedFromFiles(sub + "Other\\x.txt") || s.ExcludedFromFiles(a)
+                || !s.ExcludedFromFiles(Path.Combine(dir, "Private", "notes.md")) || FileSearch.Useful(@"C:\BpExcluded\x.txt") || !FileSearch.Useful(@"C:\BpIncluded\x.txt")) return "exclusion rules";
+            palette.TestEnter(Mode.Files, dir + "\\");
+            if (!palette.TestRunAction(b, "Exclude from Index")) return "Exclude from Index didn't run";
+            if (!Settings.Data.ExcludedFromFiles(b) || Settings.Data.FileSearchExcluded.Count != 4) return "Exclude from Index: " + string.Join(";", Settings.Data.FileSearchExcluded);
+
+            // Open in Terminal: Windows Terminal with -d (";" escaped, a drive's root kept off the quote), else a console.
+            var started = new List<System.Diagnostics.ProcessStartInfo>();
+            FileExtras.TestStart = started.Add;
+            FileExtras.TestWindowsTerminal = @"C:\Fake\wt.exe";
+            var odd = Directory.CreateDirectory(Path.Combine(dir, "x;y")).FullName;
+            if (FileExtras.OpenTerminal(Path.Combine(odd)) != null || FileExtras.OpenTerminal(a) != null) return "Open in Terminal failed";
+            if (started[0].FileName != @"C:\Fake\wt.exe" || string.Join("|", started[0].ArgumentList) != "-d|" + odd.Replace(";", "\\;", StringComparison.Ordinal)) return "wt: " + string.Join("|", started[0].ArgumentList);
+            if (string.Join("|", started[1].ArgumentList) != "-d|" + dir || started[1].UseShellExecute) return "a file's folder: " + string.Join("|", started[1].ArgumentList);
+            if (string.Join("|", FileExtras.TerminalIn(@"C:\").ArgumentList) != @"-d|C:\.") return "a drive's root";
+            FileExtras.TestWindowsTerminal = "";
+            var console = FileExtras.TerminalIn(dir);
+            if (!console.FileName.EndsWith("cmd.exe", StringComparison.OrdinalIgnoreCase) || !console.UseShellExecute || console.WorkingDirectory != dir || console.ArgumentList.Count != 0) return "without Windows Terminal: " + console.FileName;
+            if (FileExtras.OpenTerminal(Path.Combine(dir, "gone", "x.txt")) == null) return "a missing folder opened a terminal";
+            return null;
+        }
+        finally
+        {
+            FileExtras.TestStart = null;
+            FileExtras.TestWindowsTerminal = null;
+            Environment.SetEnvironmentVariable("BP_TEST_EXCLUDED", null);
+            Settings.Update(before);
+            palette.TestEnter(Mode.Root, "");
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
     }
 
     /// <summary>A fresh folder in the test run's data folder (deleted with it).</summary>
