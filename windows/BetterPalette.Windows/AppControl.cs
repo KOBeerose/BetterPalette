@@ -240,7 +240,7 @@ internal sealed partial class AutoQuit : IDisposable
         if (closing.Count == 0) return;
         if (!Settings.Data.AutoQuitPauseForMedia) { Quit(closing, now); return; }
         // Not while it plays sound, nor while anyone is on the microphone (AppControl.AutoQuit.cs): read off the UI thread.
-        Task.Run(() => (Playing: Native.AudioActivity.PlayingProcesses(), Mic: Native.AudioActivity.MicrophoneUsers())).ContinueWith(t =>
+        Task.Run(() => (Playing: Native.AudioSessions.PlayingProcesses(), Mic: Native.AudioActivity.MicrophoneUsers())).ContinueWith(t =>
         {
             if (!t.IsCompletedSuccessfully) return;
             var keep = Paused(closing.Select(g => (g.Key, g.Select(w => w.ProcessId))), t.Result.Playing, t.Result.Mic.Count);

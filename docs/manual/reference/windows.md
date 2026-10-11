@@ -168,7 +168,7 @@ Night Light, airplane mode and Do Not Disturb aren't there: Windows has no suppo
 
 ## Scheduled export
 
-Settings → Import & Export → **Scheduled export** saves your settings and snippets every day or every week to a folder, keeping the newest few; see [Settings Tour](settings.md#import--export).
+Settings → Import & Export → **Scheduled export** saves your settings and snippets every day or every week to a folder, keeping the newest few; see [Settings Tour](settings.md#import-export).
 
 ## Building and testing it
 

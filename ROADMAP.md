@@ -189,9 +189,9 @@ Docs drift found on 2026-10-07 (the full list is at the top of `research/raycast
 
 ## Phase 6: the rest of the manual gap (from `research/raycast-manual-gap.md`, 2026-10-07)
 
-The gap list has a Mac and a Windows column, 470 rows each. Rechecked on 2026-10-11 at `1e64ff2`, after the Mac's Phase 5 port and Windows' three tracks: **Mac ✅ 227 · 🟡 103 · ❌ 99 · ⛔ 41**, **Windows ✅ 249 · 🟡 102 · ❌ 63 · ⛔ 56** (on 2026-10-07: Mac ✅ 176 · 🟡 107 · ❌ 147 · ⛔ 40, Windows ✅ 219 · 🟡 99 · ❌ 96 · ⛔ 56). These items group what's still ❌ or 🟡, ranked for daily use and a company rollout. Windows is ahead because the Phase 6 tracks landed there first; the Mac's catch-up on Phase 5 is 6.11. S ≤ 2 days, M ≈ a week, L more. ⛔ marks a platform where the item doesn't apply.
+The gap list has a Mac and a Windows column, 470 rows each. Rechecked on 2026-10-11 at `1e64ff2`, after the Mac's Phase 5 port and Windows' three tracks: **Mac ✅ 227 · 🟡 103 · ❌ 99 · ⛔ 41**, **Windows ✅ 249 · 🟡 102 · ❌ 63 · ⛔ 56**; after the second round of Windows tracks the same day, **Windows ✅ 291 · 🟡 87 · ❌ 36 · ⛔ 56** (on 2026-10-07: Mac ✅ 176 · 🟡 107 · ❌ 147 · ⛔ 40, Windows ✅ 219 · 🟡 99 · ❌ 96 · ⛔ 56). These items group what's still ❌ or 🟡, ranked for daily use and a company rollout. Windows is ahead because the Phase 6 tracks landed there first; the Mac's catch-up on Phase 5 is 6.11. S ≤ 2 days, M ≈ a week, L more. ⛔ marks a platform where the item doesn't apply.
 
-On 2026-10-07 work started on Windows in three parallel tracks while the Mac is worked on by hand: **A** Run command and root search (6.1, 6.2); **B** AI chat depth, AI context and MCP extras (6.3, 6.4, 6.6); **C** the CLI provider, placeholders and snippets, and small extras (6.5, 6.7, 6.8, 6.9).
+On 2026-10-07 work started on Windows in three parallel tracks while the Mac is worked on by hand: **A** Run command and root search (6.1, 6.2); **B** AI chat depth, AI context and MCP extras (6.3, 6.4, 6.6); **C** the CLI provider, placeholders and snippets, and small extras (6.5, 6.7, 6.8, 6.9). On 2026-10-11 a second round: **AI** (the rest of 6.3, 6.6, 6.9; 6.10, 6.13, 6.16), **productivity** (the rest of 6.4 and 6.8; 6.17–6.20, 6.23, 6.24) and **operations** (the Mac's shared keys, 6.21, 6.22, 6.25, 6.26, 6.29, 6.31, 6.32).
 
 **Tier 1: daily use and the rollout**
 
@@ -263,6 +263,12 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 ---
 
 ## Log
+
+- **2026-10-11 (Phase 6, Windows, second round):** three tracks, merged and tested together: `windows\test.ps1` with perf, 306 checks, hidden 43.6 MB at start and 50.1 MB after every mode, keystroke p95 9.6 ms.
+  - **AI:** regenerate with another model, previous / next chat, headings and lists in answers, MCP Stop and Restart, the translator's Continue in AI Chat, Quick Fix in place with creativity, reasoning and a word diff per command, per-tool MCP scope and reasoning per agent and switching agent mid-chat, and Projects (instructions, memory, a working directory's `AGENTS.md` / `CLAUDE.md`).
+  - **Productivity:** the Explorer selection as an AI chip, thousands separators and Copy Unformatted Answer (in the shell; the core is unchanged), clipboard bursts, Paste as PNG, delete by hour or day and Share, file sort per folder, Exclude from Index, Open in Terminal and Save as Quicklink, emoji a line and the primary action, Auto Quit's default and its pause for sound and the microphone, script `description` / `author` / URL icons, scripts as fallbacks and a template, Search Quicklinks, Ctrl+K sections, Remove Alias / Hotkey, and the bundled manual on F1. Skipped: the `:` emoji autocomplete (it would add work to every keystroke of the typing hook).
+  - **Operations:** Windows reads the Mac's shared keys (`rootFileSearch`, `recentFiles`, `fileSearchScopes`, `fileSearchHidden`, `fallbackCommands`, `emoji*`, `screenshotFolders`), a diagnostics zip with secrets taken out, scheduled exports, the `AIMemory` / `AIProviders` / `AIAPIKey` policies, the system proxy and enterprise roots for extensions' Node, Steam and Epic games, Hibernate, Bluetooth and Wi-Fi toggles, a Volume Mixer, and Ollama's model library. Skipped: Night Light, airplane mode and Do Not Disturb (no supported API).
+  - **Cleanup:** the two tracks' Core Audio interop merged into `Native/AudioSessions.cs`; a broken manual anchor that kept F1's manual out of the build; a backspace character in `windows/README.md`.
 
 - **2026-10-11 (docs):** `research/raycast-manual-gap.md` rechecked against the code at `1e64ff2`, after the Mac's Phase 5 port and Windows' Phase 6 tracks (Mac ✅ 227 · 🟡 103 · ❌ 99 · ⛔ 41; Windows ✅ 249 · 🟡 102 · ❌ 63 · ⛔ 56). 6.11 and 6.12 are 🟡 on the Mac. Docs drift fixed in `windows/README.md`, `windows/PARITY.md`, the manual and 5.1 / 5.7; SCOPE §5's store wording is left for the user.
 

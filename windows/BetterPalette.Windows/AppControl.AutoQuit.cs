@@ -1,7 +1,7 @@
 // Auto Quit extras (ROADMAP 6.20, Windows first):
 //   - a default duration for new rules (windowsAutoQuitDefaultMinutes: Ctrl+K on an app, Settings' Add App…);
 //   - a pause (windowsAutoQuitPauseForMedia, on): an app playing sound isn't closed, and while any app is using the
-//     microphone (a call, a recording) nothing is (Native/AudioActivity.cs, read only, and only when an app is due);
+//     microphone (a call, a recording) nothing is (Native/AudioSessions.cs and Native/AudioActivity.cs, read only, and only when an app is due);
 //   - never File Explorer (nor the rest of the shell) or BetterPalette: such a rule is ignored and never offered.
 
 namespace BetterPalette;

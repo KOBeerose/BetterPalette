@@ -28,7 +28,7 @@ internal static partial class SelfTestChecks
             if (new SettingsData { AutoQuitDefaultMinutes = 50 }.AutoQuitDefault != 60 || new SettingsData().AutoQuitDefault != 30) return "default snapping";
             // The real readers answer quickly and change nothing (what they find depends on the PC).
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var playing = Native.AudioActivity.PlayingProcesses();
+            var playing = Native.AudioSessions.PlayingProcesses();
             var mic = Native.AudioActivity.MicrophoneUsers();
             if (watch.ElapsedMilliseconds > 2000) return $"the readers took {watch.ElapsedMilliseconds} ms";
             Notes["autoQuitMedia"] = $"{playing.Count} playing, {mic.Count} on the microphone, {watch.ElapsedMilliseconds} ms";

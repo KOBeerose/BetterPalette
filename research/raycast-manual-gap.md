@@ -1,6 +1,6 @@
 # Raycast manual vs BetterPalette: feature gap list
 
-_2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one). Source: every page in the sidebar of https://manual.raycast.com/ (index, Basics, Core Features, Power Features, AI, iOS, Account / Teams / Enterprise, Support), fetched on 2026-10-02. Each row was checked again against the code of both shells as they are on main at `1e64ff2` (after the Mac's Phase 5 port and Windows' first Phase 6 tracks): `macos/Sources` (Swift), `windows/BetterPalette.Windows` (C#) and `core/`, then against `ROADMAP.md`, `windows/PARITY.md`, `windows/README.md` and `docs/manual`. Where the docs and the code disagree, the code wins (see "Docs drift noticed"). Raycast's wording is paraphrased throughout._
+_2026-10-11 (Windows column updated again after the second round of Phase 6 tracks), refreshed from the 2026-10-07 list (itself from the 2026-10-02 one). Source: every page in the sidebar of https://manual.raycast.com/ (index, Basics, Core Features, Power Features, AI, iOS, Account / Teams / Enterprise, Support), fetched on 2026-10-02. Each row was checked again against the code of both shells as they are on main at `1e64ff2` (after the Mac's Phase 5 port and Windows' first Phase 6 tracks): `macos/Sources` (Swift), `windows/BetterPalette.Windows` (C#) and `core/`, then against `ROADMAP.md`, `windows/PARITY.md`, `windows/README.md` and `docs/manual`. Where the docs and the code disagree, the code wins (see "Docs drift noticed"). Raycast's wording is paraphrased throughout._
 
 **Legend:** ✅ have it · 🟡 partial (what's missing is in Notes) · ❌ missing · ⛔ decided won't-do or not applicable (the decision is cited). "Mac" is the Swift shell, "Windows" the WPF shell. Notes name the file that implements a feature, or what's missing; "Mac:" and "Win:" split a note when the shells differ.
 
@@ -65,7 +65,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 |---|---|---|---|---|
 | ⌘K Action Panel | All actions for the selected item, with fuzzy filtering | ✅ | ✅ | ROADMAP 1.8; Ctrl+K on Windows |
 | Primary, secondary and tertiary actions | ↵, ⌘↵ and ⌥↵ (Raycast) | ✅ | ✅ | ↵, ⌘↵ / Ctrl+↵ and ⇧↵ / Shift+↵ (the third key differs) |
-| Sections in the panel | Favorites, Configure, Deeplink, Manage | 🟡 | 🟡 | A flat list: `PaletteAction` (`Views.swift`, `Views.cs`) has no section |
+| Sections in the panel | Favorites, Configure, Deeplink, Manage | 🟡 | ✅ | A flat list: `PaletteAction` (`Views.swift`, `Views.cs`) has no section. Win 2026-10-11: Ctrl+K sections (`ActionSections.cs`). |
 | Submenus | Nested action lists; Esc goes back | ✅ | ✅ | Extension submenus (›) |
 | Inline Set Hotkey recorder | Record a hotkey right inside the panel | 🟡 | 🟡 | "Set Hotkey…" opens Settings on the command (`Palette.swift`, `PaletteWindow.Commands.cs`) |
 | Set Alias from the panel | Text field inline | ✅ | ✅ | ⌘K → Set Alias…; Win asks in the search field |
@@ -106,7 +106,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | ⌘Esc jump to root | From any depth | ✅ | ✅ | Mac ⌘Esc (`Ergonomics.swift`). Win: Shift+Esc (Ctrl+Esc is the Start menu) |
 | ⌘W close window | — | ✅ | ✅ | Ctrl+W |
 | ⌘, Settings | — | ✅ | ✅ | Ctrl+, |
-| ⇧⌘/ open the user guide | Opens the manual | ❌ | ❌ | A Keyboard Shortcuts sheet exists; no manual command |
+| ⇧⌘/ open the user guide | Opens the manual | ❌ | ✅ | A Keyboard Shortcuts sheet exists; no manual command. Win 2026-10-11: F1 or Ctrl+Shift+/ opens the bundled manual. |
 | ⌥↑/⌥↓ previous or next page | Page through a long list | 🟡 | 🟡 | Mac: ⌥↑/⌥↓ jump sections, no paging. Win: PgUp/PgDn page; Alt+↑/↓ jump sections |
 | ⌘↑/⌘↓ jump between sections | — | 🟡 | 🟡 | ⌥↑/⌥↓ / Alt+↑/↓ (a different binding) |
 | Emacs ⌃N/⌃P (⌃F/⌃B) | Default navigation | 🟡 | 🟡 | ⌃N/⌃P and Ctrl+N/Ctrl+P only |
@@ -129,7 +129,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 |---|---|---|---|---|
 | Export all settings and data | Encrypted `.rayconfig` covering 11 categories, with a passphrase | ✅ | ✅ | All settings as JSON with no secrets, one format for both (`Exchange.swift`, `Exchange.cs`); no passphrase. Mac also `scripts/backup-settings.sh` (git) |
 | Export Snippets / Export Quicklinks (JSON) | Commands | ✅ | ✅ | `Exchange.swift` (Settings → Import & Export), `Exchange.cs` (Settings → Import) |
-| Scheduled automatic exports with auto-delete | Daily, weekly or monthly | ❌ | ❌ | — |
+| Scheduled automatic exports with auto-delete | Daily, weekly or monthly | ❌ | ✅ | Win 2026-10-11: daily or weekly, the newest N kept (`ScheduledExport.cs`, `windowsScheduledExport`). |
 | Import settings with a category checklist | Choose what to import | 🟡 | 🟡 | One card per source; categories can't be picked within a source |
 | Import Snippets / Quicklinks (JSON) | Commands | ✅ | ✅ | Raycast export JSON, CSV `name,url,keyword` |
 | Import Raycast aliases and hotkeys | Part of the `.rayconfig` | ✅ | ✅ | From the JSON export (`Exchange.swift`, `Exchange.cs`); hotkeys as Carbon key codes. Neither tried on a real export |
@@ -154,7 +154,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Window activation (move to the active Space or switch) | Advanced setting | ❌ | ❌ | — |
 | Favicon provider choice | DuckDuckGo, Google, Raycast or none | ✅ | ✅ | The site's own origin only, plus a private-domain list (`Favicons.swift`, `Favicons.cs`); goes beyond Raycast on privacy |
 | Open folders in Finder tabs | Toggle | ❌ | ❌ | Explorer tabs on Windows |
-| System proxy and custom CA | Connection settings | ✅ | 🟡 | Mac: `CorporateNetwork.swift` gives extensions' Node the system proxy (static or PAC) and trusted roots (ROADMAP 5.23); no proxy credentials or SOCKS. Win: .NET follows the system proxy; extensions' Node gets neither |
+| System proxy and custom CA | Connection settings | ✅ | ✅ | Mac: `CorporateNetwork.swift` gives extensions' Node the system proxy (static or PAC) and trusted roots (ROADMAP 5.23); no proxy credentials or SOCKS. Win: .NET follows the system proxy; extensions' Node gets neither. Win 2026-10-11: the system or WinHTTP proxy and enterprise roots for Node (`Extensions/CorporateNetwork.cs`). |
 | Settings search | Search all settings | ✅ | ✅ | "Search settings…" / "Find a setting" |
 | Applications: extra search scopes | Add folders to scan for apps | ❌ | ✅ | Mac: fixed roots (`Providers.swift`). Win: `windowsAppFolders`, two levels deep (`AppFolders.cs`) |
 | Per-app alias, hotkey and enable | — | ✅ | ✅ | Commands / Keywords & Aliases; Hide from Search |
@@ -162,7 +162,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Extensions: enable or disable individual commands | — | ✅ | ✅ | `disabledCommands` (ROADMAP 2c.7) |
 | Extensions: uninstall from Settings | — | ✅ | ✅ | Mac `ExtensionsSettings.swift` (to the Trash); Win `SettingsWindow.Extensions.cs` |
 | About: check for updates | — | ⛔ | ⛔ | SCOPE TL;DR 5: no updater |
-| About: send feedback | — | ❌ | ❌ | — |
+| About: send feedback | — | ❌ | 🟡 | Win 2026-10-11: Save diagnostics… writes a local zip; nothing is sent (`Diagnostics.cs`). |
 | Account and organizations pages | — | ⛔ | ⛔ | No accounts (SCOPE §5) |
 
 ## 7. New in Raycast v2 (items not covered elsewhere)
@@ -215,13 +215,13 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Create Quicklink command in the launcher | Form, with ⌘↵ to save | 🟡 | 🟡 | "Create Quicklink from Browser Tab", or ⌘S / Ctrl+S on a typed URL; a blank one only in Settings |
 | Autofill from the browser tab or clipboard | Fills the link from the front tab | ✅ | ✅ | The front tab: Mac by Apple Events or Accessibility (`BrowserTab.swift`), Win by UI Automation (`BrowserTab.cs`) |
 | Library of ready-made quicklinks | Browse and add | 🟡 | 🟡 | Bangs cover about 13k sites without setup |
-| Search Quicklinks command | A dedicated list | 🟡 | 🟡 | Quicklinks appear in root search; no dedicated mode |
+| Search Quicklinks command | A dedicated list | 🟡 | ✅ | Quicklinks appear in root search; no dedicated mode. Win 2026-10-11: Search Quicklinks (`cmd:quicklinks`). |
 | Pin / Hide in Root Search | — | ✅ | ✅ | Favorites, query pins, and Disable Command (⇧⌘D / Ctrl+Shift+D) |
-| Copy Name / Copy Link | — | 🟡 | 🟡 | ⌘↵ / Ctrl+↵ copies the link; no Copy Name |
+| Copy Name / Copy Link | — | 🟡 | ✅ | ⌘↵ / Ctrl+↵ copies the link; no Copy Name. Win 2026-10-11: Copy Name on quicklinks. |
 | Duplicate, Delete (with a warning) | — | 🟡 | 🟡 | In Settings. Mac: right-click Duplicate and Delete (ROADMAP 1.23). Win: edit and delete, no duplicate |
 | Prefer existing tabs | Switch to an open tab instead of a new one | ❌ | ❌ | — |
 | Pass selected text as the argument | When run by hotkey | 🟡 | 🟡 | `{selection}` in the link works; not automatic for a hotkey |
-| Save as Quicklink (from file search) | Action | 🟡 | 🟡 | On typed URLs and clipboard links, not on files |
+| Save as Quicklink (from file search) | Action | 🟡 | ✅ | On typed URLs and clipboard links, not on files. Win 2026-10-11: on files and folders (`FileExtras.cs`). |
 | Import JSON | — | ✅ | ✅ | Raycast export, CSV; Mac also Wox and Alfred, Win Flow Launcher and PowerToys |
 | Export JSON | — | ✅ | ✅ | `Exchange.swift`, `Exchange.cs` |
 | Shared org quicklinks | — | ⛔ | ⛔ | SCOPE §5 |
@@ -236,16 +236,16 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Keeps original formats; "Paste as" rich, RTF, HTML | — | ✅ | ✅ | HTML and RTF sealed per item, Paste as Plain / Rich Text (`ClipboardHistory.swift`, `ClipboardHistory.Rich.cs`) |
 | Paste as plain text | — | ✅ | ✅ | ⇧↵ / Shift+↵ |
 | Prefer pasting as plain text (setting) | Always strip formatting | ❌ | ❌ | ↵ keeps the formatting on both and ⇧↵ / Shift+↵ pastes plain; no setting makes plain the default |
-| Groups simultaneous copies into one entry | Multi-item copies become one entry | ❌ | ❌ | — |
+| Groups simultaneous copies into one entry | Multi-item copies become one entry | ❌ | ✅ | Win 2026-10-11: copies from one app within 500 ms are one item (`windowsClipboardGroupCopies`). |
 | Rename entries | ⌘E | ✅ | ✅ | ⌘R / Ctrl+R Rename… |
 | Edit before pasting | — | ✅ | ✅ | ⌘E / Ctrl+E Edit… |
 | Pin | ⌘. | ✅ | ✅ | ⌘P / Ctrl+P |
-| Delete one / delete in bulk | ⌃X; ⇧⌘X by time window | 🟡 | 🟡 | Delete one, or all unpinned; no "last hour or day" choice |
+| Delete one / delete in bulk | ⌃X; ⇧⌘X by time window | 🟡 | ✅ | Delete one, or all unpinned; no "last hour or day" choice. Win 2026-10-11: Delete Items from the Last Hour / 24 Hours. |
 | Filter by type | ⌘P menu | ✅ | ✅ | Filter bar, ⇥ / ⌘T / Ctrl+T |
 | OCR text extraction (searchable) | Fast or Accurate mode | 🟡 | 🟡 | Idle or off (`clipboardOcr`) on both. Mac: accurate only. Win: Windows OCR has one speed |
 | QR code extraction from images | — | ✅ | ⛔ | Win: no in-box QR decoder (PARITY "Mac-only") |
-| Paste as PNG | For images | ❌ | ❌ | — |
-| Share via the system sheet | — | 🟡 | 🟡 | File items through ⌘M / Ctrl+M only |
+| Paste as PNG | For images | ❌ | ✅ | Win 2026-10-11: a .png file plus the PNG format (`PaletteWindow.ClipExtras.cs`). |
+| Share via the system sheet | — | 🟡 | ✅ | File items through ⌘M / Ctrl+M only. Win 2026-10-11: Share… through `DataTransferManagerInterop` (`ClipShare.cs`). |
 | Send to AI Chat | — | ❌ | ✅ | Win: Send to AI Chat (Ctrl+Shift+A), a chip in the chat (`PaletteWindow.AiContext.cs`) |
 | Save as Snippet | — | ✅ | ✅ | ⌘S / Ctrl+S |
 | Retention 1 day … unlimited | Presets up to "Unlimited" | 🟡 | 🟡 | 1–365 days or Unlimited (`clipboardKeepForever`) on both; both cap at 1,000 unpinned items |
@@ -283,14 +283,14 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Files in root search | — | ✅ | ✅ | §1 |
 | Content search | Text inside files, needs the OS index | ✅ | ✅ | Name / Contents with ⇥ |
 | Path navigation | — | ✅ | ✅ | `~/…/`, `~\`, `C:\`; ⇥ steps in |
-| Sort a folder by date modified, created or name, remembered per folder | ⇧⌘P | ❌ | ❌ | — |
+| Sort a folder by date modified, created or name, remembered per folder | ⇧⌘P | ❌ | 🟡 | Win 2026-10-11: date or name, per folder (`windowsFolderSort`); not created. |
 | Custom index (gitignore, .rayignore, node_modules skipped) | Raycast's own engine | 🟡 | 🟡 | The OS index's rules. Mac skips caches and hidden folders; Win skips AppData, node_modules, dot folders and build output. No ignore files |
 | Search scopes: add folders | — | ✅ | ✅ | Mac `fileSearchScopes`, Win `windowsFileSearchScopes` |
 | Include hidden files | Toggle | ✅ | ✅ | Mac `fileSearchHidden`, Win `windowsFileSearchHidden` |
-| Exclude from Index action | — | ❌ | ❌ | — |
+| Exclude from Index action | — | ❌ | ✅ | Win 2026-10-11: our own list (`windowsFileSearchExcluded`). |
 | Quick Look | — | ✅ | ✅ | §4 ⌘Y |
-| Open in Terminal (folders) | — | ❌ | ❌ | — |
-| Save as Quicklink | — | ❌ | ❌ | — |
+| Open in Terminal (folders) | — | ❌ | ✅ | Win 2026-10-11: Ctrl+Alt+T, Windows Terminal or cmd. |
+| Save as Quicklink | — | ❌ | ✅ | Win 2026-10-11: on files and folders. |
 | Share… | — | ✅ | ✅ | ⌘M / Ctrl+M (Explorer's menu) |
 | Send to Quick AI or AI Chat | Attach a file to AI | ❌ | ✅ | Win: Send to AI Chat on file rows (text and pictures; folders and binaries refused) |
 | Copy Path / Copy Name / Show Info | — | ✅ | ✅ | Win: Properties through Ctrl+M |
@@ -326,7 +326,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Word and character counts | — | ❌ | ✅ | Win: under both texts (`Translator.cs` `Counts`) |
 | Swap languages ⌘S; source and target pickers ⌘P / ⇧⌘P | — | 🟡 | ✅ | Mac: ⇥ cycles your targets, ⌘L lists all; no source picker or swap. Win: Ctrl+S swap, Ctrl+P source, Ctrl+L target |
 | Copy translation / copy source / paste | — | ✅ | ✅ | ↵ copy, ⌘↵ / Ctrl+↵ paste, Copy Original and Translation |
-| Continue in AI Chat | — | ❌ | ❌ | — |
+| Continue in AI Chat | — | ❌ | ✅ | Win 2026-10-11: Continue in AI Chat (Ctrl+Shift+A) from the translator, the original and the translation as chips. |
 | Default languages; use the selected text as source | Settings | ✅ | ✅ | `translatorLanguages` (shared), "Translate Selection" |
 | Custom fixed language-pair commands | With an alias or hotkey | 🟡 | 🟡 | The default AI commands include Translate to English and to French |
 
@@ -336,7 +336,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 |---|---|---|---|---|
 | Search by name, keyword, category | — | ✅ | ✅ | Unicode keywords, groups (ROADMAP 2c.10, 2c.11) |
 | Grid view | — | ✅ | ✅ | 8 columns |
-| Column count setting (6–10), ⌘+/⌘−/⌘0 | — | ❌ | ❌ | Fixed at 8 |
+| Column count setting (6–10), ⌘+/⌘−/⌘0 | — | ❌ | 🟡 | Fixed at 8. Win 2026-10-11: emoji a line, 6–10 (`windowsEmojiColumns`); no zoom keys. |
 | Default skin tone; paste or copy with a skin tone | — | ✅ | ✅ | `EmojiExtras.swift`, `EmojiExtras.cs` (ROADMAP 5.19); separate keys for now (`emojiSkinTone`, `windowsEmojiSkinTone`) |
 | AI results when nothing matches; ⇥ for AI alternatives | — | 🟡 | 🟡 | "Ask AI for emoji" when nothing matches; no ⇥ alternatives |
 | Custom keywords per emoji; save AI keywords | — | 🟡 | 🟡 | Add Keywords… (`emojiKeywords`, `windowsEmojiKeywords`); AI keywords aren't saved |
@@ -344,7 +344,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
 | Paste and keep open | ⇧⌘↵ | ✅ | ✅ | ⇧↵ / Shift+↵ |
 | Copy Unicode code point | — | ✅ | ✅ | ⌘⇧C / Ctrl+Shift+C |
 | Pin emoji | ⌘. | ✅ | ✅ | ⌘⇧P / Ctrl+Shift+P |
-| Configurable primary action | — | ❌ | ❌ | ↵ pastes |
+| Configurable primary action | — | ❌ | ✅ | ↵ pastes. Win 2026-10-11: paste or copy (`windowsEmojiPrimaryAction`). |
 | Symbols and kaomoji | — | 🟡 | 🟡 | Through the Unicode Symbols and Kaomoji extensions |
 | Brand icons and SVG logos | (Not in Raycast core) | ✅ | ✅ | simple-icons (a grid on both) and svgl. Goes beyond Raycast |
 
@@ -387,7 +387,7 @@ Windows has no calendar access: WinRT's `AppointmentManager` needs package ident
 | ISO 8601 / timestamps | — | 🟡 | 🟡 | Unix timestamps both ways in UTC (`core/src/timestamp.rs`); no ISO 8601 with zones |
 | City and airport codes in time-zone queries | — | 🟡 | 🟡 | City names; airport codes not verified |
 | ↵ copy / ⌘↵ paste | — | ✅ | ✅ | — |
-| Copy unformatted answer; copy question and answer | ⌥⌘C, ⌥⇧⌘C | 🟡 | 🟡 | Copy Question and Answer (⇧⌘C / Ctrl+Shift+C); no unformatted copy |
+| Copy unformatted answer; copy question and answer | ⌥⌘C, ⌥⇧⌘C | 🟡 | ✅ | Copy Question and Answer (⇧⌘C / Ctrl+Shift+C); no unformatted copy. Win 2026-10-11: Copy Unformatted Answer (Ctrl+Shift+↵). |
 | Calculator history | — | ✅ | ✅ | ROADMAP 2.8 |
 | Decimal separator from the system locale | — | ❌ | ✅ | Mac: `.` decimals and `,` thousands. Win: a comma when the region format uses one (`lc_set_decimal_comma`, a core opt-in the Mac doesn't call) |
 | `{calculator}` placeholder | — | ❌ | ✅ | §24 |
@@ -480,10 +480,10 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
 | Lock, sleep, sleep displays, restart, shut down, log out, screen saver | — | ✅ | ✅ | `SystemCommands.swift`, `SystemCommands.cs` (the Mac's `sys:` ids) |
-| Hibernate | Windows | ⛔ | ❌ | Mac: Raycast's Windows-only command. Win: not in `SystemCommands.cs` |
+| Hibernate | Windows | ⛔ | ✅ | Mac: Raycast's Windows-only command. Win: not in `SystemCommands.cs`. Win 2026-10-11: listed when hibernation is on (`SystemToggles.cs`). |
 | Media: play/pause, next, previous | — | ✅ | ✅ | ROADMAP 5.20 |
 | Volume: mute, up, down, set, 0–100% presets | — | ✅ | ✅ | Plus `volume 40` in root search |
-| Per-app volume and volume mixer | Windows | ⛔ | ❌ | Mac: Windows-only in Raycast. Win: `Native/Audio.cs` drives the default device only |
+| Per-app volume and volume mixer | Windows | ⛔ | ✅ | Mac: Windows-only in Raycast. Win: `Native/Audio.cs` drives the default device only. Win 2026-10-11: the Volume Mixer mode (`PaletteWindow.Mixer.cs`, `Native/AudioSessions.cs`). |
 | Toggle microphone mute | — | ✅ | ✅ | — |
 | Show Desktop | — | ✅ | ✅ | — |
 | Toggle system appearance | — | ✅ | ✅ | Toggle Dark Mode |
@@ -493,7 +493,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Hide all apps except frontmost; unhide all | — | ✅ | ✅ | Win: minimize and restore, as Windows has no hidden state |
 | Quit all apps / all except frontmost (warning, exclusions) | — | ✅ | ✅ | `quitExcludedApps` |
 | Dismiss notifications | — | ❌ | ❌ | — |
-| Toggle Bluetooth / airplane mode | — | ❌ | ❌ | — |
+| Toggle Bluetooth / airplane mode | — | ❌ | 🟡 | Win 2026-10-11: Bluetooth and Wi-Fi through `Windows.Devices.Radios`; no airplane mode API. |
 | Toggle Do Not Disturb | (SCOPE §11 "next") | ⛔ | ❌ | Mac: no public API to toggle Focus (ROADMAP 5.20). Win: not done |
 | Caffeinate, display resolution, uninstall | (Raycast: extensions) | ✅ | ✅ | Goes beyond Raycast core (ROADMAP 2.19, 2.20) |
 
@@ -507,13 +507,13 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Up to 3 arguments | — | ✅ | ✅ | `argument1…3` |
 | Argument types: text, password, dropdown (with data) | — | 🟡 | ✅ | Mac: only `placeholder` and `optional` are read. Win: text, password (masked), dropdown, `percentEncoded` |
 | `packageName`, `icon` (emoji) | — | ✅ | ✅ | — |
-| Icon as an image file or URL; `iconDark` | — | ❌ | 🟡 | Win: an image file next to the script; no URL or `iconDark` |
+| Icon as an image file or URL; `iconDark` | — | ❌ | ✅ | Win: an image file next to the script; no URL or `iconDark`. Win 2026-10-11: https icons in a bounded cache, `iconDark` preferred (`ScriptIcons.cs`). |
 | `currentDirectoryPath` | — | ❌ | ✅ | Mac: always the script's folder |
 | `needsConfirmation` | — | ❌ | ✅ | — |
-| `description`, `author`, `authorURL` | — | ❌ | ❌ | — |
+| `description`, `author`, `authorURL` | — | ❌ | ✅ | Win 2026-10-11: all three (Ctrl+K opens the author's page). |
 | Hotkeys and aliases | — | ✅ | ✅ | — |
-| Scripts as fallback commands | — | ❌ | ❌ | The fallbacks take files, AI, web and quicklinks only |
-| Create Script Command from a template | — | 🟡 | 🟡 | `hello.sh` / `hello.ps1` on first run; no "create" command |
+| Scripts as fallback commands | — | ❌ | ✅ | The fallbacks take files, AI, web and quicklinks only. Win 2026-10-11: `script:<path>` in the fallback list. |
+| Create Script Command from a template | — | 🟡 | ✅ | `hello.sh` / `hello.ps1` on first run; no "create" command. Win 2026-10-11: Create Script Command (`ScriptTemplate.cs`). |
 | Multiple script folders | — | ✅ | ✅ | `scriptsDirectories` |
 | Metadata changes picked up without a restart | — | ✅ | ✅ | Live reload: Mac FSEvents (`ScriptWatcher` in `ScriptCommands.swift`), Win `ScriptWatcher.cs` |
 | Error output on failure | — | ✅ | ✅ | A HUD with the last line |
@@ -529,9 +529,9 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
 | Enable or disable per app from ⌘K | — | ✅ | ✅ | `AutoQuit.swift`; Win `AppControl.cs` (keyed by exe path) |
-| Default duration plus per-app override | 1 to 15 minutes | 🟡 | 🟡 | Per-app only (Mac 5 min to 4 h; Win 30 min from Ctrl+K); no global default |
-| Pauses while audio or video is recording or media is playing | — | ❌ | ❌ | — |
-| Never quits Finder, itself, or background-only apps | — | 🟡 | 🟡 | Apps are added by hand; no exclusion list |
+| Default duration plus per-app override | 1 to 15 minutes | 🟡 | ✅ | Per-app only (Mac 5 min to 4 h; Win 30 min from Ctrl+K); no global default. Win 2026-10-11: a default for new rules (`windowsAutoQuitDefaultMinutes`). |
+| Pauses while audio or video is recording or media is playing | — | ❌ | ✅ | Win 2026-10-11: not while the app plays sound or any app uses the microphone (`AppControl.AutoQuit.cs`). |
+| Never quits Finder, itself, or background-only apps | — | 🟡 | ✅ | Apps are added by hand; no exclusion list. Win 2026-10-11: Explorer, the shell and BetterPalette can't be added. |
 
 ## 29. Windows-only pages: Run, Games
 
@@ -540,7 +540,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Open Run / execute a Run command from root | `.exe`, `.cpl`, `.msc`, `%VAR%`, `shell:` URIs | ⛔ | ✅ | Win: a Run row in root search and Files, and the Run mode (`run`, `>`; `RunTargets.cs`, `PaletteWindow.Run.cs`) |
 | Custom Run Commands with an alias and shell | — | ⛔ | ✅ | Win: `windowsRunCommands`, with a shell, an alias and a hotkey |
 | Run as administrator; history shared with Win+R | — | ⛔ | ✅ | Win: Ctrl+Shift+↵ (UAC); Win+R's RunMRU is read, never written, beside BetterPalette's own history |
-| Game launcher (Steam, Epic…) | — | ⛔ | ❌ | Low value at work |
+| Game launcher (Steam, Epic…) | — | ⛔ | ✅ | Low value at work. Win 2026-10-11: Steam and Epic libraries in root search (`Games.cs`). |
 | Game Mode pauses hotkeys | — | 🟡 | 🟡 | `inhibitApps` pauses hotkeys for chosen apps, a similar mechanism |
 
 ## 30. AI: Quick AI
@@ -551,8 +551,8 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | As a fallback command | — | ✅ | ✅ | "Ask AI 'q'" row |
 | Paste or copy the answer; configurable primary action | — | 🟡 | 🟡 | ⌘↵ / Ctrl+↵ copy, ⇧↵ / Shift+↵ paste; not configurable |
 | Code blocks with a copy button and line wrap | — | ✅ | ✅ | Numbered fenced blocks with Copy Code Block (⌘⇧C / Ctrl+Shift+C; `PaletteAI.swift`, `PaletteWindow.Chats.cs`) |
-| Regenerate (⌘R), regenerate with another model (⇧⌘R) | — | 🟡 | 🟡 | ⌘R / Ctrl+R; another model only by ⌘M / Ctrl+M first |
-| New chat ⌘N; previous or next chats ⌘[ / ⌘] | — | 🟡 | 🟡 | ⌘N / Ctrl+N and the AI Chats list (⌘H / Ctrl+H; Win also the chat window's sidebar); no ⌘[ / ⌘] stepping |
+| Regenerate (⌘R), regenerate with another model (⇧⌘R) | — | 🟡 | ✅ | ⌘R / Ctrl+R; another model only by ⌘M / Ctrl+M first. Win 2026-10-11: Ctrl+Shift+R, Regenerate with Model… (`PaletteWindow.Chats.cs`). |
+| New chat ⌘N; previous or next chats ⌘[ / ⌘] | — | 🟡 | ✅ | ⌘N / Ctrl+N and the AI Chats list (⌘H / Ctrl+H; Win also the chat window's sidebar); no ⌘[ / ⌘] stepping. Win 2026-10-11: Ctrl+[ / Ctrl+] in the palette's chat and the chat window. |
 | Dictation in the composer | — | ⛔ | ⛔ | ROADMAP "Not wanted: dictation" |
 | Add context with @: window, selection, area, screen | — | 🟡 | 🟡 | Separate "Ask AI About Screen Area / Front Window / Screen" commands; no @ menu. Win adds the window's text and the browser tab as chips (§33) |
 | Change model mid-conversation; Auto model mode | — | 🟡 | 🟡 | ⌘M / Ctrl+M per chat (`AI+Models.swift`, `AI.Models.cs`); no Auto |
@@ -576,7 +576,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Pin, archive, rename, branch, copy, delete (Recently Deleted) | — | 🟡 | ✅ | Mac: pin, rename, delete (to the Trash). Win: also archive, branch, duplicate and Recently Deleted (30 days) |
 | Always on top; background notifications; prevent sleep | — | ❌ | 🟡 | Win: Always on Top (`windowsAiChatAlwaysOnTop`); no notifications or sleep prevention |
 | Long-context summarization | — | ❌ | ❌ | — |
-| Markdown rendering of answers | — | 🟡 | 🟡 | Bold, inline code and numbered code blocks; no headings or lists. Win's extension Detail renderer could be reused |
+| Markdown rendering of answers | — | 🟡 | ✅ | Bold, inline code and numbered code blocks; no headings or lists. Win's extension Detail renderer could be reused. Win 2026-10-11: headings, bullets and rules too; tables and links stay as written. |
 
 ## 32. AI: Dictation
 
@@ -590,7 +590,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 |---|---|---|---|---|
 | Send the focused window, screen area or whole screen to AI | — | ✅ | ✅ | ROADMAP 2.13; Win `ScreenCapture.cs` |
 | Send Selected Text to AI | — | 🟡 | 🟡 | AI commands on the selection; no plain "ask about the selection" command |
-| Accessibility text of the window, browser tab URL and content, Finder selection | Captured alongside the screenshot | ❌ | 🟡 | Mac: image only (the readers exist: `Selection.swift`, `ExtensionBrowser.swift`). Win: the window's text and the browser tab's address and page as chips (`AiContext.cs`); not the Explorer selection |
+| Accessibility text of the window, browser tab URL and content, Finder selection | Captured alongside the screenshot | ❌ | ✅ | Mac: image only (the readers exist: `Selection.swift`, `ExtensionBrowser.swift`). Win: the window's text and the browser tab's address and page as chips (`AiContext.cs`); not the Explorer selection. Win 2026-10-11: the Explorer selection is a chip too. |
 | Primary action: AI Chat or Quick AI; custom instructions | — | ❌ | ❌ | — |
 | Default double-tap Right ⌘ | — | ✅ | ✅ | Any command takes a double-tap: Mac `RightCmd RightCmd` (`ModifierHotkeys.swift`), Win `RightCtrl RightCtrl` (`Native/KeyHook.cs`) |
 | On-demand only, nothing stored | — | ✅ | ✅ | — |
@@ -602,12 +602,12 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Prompt-based commands on the selection | — | ✅ | ✅ | `aiCommands`, editable in Settings |
 | Built-ins: improve writing, fix spelling, explain, tone | — | ✅ | ✅ | 8 defaults |
 | Built-ins: Find Bugs in Code, Summarize or Ask About Webpage | — | 🟡 | 🟡 | Add them yourself; no webpage commands |
-| Per-command model, creativity, reasoning | — | 🟡 | 🟡 | `aiCommands[].model`; no creativity or reasoning |
+| Per-command model, creativity, reasoning | — | 🟡 | ✅ | `aiCommands[].model`; no creativity or reasoning. Win 2026-10-11: creativity and reasoning per command (`windowsAiCommandOptions`). |
 | Output: open in the launcher or replace the selection | — | ✅ | ✅ | ⇧↵ / Shift+↵ replaces the selection |
-| Highlight what changed | — | ❌ | ❌ | — |
+| Highlight what changed | — | ❌ | ✅ | Win 2026-10-11: a word diff against the selection, Ctrl+Shift+H (`AiCommandExtras.cs`). |
 | Placeholders in prompts | `{selection}`, `{argument}`, `{clipboard}`, date… | ✅ | ✅ | `{argument}`s asked before the selection is read |
 | @-mention AI extensions in prompts | — | ❌ | ❌ | — |
-| Quick Fix in place with a hotkey (double Right ⇧) | — | 🟡 | 🟡 | A hotkey on "Fix Spelling" opens the palette instead of fixing in place (ROADMAP 5.12: done on neither) |
+| Quick Fix in place with a hotkey (double Right ⇧) | — | 🟡 | ✅ | A hotkey on "Fix Spelling" opens the palette instead of fixing in place (ROADMAP 5.12: done on neither). Win 2026-10-11: Quick Fix in place per command: the selection replaced without the palette. |
 | Tags, share, import AI commands | — | 🟡 | 🟡 | In a full settings export and import; no tags |
 | Create AI Command from root | — | ✅ | ✅ | "Create AI Command", "Save Question as AI Command…" |
 
@@ -631,9 +631,9 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
 | Name, icon, model, instructions | — | ✅ | ✅ | `agents` |
-| Tool scope (extensions and MCP) | Pick specific tools | 🟡 | 🟡 | On/off switches for skills and MCP only |
-| Reasoning effort | — | ❌ | ❌ | — |
-| Switch agent mid-chat (⌘K or /) | — | ❌ | ❌ | — |
+| Tool scope (extensions and MCP) | Pick specific tools | 🟡 | ✅ | On/off switches for skills and MCP only. Win 2026-10-11: per-tool MCP scope per agent (`windowsAgentOptions`); extensions aren't tools. |
+| Reasoning effort | — | ❌ | ✅ | Win 2026-10-11: per agent, used when the chat has none. |
+| Switch agent mid-chat (⌘K or /) | — | ❌ | ✅ | Win 2026-10-11: Ctrl+G, or the chat window's agent box. |
 | In root search with an alias or hotkey | — | ✅ | ✅ | — |
 | Enable or disable; built-in agents (Deep Research) | — | 🟡 | 🟡 | No built-in agents |
 | Shared org agents | — | ⛔ | ⛔ | Teams cloud (SCOPE §5) |
@@ -646,7 +646,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | HTTP servers with headers and OAuth (PKCE or static) | — | ✅ | ✅ | `MCPHTTP.swift`, `MCPOAuth.swift`; `McpHttp.cs`, `McpOAuth.cs` (ROADMAP 5.7; tried against mocks only) |
 | Import from Claude Desktop | — | ✅ | ✅ | — |
 | Popular-servers catalog with pre-filled forms | — | ❌ | ✅ | Win: 16 servers from `windows/data/mcp-catalog.json`, added switched off (`McpExtras.cs`) |
-| Status (running, stopped, error), tool list, start/stop/restart, logout | — | 🟡 | 🟡 | Status, tools, Connect and Sign out on both; no Stop or Restart |
+| Status (running, stopped, error), tool list, start/stop/restart, logout | — | 🟡 | ✅ | Status, tools, Connect and Sign out on both; no Stop or Restart. Win 2026-10-11: Stop and Restart on the card, stdio and remote (`McpHub.StopByHand`). |
 | Per-server custom instructions | — | ❌ | ✅ | Win: `windowsMcpInstructions` |
 | Per-server Ask commands in root search | — | ❌ | ✅ | Win: "Ask <server>" (`PaletteWindow.McpAsk.cs`) |
 | Extensions bundling MCP servers | — | ❌ | ❌ | — |
@@ -666,7 +666,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Projects grouping chats with instructions, memory, working directory (reads AGENTS.md) | — | ❌ | ❌ | Saved chats on both are the base |
+| Projects grouping chats with instructions, memory, working directory (reads AGENTS.md) | — | ❌ | ✅ | Saved chats on both are the base. Win 2026-10-11: projects with instructions, memory and a working directory's AGENTS.md / CLAUDE.md (`AiProjects.cs`). |
 
 ## 41. AI: Personalization
 
@@ -684,7 +684,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 |---|---|---|---|---|
 | Raycast-hosted models and AI credits | — | ⛔ | ⛔ | SCOPE §5 |
 | Local models (Ollama), remote Ollama host | — | ✅ | ✅ | Base URL is settable |
-| Ollama model library, install, sync, delete from the app | — | ❌ | ❌ | `ollama pull` in a terminal |
+| Ollama model library, install, sync, delete from the app | — | ❌ | ✅ | `ollama pull` in a terminal. Win 2026-10-11: Settings → AI → Ollama models: list, pull, delete (`OllamaLibrary.cs`). |
 | Apple on-device model | (Not in Raycast) | ✅ | ⛔ | Mac goes beyond Raycast. Win: Mac-only (PARITY) |
 | Custom providers (`providers.yaml`: several providers and models, abilities, extra parameters) | — | 🟡 | 🟡 | `aiProviders` (endpoints, models, keys) on both; no abilities or extra parameters |
 | Bring your own key: Anthropic, OpenAI, Google, OpenRouter | — | ✅ | ✅ | A key per provider (`ai-api-key-<ID>`) |
@@ -719,8 +719,8 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | SAML SSO, SCIM, domain capture, 2FA enforcement, invitations, IP allow-list | — | ⛔ | ⛔ | No backend |
 | MDM sign-in enforcement | A config profile requires a work-domain sign-in | ⛔ | ⛔ | No sign-in |
 | Org-wide AI on/off | — | ✅ | ✅ | Managed `AIEnabled` (`Managed.swift`, `Managed.cs`; ROADMAP 5.4, PARITY 25) |
-| AI provider allow-list; org BYOK; org `providers.yaml` | — | 🟡 | 🟡 | `AIAllowedProviders` (Win also `claude-code`, `codex`), forced `AIProvider`, `AIBaseURL`, `AIModel`; no managed key or provider list |
-| AI memory and feedback controls | — | ❌ | ❌ | No managed key for `aiMemory`; no feedback feature |
+| AI provider allow-list; org BYOK; org `providers.yaml` | — | 🟡 | ✅ | `AIAllowedProviders` (Win also `claude-code`, `codex`), forced `AIProvider`, `AIBaseURL`, `AIModel`; no managed key or provider list. Win 2026-10-11: `AIProviders` and `AIAPIKey` policies (`Managed.cs`). |
+| AI memory and feedback controls | — | ❌ | 🟡 | No managed key for `aiMemory`; no feedback feature. Win 2026-10-11: the `AIMemory` policy; there's no feedback feature. |
 | Clipboard history retention and ignored apps (org) | — | ✅ | ✅ | `ClipboardMaxDays`, `ClipboardIgnoredApps` |
 | Dictation and cloud sync controls | — | ⛔ | ⛔ | The features don't exist |
 | Extensions allow-list | — | ✅ | ✅ | `ExtensionsEnabled`, `ExtensionAllowList`, `ExtensionSandboxRequired`, checked by the installer and loader |
@@ -730,9 +730,9 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Send Feedback command (with version and logs) | — | ❌ | ❌ | Logs are in `~/Library/Logs/BetterPalette/` and `%LOCALAPPDATA%\BetterPalette\Logs\` |
+| Send Feedback command (with version and logs) | — | ❌ | 🟡 | Logs are in `~/Library/Logs/BetterPalette/` and `%LOCALAPPDATA%\BetterPalette\Logs\`. Win 2026-10-11: the Diagnostics command saves a local zip. |
 | Troubleshooting guide | — | ✅ | 🟡 | Mac: `docs/manual/reference/troubleshooting.md`, `--selftest`. Win: `--selftest`, `--verify-live` and the README checklist; the manual's Troubleshooting page has no Windows notes |
-| Diagnostics (Secure Input warning, keyboard diagnostic) | — | ❌ | ❌ | — |
+| Diagnostics (Secure Input warning, keyboard diagnostic) | — | ❌ | ✅ | Win 2026-10-11: the diagnostics zip has the keyboard hook's state and refused hotkeys; Secure Input doesn't exist on Windows. |
 | Extension review guidelines and community | — | ⛔ | ⛔ | No store of our own |
 
 ---
@@ -744,12 +744,13 @@ Counted from the Mac and Windows columns above, 470 rows each. Rows marked "goes
 | | ✅ | 🟡 | ❌ | ⛔ |
 |---|---|---|---|---|
 | **Mac** | 227 | 103 | 99 | 41 |
-| **Windows** | 249 | 102 | 63 | 56 |
+| **Windows** | 291 | 87 | 36 | 56 |
+| 2026-10-11 morning Windows | 249 | 102 | 63 | 56 |
 | 2026-10-07 Mac | 176 | 107 | 147 | 40 |
 | 2026-10-07 Windows | 219 | 99 | 96 | 56 |
 | 2026-10-02 (one column, mostly the Mac) | 137 | 106 | 192 | 35 |
 
-Since 2026-10-07, 73 Mac cells changed, 53 of them to ✅, with the Phase 5 port. Two went down: "Prefer pasting as plain text" was ✅ only because the Mac kept no formatting, and "Other placeholders in links" is 🟡 because the Mac still lacks `{calculator}` and `{browser-tab}`, which Windows has now. Windows' Phase 6 tracks changed 37 Windows cells, 30 of them to ✅. Windows is still ahead, because what it added in Phase 6 isn't on the Mac yet. Its extra ⛔ are mostly Calendar and Contacts (package identity); the Mac's new ⛔ is accepting or declining invitations (ROADMAP 5.11).
+Since 2026-10-07, 73 Mac cells changed, 53 of them to ✅, with the Phase 5 port. Two went down: "Prefer pasting as plain text" was ✅ only because the Mac kept no formatting, and "Other placeholders in links" is 🟡 because the Mac still lacks `{calculator}` and `{browser-tab}`, which Windows has now. Windows' Phase 6 tracks changed 37 Windows cells, 30 of them to ✅. Later on 2026-10-11 the second round of Windows tracks (AI, productivity, operations) changed 48 more Windows cells, 42 of them to ✅. Windows is still ahead, because what it added in Phase 6 isn't on the Mac yet. Its extra ⛔ are mostly Calendar and Contacts (package identity); the Mac's new ⛔ is accepting or declining invitations (ROADMAP 5.11).
 
 ---
 
@@ -761,36 +762,36 @@ Ranked for daily use and for a rollout to about 4,000 people. Won't-dos are excl
 
 | # | Feature | Missing on | Why | Effort |
 |---|---|---|---|---|
-| 1 | **AI chat depth**: edit a message and re-run, find in chat, branch, archive and Recently Deleted, creativity and reasoning effort, a default model per feature, a separate chat window that stays open (Mac); regenerate with another model, previous and next chat, headings and lists in answers, a web-search toggle, long-context summarization (both) | Mac; Both | Daily AI use; Windows has most of it since 2026-10-07 (§30, §31) | L |
-| 2 | **AI context**: send a clipboard item or a file to a chat, the window's text and the browser tab with screen awareness, `@clipboard` and `@files` (Mac); the Finder or Explorer selection, `@snippets`, `@quicklinks`, `@calendar` on the Mac (both) | Mac; Both | The readers exist on the Mac (`Selection.swift`, `ExtensionBrowser.swift`); answers are only as good as the context (§10, §13, §33, §35) | L |
+| 1 | **AI chat depth**: edit a message and re-run, find in chat, branch, archive and Recently Deleted, creativity and reasoning effort, a default model per feature, a separate chat window that stays open, regenerate with another model, previous and next chat, headings and lists in answers (Mac); a web-search toggle, long-context summarization (both) | Mac; Both | Daily AI use; Windows has most of it since 2026-10-07 and 2026-10-11 (§30, §31) | L |
+| 2 | **AI context**: send a clipboard item or a file to a chat, the window's text and the browser tab with screen awareness, `@clipboard` and `@files`, the Finder selection (Mac); `@snippets`, `@quicklinks` (both); `@calendar` (Mac) | Mac; Both | The readers exist on the Mac (`Selection.swift`, `ExtensionBrowser.swift`); answers are only as good as the context (§10, §13, §33, §35) | L |
 | 3 | **Bring your own subscription**: Claude Code and Codex CLI as providers | Mac | A company already paying for Claude or ChatGPT seats needs no API keys. The Mac's `AIProvider` enum needs the two cases (§42) | M |
-| 4 | **MCP extras**: a catalog of popular servers, per-server instructions, "Ask <server>" root commands (Mac); Stop and Restart (both) | Mac; Both | Makes MCP usable without editing JSON (§38) | M |
+| 4 | **MCP extras**: a catalog of popular servers, per-server instructions, "Ask <server>" root commands, Stop and Restart (Mac) | Mac | Makes MCP usable without editing JSON (§38) | M |
 | 5 | **Placeholders and snippets**: `{calculator}`, `{browser-tab}`, rich-text snippets, a primary action for Search Snippets, a sound after expanding (Mac); `{browser-tab selector=}` (Windows) | Mac; Windows | Closes Raycast's placeholder list; rich text matters for email signatures (§8, §24) | M |
 | 6 | **Root-search ergonomics**: a sensitivity setting, compact window mode, destructive actions in red, more app folders, an app's hotkey hiding the app when it's in front | Mac | Small things a Raycast convert notices at once (§1, §2, §6) | M |
-| 7 | **Script commands**: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons (Mac, the rest of 5.21); `description`, `author`, URL and dark icons, scripts as fallbacks, a "Create Script Command" template (both) | Mac; Both | (§26) | S |
-| 8 | **Calculator locale decimals** (Mac) and copy unformatted (both) | Mac; Both | Wrong answers for anyone typing `3,5` in a comma-decimal locale. Windows has it as a core opt-in the Mac can call (§18) | S |
-| 9 | **Translator extras**: word and character counts, swap, a source picker (Mac); continue in AI Chat (both) | Mac; Both | (§15) | S |
+| 7 | **Script commands**: password and dropdown arguments, `needsConfirmation`, `currentDirectoryPath`, image icons (the rest of 5.21), and Windows' 2026-10-11 extras: `description`, `author`, URL and dark icons, scripts as fallbacks, a "Create Script Command" template | Mac | (§26) | S |
+| 8 | **Calculator locale decimals and thousands, copy unformatted** | Mac | Wrong answers for anyone typing `3,5` in a comma-decimal locale. Windows has it as a core opt-in the Mac can call (§18) | S |
+| 9 | **Translator extras**: word and character counts, swap, a source picker, continue in AI Chat | Mac | (§15) | S |
 | 10 | **Calendar extras** (after 5.11): attendees, location and reminders in Create Event, block time, email attendees, the Meet browser, auto-join with a confirmation, a menu-bar countdown | Mac (⛔ on Windows) | Core workday flow (§17) | M |
-| 11 | **Quick Fix in place** and AI command extras: replace the selection without opening the palette, creativity and reasoning per command, highlight changes | Both | ROADMAP 5.12 left it on both (§34) | S |
-| 12 | **Projects**: chats grouped with instructions, memory and a working directory that reads `AGENTS.md` | Both | Saved chats exist on both now (§40) | M |
+| 11 | **Quick Fix in place** and AI command extras: replace the selection without opening the palette, creativity and reasoning per command, highlight changes | Mac | Windows since 2026-10-11 (§34) | S |
+| 12 | **Projects**: chats grouped with instructions, memory and a working directory that reads `AGENTS.md` | Mac | Windows since 2026-10-11 (§40) | M |
 | 13 | **Scheduled AI prompts** into a chat (once, hourly, daily), run locally while the app runs | Both | (§36) | M |
 | 14 | **Extensions as AI tools** (Raycast's AI Extensions) | Both | Many extensions ship `tools`; they'd reach the AI without MCP (§14, §35) | L |
-| 15 | **Clipboard extras**: group simultaneous copies, Paste as PNG, delete by time window, a setting to paste plain by default | Both | (§10) | S |
-| 16 | **File search extras**: sort a folder per folder, exclude from index, Open in Terminal, Save as Quicklink on files | Both | (§13) | S |
+| 15 | **Clipboard extras**: group simultaneous copies, Paste as PNG, delete by time window, Share (Mac); a setting to paste plain by default (both) | Mac; Both | Windows has the rest since 2026-10-11 (§10) | S |
+| 16 | **File search extras**: sort a folder per folder, exclude from index, Open in Terminal, Save as Quicklink on files | Mac | Windows since 2026-10-11 (§13) | S |
 | 17 | **Emoji `:` autocomplete** in any text field, through the snippet keyboard hook | Both | (§16) | M |
-| 18 | **Auto Quit extras**: a default duration, pause while media plays or a call records, never quit Finder, Explorer or itself | Both | (§28) | S |
-| 19 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; nothing sent | Both | Support for a rollout without telemetry (§46) | S |
-| 20 | **Scheduled exports** with auto-delete | Both | Both export since 2026-10-07 (§5) | S |
-| 21 | **Managed settings extras**: an AI memory key, an org-supplied provider list and key | Both | Admins asked for by Raycast Enterprise's page (§45) | S |
-| 22 | **Agents extras**: a per-tool MCP scope, switch agent mid-chat, reasoning effort, built-in agents | Both | ROADMAP 2.12 promised per-tool scope (§37) | M |
+| 18 | **Auto Quit extras**: a default duration, pause while media plays or a call records, never quit Finder, Explorer or itself | Mac | Windows since 2026-10-11 (§28) | S |
+| 19 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; nothing sent | Mac | Support for a rollout without telemetry; Windows since 2026-10-11 (§46) | S |
+| 20 | **Scheduled exports** with auto-delete | Mac | Windows since 2026-10-11 (§5) | S |
+| 21 | **Managed settings extras**: an AI memory key, an org-supplied provider list and key | Mac | Admins asked for by Raycast Enterprise's page; Windows since 2026-10-11 (§45) | S |
+| 22 | **Agents extras**: a per-tool MCP scope, switch agent mid-chat, reasoning effort (Mac); built-in agents (both) | Mac; Both | ROADMAP 2.12 promised per-tool scope (§37) | M |
 | 23 | **Window-management extras**: fourths, sixths, maximize height or width, move keeping size, multi-app layouts | Both | Only for colleagues without BetterModifiers (§20) | M |
-| 24 | **Themes, game launcher, crypto rates, Bluetooth and airplane toggles, Hibernate and a volume mixer (Windows)** | Both / Windows | Low value at work, or a new network source (§18, §25, §27, §29) | M |
+| 24 | **Themes, crypto rates, airplane mode, Night Light (both); Bluetooth and Wi-Fi toggles (Mac)**; Windows has a game launcher, Hibernate and a volume mixer since 2026-10-11 | Both / Mac | Low value at work, or a new network source (§18, §25, §27, §29) | M |
 
 Gone from the 2026-10-07 list: the Run command (✅ on Windows, ⛔ on the Mac).
 
 **Just outside the list:**
 - Read-only "team packs": a shared snippets and quicklinks file distributed by MDM or git, as a local stand-in for Raycast Teams' shared items. Teams itself is ⛔.
-- Ollama's model library in the app.
+- Ollama's model library in the app (Windows since 2026-10-11; the Mac).
 - Extension developer tools (`npm run dev` hot reload) and the FileSearch API.
 
 **Rollout caveat (a won't-do, so not ranked):** SCOPE TL;DR 5 rules out an updater and keeps every build from source. Deploying to about 4,000 people would need a signed build pushed by MDM or Intune, which would mean revisiting that decision.

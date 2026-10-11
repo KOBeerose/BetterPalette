@@ -2,7 +2,7 @@
 // same ones Windows' own volume mixer lists. IMMDevice → IAudioSessionManager2 → IAudioSessionEnumerator →
 // IAudioSessionControl2 (whose process, its name) and ISimpleAudioVolume (its volume and mute). Hand-declared
 // [ComImport] interfaces in vtable order, as Native/Audio.cs; documented API only. Sessions() is the general read
-// (process, active or not, peak, volume, mute) for any feature; Apps() and Set() are the mixer's. Every call is a few microseconds,
+// (process, active or not, peak, volume, mute) for any feature; PlayingProcesses() is Auto Quit's (AppControl.AutoQuit.cs); Apps() and Set() are the mixer's. Every call is a few microseconds,
 // and nothing is kept: each read or change opens the enumerator again and releases it.
 
 using System.Diagnostics;
@@ -107,16 +107,26 @@ internal static class AudioSessions
         return output;
     }
 
-    /// <summary>Calls `each` for every live session on the default speakers (pid, system sounds, display name, active, the
-    /// session object, its volume).</summary>
-    private static void ForEachSession(Action<uint, bool, string, bool, object, ISimpleAudioVolume> each)
+    /// <summary>The processes playing sound right now (an active session: a stream running, not just open) on the default
+    /// output for media and the one for calls (a headset), Auto Quit's pause. Empty when there's no device.</summary>
+    public static HashSet<uint> PlayingProcesses()
+    {
+        var pids = new HashSet<uint>();
+        foreach (int role in new[] { 1, 2 }) // multimedia, communications
+            ForEachSession((pid, _, _, active, _, _) => { if (active && pid != 0) pids.Add(pid); }, role);
+        return pids;
+    }
+
+    /// <summary>Calls `each` for every live session on a default output device (role 1: multimedia, 2: communications):
+    /// pid, system sounds, display name, active, the session object, its volume.</summary>
+    private static void ForEachSession(Action<uint, bool, string, bool, object, ISimpleAudioVolume> each, int role = 1)
     {
         var release = new List<object>();
         try
         {
             var enumerator = new MMDeviceEnumerator();
             release.Add(enumerator);
-            if (((IMMDeviceEnumerator)enumerator).GetDefaultAudioEndpoint(0, 1, out var device) != 0 || device == null) return; // render, multimedia
+            if (((IMMDeviceEnumerator)enumerator).GetDefaultAudioEndpoint(0, role, out var device) != 0 || device == null) return; // render
             release.Add(device);
             var iid = typeof(IAudioSessionManager2).GUID;
             if (device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var managerObject) != 0 || managerObject is not IAudioSessionManager2 manager) return;
