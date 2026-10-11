@@ -49,7 +49,7 @@ A snippet can keep the formatting it was copied with: bold, colours, links, list
 - Pasting it gives apps that take formatting (Word, Outlook, OneNote, a browser's editor) the formatted version and the rest the plain text. **Paste as Plain Text** (Shift+↵ in Search Snippets) leaves the formatting out.
 - Placeholders work in the formatted version too, with the same values as in the text.
 - Changing the text in the editor removes the formatting when you save, since it would no longer match; **Remove formatting** does it on purpose.
-- The Mac doesn't keep the formatting yet: editing snippets there drops it.
+- The Mac pastes only the text. Its saves keep the formatting, but changing a formatted snippet's text on the Mac leaves the old formatting with it: use **Remove formatting** on Windows afterwards.
 
 ### Search Snippets and sounds (Windows)
 
