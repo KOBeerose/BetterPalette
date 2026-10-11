@@ -250,11 +250,8 @@ impl Parser {
 
     fn expr(&mut self) -> Option<Val> {
         let mut value = self.term()?;
-        loop {
-            let op = match self.peek() {
-                Some(Tok::Op(c @ ('+' | '-'))) => *c,
-                _ => break,
-            };
+        while let Some(Tok::Op(c @ ('+' | '-'))) = self.peek() {
+            let op = *c;
             self.pos += 1;
             let rhs = self.term()?;
             let delta = if rhs.pct { value.v * rhs.v } else { rhs.v };
