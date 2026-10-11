@@ -81,6 +81,8 @@ public partial class PaletteWindow
         return true;
     }
 
+    internal List<Run> TestChatRuns() => ChatText.Inlines.OfType<Run>().ToList();
+
     /// <summary>Show / Hide Changes (Ctrl+Shift+H) on an AI command's answer; remembered (`windowsAiShowChanges`).</summary>
     private void AddChangesAction(List<PaletteAction> list)
     {

@@ -130,6 +130,13 @@ Instructions can use [snippet placeholders](../core-features/snippets.md#placeho
 - An instruction that reads `{clipboard}` and not `{selection}` runs without a selection (`Summarize {clipboard}`).
 - **Create AI Command** adds a command from the palette: a name, then the instruction.
 
+On Windows, each command in Settings also has:
+
+- **Quick Fix in place**: the answer replaces your selection straight away, without the palette opening. A note says the command is working; when the answer arrives it's pasted over the selection and your clipboard is put back. Ctrl+Z in the app undoes it. If the provider fails, nothing is pasted and the note says why.
+- **Creativity** and **Reasoning**, as for a chat, used every time the command runs.
+
+The answer of a command that opens the palette shows what it changed in your selection: removed words struck through in red, added words in green, and a count underneath. Ctrl+Shift+H switches between that and the answer as it is (remembered; also **Settings → AI → Show what changed**). Copy and Replace Selection always use the answer as it is.
+
 ## Agents
 
 An agent is an AI command with its own standing instructions. Add one under **Settings → AI → Agents**:
