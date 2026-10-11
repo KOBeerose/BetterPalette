@@ -7,6 +7,8 @@
 // 2026-10-07: word and character counts under both texts; a source language (Ctrl+P: "Detect" by default, else the
 // provider is told), and Swap Languages (Ctrl+S, Raycast's ⌘S): the translation becomes the text and the languages
 // trade places. Ctrl+S is Save as Quicklink only on URL rows in root search, never in this view.
+// 2026-10-11: Continue in AI Chat (Ctrl+Shift+A, like Send to AI Chat): a new chat with the original and the
+// translation waiting as two context chips, for a follow-up ("more formal?", "why this word?").
 
 using System.Windows;
 using System.Windows.Documents;
@@ -153,6 +155,7 @@ public partial class PaletteWindow
             list.Add(new("Copy Translation", "↵", () => Copy(result)));
             list.Add(new(app != null ? $"Paste to {app}" : "Paste Translation", "Ctrl+↵", () => PasteText(result)));
             list.Add(new("Copy Original and Translation", "Ctrl+Shift+C", () => Copy($"{translateSource}\n\n{result}")));
+            list.Add(new("Continue in AI Chat", "Ctrl+Shift+A", () => ContinueInAi(result)));
         }
         else if (text.Length > 0)
         {
@@ -172,6 +175,24 @@ public partial class PaletteWindow
         list.Add(new("Swap Languages", "Ctrl+S", SwapLanguages));
         if (text.Length > 0) list.Add(new("Translate Clipboard", "Ctrl+Shift+V", TranslateClipboard));
         return list;
+    }
+
+    /// <summary>A new chat (the model and settings picked stay, as with Ctrl+N) with the original and the translation as
+    /// chips: nothing is sent until you ask, and only the chips' names are saved with the chat.</summary>
+    private void ContinueInAi(string result)
+    {
+        var from = translateFrom.Length > 0 ? Translator.LanguageName(translateFrom) : "";
+        var into = Translator.LanguageName(translateTarget);
+        var source = translateSource;
+        var chips = new List<AiContextChip>
+        {
+            new("original", $"Original{(from.Length > 0 ? " · " + from : "")} · {Translator.Counts(source)}", $"The text that was translated{(from.Length > 0 ? " (" + from + ")" : "")}:\n{source}"),
+            new("translation", $"Translation · {into} · {Translator.Counts(result)}", $"Its translation into {into}:\n{result}"),
+        };
+        LeaveAgent();
+        NewChat();
+        AddChipsAndOpenChat(chips); // PaletteWindow.AiContext.cs
+        Placeholder.Text = "Ask about the translation…";
     }
 
     private void TranslateClipboard()

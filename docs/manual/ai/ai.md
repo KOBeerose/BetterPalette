@@ -113,6 +113,7 @@ The **Translate** command opens a translator: type or paste text and its transla
 | [[⌘⇧C]] | Ctrl+Shift+C | Copy the original and the translation |
 | — | Ctrl+P | The language to translate from (Detect by default; Windows) |
 | — | Ctrl+S | Swap Languages: translate the translation back (Windows) |
+| — | Ctrl+Shift+A | Continue in AI Chat: a new chat with the original and the translation as context (Windows) |
 
 Your languages are `translatorLanguages` in the settings file, shared by both apps. On Windows the translator also shows how many words and characters each text has.
 
@@ -177,6 +178,7 @@ Before each tool call, the palette asks:
 - **Add from catalog…** lists popular servers (GitHub, Linear, Notion, Sentry, Atlassian, Stripe, Filesystem, Fetch, Playwright and more). Picking one adds it filled in and switched off, and says what it still needs: a header, an environment variable or a sign-in. The list ships with BetterPalette; nothing is downloaded to show it.
 - **Instructions** on a server's card are added to what the AI is told, only when that server's tools are offered ("Use the docs server for anything about our API").
 - Each server you switch on gets an **Ask <server>** command in root search: a chat that only has that server's tools.
+- **Stop** on a server's card ends it now (a local server's process, or a remote server's connection), and Ask AI doesn't start it again until you press **Restart** or **Connect**, or start BetterPalette again. **Restart** ends it and starts it afresh with its current settings. The line under the server's name says which: Running, Connected, or Stopped.
 
 ### Remote servers
 

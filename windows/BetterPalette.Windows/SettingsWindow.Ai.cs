@@ -299,6 +299,18 @@ public partial class SettingsWindow
                     await McpHub.Shared.ToolsAsync(current);
                     status.Text = McpStatus(current);
                 }),
+                Glyph("\uE71A", "Stop: end it now; Ask AI won't start it again until Restart or Connect", () =>
+                {
+                    McpHub.Shared.StopByHand(id);
+                    status.Text = McpStatus(Settings.Data.McpServers.FirstOrDefault(x => x.Id == id) ?? server);
+                }),
+                Glyph("\uE72C", server.IsRemote ? "Restart: close the connection and connect again" : "Restart: end the process and start it again", async () =>
+                {
+                    var current = Settings.Data.McpServers.FirstOrDefault(x => x.Id == id) ?? server;
+                    status.Text = "Restarting…";
+                    await McpHub.Shared.RestartAsync(current);
+                    status.Text = McpStatus(current);
+                }),
                 Glyph("\uE74D", "Delete", () =>
                 {
                     McpHub.Shared.Stop(id);
@@ -332,7 +344,7 @@ public partial class SettingsWindow
         }
     }
 
-    private static string McpStatus(McpServerConfig server)
+    internal static string McpStatus(McpServerConfig server)
     {
         var (running, tools, error) = McpHub.Shared.Status(server);
         if (running)
@@ -343,6 +355,7 @@ public partial class SettingsWindow
                 + string.Concat(tools.Take(40).Select(t => $"\n• {t.Name}{(t.Description.Trim().Length == 0 ? "" : ": " + OneLine(t.Description, 90))}"))
                 + (tools.Count > 40 ? $"\n… and {tools.Count - 40} more" : "");
         }
+        if (McpHub.Shared.IsStopped(server.Id)) return "Stopped · Ask AI won't start it until you press Restart or Connect";
         if (error != null) return "⚠ " + error;
         if (!server.Enabled) return "Off";
         return server.IsRemote ? "Connects when Ask AI needs it (Connect to try it now)" : "Starts when Ask AI needs it (Connect to try it now)";

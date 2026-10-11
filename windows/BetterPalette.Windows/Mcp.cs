@@ -52,6 +52,16 @@ internal sealed class McpClient : IDisposable
     public McpServerConfig Config { get; }
     public List<McpTool> Tools { get; private set; } = new();
 
+    /// <summary>The stdio server's process id, 0 for none (the self-test checks Stop ends it).</summary>
+    public int ProcessId
+    {
+        get
+        {
+            try { return process is { HasExited: false } p ? p.Id : 0; }
+            catch (InvalidOperationException) { return 0; }
+        }
+    }
+
     /// <summary>"stdio", "streamable HTTP" or "HTTP+SSE" (Settings shows it).</summary>
     public string Transport => remote?.Kind ?? "stdio";
 
@@ -326,6 +336,9 @@ internal sealed class McpHub
     private readonly object gate = new();
     private readonly Dictionary<Guid, McpClient> clients = new();
     private readonly Dictionary<string, string> lastErrors = new();
+    /// <summary>Servers stopped with Stop on their card: Ask AI doesn't start them again until Restart or Connect (or
+    /// the next launch of BetterPalette; it isn't saved, unlike the card's switch).</summary>
+    private readonly HashSet<Guid> stopped = new();
 
     /// <summary>Enabled servers with a command or a URL; the others never start.</summary>
     public static List<McpServerConfig> Runnable(SettingsData s) => s.McpServers.Where(c => c.Enabled && (c.IsRemote || c.Command.Trim().Length > 0)).ToList();
@@ -346,6 +359,28 @@ internal sealed class McpHub
         client.Stop();
     }
 
+    /// <summary>Stop on the card: the process ended (stdio) or the connection closed (remote), and it stays stopped.</summary>
+    public void StopByHand(Guid id)
+    {
+        lock (gate) stopped.Add(id);
+        Stop(id);
+    }
+
+    /// <summary>Stopped with Stop and not started since.</summary>
+    public bool IsStopped(Guid id) { lock (gate) return stopped.Contains(id); }
+
+    /// <summary>Restart on the card: stopped if it runs, then started again with the settings as they are now (a stdio
+    /// server gets a new process, a remote one a new session); its last error is forgotten.</summary>
+    public async Task RestartAsync(McpServerConfig config)
+    {
+        Stop(config.Id);
+        lock (gate) lastErrors.Remove(config.Name);
+        await ToolsAsync(config); // Connect's path: it also forgets the Stop
+    }
+
+    /// <summary>For the self-test: a stdio server's process id (0 when it has none).</summary>
+    internal int ProcessId(Guid id) { lock (gate) return clients.GetValueOrDefault(id)?.ProcessId ?? 0; }
+
     /// <summary>A server's state for Settings: running with its tools, its last error, or not started.</summary>
     public (bool Running, List<McpTool> Tools, string? Error) Status(McpServerConfig config)
     {
@@ -364,6 +399,9 @@ internal sealed class McpHub
         var starting = new List<(McpServerConfig Config, McpClient Client)>();
         lock (gate)
         {
+            // Connect or Restart starts a stopped server; Ask AI leaves it stopped.
+            if (only != null) stopped.Remove(only.Id);
+            else configs.RemoveAll(c => stopped.Contains(c.Id));
             // Servers removed or changed since: stopped (a changed one starts again below).
             if (only == null)
             {
