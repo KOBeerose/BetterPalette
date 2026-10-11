@@ -25,6 +25,7 @@ public partial class PaletteWindow
         ("Ctrl+M", "Context menu (Open with, Send to, Properties…)"), ("Drag a row", "Drag the app or file out"), ("Drop files", "Act on the dropped files"),
         ("Shift+Esc", "Back to root search from any mode"), ("Alt+J Alt+K", "Next / previous row (also Ctrl+N Ctrl+P)"), ("Ctrl+Shift+D", "Disable the command, or hide the app"), ("Ctrl+Alt+↑ Ctrl+Alt+↓", "Reorder a favorite"),
         ("Ctrl+Y", "Quick Look: the selected file or clipboard item, large"),
+        ("F1 / Ctrl+Shift+/", "Open the manual"),
     };
 
     private void RefreshShortcuts()
@@ -97,8 +98,10 @@ public partial class PaletteWindow
             ApplyAliases();
             Hud.Show(a.Length == 0 ? "Alias removed" : $"Type “{a}” for {hit.Title}");
         })));
+        if (alias != null) list.Add(new("Remove Alias", "", () => RemoveAliasOrHotkey(hit, alias: true))); // ROADMAP 6.24
         var hotkey = s.CommandHotkeys.GetValueOrDefault(hit.Action);
         list.Add(new(hotkey == null ? "Set Hotkey…" : $"Change Hotkey ({hotkey})…", "", () => { HidePalette(); OpenSettingsPageRequested?.Invoke("Keywords", hit.Title); }));
+        if (hotkey != null) list.Add(new("Remove Hotkey", "", () => RemoveAliasOrHotkey(hit, alias: false)));
         if (hit.Kind == Kind.App)
         {
             list.Add(new("Hide from Search", "", () =>

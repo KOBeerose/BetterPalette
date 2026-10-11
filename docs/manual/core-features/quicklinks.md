@@ -23,6 +23,8 @@ Typing the keyword on its own shows the quicklink at the top with a hint to type
 
 Quicklinks also show in root search by name or `#tag`. [[↵]] opens one in its browser or app and [[⌘↵]] copies its URL.
 
+On Windows, **Search Quicklinks** lists all of them by name, filtered by name, keyword, link or `#tag` as you type, and every quicklink has **Copy Name** ([[Ctrl+Shift+C]]) in [[Ctrl+K]].
+
 ## Making a quicklink
 
 Open **Settings → Quicklinks** and add one:

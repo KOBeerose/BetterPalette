@@ -125,6 +125,10 @@ public sealed record PaletteAction(string Title, string Shortcut, Action Run)
     public bool? Danger { get; init; }
     public bool Destructive => Danger ?? DestructiveActions.Looks(Title);
 
+    /// <summary>A header drawn above this action in Ctrl+K, where a group starts (ActionSections.cs); null for none.</summary>
+    public string? Section { get; init; }
+    public Visibility SectionVisibility => Section == null ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>Whether this key chord is the action's shortcut. Shift/Ctrl/Alt must match exactly.</summary>
     public bool Matches(Key key, ModifierKeys mods)
     {

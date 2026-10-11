@@ -131,6 +131,30 @@ if ((Test-Path $iconsDir) -and (Test-Path $metaFile)) {
     Write-Warning "No simple-icons at '$SimpleIcons' (run scripts/fetch-examples.sh): Brand Icons will be empty."
 }
 
+# The user manual (docs/manual through scripts/build-docs.sh) as dist\manual, opened from disk by F1 or Ctrl+Shift+/ in
+# the palette. Optional: it needs Git for Windows' bash and a real Python (python3 is often only the Store's stub, so a
+# python3 that runs python.exe is put first on the PATH for the script).
+$gitBash = @((Join-Path $env:ProgramFiles 'Git\bin\bash.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Git\bin\bash.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$python = Get-Command python.exe -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1
+$manual = Join-Path $Dist 'manual'
+if ($gitBash -and $python) {
+    $shim = Join-Path ([IO.Path]::GetTempPath()) "bp-docs-$PID"
+    New-Item -ItemType Directory -Force $shim | Out-Null
+    $lf = "`n"
+    [IO.File]::WriteAllText((Join-Path $shim 'python3'), "#!/bin/sh$($lf)exec `"$($python.Source -replace '\\', '/')`" `"`$@`"$lf")
+    [IO.File]::WriteAllText((Join-Path $shim 'run.sh'), "#!/bin/sh$($lf)PATH=`"`$(cygpath -u `"`$(dirname `"`$0`")`"):`$PATH`" PYTHONIOENCODING=utf-8 exec bash `"`$1`"$lf")
+    & $gitBash (Join-Path $shim 'run.sh').Replace('\', '/') (Join-Path $Root 'scripts\build-docs.sh').Replace('\', '/') | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+    $site = Join-Path $Root 'docs\site'
+    if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $site 'index.html'))) {
+        if (Test-Path $manual) { Remove-Item $manual -Recurse -Force }
+        Copy-Item $site $manual -Recurse
+        Write-Host "Manual: $manual"
+    } else { Write-Warning 'The manual didn''t build (scripts/build-docs.sh): F1 will say so.' }
+    Remove-Item $shim -Recurse -Force -ErrorAction SilentlyContinue
+} else {
+    Write-Warning 'No Git Bash or Python: the manual (F1) is left out of this build.'
+}
+
 $exe = Join-Path $Dist 'BetterPalette.exe'
 
 # Colour emoji, drawn once here from this PC's Segoe UI Emoji (EmojiArt.cs) into data\emoji.pngpack: at run time

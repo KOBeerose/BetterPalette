@@ -30,7 +30,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run, Quicklinks }
 
 internal static class ModeInfo
 {
@@ -57,6 +57,7 @@ internal static class ModeInfo
         Mode.Extension => "extension",
         Mode.Store => "store", // PaletteWindow.Store.cs
         Mode.Run => "run", // PaletteWindow.Run.cs
+        Mode.Quicklinks => "quicklinks", // PaletteWindow.Productivity.cs
         _ => "root",
     };
 
@@ -80,6 +81,7 @@ internal static class ModeInfo
         "cmd:displays" => Mode.Displays,
         "cmd:store" => Mode.Store,
         "cmd:run" => Mode.Run,
+        "cmd:quicklinks" => Mode.Quicklinks,
         _ => null,
     };
 
@@ -101,6 +103,7 @@ internal static class ModeInfo
         Mode.Displays => "Search resolutions…",
         Mode.Store => "Search Raycast's extension store…",
         Mode.Run => "Type a program, folder, document or command line…",
+        Mode.Quicklinks => "Search quicklinks by name, keyword, link or #tag…",
         Mode.Prompt or Mode.ScriptOutput or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -127,6 +130,7 @@ internal static class ModeInfo
         Mode.Extension => "Extension",
         Mode.Store => "Extension Store",
         Mode.Run => "Run",
+        Mode.Quicklinks => "Quicklinks",
         _ => "BetterPalette",
     };
 }
@@ -669,6 +673,7 @@ public partial class PaletteWindow : Window
             case Mode.Extension: RefreshExtension(); break;
             case Mode.Store: RefreshStore(); break;
             case Mode.Run: RefreshRun(); break;
+            case Mode.Quicklinks: RefreshQuicklinks(); break; // PaletteWindow.Productivity.cs
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -1475,6 +1480,7 @@ public partial class PaletteWindow : Window
                     new(link.IsFile ? "Copy Path" : "Copy Link", "Ctrl+↵", () => Copy(where)),
                 };
                 if (link.IsFile) quicklink.Add(new("Show in Explorer", "Shift+↵", () => { HidePalette(); ShowInExplorer(where); }));
+                quicklink.Add(new("Copy Name", "Ctrl+Shift+C", () => Copy(link.Name))); // ROADMAP 6.24
                 return quicklink;
             case Kind.Url or Kind.Web or Kind.Bang or Kind.Quicklink:
                 if (!hit.Action.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return new() { new("Open", "↵", () => Open(hit)) };
@@ -1745,7 +1751,7 @@ public partial class PaletteWindow : Window
     private void ApplyActionFilter()
     {
         var words = actionFilter.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var shown = words.Length == 0 ? panelAll : panelAll.Where(a => words.All(w => a.Title.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        var shown = ActionSections.Arrange(words.Length == 0 ? panelAll : panelAll.Where(a => words.All(w => a.Title.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList());
         ActionList.ItemsSource = shown;
         ActionList.SelectedIndex = shown.Count > 0 ? 0 : -1;
         ActionFilterText.Inlines.Clear();
@@ -1899,6 +1905,7 @@ public partial class PaletteWindow : Window
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
         if (CompactKey(key, mods)) return true; // ↓ shows the list in compact mode
+        if (HandleProductivityKey(key, mods)) return true; // F1, Ctrl+Shift+/: the manual (PaletteWindow.Productivity.cs)
         if (HandleQuickLookKey(key, mods)) return true; // Ctrl+Y (PaletteWindow.QuickLook.cs)
         if (HandlePhase5Key(key, mods)) return true; // Shift+Esc, Alt+J/K, Ctrl+Alt+↑↓, Ctrl+Shift+D on an app
         if (Mode == Mode.Extension && HandleExtensionKey(key, mods) is { } extensionHandled) return extensionHandled;

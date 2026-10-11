@@ -45,6 +45,7 @@ internal static partial class SelfTestChecks
             finally { w.Close(); Settings.Update(before); }
         });
         Check("scripts: description and author, URL and dark icons (cached, bounded; against the mock), fallback commands, Create Script Command", () => ScriptExtrasCheck(palette));
+        Check("quicklinks and keys: Search Quicklinks, Copy Name, Ctrl+K sections, Remove Alias / Remove Hotkey, F1 and Ctrl+Shift+/ open the manual", () => QuicklinkKeysCheck(palette));
         Check("emoji: emoji a line and the primary action (paste or copy), in the grid and in Settings", () =>
         {
             var before = Settings.Data.Clone();
@@ -235,6 +236,64 @@ internal static partial class SelfTestChecks
             palette.TestEnter(Mode.Root, "");
             if (mock is { } m) StopMock(m.Process);
             try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    private static string? QuicklinkKeysCheck(PaletteWindow palette)
+    {
+        var before = Settings.Data.Clone();
+        try
+        {
+            // Sections: the primary actions first with no header, then Actions, Copy, Organize, Remove; short lists flat.
+            PaletteAction A(string title, string keys = "") => new(title, keys, () => { });
+            var arranged = ActionSections.Arrange(new[] { A("Open", "↵"), A("Copy Path", "Ctrl+↵"), A("Show in Explorer", "Shift+↵"), A("Copy Name", "Ctrl+Shift+C"), A("Pin", "Ctrl+P"), A("Delete", "Ctrl+D"), A("Open With…") });
+            var shown = string.Join(", ", arranged.Select(a => a.Section == null ? a.Title : $"[{a.Section}] {a.Title}"));
+            if (shown != "Open, Copy Path, Show in Explorer, [Actions] Open With…, [Copy] Copy Name, [Organize] Pin, [Remove] Delete") return "sections: " + shown;
+            if (ActionSections.Arrange(new[] { A("Open", "↵"), A("Copy", "Ctrl+↵"), A("Delete") }).Any(a => a.Section != null)) return "a short list got headers";
+
+            // Search Quicklinks: its own list, by name, filtered by name, keyword, link or #tag; Copy Name on each.
+            var next = Settings.Data.Clone();
+            var docs = new Quicklink { Name = "Zeta Docs", Url = "https://example.com/docs", Keyword = "zd", Tags = new() { "work" } };
+            var alpha = new Quicklink { Name = "Alpha Search", Url = "https://example.com/s?q={argument}" };
+            next.Quicklinks.Add(docs);
+            next.Quicklinks.Add(alpha);
+            next.Aliases["cmd:caffeinate"] = "zzcaf";
+            next.CommandHotkeys["cmd:caffeinate"] = "Ctrl+Alt+Shift+F11";
+            Settings.Update(next);
+            if (palette.CommandCatalog.All(h => h.Action != "cmd:quicklinks") || palette.CommandCatalog.All(h => h.Action != "cmd:manual")) return "no Search Quicklinks / Open Manual command";
+            palette.TestEnter(Mode.Quicklinks, "");
+            var names = palette.TestHits.Select(h => h.Title).ToList();
+            if (names.IndexOf("Alpha Search") < 0 || names.IndexOf("Alpha Search") > names.IndexOf("Zeta Docs")) return "list: " + string.Join(", ", names);
+            palette.TestEnter(Mode.Quicklinks, "#work");
+            if (palette.TestHits.Select(h => h.Title).SingleOrDefault() != "Zeta Docs") return "#work: " + string.Join(", ", palette.TestHits.Select(h => h.Title));
+            if (!palette.TestActionsOn(docs.Action).Contains("Copy Name [Ctrl+Shift+C]")) return "no Copy Name: " + string.Join(", ", palette.TestActionsOn(docs.Action));
+
+            // Remove Alias / Remove Hotkey, offered only when there's one.
+            palette.TestEnter(Mode.Root, "caffeinate");
+            var actions = palette.TestActionsOn("cmd:caffeinate");
+            if (!actions.Contains("Remove Alias") || !actions.Contains("Remove Hotkey")) return "remove actions: " + string.Join(", ", actions);
+            palette.TestRunAction("cmd:caffeinate", "Remove Alias");
+            palette.TestRunAction("cmd:caffeinate", "Remove Hotkey");
+            if (Settings.Data.Aliases.ContainsKey("cmd:caffeinate") || Settings.Data.CommandHotkeys.ContainsKey("cmd:caffeinate")) return "not removed";
+            palette.TestEnter(Mode.Root, "caffeinate");
+            actions = palette.TestActionsOn("cmd:caffeinate");
+            if (actions.Contains("Remove Alias") || actions.Contains("Remove Hotkey")) return "offered with none: " + string.Join(", ", actions);
+
+            // The manual: F1 and Ctrl+Shift+/ open dist\manual\index.html (when the build made it).
+            var opened = new List<string>();
+            palette.TestManualOpener = opened.Add;
+            palette.TestKey(System.Windows.Input.Key.F1);
+            palette.TestKey(System.Windows.Input.Key.OemQuestion, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift);
+            bool built = File.Exists(PaletteWindow.ManualIndex);
+            Notes["manual"] = built ? "in the build" : "not in this build";
+            if (built ? opened.Count != 2 || opened.Any(o => o != PaletteWindow.ManualIndex) : opened.Count != 0) return "manual: " + string.Join(", ", opened);
+            return null;
+        }
+        finally
+        {
+            palette.TestManualOpener = null;
+            Settings.Update(before);
+            palette.TestEnter(Mode.Root, "");
         }
     }
 
