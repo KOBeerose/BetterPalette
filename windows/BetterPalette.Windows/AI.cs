@@ -198,6 +198,7 @@ internal sealed partial class AiChat
         Model = "";
         Creativity = Reasoning = ""; // AI.Tuning.cs
         OnlyServer = null; // McpExtras.cs
+        Project = null; // AiProjects.cs
         Saved = null;
     }
 
@@ -247,16 +248,22 @@ internal sealed partial class AiChat
                       && !(Agent != null && AgentSettings.For(Agent, s).McpScope is { Count: 0 }); // an agent scoped to no server starts none
         var skills = !Plain && (Agent?.UseSkills ?? true) ? Skills.Enabled(s) : new List<Skill>();
         var mine = cts = new CancellationTokenSource();
-        if (AiCli.IsCli(e.Provider)) return RunCli(e.Provider, e.Model, system, history, answer, mine, update); // AI.Cli.cs
-        return Run(e, system, history, useMcp, skills, !Plain && s.AiMemory, answer, mine, update);
+        // A project's instructions, memory and AGENTS.md / CLAUDE.md: files, so read on a worker thread (AiProjects.cs).
+        var project = !Plain && Project is { } p ? Task.Run(() => AiProjects.SystemAddition(p)) : null;
+        if (AiCli.IsCli(e.Provider)) return project == null ? RunCli(e.Provider, e.Model, system, history, answer, mine, update) : RunCliInProject(project, e.Provider, e.Model, system, history, answer, mine, update); // AI.Cli.cs
+        return Run(e, system, history, useMcp, skills, !Plain && s.AiMemory, answer, mine, update, project);
     }
 
+    private async Task RunCliInProject(Task<string> project, string provider, string model, string system, List<ChatMessage> history, ChatMessage answer, CancellationTokenSource mine, Action update) =>
+        await RunCli(provider, model, system + await project, history, answer, mine, update);
+
     private async Task Run(Endpoint e, string system, List<ChatMessage> history, bool useMcp, List<Skill> skills, bool memory,
-        ChatMessage answer, CancellationTokenSource mine, Action update)
+        ChatMessage answer, CancellationTokenSource mine, Action update, Task<string>? project = null)
     {
         var token = mine.Token;
         try
         {
+            if (project != null) system += await project;
             // Tools: a non-streamed tool loop; without any, the usual stream.
             var tools = useMcp ? AgentScope(ScopeTools(await McpHub.Shared.ToolsAsync())) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs); the agent's scope (AgentExtras.cs)
             if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
@@ -347,10 +354,10 @@ internal sealed partial class AiChat
                 else if (tool != null && tool.ServerId == AiMemory.ToolServerId)
                 {
                     var fact = call.Arguments["fact"]?.GetValueKind() == JsonValueKind.String ? call.Arguments["fact"]!.GetValue<string>() : "";
-                    AiMemory.Shared.Add(fact);
+                    if (Project is { } inProject) ProjectMemory.Append(inProject.Id, fact); else AiMemory.Shared.Add(fact); // a project's chat: its memory
                     text = "Saved.";
                     isError = false;
-                    answer.Content += $"\n\n🧠 Remembered: {fact}\n\n";
+                    answer.Content += Project is { } remembered ? $"\n\n🧠 Remembered for {remembered.Name}: {fact}\n\n" : $"\n\n🧠 Remembered: {fact}\n\n";
                     update();
                 }
                 else if (tool != null)

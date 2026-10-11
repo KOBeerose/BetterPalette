@@ -154,6 +154,17 @@ On Windows, an agent also has:
 - **Only some MCP tools**: tick it to choose which servers the agent may use, each with all its tools or only the ones you tick. A server's tools are listed once it has run (**List tools** starts it). A server you don't tick is never offered to the agent.
 - **Switch agent in a chat**: Ctrl+G in a chat lists **No agent** and your agents; the one you pick answers from your next question, and the conversation stays. The AI Chat window has the same choice at the top.
 
+## Projects (Windows)
+
+A project groups chats that share instructions, a memory and a working directory. Add one under **Settings → AI → Projects**:
+
+- **Name**, which is also a command in root search: it starts a new chat in the project;
+- **Instructions**, told to the AI in each of its chats;
+- **Working directory**: its `AGENTS.md` and `CLAUDE.md`, the files coding agents read, go with each question (the first 20,000 characters of each, 30,000 in all). They're read when you send a question, so edits count straight away;
+- **Memory**: notes for the project. In a project's chat, "remember …" adds to it rather than to your own memory, and only that project's chats see it. It's kept on this computer only, never in settings backups.
+
+In a chat, [[⌘K]] → **Project…** (Ctrl+K on Windows) moves it into a project or out of one; Ctrl+N keeps you in the project. AI Chats shows each chat's project and finds chats by its name; the AI Chat window has a project box at the top.
+
 ## Skills
 
 Skills are folders with a `SKILL.md` file whose front matter has a `name` and a `description`, the convention Claude and other agents use. BetterPalette looks in:

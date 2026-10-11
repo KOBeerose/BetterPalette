@@ -149,14 +149,15 @@ public partial class PaletteWindow
         AddChatActions(list); // Regenerate, Copy Code Block, Chat History, Change Model…
         AddChangesAction(list); // an AI command's Show / Hide Changes (PaletteWindow.AiCommands.cs)
         AddAgentActions(list); // Switch Agent… (PaletteWindow.Agents.cs)
+        AddProjectActions(list); // Project… (PaletteWindow.Projects.cs)
         return list;
     }
 
     private void NewChat()
     {
-        var (model, creativity, reasoning) = (chat.Model, chat.Creativity, chat.Reasoning); // what you picked stays for the next chat
+        var (model, creativity, reasoning, project) = (chat.Model, chat.Creativity, chat.Reasoning, chat.Project); // what you picked stays for the next chat
         chat.Reset();
-        (chat.Model, chat.Creativity, chat.Reasoning) = (model, creativity, reasoning);
+        (chat.Model, chat.Creativity, chat.Reasoning, chat.Project) = (model, creativity, reasoning, project);
         aiReplacesSelection = false;
         RenderChat();
     }
@@ -216,6 +217,7 @@ public partial class PaletteWindow
                 var model = chat.Model.Trim().Length > 0 ? AiModels.Describe(chat.Model, Settings.Data) : agent.Model;
                 hint = $"{agent.Name}{(model.Length == 0 ? "" : " · " + model)}\n{about}\n\n" + hint;
             }
+            if (chat.Project is { } project) hint = $"📁 {project.Name}{(project.Directory.Trim().Length > 0 ? " · " + project.Directory.Trim() : "")}: its instructions, memory and AGENTS.md / CLAUDE.md go with each question.\n\n" + hint;
             if (chat.Attachments.Count > 0) hint = "📎 Screenshot attached. Ask your question about it.\n\n" + hint;
             inlines.Add(new Run(hint) { Foreground = secondary });
         }

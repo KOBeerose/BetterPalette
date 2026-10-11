@@ -37,7 +37,7 @@ internal static partial class SelfTestChecks
             if (!File.Exists(file) || !File.Exists(Path.Combine(ChatStore.Folder, "index.json"))) return "files";
             if (Path.GetFileNameWithoutExtension(file) != saved.Id.ToString().ToUpperInvariant()) return "file name " + file;
             var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-            if (string.Join(",", json["chat"]!.AsObject().Select(p => p.Key)) != "id,title,renamed,pinned,created,updated,model,agent,agentName,preview,count,archived,deleted,creativity,reasoning") return "keys " + string.Join(",", json["chat"]!.AsObject().Select(p => p.Key));
+            if (string.Join(",", json["chat"]!.AsObject().Select(p => p.Key)) != "id,title,renamed,pinned,created,updated,model,agent,agentName,preview,count,archived,deleted,creativity,reasoning,project,projectName") return "keys " + string.Join(",", json["chat"]!.AsObject().Select(p => p.Key));
             if (json["chat"]!["updated"]!.GetValue<double>() < 8e8 || json["messages"]![0]!["images"]!.GetValue<int>() != 1 || File.ReadAllText(file).Contains("iVBOR", StringComparison.Ordinal)) return "dates or images";
             foreach (var path in new[] { file, Path.Combine(ChatStore.Folder, "index.json") })
             {

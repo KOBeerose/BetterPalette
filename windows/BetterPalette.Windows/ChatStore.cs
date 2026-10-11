@@ -37,6 +37,9 @@ internal sealed class SavedChat
     /// <summary>The chat's creativity and reasoning effort (AiTuning), "" for the provider's defaults.</summary>
     public string Creativity { get; set; } = "";
     public string Reasoning { get; set; } = "";
+    /// <summary>The project the chat belongs to (its id, upper-case) and its name, "" for none (AiProjects.cs).</summary>
+    public string Project { get; set; } = "";
+    public string ProjectName { get; set; } = "";
 
     [JsonIgnore] public DateTime UpdatedUtc => AiMemory.Reference.AddSeconds(Updated);
     [JsonIgnore] public bool IsDeleted => Deleted > 0;
@@ -112,7 +115,7 @@ internal sealed class ChatStore
         var all = List(filter);
         if (words.Length == 0) return all;
         return all.Where(c => words.All(w => c.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) || c.Preview.Contains(w, StringComparison.CurrentCultureIgnoreCase)
-                                             || c.AgentName.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+                                             || c.AgentName.Contains(w, StringComparison.CurrentCultureIgnoreCase) || c.ProjectName.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
     }
 
     /// <summary>Previous / next chat (Ctrl+[ / Ctrl+]): the chat above (`step` -1) or below (+1) `current` in its list

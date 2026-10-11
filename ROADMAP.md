@@ -214,7 +214,7 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 
 | # | Item | Effort | Status |
 |---|---|---|---|
-| 6.13 | **Projects**: chats grouped with instructions, memory and a working directory whose `AGENTS.md` / `CLAUDE.md` is read | M | ☐ Mac · ☐ Windows |
+| 6.13 | **Projects**: chats grouped with instructions, memory and a working directory whose `AGENTS.md` / `CLAUDE.md` is read | M | ☐ Mac · ✅ Windows 2026-10-11 (projects in Settings → AI, a root command each, Project… in a chat, the project's memory for "remember", AGENTS.md and CLAUDE.md capped at 20,000 characters each) |
 | 6.14 | **Scheduled AI prompts** (once, hourly, daily) posted into a chat, run locally while the app runs | M | ☐ Mac · ☐ Windows |
 | 6.15 | **Extensions as AI tools** (Raycast's AI Extensions, the manifest's `tools`), @-mentioned in chat | L | ☐ Mac · ☐ Windows |
 | 6.16 | **Agents**: a per-tool MCP scope (2.12 promised it), switch agent mid-chat, reasoning effort, built-in agents | M | ☐ Mac · 🟡 Windows 2026-10-11: done per-tool MCP scope, reasoning effort per agent, switch agent mid-chat (Ctrl+G, the chat window's agent box); not built-in agents |

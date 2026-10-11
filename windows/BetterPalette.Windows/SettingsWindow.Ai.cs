@@ -111,6 +111,8 @@ public partial class SettingsWindow
         AiSections.Children.Add(ShowChangesCard(s)); // SettingsWindow.AiCommands.cs
         AiSections.Children.Add(GroupHeader("Agents"));
         AiSections.Children.Add(AgentsCard(s));
+        AiSections.Children.Add(GroupHeader("Projects"));
+        AiSections.Children.Add(ProjectsCard(s)); // SettingsWindow.Projects.cs
         AiSections.Children.Add(GroupHeader("Personalization"));
         foreach (var card in PersonalizationCards(s)) AiSections.Children.Add(card);
         AiSections.Children.Add(GroupHeader("Skills"));

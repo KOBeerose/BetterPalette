@@ -35,7 +35,7 @@ internal sealed class ChatWindow : Window
     private readonly StackPanel list; // plain rows, not a ListBox: removed ListBoxItems stayed referenced (UI Automation peers) and kept the closed window alive
     private readonly TextBlock title;
     private readonly TextBlock subtitle;
-    private readonly ComboBox model, creativity, reasoning, agent;
+    private readonly ComboBox model, creativity, reasoning, agent, project;
     private readonly ToggleButton onTop;
     private readonly StackPanel conversation;
     private readonly ScrollViewer scroll;
@@ -151,11 +151,13 @@ internal sealed class ChatWindow : Window
         reasoning.SelectionChanged += (_, _) => { if (!syncing && reasoning.SelectedItem is ComboBoxItem { Tag: string v }) { chat.Reasoning = v; Remember(); RenderHeader(); } };
         agent = new ComboBox { MinWidth = 150, Margin = new Thickness(8, 0, 0, 0), ToolTip = "The agent that answers from the next question (the conversation stays)" };
         agent.SelectionChanged += (_, _) => { if (!syncing && agent.SelectedItem is ComboBoxItem { Tag: var tag }) SetAgent(tag as AiAgent); };
+        project = new ComboBox { MinWidth = 150, Margin = new Thickness(8, 0, 0, 0), ToolTip = "The project: its instructions, memory and AGENTS.md / CLAUDE.md go with each question" };
+        project.SelectionChanged += (_, _) => { if (!syncing && project.SelectedItem is ComboBoxItem { Tag: var tag }) SetProject(tag as AiProject); };
         onTop = new ToggleButton { Content = "", FontSize = 14, Width = 34, Height = 32, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Always on top", IsChecked = Topmost };
         onTop.SetResourceReference(FontFamilyProperty, "IconFont");
         onTop.Click += (_, _) => SetAlwaysOnTop(onTop.IsChecked == true);
         // Two rows: the chat's name and what answers it, then its settings (one row squeezed the title to nothing).
-        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { model, creativity, reasoning, agent } };
+        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { model, creativity, reasoning, agent, project } };
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle } };
         var titleRow = new DockPanel();
         DockPanel.SetDock(onTop, Dock.Right);
@@ -291,6 +293,7 @@ internal sealed class ChatWindow : Window
         target.Model = file.Chat.Model;
         target.Creativity = AiTuning.Normalize(file.Chat.Creativity, AiTuning.Creativities);
         target.Reasoning = AiTuning.Normalize(file.Chat.Reasoning, AiTuning.Efforts);
+        target.Project = AiProjects.Find(file.Chat.Project, Settings.Data);
         foreach (var m in file.Messages) target.Messages.Add(new ChatMessage(m.Role == "assistant" ? "assistant" : "user", m.Content) { MissingImages = m.Images, MissingContext = m.Context ?? new List<string>() });
         target.Saved = ChatStore.Shared.Find(file.Chat.Id) ?? file.Chat;
     }
@@ -313,9 +316,9 @@ internal sealed class ChatWindow : Window
     internal void StartNew()
     {
         if (chat.IsStreaming || chat.PendingApproval != null) { chat.Stop(); SaveIfDone(force: true); }
-        var (m, c, r) = (chat.Model, chat.Creativity, chat.Reasoning); // what was picked stays, as in the palette
+        var (m, c, r, p) = (chat.Model, chat.Creativity, chat.Reasoning, chat.Project); // what was picked stays, as in the palette
         chat = NewChat();
-        (chat.Model, chat.Creativity, chat.Reasoning) = (m, c, r);
+        (chat.Model, chat.Creativity, chat.Reasoning, chat.Project) = (m, c, r, p);
         CancelEdit();
         CloseFind();
         Render();
@@ -328,13 +331,7 @@ internal sealed class ChatWindow : Window
     {
         if (!Settings.Data.AiChatHistory || (!force && (chat.IsStreaming || chat.PendingApproval != null))) return;
         if (chat.Messages.Count < 2 || chat.Messages[^1].Role != "assistant" || chat.Messages[^1].Content.Length == 0) return;
-        var entry = chat.Saved ?? new SavedChat();
-        entry.Model = chat.Model.Trim();
-        entry.Agent = chat.Agent?.Id.ToString().ToUpperInvariant() ?? "";
-        entry.AgentName = chat.Agent?.Name ?? "";
-        entry.Creativity = chat.Creativity;
-        entry.Reasoning = chat.Reasoning;
-        chat.Saved = ChatStore.Shared.Save(entry, chat.Messages);
+        chat.Saved = ChatStore.Shared.Save(chat.Stamp(chat.Saved ?? new SavedChat()), chat.Messages); // model, agent, tuning, project
     }
 
     /// <summary>A setting changed on a saved chat: written at once.</summary>
@@ -429,7 +426,7 @@ internal sealed class ChatWindow : Window
         int end = index < 0 ? chat.Messages.Count : Math.Min(chat.Messages.Count, index + (index + 1 < chat.Messages.Count && chat.Messages[index + 1].Role == "assistant" ? 2 : 1));
         var copy = chat.Messages.Take(end).Select(m => new ChatMessage(m.Role, m.Content, m.Images) { MissingImages = m.MissingImages, Chips = m.Chips, MissingContext = m.MissingContext }).ToList();
         var next = NewChat();
-        next.Agent = chat.Agent;
+        (next.Agent, next.Project) = (chat.Agent, chat.Project);
         (next.Model, next.Creativity, next.Reasoning) = (chat.Model, chat.Creativity, chat.Reasoning);
         next.Messages.AddRange(copy);
         if (Settings.Data.AiChatHistory)
@@ -438,11 +435,21 @@ internal sealed class ChatWindow : Window
             {
                 Title = (chat.Saved?.Title is { Length: > 0 } t ? t : ChatStore.TitleFor(copy.FirstOrDefault(m => m.Role == "user")?.Content ?? "")) + (index < 0 ? " (copy)" : " (branch)"),
                 Renamed = true, Model = next.Model.Trim(), Agent = next.Agent?.Id.ToString().ToUpperInvariant() ?? "", AgentName = next.Agent?.Name ?? "",
-                Creativity = next.Creativity, Reasoning = next.Reasoning,
+                Creativity = next.Creativity, Reasoning = next.Reasoning, Project = next.Project?.Key ?? "", ProjectName = next.Project?.Name ?? "",
             }, copy);
         }
         chat = next;
         Render();
+        RenderList();
+    }
+
+    /// <summary>The chat's project (AiProjects.cs) from the next question on; a saved chat is moved at once.</summary>
+    internal void SetProject(AiProject? next)
+    {
+        if (chat.IsStreaming || chat.Project?.Id == next?.Id) { RenderHeader(); return; }
+        chat.Project = next;
+        Remember();
+        RenderHeader();
         RenderList();
     }
 
@@ -564,6 +571,11 @@ internal sealed class ChatWindow : Window
         if (chat.Agent is { } current && !s.Agents.Any(a => a.Id == current.Id)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + current.Name, Tag = current });
         agent.SelectedItem = agent.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as AiAgent)?.Id == chat.Agent?.Id) ?? agent.Items[0];
         agent.Visibility = agent.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        project.Items.Clear();
+        project.Items.Add(new ComboBoxItem { Content = "No project", Tag = null });
+        foreach (var p in s.WindowsAiProjects.Where(p => p.Name.Trim().Length > 0)) project.Items.Add(new ComboBoxItem { Content = "📁 " + p.Name, Tag = p });
+        project.SelectedItem = project.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as AiProject)?.Id == chat.Project?.Id) ?? project.Items[0];
+        project.Visibility = project.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         syncing = false;
     }
 
@@ -753,7 +765,7 @@ internal sealed class ChatWindow : Window
             }
             last = section;
             var name = new TextBlock { Text = c.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, FontSize = 13 };
-            var about = new TextBlock { Text = c.IsDeleted ? DeletedNote(c) : c.AgentName.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.Preview, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12 };
+            var about = new TextBlock { Text = c.IsDeleted ? DeletedNote(c) : (c.ProjectName.Length > 0 ? $"📁 {c.ProjectName} · " : "") + (c.AgentName.Length > 0 ? $"{c.AgentName} · {c.Preview}" : c.Preview), TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12 };
             about.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             var row = new Border { Child = new StackPanel { Children = { name, about } }, Tag = c.Id, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = Cursors.Hand };
             if (c.Id == chat.Saved?.Id) row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
