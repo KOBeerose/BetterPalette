@@ -152,7 +152,7 @@ internal sealed class FileSearch : IDisposable
     /// <summary>The SQL for a query: "name" (word prefixes in file names), "like" (anywhere in the name) or "content".</summary>
     internal static string Sql(IReadOnlyList<string> words, string kind)
     {
-        // The folders from Settings (windowsFileSearchScopes); the home folder when none is set.
+        // The folders from Settings (fileSearchScopes); the home folder when none is set.
         var scopes = Settings.Data.FileScopes().Select(f => $"SCOPE='file:{f.Replace('\\', '/').Replace("'", "''")}'").ToList();
         var scope = scopes.Count == 1 ? scopes[0] : "(" + string.Join(" OR ", scopes) + ")";
         string where = kind switch
@@ -167,7 +167,7 @@ internal sealed class FileSearch : IDisposable
     /// <summary>Not caches, app data, dependency folders, build output or anything under a dot folder.</summary>
     internal static bool Useful(string path) => Useful(path, Settings.Data.FileSearchHidden);
 
-    /// <summary>`hidden` (windowsFileSearchHidden): dot folders and AppData are results too; dependency folders,
+    /// <summary>`hidden` (fileSearchHidden): dot folders and AppData are results too; dependency folders,
     /// build output and .git never are.</summary>
     internal static bool Useful(string path, bool hidden) =>
         !Noise.Any(n => path.Contains(n, StringComparison.OrdinalIgnoreCase) && !(hidden && n == @"\AppData\"))

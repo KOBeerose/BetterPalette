@@ -383,6 +383,7 @@ public static class Settings
         }
         Move("hotkey", "windowsHotkey");
         Move("clipboardHotkey", "windowsClipboardHotkey");
+        SharedKeys.Adopt(o); // the Mac's rootFileSearch, emojiPins… read from windows* keys when missing (Settings.Phase5.cs)
         foreach (var (from, to) in new[] { ("showTrayIcon", "showMenuBarIcon"), ("translucency", "windowsTranslucency") })
         {
             if (o[from] is { } value) { if (!o.ContainsKey(to)) o[to] = value.DeepClone(); o.Remove(from); }

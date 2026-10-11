@@ -53,14 +53,14 @@ internal static partial class SelfTestChecks
                 var actions = palette.TestActionsOn(paths[0]);
                 if (!actions.Contains("Open [↵]") || !actions.Contains("Show in Explorer [Ctrl+↵]")) return "file actions: " + string.Join(", ", actions);
                 Set(s => s.RootFileSearch = false);
-                if (palette.TestRootRows("zzreport").Contains("§Files")) return "file rows with windowsRootFileSearch off";
+                if (palette.TestRootRows("zzreport").Contains("§Files")) return "file rows with rootFileSearch off";
                 Set(s => s.RootFileSearch = true);
                 // The empty search.
                 var empty = palette.TestRootRows("");
                 int recent = empty.IndexOf("§Recent Files");
                 if (recent < 0 || empty.ElementAtOrDefault(recent + 1) != "Recent One.txt [File]") return "empty search: " + string.Join(" / ", empty);
                 Set(s => s.RecentFiles = false);
-                if (palette.TestRootRows("").Contains("§Recent Files")) return "recent files with windowsRecentFiles off";
+                if (palette.TestRootRows("").Contains("§Recent Files")) return "recent files with recentFiles off";
                 return null;
             }
             finally
@@ -113,7 +113,7 @@ internal static partial class SelfTestChecks
                 var real = RecentFiles.Read(Environment.GetFolderPath(Environment.SpecialFolder.Recent), 5, hidden: false);
                 Notes["recentFiles"] = $"{real.Count} read in {sw.ElapsedMilliseconds} ms (on a background thread in the app)";
                 var keys = JsonSerializer.SerializeToNode(Settings.Data, Settings.Json)!.AsObject();
-                foreach (var k in new[] { "windowsRootFileSearch", "windowsRecentFiles", "windowsFileSearchScopes", "windowsFileSearchHidden" }) if (!keys.ContainsKey(k)) return "no key " + k;
+                foreach (var k in new[] { "rootFileSearch", "recentFiles", "fileSearchScopes", "fileSearchHidden" }) if (!keys.ContainsKey(k)) return "no key " + k;
                 return null;
             }
             finally
@@ -162,7 +162,7 @@ internal static partial class SelfTestChecks
                 if (string.Join(",", FallbackCatalog.ToSetting(items) ?? new()) != "web,files") return "to setting";
                 if (FallbackCatalog.ToSetting(FallbackCatalog.Items(new SettingsData())) != null) return "the default isn't written as unset";
                 var back = JsonSerializer.SerializeToNode(Settings.Data, Settings.Json)!.AsObject();
-                return back["windowsFallbackCommands"] is JsonArray { Count: 2 } ? null : "windowsFallbackCommands not written";
+                return back["fallbackCommands"] is JsonArray { Count: 2 } ? null : "fallbackCommands not written";
             }
             finally { Set(s => { s.FallbackCommands = null; s.AiProvider = "none"; }); }
         });
@@ -358,7 +358,7 @@ internal static partial class SelfTestChecks
                 if (palette.TestHits.FirstOrDefault()?.Action != "emoji:" + wave) return "the new keyword doesn't find it";
                 // Root search shows it in its tone too (the Paste action).
                 var keys = JsonSerializer.SerializeToNode(Settings.Data, Settings.Json)!.AsObject();
-                foreach (var k in new[] { "windowsEmojiSkinTone", "windowsEmojiSkinTones", "windowsEmojiPins", "windowsEmojiKeywords" }) if (!keys.ContainsKey(k)) return "no key " + k;
+                foreach (var k in new[] { "emojiSkinTone", "emojiSkinTones", "emojiPins", "emojiKeywords" }) if (!keys.ContainsKey(k)) return "no key " + k;
                 return null;
             }
             finally
@@ -423,7 +423,7 @@ internal static partial class SelfTestChecks
                 // On the clipboard it's a PNG whatever the file was.
                 if (name != "new.jpg" || png == null || png.Length < 8 || png[0] != 0x89 || png[1] != (byte)'P' || png[2] != (byte)'N' || png[3] != (byte)'G') return $"latest as PNG: {name}, {png?.Length} bytes";
                 if (palette.CommandCatalog.All(h => h.Action != "cmd:paste-screenshot")) return "no Paste Latest Screenshot command";
-                return JsonSerializer.SerializeToNode(settings, Settings.Json)!.AsObject().ContainsKey("windowsScreenshotFolders") ? null : "no key windowsScreenshotFolders";
+                return JsonSerializer.SerializeToNode(settings, Settings.Json)!.AsObject().ContainsKey("screenshotFolders") ? null : "no key screenshotFolders";
             }
             finally
             {
