@@ -25,7 +25,7 @@ _2026-10-11, refreshed from the 2026-10-07 list (itself from the 2026-10-02 one)
   - `docs/manual/productivity/screen-tools.md` said Windows QR codes aren't supported "yet": a decided skip (PARITY "Mac-only").
   - `docs/manual/reference/windows.md`: "On Windows first" said none of it was on the Mac (most of it is), Settings' page list missed Raycast Extensions, Import and Privacy, and the providers missed Claude Code and the Codex CLI.
   - `docs/manual/reference/managed-settings.md`: no word of Windows' `claude-code` and `codex` provider names, or of a forced `AIBaseURL` refusing them.
-  - `ROADMAP.md`: 5.7 still ended "the Mac to port", 5.1 said `{calculator}` and `{browser-tab}` were missing everywhere, and Phase 6's Mac cells still waited on 5.3, 5.7, 5.15, 5.18 and 5.21, which landed.
+  - `ROADMAP.md`: 5.7 still ended "the Mac to port", 5.1 said `{calculator}` and `{browser-tab}` were missing everywhere, the Windows status row said Windows leads Phase 5 (the Mac caught up), and Phase 6 had 6.11 and 6.12 ☐ on the Mac and 6.22 waiting on 5.15 (done on both).
 
 ---
 
