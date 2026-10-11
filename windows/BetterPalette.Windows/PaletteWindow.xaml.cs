@@ -1506,7 +1506,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenProductivity(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }

@@ -44,6 +44,7 @@ internal static partial class SelfTestChecks
             }
             finally { w.Close(); Settings.Update(before); }
         });
+        Check("scripts: description and author, URL and dark icons (cached, bounded; against the mock), fallback commands, Create Script Command", () => ScriptExtrasCheck(palette));
         Check("emoji: emoji a line and the primary action (paste or copy), in the grid and in Settings", () =>
         {
             var before = Settings.Data.Clone();
@@ -141,6 +142,98 @@ internal static partial class SelfTestChecks
             Environment.SetEnvironmentVariable("BP_TEST_EXCLUDED", null);
             Settings.Update(before);
             palette.TestEnter(Mode.Root, "");
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    private static string? ScriptExtrasCheck(PaletteWindow palette)
+    {
+        var dir = ScratchDir("scripts-productivity");
+        var before = Settings.Data.Clone();
+        var current = ScriptCommands.Current;
+        (System.Diagnostics.Process Process, int Port)? mock = null;
+        try
+        {
+            mock = StartMock("script_icon_mock.py");
+            int port = mock?.Port ?? 9;
+            ScriptIcons.TestAllowLoopback = true;
+            // Headers: description, author, authorURL; iconDark wins over icon; https icons only (and the mock's 127.0.0.1).
+            var search = Path.Combine(dir, "search-notes.ps1");
+            File.WriteAllText(search, $"# @raycast.schemaVersion 1\n# @raycast.title Search Notes\n# @raycast.mode compact\n# @raycast.description Find a word in my notes\n# @raycast.author Taha\n# @raycast.authorURL https://example.com/taha\n# @raycast.icon 📝\n# @raycast.iconDark http://127.0.0.1:{port}/icon.png\n# @raycast.argument1 {{ \"type\": \"text\", \"placeholder\": \"word\" }}\n\"found $args\"\n");
+            File.WriteAllText(Path.Combine(dir, "plain.ps1"), "# @raycast.schemaVersion 1\n# @raycast.title Plain\n# @raycast.icon http://example.com/x.png\n# @raycast.argument1 { \"type\": \"password\", \"placeholder\": \"secret\" }\n");
+            var scanned = ScriptCommands.Scan(dir);
+            var notes = scanned.Single(s => s.Title == "Search Notes");
+            var plain = scanned.Single(s => s.Title == "Plain");
+            if (notes is not { Description: "Find a word in my notes", Author: "Taha", AuthorUrl: "https://example.com/taha", Icon: null, TakesText: true } || notes.IconUrl != $"http://127.0.0.1:{port}/icon.png") return "parsed: " + notes;
+            if (plain.IconUrl != null || plain.Icon != null || plain.TakesText) return "an http icon or a password-first script: " + plain;
+            if (ScriptIcons.Usable("https://192.168.1.4/i.png") || ScriptIcons.Usable("https://localhost/i.png") || !ScriptIcons.Usable("https://example.com/i.png")) return "usable URLs";
+            // This folder as the scripts folder (so a rescan finds the same scripts), the script as a fallback command.
+            var next = Settings.Data.Clone();
+            next.ScriptsDirectory = dir;
+            next.FallbackCommands = new() { "web", notes.Action };
+            Settings.Update(next);
+            ScriptCommands.Current = scanned;
+
+            // The row and Ctrl+K: the description as the subtitle, the author beside "Script", the author's page.
+            var (row, actions) = palette.TestScriptRow(new Hit(Kind.Command, notes.Title, "Script", notes.Action));
+            if (row != "Search Notes [Find a word in my notes] Script · Taha" || !actions.Contains("Open Taha's Page")) return $"row {row} | {string.Join(", ", actions)}";
+
+            // The URL icon: downloaded once into the cache, then read from it; refused: too big, not an image, a redirect.
+            if (mock != null)
+            {
+                foreach (var f in Directory.Exists(ScriptIcons.CacheDirectory) ? Directory.GetFiles(ScriptIcons.CacheDirectory) : Array.Empty<string>()) File.Delete(f);
+                ScriptIcons.Forget();
+                string? got = null;
+                ScriptIcons.Request(notes.IconUrl!, f => got = f);
+                if (!PumpUntil(() => got != null, TimeSpan.FromSeconds(10)) || !File.Exists(got)) return "the icon wasn't downloaded";
+                string? again = null;
+                ScriptIcons.Request(notes.IconUrl!, f => again = f);
+                if (again != got) return "the cached icon wasn't used at once";
+                int bad = 0;
+                foreach (var path in new[] { "big.png", "page.html", "moved.png" }) ScriptIcons.Request($"http://127.0.0.1:{port}/{path}", _ => bad++);
+                Pump(Task.Delay(1500), TimeSpan.FromSeconds(5));
+                if (bad != 0 || Directory.GetFiles(ScriptIcons.CacheDirectory, "*.img").Length != 1) return $"{bad} refused icons were kept";
+                using var client = new System.Net.Http.HttpClient();
+                if (client.GetStringAsync($"http://127.0.0.1:{port}/count").GetAwaiter().GetResult() != "1") return "the icon was fetched more than once";
+                for (int i = 0; i < ScriptIcons.MaxFiles + 5; i++) File.WriteAllBytes(Path.Combine(ScriptIcons.CacheDirectory, $"fill{i}.img"), new byte[10]);
+                ScriptIcons.Trim();
+                if (Directory.GetFiles(ScriptIcons.CacheDirectory, "*.img").Length > ScriptIcons.MaxFiles) return "the cache isn't bounded";
+                foreach (var f in Directory.GetFiles(ScriptIcons.CacheDirectory)) File.Delete(f);
+            }
+
+            // As a fallback command: the search fills its first argument.
+            if (!FallbackCatalog.Items(Settings.Data).Any(i => i.Id == notes.Action && i.On) || FallbackCatalog.Items(Settings.Data).Any(i => i.Id == plain.Action)) return "Settings' fallback list";
+            palette.TestEnter(Mode.Root, "quarterly plan");
+            var fallback = notes.Action + "\u001fquarterly plan";
+            if (palette.TestHits.LastOrDefault()?.Action != fallback) return "fallback row: " + string.Join(" | ", palette.TestHits.Select(h => h.Title));
+            var ran = new List<string>();
+            palette.TestScriptRunner = (s, args) => ran.Add($"{s.Title}({string.Join("|", args)})");
+            if (!palette.TestRunAction(fallback, "Run Script") || ran.SingleOrDefault() != "Search Notes(quarterly plan)") return "fallback run: " + string.Join(";", ran);
+
+            // Create Script Command: a title, a language, a file in the main folder with the headers, opened to edit.
+            string? opened = null;
+            palette.TestScriptEditor = p => opened = p;
+            palette.TestCreateScriptCommand();
+            if (!palette.TestAnswerPrompt("Deploy Staging!") || !palette.TestAnswerPrompt("Python")) return "Create Script Command's prompts";
+            if (opened != Path.Combine(dir, "deploy-staging.py") || ScriptCommands.Parse(opened, File.ReadAllText(opened)) is not { Title: "Deploy Staging!", Mode: "compact", Description: "What it does", TakesText: true }) return "created: " + opened;
+            foreach (var (label, ext) in ScriptTemplate.Languages)
+            {
+                var text = ScriptTemplate.For("T", ext, "me");
+                if (ScriptCommands.Parse(@"C:\x\t" + ext, text) is not { Title: "T", Author: "me" }) return "template " + label;
+            }
+            if (ScriptTemplate.PathFor(dir, "Deploy Staging!", ".py") != Path.Combine(dir, "deploy-staging-2.py")) return "a second one isn't numbered";
+            return null;
+        }
+        finally
+        {
+            palette.TestScriptRunner = null;
+            palette.TestScriptEditor = null;
+            ScriptIcons.TestAllowLoopback = false;
+            ScriptIcons.Forget();
+            ScriptCommands.Current = current;
+            Settings.Update(before);
+            palette.TestEnter(Mode.Root, "");
+            if (mock is { } m) StopMock(m.Process);
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }

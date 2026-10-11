@@ -224,7 +224,7 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 | 6.20 | **Auto Quit**: a default duration, a pause while media plays or a call records, never Finder, Explorer or BetterPalette | S | ☐ Mac · ✅ Windows 2026-10-11 (`windowsAutoQuitDefaultMinutes`, `windowsAutoQuitPauseForMedia`: Core Audio sessions for sound, the microphone's consent store, read only) |
 | 6.21 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; Secure Input and keyboard-hook checks. Nothing is sent anywhere (no telemetry) | S | ☐ Mac · ☐ Windows |
 | 6.22 | **Scheduled exports** (daily or weekly, old ones deleted), on top of 5.15 | S | ☐ Mac (after 5.15) · ☐ Windows |
-| 6.23 | **Script commands**: `description` and `author`, URL and dark icons, scripts as fallback commands, a "Create Script Command" template | S | ☐ Mac (after 5.21) · ☐ Windows |
+| 6.23 | **Script commands**: `description` and `author`, URL and dark icons, scripts as fallback commands, a "Create Script Command" template | S | ☐ Mac (after 5.21) · ✅ Windows 2026-10-11 (https icons cached in `script-icons`, ≤ 100 files and 8 MB; `script:<path>` fallbacks; PowerShell/Python/Batch/Node/Bash templates) |
 | 6.24 | **Quicklinks and keys**: Search Quicklinks, Prefer Existing Tab, Copy Name, sections in ⌘K, an inline hotkey recorder, Remove Alias / Remove Hotkey actions, ⇧⌘/ opens the manual | S | ☐ Mac · ☐ Windows |
 | 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ☐ Windows |
 | 6.26 | **Extensions**: proxy and CA for Node on Windows (the Mac's `CorporateNetwork.swift`), Form.FilePicker and date pickers on the Mac | S | ☐ Mac · ☐ Windows |

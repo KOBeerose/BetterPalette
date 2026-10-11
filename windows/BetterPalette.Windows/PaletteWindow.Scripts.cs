@@ -38,7 +38,8 @@ public partial class PaletteWindow
     private Row ScriptRow(Hit hit, string? section)
     {
         var script = ScriptCommands.Find(hit.Action);
-        var subtitle = hit.Subtitle;
+        // @raycast.description in place of the package, by @raycast.author (ROADMAP 6.23); a fallback row keeps "Script".
+        var subtitle = script is { Description.Length: > 0 } && hit.Detail != FallbackDetail ? script.Description : hit.Subtitle;
         if (script is { Mode: "inline" })
         {
             RefreshInline(script);
@@ -47,9 +48,10 @@ public partial class PaletteWindow
         Action<Row>? lazy = null;
         if (script?.Icon is { } emoji) lazy = EmojiIcon(emoji);
         else if (script?.IconFile is { } file) lazy = r => LoadIconFile(file, r);
+        else if (script?.IconUrl is { } url) lazy = r => ScriptIcons.Request(url, cached => Dispatcher.BeginInvoke(() => LoadIconFile(cached, r))); // ScriptIcons.cs
         return new Row
         {
-            Title = hit.Title, Subtitle = subtitle, Accessory = "Script", Section = section,
+            Title = hit.Title, Subtitle = subtitle, Accessory = script is { Author.Length: > 0 } ? $"Script · {script.Author}" : "Script", Section = section,
             Glyph = script?.Icon ?? GlyphCommand, GlyphIsEmoji = script?.Icon != null, LazyIcon = lazy,
         };
     }
@@ -94,10 +96,14 @@ public partial class PaletteWindow
     private void RunScriptHit(Hit hit)
     {
         if (ScriptCommands.Find(hit.Action) is not { } script) { Hud.Show("That script isn't in the scripts folder any more"); return; }
-        RecordChoice(hit.Action);
+        // As a fallback command ("script:path␟what you searched"): the search is its first argument, the rest are asked.
+        int cut = hit.Action.IndexOf('\u001f');
+        var given = new List<string>();
+        if (cut >= 0 && script.TakesText) given.Add(script.Arguments[0].PercentEncoded ? Uri.EscapeDataString(hit.Action[(cut + 1)..]) : hit.Action[(cut + 1)..]);
+        RecordChoice(script.Action);
         // From a command's own hotkey the palette is hidden: it opens to ask (as a snippet's arguments do).
-        if ((script.Arguments.Count > 0 || script.NeedsConfirmation) && !shown && TestScriptRunner == null) ShowPalette(Mode.Root);
-        CollectScriptArguments(script, 0, new List<string>(), values =>
+        if ((script.Arguments.Count > given.Count || script.NeedsConfirmation) && !shown && TestScriptRunner == null) ShowPalette(Mode.Root);
+        CollectScriptArguments(script, given.Count, given, values =>
         {
             if (!script.NeedsConfirmation) { RunScript(script, values); return; }
             Ask($"Run “{script.Title}”?", "Run", new() { "Run", "Cancel" }, choice =>
@@ -204,14 +210,17 @@ public partial class PaletteWindow
 
     private List<PaletteAction> ScriptActions(Hit hit)
     {
-        var path = hit.Action["script:".Length..];
-        return new()
+        var path = ScriptCommands.Find(hit.Action)?.Path ?? hit.Action["script:".Length..];
+        var list = new List<PaletteAction>
         {
             new("Run Script", "↵", () => Open(hit)),
             new("Edit Script", "Ctrl+E", () => { HidePalette(); EditScript(path); }),
             new("Show in Explorer", "Ctrl+Shift+O", () => { HidePalette(); ShowInExplorer(path); }),
             new("Copy Path", "Ctrl+Shift+C", () => Copy(path)),
         };
+        if (ScriptCommands.Find(hit.Action) is { AuthorUrl.Length: > 0 } script)
+            list.Add(new(script.Author.Length > 0 ? $"Open {script.Author}'s Page" : "Open the Author's Page", "", () => { HidePalette(); ShellOpen(script.AuthorUrl); }));
+        return list;
     }
 
     /// <summary>The "edit" verb (never "open": for .py, .cmd and .js that would run it), else Notepad.</summary>
