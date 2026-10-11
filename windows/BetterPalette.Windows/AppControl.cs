@@ -167,7 +167,7 @@ internal static class AppWindows
 /// <summary>Auto Quit: apps you pick close by themselves after N minutes of not being in front.
 /// "Last used" comes from foreground changes (an out-of-context WinEvent hook, installed only while a
 /// rule exists); checked once a minute, as on the Mac. The key is the exe path (the Mac's is a bundle id).</summary>
-internal sealed class AutoQuit : IDisposable
+internal sealed partial class AutoQuit : IDisposable
 {
     public static readonly AutoQuit Shared = new();
 
@@ -179,7 +179,7 @@ internal sealed class AutoQuit : IDisposable
 
     /// <summary>Rules whose key is a Windows exe path (Mac bundle ids in a shared file are skipped).</summary>
     public static Dictionary<string, double> Rules(SettingsData s) =>
-        s.AutoQuit.Where(r => r.Value > 0 && Path.IsPathFullyQualified(r.Key) && r.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        s.AutoQuit.Where(r => r.Value > 0 && Path.IsPathFullyQualified(r.Key) && r.Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !Never(r.Key))
             .ToDictionary(r => r.Key, r => r.Value, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Starts or stops watching to match the settings. UI thread.</summary>
@@ -236,7 +236,21 @@ internal sealed class AutoQuit : IDisposable
         // An app we've never seen in front counts from the moment we started watching it.
         foreach (var g in byPath) lastActive.TryAdd(g.Key, now);
         var due = Due(rules, lastActive, byPath.Select(g => (g.Key, g.Any(w => w.ProcessId == frontPid))), now);
-        foreach (var g in byPath.Where(g => due.Contains(g.Key, StringComparer.OrdinalIgnoreCase)))
+        var closing = byPath.Where(g => due.Contains(g.Key, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (closing.Count == 0) return;
+        if (!Settings.Data.AutoQuitPauseForMedia) { Quit(closing, now); return; }
+        // Not while it plays sound, nor while anyone is on the microphone (AppControl.AutoQuit.cs): read off the UI thread.
+        Task.Run(() => (Playing: Native.AudioActivity.PlayingProcesses(), Mic: Native.AudioActivity.MicrophoneUsers())).ContinueWith(t =>
+        {
+            if (!t.IsCompletedSuccessfully) return;
+            var keep = Paused(closing.Select(g => (g.Key, g.Select(w => w.ProcessId))), t.Result.Playing, t.Result.Mic.Count);
+            timer?.Dispatcher.BeginInvoke(() => Quit(closing.Where(g => !keep.Contains(g.Key)).ToList(), now));
+        }, TaskScheduler.Default);
+    }
+
+    private void Quit(List<IGrouping<string, AppWindow>> closing, DateTime now)
+    {
+        foreach (var g in closing)
         {
             AppWindows.Close(g);
             lastActive[g.Key] = now; // if it asks about unsaved work, ask again only after another full wait

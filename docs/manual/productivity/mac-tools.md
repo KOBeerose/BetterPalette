@@ -91,6 +91,12 @@ Apps you choose quit by themselves after a while of not being the app in front.
 
 Unsaved documents still ask first, as with [[⌘Q]].
 
+On Windows:
+
+- **Auto Quit after, for new apps** sets the time [[Ctrl+K]] and **Add App…** start with (30 minutes unless you change it); the [[Ctrl+K]] action says it ("Auto Quit After 1 Hour Unused").
+- **Not while playing sound or on a call** (on by default): an app that's playing sound (music, a video, a call) isn't closed, and while any app uses the microphone, no app is. BetterPalette asks Windows which apps have sound playing and which are using the microphone (what lights the microphone icon in the taskbar), only when an app is about to be closed, and keeps nothing.
+- File Explorer, the rest of Windows' shell and BetterPalette are never closed: they have no Auto Quit action, and can't be added.
+
 ## Uninstall
 
 [[⌘K]] on an app → **Uninstall "App"…** lists the app and the files it left in `~/Library` (caches, preferences, containers…), found by its bundle id and name, each with its size.

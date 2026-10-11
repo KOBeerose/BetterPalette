@@ -6,6 +6,8 @@
 //   windowsFolderSort            {path: "date"}   browsed folders sorted newest first (by name when absent).
 //   windowsEmojiColumns          int    emoji a line in the grid, 6–10 (8).
 //   windowsEmojiPrimaryAction    string "paste" (default) | "copy": what ↵ does on an emoji.
+//   windowsAutoQuitDefaultMinutes number  a new Auto Quit rule's wait (30).
+//   windowsAutoQuitPauseForMedia  bool    no Auto Quit for an app playing sound, none at all while the mic is in use (on).
 
 using System.Text.Json.Serialization;
 
@@ -38,6 +40,14 @@ public sealed partial class SettingsData
     [JsonPropertyName("windowsEmojiPrimaryAction")]
     public string EmojiPrimaryAction { get => emojiPrimaryAction; set => emojiPrimaryAction = value == PrimaryCopy ? PrimaryCopy : PrimaryPaste; }
     private string emojiPrimaryAction = PrimaryPaste;
+
+    /// <summary>How long a new Auto Quit rule waits, in minutes (Ctrl+K on an app, Settings' Add App…): one of 5, 15, 30, 60, 120, 240.</summary>
+    [JsonPropertyName("windowsAutoQuitDefaultMinutes")] public double AutoQuitDefaultMinutes { get; set; } = 30;
+
+    [JsonIgnore] public double AutoQuitDefault => AutoQuitRow.ChoiceList.OrderBy(c => Math.Abs(c.Minutes - AutoQuitDefaultMinutes)).First().Minutes;
+
+    /// <summary>Auto Quit leaves an app playing sound open, and closes nothing while an app uses the microphone.</summary>
+    [JsonPropertyName("windowsAutoQuitPauseForMedia")] public bool AutoQuitPauseForMedia { get; set; } = true;
 
     /// <summary>Whether `path` is excluded from file search, or is under an excluded folder.</summary>
     internal bool ExcludedFromFiles(string path)

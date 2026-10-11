@@ -499,9 +499,11 @@ public partial class SettingsWindow : Window
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             };
             if (dialog.ShowDialog(this) != true) return;
+            if (AutoQuit.Never(dialog.FileName)) { MessageBox.Show(this, "Auto Quit never closes File Explorer, the rest of Windows' shell or BetterPalette.", "Auto Quit"); return; }
             if (!autoQuitRows.Any(r => string.Equals(r.Path, dialog.FileName, StringComparison.OrdinalIgnoreCase)))
             {
-                autoQuitRows.Add(new AutoQuitRow { Path = dialog.FileName, Name = AppName(dialog.FileName) });
+                // The default duration (windowsAutoQuitDefaultMinutes, SettingsWindow.Productivity.cs).
+                autoQuitRows.Add(new AutoQuitRow { Path = dialog.FileName, Name = AppName(dialog.FileName), After = AutoQuitRow.LabelFor(Settings.Data.AutoQuitDefault) });
             }
             CommitAutoQuit();
         };

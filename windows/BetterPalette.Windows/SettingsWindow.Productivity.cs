@@ -3,7 +3,8 @@
 //   General → Search: Thousands separators (the calculator's answers);
 //   Clipboard History: copies at the same moment are one item;
 //   General → Files: left out of file search;
-//   General → Emoji: primary action, emoji a line.
+//   General → Emoji: primary action, emoji a line;
+//   General → Apps: Auto Quit's default duration and its pause for sound and calls.
 
 using System.Windows.Controls;
 
@@ -13,7 +14,15 @@ public partial class SettingsWindow
 {
     private CheckBox? groupingBox, groupCopiesBox;
     private TextBox? excludedBox;
-    private ComboBox? emojiPrimaryBox, emojiColumnsBox;
+    private ComboBox? emojiPrimaryBox, emojiColumnsBox, autoQuitDefaultBox;
+    private CheckBox? autoQuitPauseBox;
+
+    /// <summary>For the self-test: the Auto Quit controls ("60 off").</summary>
+    internal string AutoQuitChoicesSummary()
+    {
+        RefreshProductivity();
+        return $"{(autoQuitDefaultBox!.SelectedItem as ComboBoxItem)?.Tag} {(autoQuitPauseBox!.IsChecked == true ? "on" : "off")}";
+    }
 
     /// <summary>For the self-test: what the emoji controls show ("copy 10").</summary>
     internal string EmojiChoicesSummary()
@@ -80,6 +89,28 @@ public partial class SettingsWindow
         }
         else foreach (var card in emojiCards) PageGeneral.Children.Add(card);
 
+        autoQuitDefaultBox = Choice(190, AutoQuitRow.ChoiceList.Select(c => (c.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Label)).ToArray());
+        autoQuitDefaultBox.SelectionChanged += (_, _) => { if (autoQuitDefaultBox.SelectedItem is ComboBoxItem item) Change(d => d.AutoQuitDefaultMinutes = double.Parse((string)item.Tag, System.Globalization.CultureInfo.InvariantCulture)); };
+        autoQuitPauseBox = Switch((d, on) => d.AutoQuitPauseForMedia = on);
+        var autoQuitCards = new[]
+        {
+            new SettingsCard
+            {
+                Header = "Auto Quit after, for new apps", Icon = "", Keywords = "auto quit default duration minutes hours idle unused",
+                Description = "How long an app you add (here, or Ctrl+K → Auto Quit on an app) may go unused. Each app's own time can be changed above.",
+                Content = autoQuitDefaultBox,
+            },
+            new SettingsCard
+            {
+                Header = "Not while playing sound or on a call", Icon = "", Keywords = "auto quit pause media music video playing microphone call recording meeting",
+                Description = "An app playing sound isn't closed, and nothing is while an app is using the microphone. File Explorer and BetterPalette are never closed.",
+                Content = autoQuitPauseBox,
+            },
+        };
+        int quitAt = CardOf(AddAutoQuit) is { } quitCard && quitCard.Parent is Panel quitPanel ? quitPanel.Children.IndexOf(quitCard) + 1 : -1;
+        if (quitAt > 0 && CardOf(AddAutoQuit)!.Parent is Panel generalPanel) foreach (var card in autoQuitCards) generalPanel.Children.Insert(quitAt++, card);
+        else foreach (var card in autoQuitCards) PageGeneral.Children.Add(card);
+
         RefreshProductivity();
         Settings.Changed += OnSettingsChangedProductivity;
         Closed += (_, _) => Settings.Changed -= OnSettingsChangedProductivity;
@@ -99,6 +130,8 @@ public partial class SettingsWindow
         if (!excludedBox!.IsKeyboardFocusWithin) excludedBox.Text = string.Join(Environment.NewLine, s.FileSearchExcluded);
         Pick(emojiPrimaryBox!, s.EmojiPrimaryAction);
         Pick(emojiColumnsBox!, s.EmojiColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Pick(autoQuitDefaultBox!, s.AutoQuitDefault.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        autoQuitPauseBox!.IsChecked = s.AutoQuitPauseForMedia;
         loading = was;
     }
 }

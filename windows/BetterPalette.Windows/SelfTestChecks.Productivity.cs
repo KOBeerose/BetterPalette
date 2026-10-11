@@ -15,6 +15,35 @@ internal static partial class SelfTestChecks
         Check("calculator: thousands separators from the region (input, output, Copy Unformatted Answer)", () => CalcGroupingCheck(palette));
         Check("clipboard: copies at the same moment grouped, delete the last hour or day, Paste as PNG, Share's package", () => ClipboardExtrasCheck(palette));
         Check("files: sort a folder by date or name (remembered), Exclude from Index, Open in Terminal, Save as Quicklink", () => FileExtrasCheck(palette));
+        Check("auto quit: default duration, paused for sound and the microphone, never Explorer or BetterPalette", () =>
+        {
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            if (!AutoQuit.Never(explorer) || !AutoQuit.Never(Environment.ProcessPath!) || !AutoQuit.Never(@"C:\Elsewhere\BetterPalette.exe") || AutoQuit.Never(@"C:\Tools\notepad++.exe")) return "Never";
+            var rules = AutoQuit.Rules(new SettingsData { AutoQuit = new() { [explorer] = 5, [Environment.ProcessPath!] = 5, [@"C:\Tools\app.exe"] = 5 } });
+            if (rules.Count != 1 || !rules.ContainsKey(@"C:\Tools\app.exe")) return "rules: " + string.Join(", ", rules.Keys);
+            var due = new (string, IEnumerable<uint>)[] { (@"C:\A\a.exe", new uint[] { 11 }), (@"C:\B\b.exe", new uint[] { 21, 22 }) };
+            if (string.Join(",", AutoQuit.Paused(due, new HashSet<uint> { 22 }, 0)) != @"C:\B\b.exe") return "a player is kept open";
+            if (AutoQuit.Paused(due, new HashSet<uint>(), 1).Count != 2 || AutoQuit.Paused(due, new HashSet<uint>(), 0).Count != 0) return "the microphone pauses everything";
+            if (AutoQuit.Label(60) != "1 Hour" || AutoQuit.Label(240) != "4 Hours" || AutoQuit.Label(15) != "15 Minutes") return "labels";
+            if (new SettingsData { AutoQuitDefaultMinutes = 50 }.AutoQuitDefault != 60 || new SettingsData().AutoQuitDefault != 30) return "default snapping";
+            // The real readers answer quickly and change nothing (what they find depends on the PC).
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var playing = Native.AudioActivity.PlayingProcesses();
+            var mic = Native.AudioActivity.MicrophoneUsers();
+            if (watch.ElapsedMilliseconds > 2000) return $"the readers took {watch.ElapsedMilliseconds} ms";
+            Notes["autoQuitMedia"] = $"{playing.Count} playing, {mic.Count} on the microphone, {watch.ElapsedMilliseconds} ms";
+            var before = Settings.Data.Clone();
+            var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
+            try
+            {
+                var next = Settings.Data.Clone();
+                next.AutoQuitDefaultMinutes = 60;
+                next.AutoQuitPauseForMedia = false;
+                Settings.Update(next);
+                return w.AutoQuitChoicesSummary() == "60 off" ? null : "Settings shows " + w.AutoQuitChoicesSummary();
+            }
+            finally { w.Close(); Settings.Update(before); }
+        });
         Check("emoji: emoji a line and the primary action (paste or copy), in the grid and in Settings", () =>
         {
             var before = Settings.Data.Clone();
