@@ -1,5 +1,5 @@
 // Configurable fallback commands (ROADMAP 5.17): the rows at the bottom of root search under "Use “q” with…".
-// Which ones show and their order come from windowsFallbackCommands (Settings → General → Fallback commands):
+// Which ones show and their order come from fallbackCommands (Settings → General → Fallback commands):
 // "files" (Search Files for “q”), "ai" (Ask AI “q”, while a provider is set), "web" (the search engine) and
 // "quicklink:UUID" for any quicklink that takes an {argument}. Unset: files, ai, web, as before.
 

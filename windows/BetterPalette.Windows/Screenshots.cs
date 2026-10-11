@@ -63,7 +63,7 @@ internal sealed class Screenshots
         }), TaskScheduler.Default);
     }
 
-    /// <summary>Windows' Screenshots folder, then the extra ones from Settings (windowsScreenshotFolders: ShareX,
+    /// <summary>Windows' Screenshots folder, then the extra ones from Settings (screenshotFolders: ShareX,
     /// Greenshot, a OneDrive folder…), with ~ and %VARS% expanded and duplicates dropped.</summary>
     internal static List<string> Folders(SettingsData s)
     {

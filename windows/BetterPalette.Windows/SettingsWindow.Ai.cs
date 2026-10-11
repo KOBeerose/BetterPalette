@@ -105,6 +105,7 @@ public partial class SettingsWindow
         AiSections.Children.Clear();
         AiSections.Children.Add(GroupHeader("Models and chats"));
         foreach (var card in ModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiModels.cs
+        foreach (var card in OllamaCards(s)) AiSections.Children.Add(card); // Ollama's models: pull, delete (SettingsWindow.Ops.cs)
         foreach (var card in FeatureModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));
@@ -210,10 +211,13 @@ public partial class SettingsWindow
                 if (MessageBox.Show(this, "Forget everything the AI remembered?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK) AiMemory.Shared.Clear();
             })));
         }
+        var memory = Switch(s.AiMemory, on => ChangeAndRebuild(n => n.AiMemory = on));
+        memory.IsEnabled = !ManagedPolicy.Current.LocksAiMemory; // the managed AIMemory (Managed.cs)
         yield return Card("Let AI remember things you tell it", "\uE82D",
-            "Facts stay in ai-memory.json on this PC (your account only, never in settings backups) and go to your provider with each chat. Needs Anthropic, an OpenAI-compatible provider or Ollama.",
+            "Facts stay in ai-memory.json on this PC (your account only, never in settings backups) and go to your provider with each chat. Needs Anthropic, an OpenAI-compatible provider or Ollama."
+            + (ManagedPolicy.Current.AiMemory is { } forced ? $"\n{ManagedPolicy.Note}: memory is {(forced ? "always on" : "off")}." : ""),
             "memory remember facts forget",
-            Switch(s.AiMemory, on => ChangeAndRebuild(n => n.AiMemory = on)),
+            memory,
             s.AiMemory ? list : null);
     }
 

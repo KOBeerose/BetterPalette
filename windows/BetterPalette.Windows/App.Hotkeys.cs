@@ -47,6 +47,22 @@ public partial class App
         };
     }
 
+    /// <summary>Diagnostics' hotkeys.txt (Diagnostics.cs): what's registered and whether each keyboard hook is in.</summary>
+    internal string HotkeyStatus()
+    {
+        var s = Settings.Data;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Palette hotkey: {s.Hotkey}{(Hotkey.Parse(s.Hotkey) is { } main ? (HotkeyClashes.IsRefused(main) ? " (refused by Windows)" : " (RegisterHotKey)") : IsHookHotkey(s.Hotkey) ? " (keyboard hook)" : " (none or invalid)")}");
+        sb.AppendLine($"Clipboard hotkey: {(s.ClipboardHistory ? s.ClipboardHotkey ?? "none" : "off (clipboard history is off)")}");
+        sb.AppendLine($"Double-tap (the Mac's doubleTap): {(s.DoubleTap.Length > 0 ? s.DoubleTap : "off")}");
+        sb.AppendLine($"Command hotkeys: {s.CommandHotkeys.Count} set, {registeredCommandHotkeys} registered with RegisterHotKey");
+        foreach (var (action, keys) in s.CommandHotkeys.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.AppendLine($"  {keys} → {action}");
+        sb.AppendLine($"Keyboard hook (double-taps, left/right): {(keyHook.IsRunning ? $"installed, {keyHook.Count} hotkey{(keyHook.Count == 1 ? "" : "s")}{(keyHook.Paused ? ", paused" : "")}" : "not installed (none of its hotkeys is set)")}");
+        sb.AppendLine($"Snippet expansion hook: {(s.SnippetExpansion ? (expander.IsRunning ? "installed" : "on in Settings but not installed (SetWindowsHookEx failed)") : "off")}");
+        sb.AppendLine($"Stepping aside for a remote desktop or VM in front: {(inhibit?.IsActive == true ? "yes, right now" : "no")}");
+        return sb.ToString();
+    }
+
     /// <summary>While a hotkey is being recorded (Settings, the welcome tour), none of ours goes off.</summary>
     private void SuspendAllHotkeys(bool on)
     {

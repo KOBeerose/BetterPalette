@@ -164,6 +164,7 @@ public partial class SettingsWindow : Window
         BuildRunCards(); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
         BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
         BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
+        BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }

@@ -72,7 +72,7 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 [[Ctrl+K]] on a result also has **Copy Deeplink** (a `betterpalette://run?action=…` link that runs it). **Reset Search History** forgets the past searches [[↑]] recalls.
 
-**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]). The Mac has the same (with [[⌘]]); the two keep the settings under different keys for now.
+**Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]). The Mac has the same (with [[⌘]]), and since 2026-10-11 both keep them under the same keys, so pins, keywords and tones follow a shared `settings.json`.
 
 **Screenshots** (on the Mac too since 2026-10-07). In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
 
@@ -134,6 +134,41 @@ These arrived on Windows on 2026-10-07 and aren't on the Mac yet:
 **Script commands** came here first too, and are on the Mac since 2026-10-07 (the Mac's are in Commands & Hotkeys → Script Commands):
 - More folders: Settings → Keywords & Aliases → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
+
+## Diagnostics
+
+When something doesn't work on your PC, the **Diagnostics** command (or Settings → About → **Save diagnostics…**) saves a `.zip` where you choose, to look at or to hand to whoever helps you. Nothing is sent anywhere. In it:
+
+| File | What's in it |
+|---|---|
+| `about.txt` | The version, Windows edition and build, .NET, memory, whether BetterPalette runs as administrator, the folders |
+| `hotkeys.txt` | Each hotkey and how it's registered, whether the keyboard hooks (double-taps and left/right hotkeys, snippet expansion) are in, hotkeys Windows refused and ones two commands share |
+| `settings.json` | Your settings without secrets: no keys or tokens from the secret store, nothing named like a key or password, nothing shaped like a key or token (`sk-…`, `ghp_…`, long runs of letters and digits), no user name or password inside a link |
+| `logs/` | The last 256 KB of each log (`extensions.log`), with the same things taken out |
+| `selftest.json` | The outcome of the last `--selftest` on this PC, when there is one: how many checks passed and the failing ones |
+
+Your user folder shows as `%USERPROFILE%` throughout.
+
+## Games
+
+Installed Steam and Epic Games Store games show up in root search: type a few letters of the name (`portal`, `rocket`) and [[↵]] starts the game through its launcher, so updates, cloud saves and the overlay work as they do from the launcher's library. [[Ctrl+K]] also has **Show Install Folder** and **Copy Launch Link**. Steam's libraries on every drive count; games still downloading, Steam's own runtimes and Epic add-ons don't. The libraries are read when you start typing and forgotten when the palette closes. Switch it off in Settings → General → **Steam and Epic games in search**. Only on Windows.
+
+## System toggles and the volume mixer
+
+On top of the Mac's system commands, Windows has:
+
+| Command | What it does |
+|---|---|
+| **Hibernate** | Saves the session to disk and powers off. Listed only when hibernation is turned on for the PC (`powercfg /hibernate on`) |
+| **Toggle Bluetooth** | Turns the Bluetooth radio on or off, as the quick settings tile does |
+| **Toggle Wi-Fi** | The same for Wi-Fi |
+| **Volume Mixer** | Every app using the speakers, with its volume. Type to filter; [[↵]] mutes or unmutes; [[Ctrl+U]] and [[Ctrl+D]] turn it up or down by 10%; type a number (`40`) and [[↵]] sets the selected app to it. [[Ctrl+K]] has 0, 25, 50, 75 and 100% |
+
+Night Light, airplane mode and Do Not Disturb aren't there: Windows has no supported way for an app to switch them.
+
+## Scheduled export
+
+Settings → Import & Export → **Scheduled export** saves your settings and snippets every day or every week to a folder, keeping the newest few; see [Settings Tour](settings.md#import--export).
 
 ## Building and testing it
 

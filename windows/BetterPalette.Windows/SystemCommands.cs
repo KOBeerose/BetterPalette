@@ -55,7 +55,7 @@ internal static class SystemCommands
 
     /// <summary>Glyph for a `sys:` action, including "sys:volume:N" from the inline volume answer.</summary>
     public static string Glyph(string action) =>
-        All.FirstOrDefault(c => "sys:" + c.Id == action)?.Glyph ?? (action.StartsWith("sys:volume:", StringComparison.Ordinal) ? "" : "");
+        All.Concat(SystemToggles.All).FirstOrDefault(c => "sys:" + c.Id == action)?.Glyph ?? (action.StartsWith("sys:volume:", StringComparison.Ordinal) ? "" : "");
 
     /// <summary>"volume 40", "vol 40%", "set volume to 40" → a "Set Volume to 40%" result (the Mac's volumeHit).</summary>
     public static Core.Hit? VolumeHit(string query) =>
@@ -136,7 +136,7 @@ internal static class SystemCommands
                 if (!Confirm("Shut down the PC now?")) return null;
                 return Shutdown("/s /t 0");
             default:
-                return "Unknown system command";
+                return SystemToggles.TryRun(id, out var message) ? message : "Unknown system command"; // Hibernate, Bluetooth, Wi-Fi (SystemToggles.cs)
         }
     }
 

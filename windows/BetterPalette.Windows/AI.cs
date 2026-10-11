@@ -81,6 +81,9 @@ internal static class SecretStore
 
     public static bool Has(string name) => !string.IsNullOrEmpty(Get(name));
 
+    /// <summary>Every stored value, for Diagnostics to take out of its bundle (never shown or written anywhere).</summary>
+    internal static IReadOnlyCollection<string> AllValues() { lock (Gate) return Load().Values.Where(v => v.Length > 0).ToList(); }
+
     /// <summary>Sets (or, with null or "", removes) one secret.</summary>
     public static void Set(string name, string? value)
     {
@@ -212,15 +215,17 @@ internal sealed partial class AiChat
         var policy = ManagedPolicy.Current;
         var reference = ModelReference; // the chat's, its agent's, else its feature's default (AI.Tuning.cs)
         var (extra, chosen) = AiModels.Parse(reference, s);
-        if (extra != null && (policy.LocksAiProvider || policy.LocksAiBaseUrl)) (extra, chosen) = (null, ""); // the organization's endpoint only
+        // The organization's endpoint only, or one of the providers it supplies (Managed.cs: AIProviders).
+        bool orgProvider = extra != null && policy.IsManagedProvider(extra.Id);
+        if (extra != null && !orgProvider && (policy.LocksAiProvider || policy.LocksAiBaseUrl)) (extra, chosen) = (null, "");
         var provider = AiProviders.Normalize(extra != null ? extra.Provider : s.AiProvider);
         if (chosen.Length == 0) chosen = extra != null ? extra.Models.FirstOrDefault(m => m.Trim().Length > 0)?.Trim() ?? "" : s.AiModel.Trim();
-        var (baseUrl, model) = policy.AiEndpoint((extra != null ? extra.BaseUrl : s.AiBaseUrl).Trim(), chosen);
+        var (baseUrl, model) = orgProvider ? (extra!.BaseUrl.Trim(), chosen) : policy.AiEndpoint((extra != null ? extra.BaseUrl : s.AiBaseUrl).Trim(), chosen);
         return new Endpoint(provider,
             baseUrl.Length > 0 ? baseUrl : AiProviders.DefaultBaseUrl(provider),
             model.Length > 0 ? model : AiProviders.DefaultModel(provider),
-            AiProviders.NeedsKey(provider) ? SecretStore.Get(extra != null ? extra.KeyName : KeyName) ?? "" : "",
-            provider == "none" ? null : policy.AiBlockReason(provider));
+            AiProviders.NeedsKey(provider) ? policy.KeyFor(extra) ?? SecretStore.Get(extra != null ? extra.KeyName : KeyName) ?? "" : "",
+            provider == "none" ? null : policy.AiEnabled == false || !orgProvider ? policy.AiBlockReason(provider) : null);
     }
 
     /// <summary>Sends `prompt` (with any attachments) and answers it: a stream, or the tool loop when there are MCP

@@ -222,12 +222,12 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 | 6.18 | **File search**: sort a folder by date or name (remembered per folder), Exclude from Index (our own ignore list), Open in Terminal, Save as Quicklink on files | S | ☐ Mac · ☐ Windows |
 | 6.19 | **Emoji**: `:` autocomplete in any text field (the snippet keyboard hook), a column count, a primary action | M | ☐ Mac · ☐ Windows |
 | 6.20 | **Auto Quit**: a default duration, a pause while media plays or a call records, never Finder, Explorer or BetterPalette | S | ☐ Mac · ☐ Windows |
-| 6.21 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; Secure Input and keyboard-hook checks. Nothing is sent anywhere (no telemetry) | S | ☐ Mac · ☐ Windows |
-| 6.22 | **Scheduled exports** (daily or weekly, old ones deleted), on top of 5.15 | S | ☐ Mac · ☐ Windows |
+| 6.21 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; Secure Input and keyboard-hook checks. Nothing is sent anywhere (no telemetry) | S | ☐ Mac · ✅ Windows 2026-10-11 (the Diagnostics command and Settings → About: a .zip with the version, OS, redacted settings and logs, the last self-test, the keyboard hooks and refused hotkeys; Secure Input ⛔ on Windows, elevation said instead) |
+| 6.22 | **Scheduled exports** (daily or weekly, old ones deleted), on top of 5.15 | S | ☐ Mac · ✅ Windows 2026-10-11 (settings and snippets in one file, a folder you choose, the newest N kept and older ones recycled; a timer only while on) |
 | 6.23 | **Script commands**: `description` and `author`, URL and dark icons, scripts as fallback commands, a "Create Script Command" template | S | ☐ Mac (after 5.21) · ☐ Windows |
 | 6.24 | **Quicklinks and keys**: Search Quicklinks, Prefer Existing Tab, Copy Name, sections in ⌘K, an inline hotkey recorder, Remove Alias / Remove Hotkey actions, ⇧⌘/ opens the manual | S | ☐ Mac · ☐ Windows |
-| 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ☐ Windows |
-| 6.26 | **Extensions**: proxy and CA for Node on Windows (the Mac's `CorporateNetwork.swift`), Form.FilePicker and date pickers on the Mac | S | ☐ Mac · ☐ Windows |
+| 6.25 | **Managed settings**: a key for AI memory, an org-supplied provider list and key | S | ☐ Mac · ✅ Windows 2026-10-11 (`AIMemory`, `AIProviders`, `AIAPIKey` in the ADMX: memory forced off or on, the organization's providers read-only and never saved, its key never logged, shown or saved) |
+| 6.26 | **Extensions**: proxy and CA for Node on Windows (the Mac's `CorporateNetwork.swift`), Form.FilePicker and date pickers on the Mac | S | ☐ Mac · ✅ Windows 2026-10-11 (the user's or WinHTTP proxy, PAC and WPAD resolved, → `HTTP(S)_PROXY`/`NO_PROXY`; Group Policy, Enterprise and added roots → `NODE_EXTRA_CA_CERTS`; also for the Store's npm builds; checked with a mock proxy) |
 
 **Tier 3: low priority**
 
@@ -235,10 +235,10 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 |---|---|---|---|
 | 6.27 | **Window-management extras**: fourths and sixths, maximize height or width, move keeping the size, multi-app layouts. BetterModifiers' job; only for colleagues without it | M | ☐ Mac · ☐ Windows |
 | 6.28 | **Themes**: palette colours, a light palette | M | ☐ Mac · ☐ Windows |
-| 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ☐ Windows |
+| 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ✅ Windows 2026-10-11 (Steam libraries and Epic manifests as root results, launched through their URL schemes, read per session and dropped on hide) |
 | 6.30 | **Crypto rates** in the calculator: a new network source, opt-in | S | ☐ Mac · ☐ Windows |
-| 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · ☐ Windows |
-| 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ☐ Windows |
+| 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · 🟡 Windows 2026-10-11: done Hibernate (when it's on), Bluetooth and Wi-Fi (`Windows.Devices.Radios`), the Volume Mixer mode (Core Audio sessions); not airplane mode, Night Light, Do Not Disturb or dismissing notifications (no supported API), nor HDR |
+| 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ✅ Windows 2026-10-11 (Settings → AI → Ollama models: the installed ones, Pull with progress and Cancel, Delete; checked against a mock) |
 
 ## Phase 4: documentation (for another agent)
 

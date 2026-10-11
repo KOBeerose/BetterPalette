@@ -12,6 +12,7 @@ summary: When something doesn't work: permissions, the self-test, logs and the u
 2. **Check permissions** in **Settings → Privacy & Permissions**; see the [table](privacy.md#permissions).
 3. **Look at the logs** in `~/Library/Logs/BetterPalette/` (**Settings → About → Logs → Show in Finder**).
 4. **Run the self-test** (below).
+5. **On Windows**, the **Diagnostics** command saves a `.zip` with the version, your settings without secrets, recent logs, the last self-test and the hotkeys' state, where you choose; nothing is sent ([Windows](windows.md#diagnostics)).
 
 ## Common problems
 

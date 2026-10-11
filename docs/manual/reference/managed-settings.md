@@ -67,6 +67,14 @@ The same 13 keys are Windows policies under `HKLM\SOFTWARE\Policies\KobeTools\Be
 
 Booleans are `REG_DWORD` 1 or 0, `ClipboardMaxDays` a `REG_DWORD`, strings `REG_SZ`. Lists are a subkey of the same name with one value per entry, which is what the template writes; a `REG_MULTI_SZ` or a comma-separated string works too. `ClipboardIgnoredApps` holds process names on Windows (`VpnClient`), and bundle ids in the same list are ignored there. `AIAllowedProviders` and `AIProvider` also take `claude-code` and `codex` on Windows (your own subscription, through the CLI); a forced `AIBaseURL` rules both out, since they can't be sent to your endpoint, and `AIModel` is passed to them as their model. As on the Mac, values are read at launch, never written to `settings.json`, and locked controls say "Managed by your organization".
 
+### Windows-only keys
+
+Three more policies are in the same template, under AI. The Mac doesn't read them yet.
+
+- **`AIMemory`** (`REG_DWORD`): `0` turns AI memory off and locks the switch, so nothing is remembered or sent from `ai-memory.json`; `1` keeps it on and locked.
+- **`AIProviders`** (a list, one JSON object per entry, or a `REG_SZ` with a JSON array): AI providers your organization supplies, each `{"name": "Work", "provider": "openai", "baseURL": "https://llm.example.com/v1", "models": ["model-a"]}`, where `provider` is `ollama`, `openai` (any OpenAI-compatible endpoint) or `anthropic`. They show in Settings → AI → Other providers, read-only, and their models join the model picker (`model-a@Work`) even while `AIProvider` or `AIBaseURL` locks the main provider. A person's own provider with the same name is set aside while the policy is in force. They're never written to `settings.json`.
+- **`AIAPIKey`** (`REG_SZ`): the key for those providers, and for the main provider when `AIProvider` or `AIBaseURL` is set. It's only used to send requests: never shown, logged, written to `settings.json` or put in a diagnostics bundle. Without it, people save a key for each provider themselves, sealed in `secrets.dat`. Anyone who can read the policy's registry key can read this value, so prefer a key made for BetterPalette, or leave it unset.
+
 ## Corporate proxy and certificates for extensions
 
 Extensions run on their own copy of Node, which normally ignores macOS's proxy settings and keychain. BetterPalette passes these to it, so extensions work behind a company proxy or a TLS-inspecting gateway:
@@ -77,3 +85,12 @@ Extensions run on their own copy of Node, which normally ignores macOS's proxy s
 These are collected off the main thread when BetterPalette starts and refreshed every five minutes when an extension starts. The file is only rewritten when it changes. `~/Library/Logs/BetterPalette/extensions.log` records what was passed.
 
 **Limits:** proxy usernames and passwords aren't passed; use a proxy that authenticates by device or by Kerberos. SOCKS proxies aren't supported by Node. Address ranges such as `10.0.0.0/8` in the bypass list and "Exclude simple hostnames" have no `NO_PROXY` equivalent. With a PAC file, one proxy is used for every host not on the bypass list, rather than a choice per address. Automatic proxy discovery (WPAD) isn't read. Changes to the managed profile need a relaunch.
+
+### On Windows
+
+The same, from Windows' own settings:
+
+- **Proxy:** the proxy in *Settings → Network & internet → Proxy* (the per-user settings Group Policy and Intune set), or else the machine's WinHTTP proxy (`netsh winhttp set proxy`). A manual proxy is used as it is, `http=…;https=…` lists included; with a setup script or *Automatically detect settings* (WPAD), Windows is asked which proxy it picks for a public HTTPS address, and that one is used. The bypass list's host names and `*.domain` entries become `NO_PROXY`, with `localhost`. The same variables go to the extension builds the Store runs (npm).
+- **Certificates:** root certificates from the Group Policy and Enterprise root stores of the computer and the user, and those added to the computer's or user's own Trusted Root store (Intune's trusted-certificate profiles, `certutil -addstore Root`), CAs valid now and usable for TLS, are written to `%LOCALAPPDATA%\BetterPalette\network\extra-ca-certs.pem` and passed as `NODE_EXTRA_CA_CERTS`. Windows' automatically updated public roots aren't copied. The extension sandbox may read that folder.
+
+They're read when an extension starts, never at launch, refreshed in the background every five minutes, and recorded in `%LOCALAPPDATA%\BetterPalette\Logs\extensions.log`. Proxy credentials and SOCKS aren't passed; `<local>` and address wildcards (`10.*`) in the bypass list have no `NO_PROXY` equivalent.

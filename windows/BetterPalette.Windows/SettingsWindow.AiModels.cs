@@ -32,6 +32,11 @@ public partial class SettingsWindow
         {
             var id = p.Id;
             var keyName = p.KeyName;
+            if (policy.IsManagedProvider(id))
+            {
+                list.Children.Add(ManagedProviderRow(p, policy)); // read-only (SettingsWindow.Ops.cs)
+                continue;
+            }
             void Edit(Action<AiProviderConfig> f) => Change(n => { if (n.ExtraProviders.FirstOrDefault(x => x.Id == id) is { } x) f(x); });
             var kind = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 6) };
             foreach (var name in AiProviders.All.Where(a => a != "none")) kind.Items.Add(new ComboBoxItem { Content = AiProviders.Label(name), Tag = name });
@@ -72,7 +77,7 @@ public partial class SettingsWindow
         var add = Accent("Add provider", () => ChangeAndRebuild(n => n.ExtraProviders.Add(new AiProviderConfig { Name = UniqueProviderName(n), Provider = "openai" })));
         add.IsEnabled = !pinned;
         yield return Card("Other providers", "",
-            pinned ? ManagedPolicy.Note + ": only the provider above is used."
+            pinned ? ManagedPolicy.Note + (policy.OrgProviders.Count > 0 ? ": only the provider above and your organization's are used." : ": only the provider above is used.")
                    : "More endpoints beside the one above, each with its own models and key: a local Ollama next to a hosted one, or two accounts. Their models join the picker (Ctrl+M in a chat).",
             "providers several multiple second endpoint openrouter ollama anthropic openai account",
             add, list);

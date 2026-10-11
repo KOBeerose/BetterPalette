@@ -43,6 +43,22 @@ Value: AIBaseURL (REG_SZ).</string>
       <string id="AIModel_Help">Forces the model name used for every AI request. Locked in Settings.
 
 Value: AIModel (REG_SZ).</string>
+      <string id="AIMemory">AI memory (Windows)</string>
+      <string id="AIMemory_Help">Disabled: the AI never remembers facts people tell it (nothing is added to ai-memory.json or sent from it), and the switch is locked off. Enabled: memory is always on and locked.
+
+Value: AIMemory (REG_DWORD, 1 or 0). Windows only.</string>
+      <string id="AIProviders">Organization AI providers (Windows)</string>
+      <string id="AIProviders_Help">AI providers your organization supplies, shown in Settings → AI → Other providers beside people's own, read-only, and offered in the model picker even when the provider or endpoint is locked. One provider per entry, as JSON:
+{"name": "Work", "provider": "openai", "baseURL": "https://llm.example.com/v1", "models": ["model-a", "model-b"]}
+provider is ollama, openai (any OpenAI-compatible endpoint) or anthropic. A model is written model@Name. Entries that don't parse are ignored. Never written to settings.json.
+
+Value: the AIProviders subkey, one JSON object per value (or a REG_SZ holding a JSON array). Windows only.</string>
+      <string id="AIAPIKey">Organization AI key (Windows)</string>
+      <string id="AIAPIKey_Help">The API key for the organization's AI providers (above) and, when AI provider or AI endpoint is set, for the main provider. Used only to send requests: never shown, logged, written to settings.json or put in a diagnostics bundle. Without it, people save a key for each provider themselves (in secrets.dat, sealed with DPAPI).
+
+Anyone who can read this policy key in the registry can read the value: prefer a key scoped to BetterPalette, or leave this unset and give people their own.
+
+Value: AIAPIKey (REG_SZ). Windows only.</string>
 
       <string id="ClipboardHistoryEnabled">Clipboard history</string>
       <string id="ClipboardHistoryEnabled_Help">Disabled: nothing is recorded and clipboard history is locked off. Enabled: it's locked on.
@@ -93,6 +109,12 @@ Value: the AllowedMCPServers subkey, one command line per value.</string>
       </presentation>
       <presentation id="AIModel">
         <textBox refId="AIModelText"><label>Model:</label></textBox>
+      </presentation>
+      <presentation id="AIProviders">
+        <listBox refId="AIProvidersList">Providers, one JSON object each:</listBox>
+      </presentation>
+      <presentation id="AIAPIKey">
+        <textBox refId="AIAPIKeyText"><label>API key:</label></textBox>
       </presentation>
       <presentation id="ClipboardMaxDays">
         <decimalTextBox refId="ClipboardMaxDaysValue" defaultValue="14" spinStep="1">Days:</decimalTextBox>

@@ -1,0 +1,11 @@
+{
+	"FormatVersion": 0,
+	"bIsIncompleteInstall": true,
+	"DisplayName": "Alan Wake 2",
+	"InstallLocation": "D:\\Epic Games\\AlanWake2",
+	"CatalogNamespace": "dc9d2e595d0e4650b35d659f90d41059",
+	"CatalogItemId": "4a3f1b9e7c2d4f8a9b6c5d4e3f2a1b0c",
+	"AppName": "Dill",
+	"MainGameAppName": "Dill",
+	"AppCategories": ["public", "games", "applications"]
+}
