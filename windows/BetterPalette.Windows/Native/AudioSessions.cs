@@ -1,13 +1,19 @@
 // Per-app volume (the Volume Mixer mode, PaletteWindow.Mixer.cs): Core Audio's sessions on the default speakers, the
 // same ones Windows' own volume mixer lists. IMMDevice → IAudioSessionManager2 → IAudioSessionEnumerator →
 // IAudioSessionControl2 (whose process, its name) and ISimpleAudioVolume (its volume and mute). Hand-declared
-// [ComImport] interfaces in vtable order, as Native/Audio.cs; documented API only. Every call is a few microseconds,
+// [ComImport] interfaces in vtable order, as Native/Audio.cs; documented API only. Sessions() is the general read
+// (process, active or not, peak, volume, mute) for any feature; Apps() and Set() are the mixer's. Every call is a few microseconds,
 // and nothing is kept: each read or change opens the enumerator again and releases it.
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace BetterPalette.Native;
+
+/// <summary>One audio session on the default speakers, as Core Audio reports it: whose it is, whether it's playing
+/// (Active: a stream is open; Peak: the level now, 0 when silent), its volume (0…1) and mute. For any feature that asks
+/// "is something playing, and what" (the mixer, Auto Quit's media check).</summary>
+internal sealed record AudioSession(uint ProcessId, bool IsSystemSounds, string DisplayName, bool Active, float Peak, float Volume, bool Muted);
 
 /// <summary>One app in the mixer: its sessions (a browser has several) merged, by process.</summary>
 internal sealed record AudioApp(uint ProcessId, string Name, string ExePath, float Volume, bool Muted, bool IsSystemSounds)
@@ -18,7 +24,7 @@ internal sealed record AudioApp(uint ProcessId, string Name, string ExePath, flo
 internal static class AudioSessions
 {
     private const int CLSCTX_ALL = 0x17;
-    private const int AudioSessionStateExpired = 2;
+    private const int AudioSessionStateActive = 1, AudioSessionStateExpired = 2;
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class MMDeviceEnumerator { }
@@ -80,8 +86,30 @@ internal static class AudioSessions
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
-    /// <summary>Calls `each` for every live session on the default speakers (pid, system sounds, display name, volume).</summary>
-    private static void ForEachSession(Action<uint, bool, string, ISimpleAudioVolume> each)
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    /// <summary>Every live session on the default speakers (expired ones left out), read now. Any thread.</summary>
+    public static List<AudioSession> Sessions()
+    {
+        var output = new List<AudioSession>();
+        ForEachSession((pid, system, display, active, session, volume) =>
+        {
+            volume.GetMasterVolume(out float level);
+            volume.GetMute(out bool muted);
+            float peak = 0;
+            if (session is IAudioMeterInformation meter && meter.GetPeakValue(out var p) == 0) peak = p;
+            output.Add(new AudioSession(pid, system, display, active, peak, level, muted));
+        });
+        return output;
+    }
+
+    /// <summary>Calls `each` for every live session on the default speakers (pid, system sounds, display name, active, the
+    /// session object, its volume).</summary>
+    private static void ForEachSession(Action<uint, bool, string, bool, object, ISimpleAudioVolume> each)
     {
         var release = new List<object>();
         try
@@ -104,7 +132,7 @@ internal static class AudioSessions
                 session.GetProcessId(out uint pid);
                 bool system = session.IsSystemSoundsSession() == 0; // S_OK: yes, S_FALSE: no
                 session.GetDisplayName(out var name);
-                if (session is ISimpleAudioVolume volume) each(pid, system, name ?? "", volume);
+                if (session is ISimpleAudioVolume volume) each(pid, system, name ?? "", state == AudioSessionStateActive, session, volume);
             }
         }
         catch (Exception e) when (e is COMException or InvalidCastException) { }
@@ -118,14 +146,12 @@ internal static class AudioSessions
     public static List<AudioApp> Apps()
     {
         var byPid = new Dictionary<(uint, bool), AudioApp>();
-        ForEachSession((pid, system, display, volume) =>
+        foreach (var s in Sessions())
         {
-            volume.GetMasterVolume(out float level);
-            volume.GetMute(out bool muted);
-            if (byPid.ContainsKey((pid, system))) return;
-            var (name, exe) = system ? ("System Sounds", "") : Describe(pid, display);
-            byPid[(pid, system)] = new AudioApp(pid, name, exe, level, muted, system);
-        });
+            if (byPid.ContainsKey((s.ProcessId, s.IsSystemSounds))) continue;
+            var (name, exe) = s.IsSystemSounds ? ("System Sounds", "") : Describe(s.ProcessId, s.DisplayName);
+            byPid[(s.ProcessId, s.IsSystemSounds)] = new AudioApp(s.ProcessId, name, exe, s.Volume, s.Muted, s.IsSystemSounds);
+        }
         return byPid.Values.OrderBy(a => a.IsSystemSounds).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
@@ -134,7 +160,7 @@ internal static class AudioSessions
     {
         bool any = false;
         var context = Guid.Empty;
-        ForEachSession((pid, system, _, v) =>
+        ForEachSession((pid, system, _, _, _, v) =>
         {
             if (pid != app.ProcessId || system != app.IsSystemSounds) return;
             if (volume is { } level) any |= v.SetMasterVolume(Math.Clamp(level, 0, 1), ref context) == 0;

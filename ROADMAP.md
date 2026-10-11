@@ -238,7 +238,7 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 | 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ✅ Windows 2026-10-11 (Steam libraries and Epic manifests as root results, launched through their URL schemes, read per session and dropped on hide) |
 | 6.30 | **Crypto rates** in the calculator: a new network source, opt-in | S | ☐ Mac · ☐ Windows |
 | 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · 🟡 Windows 2026-10-11: done Hibernate (when it's on), Bluetooth and Wi-Fi (`Windows.Devices.Radios`), the Volume Mixer mode (Core Audio sessions); not airplane mode, Night Light, Do Not Disturb or dismissing notifications (no supported API), nor HDR |
-| 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ☐ Windows |
+| 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ✅ Windows 2026-10-11 (Settings → AI → Ollama models: the installed ones, Pull with progress and Cancel, Delete; checked against a mock) |
 
 ## Phase 4: documentation (for another agent)
 

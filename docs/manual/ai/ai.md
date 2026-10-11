@@ -93,6 +93,7 @@ On Windows, chats also have:
 - **Other providers.** **Settings → AI → Add Provider**: each has a name, a kind (Ollama, OpenAI-compatible or Anthropic), its own address, its models and its own key, kept in `secrets.json`. A local Ollama next to a hosted one, or a work and a personal account.
 - In an agent's or an AI command's **Model** box, write a model of another provider as `model@Name` (`claude-sonnet-5-5@Work`), or `apple` for Apple's on-device model (Mac only).
 - **Check** sends one tiny request and says whether the address, the model and the key work, or shows the provider's error. Each other provider has its own **Check**.
+- **Ollama models** (Windows): with Ollama as the provider, or as one of the others, **Settings → AI → Ollama models** lists the models that Ollama has, with their size and quantization. Type a name from ollama.com/library (`llama3.2`, `qwen2.5-coder:7b`) and **Pull** to download it, with its progress (**Cancel** stops it). The trash button deletes a model from disk. It all goes through your Ollama's own API; Ollama does the download.
 
 If your organization sets the provider, the endpoint or the model, the picker offers only what it allows ([Managed settings](../reference/managed-settings.md)).
 

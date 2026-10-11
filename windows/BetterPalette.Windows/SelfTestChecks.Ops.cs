@@ -175,7 +175,9 @@ internal static partial class SelfTestChecks
         // This PC's sessions, read only.
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var real = AudioSessions.Apps();
-        Notes["mixer"] = $"{real.Count} audio sessions ({string.Join(", ", real.Select(a => $"{a.Name} {a.Percent}%{(a.Muted ? " muted" : "")}"))}) in {sw.ElapsedMilliseconds} ms";
+        var sessions = AudioSessions.Sessions();
+        if (sessions.Any(s => s.Volume is < 0 or > 1 || s.Peak is < 0 or > 1)) return "a session's levels out of 0…1";
+        Notes["mixer"] = $"{sessions.Count(s => s.Active)} of {sessions.Count} sessions active; {real.Count} apps ({string.Join(", ", real.Select(a => $"{a.Name} {a.Percent}%{(a.Muted ? " muted" : "")}"))}) in {sw.ElapsedMilliseconds} ms";
         var apps = new List<AudioApp>
         {
             new(4242, "Spotify", @"C:\Apps\Spotify.exe", 0.8f, false, false),
