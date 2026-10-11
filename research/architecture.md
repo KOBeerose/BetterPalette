@@ -632,6 +632,24 @@ launcher/
 | **M3 (Windows)** | WinUI 3 shell reaches M1 feature parity; `cmdpal-ext` beta can ship earlier | same budgets on a mid-range Intel iGPU laptop |
 | **M4** | snippets, window tiling, file search (Spotlight / Windows Search / Everything), AI chat + MCP, brand icons, time glance | — |
 
+**Measured on Windows (2026-10-11, `windows\test.ps1` at `1e64ff2`).** The shell became WPF on .NET 10, not WinUI 3, and its gates are tighter than M0's 70 MB. They're on the private working set while hidden, which is what Task Manager shows as "Memory", whereas the Mac's 40 MB is `phys_footprint`, so the two aren't the same measure.
+
+| Gate | Budget | Measured |
+|---|---|---|
+| Hotkey → first frame, p95 | ≤ 30 ms | ~4 ms on screen (25 ms when it has to take the focus) |
+| Keystroke work, p95 | ≤ 16 ms | 7.5 ms |
+| Opening a mode | ≤ 40 ms | all below |
+| Hidden at start | ≤ 48 MB | 43.4 MB |
+| Hidden after searching | ≤ 50 MB | 42.7 MB |
+| Hidden after opening every mode | ≤ 55 MB | 49.7 MB |
+
+The memory stays down because of three things:
+- A compacting GC on hide, with the large object heap compacted too.
+- Tiered PGO is off, and the segment heap is on in `app.manifest`.
+- Caches are bounded and emptied on hide.
+
+On the same PC, PowerToys Run measured 54 MB working set and 110 MB private bytes, against BetterPalette's 70 MB private bytes. Published figures put Wox at ~55 MB, Vicinae at ~98 MB and Raycast at 270–460 MB.
+
 ---
 
 ## 6. Risks and mitigations
