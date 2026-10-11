@@ -44,6 +44,19 @@ Make it executable with `chmod +x`, and it's in search.
 
 Headers are read from the first 40 lines.
 
+On Windows, a script can also have:
+
+| Header | Meaning |
+|---|---|
+| `@raycast.description` | Shown under the title in search, and searched |
+| `@raycast.author`, `@raycast.authorURL` | The author's name beside "Script"; [[Ctrl+K]] → **Open <author>'s Page** |
+| `@raycast.icon https://…` | An image from the web, fetched once and kept in `%LOCALAPPDATA%\BetterPalette\script-icons` (at most 100 icons, 256 KB each; never from a private domain, an IP address or localhost; SVG isn't drawn) |
+| `@raycast.iconDark` | Used instead of `icon`, since the palette is dark |
+
+**Create Script Command** in root search asks for a title and a language (PowerShell, Python, Batch, Node.js or Bash), writes a script with every header into the scripts folder and opens it to edit.
+
+A script whose first argument is text can be a **fallback command**: tick it in **Settings → General → Fallback commands**, and "Title: what you typed" shows at the bottom of root search, with what you typed as its first argument.
+
 ## Output modes
 
 | Mode | What you see |

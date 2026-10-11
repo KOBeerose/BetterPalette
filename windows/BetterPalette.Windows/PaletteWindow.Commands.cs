@@ -27,6 +27,7 @@ public partial class PaletteWindow
         ("Ctrl+Y", "Quick Look: the selected file or clipboard item, large"),
         ("Ctrl+[ Ctrl+]", "Previous / next AI chat (in a chat and the AI Chat window)"), ("Ctrl+Shift+R", "Regenerate the AI answer with another model"),
         ("Ctrl+G", "Switch the AI chat's agent"), ("Ctrl+Shift+H", "Show / hide what an AI command changed"),
+        ("F1 / Ctrl+Shift+/", "Open the manual"),
     };
 
     private void RefreshShortcuts()
@@ -99,8 +100,10 @@ public partial class PaletteWindow
             ApplyAliases();
             Hud.Show(a.Length == 0 ? "Alias removed" : $"Type “{a}” for {hit.Title}");
         })));
+        if (alias != null) list.Add(new("Remove Alias", "", () => RemoveAliasOrHotkey(hit, alias: true))); // ROADMAP 6.24
         var hotkey = s.CommandHotkeys.GetValueOrDefault(hit.Action);
         list.Add(new(hotkey == null ? "Set Hotkey…" : $"Change Hotkey ({hotkey})…", "", () => { HidePalette(); OpenSettingsPageRequested?.Invoke("Keywords", hit.Title); }));
+        if (hotkey != null) list.Add(new("Remove Hotkey", "", () => RemoveAliasOrHotkey(hit, alias: false)));
         if (hit.Kind == Kind.App)
         {
             list.Add(new("Hide from Search", "", () =>

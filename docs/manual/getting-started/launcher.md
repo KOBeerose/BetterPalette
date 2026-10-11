@@ -66,6 +66,7 @@ Every result has a main action and usually a few more. The footer pill on the ri
 - Type to filter the actions; the search line is at the bottom of the panel.
 - [[↑]] [[↓]], [[⌃N]] [[⌃P]] or [[⌃J]] [[⌃K]] move, [[↵]] runs, [[Esc]] closes it.
 - Each action's shortcut also works straight from the list, without opening the panel.
+- On Windows, a long panel is in sections: the main actions first, then **Actions**, **Copy**, **Organize** (pins, favourites, aliases, hotkeys, names) and **Remove** (in red) last.
 
 ![⌘K on Safari](../images/launcher/action-panel.png)
 
@@ -75,7 +76,7 @@ Actions that most results share:
 
 - **Add to Favorites** ([[⌘⇧F]]): pins it to the empty search.
 - **Pin to "your text"**: typing exactly that again puts this result first.
-- **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys).
+- **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys). On Windows, **Remove Alias** and **Remove Hotkey** take them off again.
 - **Reset Ranking**: forgets how often you picked it.
 - **Copy Deeplink**: a `betterpalette://run?action=…` link that runs it.
 - **Disable Command** ([[⌘⇧D]]): takes it out of search. See [Search, Keywords & Favorites](search.md#hiding-and-resetting).

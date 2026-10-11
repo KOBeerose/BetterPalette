@@ -446,6 +446,7 @@ internal static partial class SelfTestChecks
         AgentChecks(Check, palette); // per-tool MCP scope, reasoning, switch agent mid-chat (SelfTestChecks.Agents.cs)
         ProjectChecks(Check, palette); // AI projects: instructions, memory, AGENTS.md / CLAUDE.md (SelfTestChecks.Projects.cs)
         OpsChecks(Check, palette); // shared keys, diagnostics, scheduled exports, managed AI, proxy, games, toggles, Ollama (SelfTestChecks.Ops.cs)
+        ProductivityChecks(Check, palette); // thousands separators, clipboard, files, emoji, Auto Quit, scripts, quicklinks (SelfTestChecks.Productivity.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

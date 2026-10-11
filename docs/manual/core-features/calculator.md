@@ -30,6 +30,8 @@ Functions: `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, 
 
 On Windows, when your region format writes decimals with a comma (French, German, Spanish…), so does the calculator: `1,5 + 2` gives 3,5, `1 000,5` (with a non-breaking space) is a thousand and a half, and `1.5` still works. The answer you copy has the comma too. Unit and currency conversions keep the point. The Mac doesn't do this yet.
 
+On Windows, numbers can also be typed with your region's thousands separators (`1.234,5 * 2` in German, `1’234.5` in Swiss German, `1 234,5` in French), and the answer is shown with them (`2.469`, `1,234,567.5`). [[↵]] copies the answer as shown; **Copy Unformatted Answer** ([[Ctrl+Shift+↵]]) copies it without the separators. Where points separate thousands, `1.234` is one thousand two hundred and thirty-four, but `1.5` is still one and a half. Switch it off in **Settings → General → Thousands separators in answers**.
+
 The calculator only answers when what you typed is clearly maths, so searches like `42`, `2fa` or `e` stay searches.
 
 [[↵]] copies the answer and [[⌘↵|Ctrl+↵]] pastes it. [[⌘⇧C|Ctrl+Shift+C]] (**Copy Question and Answer**) copies both, as `2*(3+4) = 14`, on sums, conversions and the other answer cards.

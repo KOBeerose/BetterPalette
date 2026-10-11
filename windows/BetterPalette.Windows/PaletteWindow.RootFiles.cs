@@ -269,7 +269,7 @@ internal static class RecentFiles
             {
                 var target = Shell.LinkTarget(link);
                 if (target.Length == 0 || target.StartsWith(@"\\", StringComparison.Ordinal) || !Path.IsPathFullyQualified(target)) continue;
-                if (!FileSearch.Useful(target, hidden) || output.Contains(target, StringComparer.OrdinalIgnoreCase) || !File.Exists(target)) continue;
+                if (!FileSearch.Useful(target, hidden) || Settings.Data.ExcludedFromFiles(target) || output.Contains(target, StringComparer.OrdinalIgnoreCase) || !File.Exists(target)) continue;
                 output.Add(target);
                 if (output.Count == count) break;
             }

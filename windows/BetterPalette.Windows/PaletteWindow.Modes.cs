@@ -438,15 +438,18 @@ public partial class PaletteWindow
         }
         // Auto Quit, keyed by the exe (Store apps share one frame host process, so they can't have one).
         if (hit is { Kind: Kind.App } app && !app.Action.StartsWith(Providers.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase)
-            && (app.Action.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app.Action : appTargets.GetValueOrDefault(app.Action)) is { } exe)
+            && (app.Action.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app.Action : appTargets.GetValueOrDefault(app.Action)) is { } exe
+            && !AutoQuit.Never(exe)) // never Explorer or BetterPalette (AppControl.AutoQuit.cs)
         {
             var rule = s.AutoQuit.Keys.FirstOrDefault(k => string.Equals(k, exe, StringComparison.OrdinalIgnoreCase));
-            list.Add(new(rule != null ? "Stop Auto Quit" : "Auto Quit After 30 Minutes Unused", "", () =>
+            var wait = s.AutoQuitDefault; // windowsAutoQuitDefaultMinutes
+            var label = AutoQuit.Label(wait);
+            list.Add(new(rule != null ? "Stop Auto Quit" : $"Auto Quit After {label} Unused", "", () =>
             {
                 var next = Settings.Data.Clone();
-                if (rule != null) next.AutoQuit.Remove(rule); else next.AutoQuit[exe] = 30;
+                if (rule != null) next.AutoQuit.Remove(rule); else next.AutoQuit[exe] = wait;
                 Settings.Update(next);
-                Hud.Show(rule != null ? $"Auto Quit off for {app.Title}" : $"{app.Title} closes after 30 minutes unused (Settings → General)");
+                Hud.Show(rule != null ? $"Auto Quit off for {app.Title}" : $"{app.Title} closes after {label.ToLowerInvariant()} unused (Settings → General)");
             }));
         }
         // Images: OCR, convert, resize. Clipboard images and image files (copied files, file quicklinks).

@@ -6,7 +6,9 @@
 //   # @raycast.title Deploy Staging
 //   # @raycast.mode silent | compact | fullOutput | inline
 //   # @raycast.packageName Dev            (optional)
-//   # @raycast.icon 🚀                    (optional: an emoji, or an image file next to the script)
+//   # @raycast.icon 🚀                    (optional: an emoji, an image file next to the script, or an https image:
+//                                          ScriptIcons.cs; @raycast.iconDark wins, the palette being dark)
+//   # @raycast.description …  @raycast.author …  @raycast.authorURL https://…   (optional)
 //   # @raycast.argument1 { "type": "text", "placeholder": "branch", "optional": true }
 //   # @raycast.needsConfirmation true     (optional)
 //   # @raycast.refreshTime 5m             (inline only)
@@ -41,6 +43,14 @@ internal sealed record ScriptCommand(string Path, string Title, string Mode, str
     public string Action => "script:" + Path;
     /// <summary>An image file named by @raycast.icon (next to the script), when it isn't an emoji.</summary>
     public string? IconFile { get; init; }
+    /// <summary>An https image named by @raycast.icon, downloaded once into a bounded cache (ScriptIcons.cs).</summary>
+    public string? IconUrl { get; init; }
+    /// <summary>@raycast.description, @raycast.author, @raycast.authorURL (an https or http link; "" for none).</summary>
+    public string Description { get; init; } = "";
+    public string Author { get; init; } = "";
+    public string AuthorUrl { get; init; } = "";
+    /// <summary>Its first argument is typed text, so it can be a fallback command: what you searched fills it.</summary>
+    public bool TakesText => Arguments.Count > 0 && Arguments[0] is { IsPassword: false, IsDropdown: false };
 }
 
 internal static class ScriptCommands
@@ -101,11 +111,17 @@ internal static class ScriptCommands
         if (!Settings.IsTestRun) InstallExampleIfEmpty();
         var list = ScanAll(Directories);
         Current = list;
-        foreach (var c in list) index.Add(Core.Kind.Command, c.Title, c.Package == "Script" ? "Script" : $"{c.Package} · Script", c.Action, "script");
+        foreach (var c in list) index.Add(Core.Kind.Command, c.Title, c.Package == "Script" ? "Script" : $"{c.Package} · Script", c.Action, $"script {c.Description} {c.Author}".TrimEnd());
         return list.Count;
     }
 
-    public static ScriptCommand? Find(string action) => Current.FirstOrDefault(c => c.Action == action);
+    /// <summary>The script for a row's action; a fallback row's action carries the search after a \u001f.</summary>
+    public static ScriptCommand? Find(string action)
+    {
+        int cut = action.IndexOf('\u001f');
+        var plain = cut >= 0 ? action[..cut] : action;
+        return Current.FirstOrDefault(c => string.Equals(c.Action, plain, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static List<ScriptCommand> Scan(string dir)
     {
@@ -171,21 +187,30 @@ internal static class ScriptCommands
         }
         var mode = Value("mode") is { } m && Modes.Contains(m) ? m : "silent";
         var dir = Path.GetDirectoryName(path) ?? "";
-        string? icon = null, iconFile = null;
-        if (Value("icon") is { } rawIcon)
+        string? icon = null, iconFile = null, iconUrl = null;
+        // The palette is always dark, so @raycast.iconDark wins over @raycast.icon when it's usable.
+        foreach (var rawIcon in new[] { Value("iconDark"), Value("icon") })
         {
+            if (rawIcon == null || icon != null || iconFile != null || iconUrl != null) continue;
             if (IsEmoji(rawIcon)) icon = rawIcon;
+            else if (rawIcon.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || rawIcon.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                iconUrl = ScriptIcons.Usable(rawIcon) ? rawIcon : null; // https only (and the self-test's 127.0.0.1)
             else if (!rawIcon.Contains("://", StringComparison.Ordinal) && IconExtensions.Contains(Path.GetExtension(rawIcon).ToLowerInvariant()))
             {
-                // Only a local file (never a URL: no network for an icon); relative to the script's folder.
+                // A local file, relative to the script's folder.
                 var file = Path.IsPathRooted(rawIcon) ? rawIcon : Path.GetFullPath(Path.Combine(dir, rawIcon));
                 if (File.Exists(file)) iconFile = file;
             }
         }
+        var authorUrl = Value("authorURL") is { } au && Uri.TryCreate(au, UriKind.Absolute, out var aUri) && aUri.Scheme is "https" or "http" ? aUri.AbsoluteUri : "";
         var command = new ScriptCommand(path, title, mode, Value("packageName") ?? "Script", icon, args)
         {
             NeedsConfirmation = Value("needsConfirmation") is "true",
             IconFile = iconFile,
+            IconUrl = iconUrl,
+            Description = Value("description") ?? "",
+            Author = Value("author") ?? "",
+            AuthorUrl = authorUrl,
             WorkingDirectory = Value("currentDirectoryPath") is { } cwd
                 ? Environment.ExpandEnvironmentVariables(cwd.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + cwd[1..] : cwd)
                 : "",

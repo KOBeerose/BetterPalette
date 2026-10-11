@@ -10,7 +10,9 @@
 //     focused element's TextPattern or value, else the window's document or edit, capped at 20,000 characters; never
 //     a password field, a password manager or BetterPalette itself) and, when the front window is a browser, the
 //     active tab's address and page text through the BrowserExtension reader (Extensions/ExtensionBrowser.cs:
-//     read-only UI Automation, private windows never read).
+//     read-only UI Automation, private windows never read); when it's File Explorer, the files selected in it (or
+//     the folder it shows) through getSelectedFinderItems' reader (Extensions/ExplorerSelection.cs): their paths,
+//     kinds and sizes, never their contents (Send to AI Chat on a file sends that).
 // On the wire, text goes before the question as <context source="…" name="…">…</context> blocks; pictures go as the
 // provider's image parts with their own media type.
 
@@ -42,6 +44,7 @@ internal sealed record AiContextChip(string Kind, string Label, string? Text = n
         "screenshot" => "📷",
         "original" => "📝", // Continue in AI Chat from the translator (PaletteWindow.Translate.cs)
         "translation" => "🔤",
+        "explorer" => "📁",
         _ => "📎",
     };
 
@@ -259,6 +262,51 @@ internal sealed record AiContextChip(string Kind, string Label, string? Text = n
 
     private static bool IsAutomationFailure(Exception e) =>
         e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException or TimeoutException or UnauthorizedAccessException;
+
+    // ---- File Explorer's selection (ExplorerSelection.cs) -----------------------------------------------------
+
+    public const int MaxSelection = 200;
+
+    /// <summary>For the self-test: which made-up window counts as File Explorer.</summary>
+    internal static Func<IntPtr, bool>? TestIsExplorer { get; set; }
+
+    public static bool IsExplorer(IntPtr hwnd) => TestIsExplorer is { } stub ? stub(hwnd) : hwnd != IntPtr.Zero && ExplorerSelection.IsExplorer(hwnd);
+
+    /// <summary>What's selected in File Explorer as one chip: each item's path, folder or size (never its contents),
+    /// at most 200; with nothing selected, the folder the window shows. Null for neither. Touches the disk: worker thread.</summary>
+    public static AiContextChip? FromExplorer(IReadOnlyList<string> paths, string? folder)
+    {
+        if (paths.Count == 0)
+        {
+            if (string.IsNullOrEmpty(folder)) return null;
+            var name = Path.GetFileName(folder.TrimEnd('\\'));
+            return new AiContextChip("explorer", $"{(name.Length > 0 ? name : folder)} · open in Explorer", $"The folder open in File Explorer (nothing selected): {folder}");
+        }
+        var sb = new StringBuilder("Selected in File Explorer:\n");
+        foreach (var p in paths.Take(MaxSelection))
+        {
+            sb.Append("- ").Append(p);
+            try
+            {
+                if (Directory.Exists(p)) sb.Append(" (folder)");
+                else if (new FileInfo(p) is { Exists: true } f) sb.Append(" (").Append(Size(f.Length)).Append(", modified ").Append(f.LastWriteTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)).Append(')');
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+            sb.Append('\n');
+        }
+        if (paths.Count > MaxSelection) sb.Append($"…and {paths.Count - MaxSelection:N0} more\n");
+        if (!string.IsNullOrEmpty(folder)) sb.Append("In the folder: ").Append(folder).Append('\n');
+        var label = paths.Count == 1 ? $"{Path.GetFileName(paths[0].TrimEnd('\\'))} · selected in Explorer" : $"{Count(paths.Count, "item")} selected in Explorer";
+        return new AiContextChip("explorer", label, sb.ToString().TrimEnd());
+    }
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} bytes",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
+        _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
+    };
 
     // ---- The browser's tab (BrowserExtension reader) ---------------------------------------------------------
 

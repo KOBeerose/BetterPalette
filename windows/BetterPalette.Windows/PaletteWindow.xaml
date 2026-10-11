@@ -72,9 +72,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="5,0" Padding="11,0,9,0" Height="34">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
+                        <!-- A section's header (PaletteAction.Section, ActionSections.cs) sits above its first action, outside the highlight. -->
+                        <StackPanel>
+                            <TextBlock Text="{Binding Section, Mode=OneTime}" Visibility="{Binding SectionVisibility, Mode=OneTime}" FontSize="11.5" FontWeight="Medium"
+                                       Foreground="#8C8C8C" Margin="16,8,0,4" IsHitTestVisible="False" />
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="5,0" Padding="11,0,9,0" Height="34">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource Selection}" />

@@ -1,7 +1,8 @@
 // Configurable fallback commands (ROADMAP 5.17): the rows at the bottom of root search under "Use “q” with…".
 // Which ones show and their order come from fallbackCommands (Settings → General → Fallback commands):
 // "files" (Search Files for “q”), "ai" (Ask AI “q”, while a provider is set), "web" (the search engine) and
-// "quicklink:UUID" for any quicklink that takes an {argument}. Unset: files, ai, web, as before.
+// "quicklink:UUID" for any quicklink that takes an {argument}, and "script:<path>" for a script command whose first
+// argument is text (2026-10-11). Unset: files, ai, web, as before.
 
 using BetterPalette.Core;
 
@@ -32,6 +33,11 @@ public partial class PaletteWindow
                 case "ai":
                     if (words && AiProviders.IsOn(s)) found.Add(new Hit(Kind.Command, $"Ask AI “{trimmed}”", AiProviders.Label(s.AiProvider), "cmd:ai:" + trimmed));
                     break;
+                case var script when script.StartsWith("script:", StringComparison.OrdinalIgnoreCase):
+                    // A script command whose first argument is text: the search fills it (ROADMAP 6.23, PaletteWindow.Scripts.cs).
+                    if (words && ScriptCommands.Find(script) is { TakesText: true } sc)
+                        found.Add(new Hit(Kind.Command, $"{sc.Title}: {trimmed}", "Script", $"{sc.Action}\u001f{trimmed}") { Detail = FallbackDetail });
+                    break;
                 default:
                     // Not when the search already is "keyword text" for that link (its row is first then).
                     if (words && QuicklinkFor(id) is { TakesArgument: true } link && !found.Exists(h => h.Action.StartsWith(link.Action + "\u001f", StringComparison.Ordinal)))
@@ -60,6 +66,10 @@ internal static class FallbackCatalog
         foreach (var q in s.Quicklinks.Where(q => q.TakesArgument && !string.IsNullOrWhiteSpace(q.Name)))
         {
             known.Add((q.Action, q.Name, $"Quicklink · {q.Place}"));
+        }
+        foreach (var sc in ScriptCommands.Current.Where(c => c.TakesText))
+        {
+            known.Add((sc.Action, sc.Title, $"Script · what you typed as its {sc.Arguments[0].Placeholder}"));
         }
         var chosen = s.Fallbacks();
         var output = new List<Item>();

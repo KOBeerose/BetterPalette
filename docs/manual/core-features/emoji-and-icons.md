@@ -36,6 +36,8 @@ Search matches macOS's own emoji names and Unicode's keywords, so `party` and `c
 
 The settings file keeps them as `emojiSkinTone`, `emojiSkinTones`, `emojiPins` and `emojiKeywords`.
 
+On Windows, Settings → General → Emoji also has **Primary action** (what [[↵]] does: **Paste**, the default, or **Copy**; [[Ctrl+↵]] does the other) and **Emoji a line** (6 to 10; 8 by default: fewer are bigger).
+
 **Ask AI for emoji:** when no name matches what you typed (say, `feeling lucky`), the grid offers to ask your AI provider, which suggests a few emoji and shows them first. It needs a provider; see [AI](../ai/ai.md).
 
 ## Brand Icons (built in)

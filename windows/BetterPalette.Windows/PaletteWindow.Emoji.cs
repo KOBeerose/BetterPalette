@@ -29,6 +29,8 @@ public partial class PaletteWindow
     }
 
     /// <summary>BaseActions' emoji branch (the grid, and emoji rows in root search).</summary>
+    internal int TestGridColumns => Results.Columns;
+
     private List<PaletteAction> EmojiActions(Hit hit)
     {
         var s = Settings.Data;
@@ -40,6 +42,8 @@ public partial class PaletteWindow
             new($"Copy {emoji}", "Ctrl+↵", () => { RememberEmoji(raw); Copy(emoji); }),
             new("Paste and Keep Open", "Shift+↵", () => PasteEmojiKeepOpen(raw, emoji)),
         };
+        if (s.EmojiPrimaryAction == SettingsData.PrimaryCopy) // windowsEmojiPrimaryAction: ↵ copies, Ctrl+↵ pastes
+            (list[0], list[1]) = (list[1] with { Shortcut = "↵" }, list[0] with { Shortcut = "Ctrl+↵" });
         if (EmojiTones.Takes(raw)) list.Add(new("Skin Tone…", "Ctrl+T", () => AskSkinTone(raw)));
         bool pinned = s.EmojiPins.Contains(raw);
         list.Add(new(pinned ? "Unpin Emoji" : "Pin Emoji", "Ctrl+Shift+P", () =>

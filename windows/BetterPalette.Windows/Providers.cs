@@ -258,6 +258,7 @@ internal static class Providers
         RunTargets.Index(index, settings); // Run and your custom run commands (RunTargets.cs)
         Phase5Commands.Add(index); // Reset Search History, Paste Latest Screenshot (PaletteWindow.Ergonomics.cs)
         OpsCommands.Add(index, settings); // Diagnostics… (PaletteWindow.Ops.cs)
+        ProductivityCommands.Add(index); // Create Script Command… (PaletteWindow.Productivity.cs)
         index.Add(Kind.Command, "BetterPalette Settings", "BetterPalette", "cmd:settings", "preferences config options");
         index.Add(Kind.Command, "Welcome Tour", "BetterPalette", "cmd:welcome", "onboarding tour intro getting started help import");
         index.Add(Kind.Command, "Reload BetterPalette", "BetterPalette", "cmd:reload", "refresh index rescan");

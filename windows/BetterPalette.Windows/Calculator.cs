@@ -21,7 +21,9 @@ internal static class Calculator
         {
             if (core == null || comma != CoreIndex.DecimalComma) { core = new CoreIndex(); comma = CoreIndex.DecimalComma; } // the region's decimal separator
 
-            var hit = core.Query(q, 4).FirstOrDefault(h => h.Kind is Kind.Calc or Kind.Convert);
+            var plain = CalcNumbers.ForCore(q); // "1.234,5*2" in de-DE: the region's thousands separators (Answers/CalcNumbers.cs)
+            var hit = (ReferenceEquals(plain, q) ? null : core.Query(plain, 4).FirstOrDefault(h => h.Kind == Kind.Calc))
+                      ?? core.Query(q, 4).FirstOrDefault(h => h.Kind is Kind.Calc or Kind.Convert);
             return hit?.Title;
         }
     }

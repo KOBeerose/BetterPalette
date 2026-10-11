@@ -165,6 +165,7 @@ public partial class SettingsWindow : Window
         BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
         BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
         BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
+        BuildProductivityCards(); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }
@@ -499,9 +500,11 @@ public partial class SettingsWindow : Window
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             };
             if (dialog.ShowDialog(this) != true) return;
+            if (AutoQuit.Never(dialog.FileName)) { MessageBox.Show(this, "Auto Quit never closes File Explorer, the rest of Windows' shell or BetterPalette.", "Auto Quit"); return; }
             if (!autoQuitRows.Any(r => string.Equals(r.Path, dialog.FileName, StringComparison.OrdinalIgnoreCase)))
             {
-                autoQuitRows.Add(new AutoQuitRow { Path = dialog.FileName, Name = AppName(dialog.FileName) });
+                // The default duration (windowsAutoQuitDefaultMinutes, SettingsWindow.Productivity.cs).
+                autoQuitRows.Add(new AutoQuitRow { Path = dialog.FileName, Name = AppName(dialog.FileName), After = AutoQuitRow.LabelFor(Settings.Data.AutoQuitDefault) });
             }
             CommitAutoQuit();
         };

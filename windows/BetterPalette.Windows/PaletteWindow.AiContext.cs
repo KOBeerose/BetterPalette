@@ -107,7 +107,8 @@ public partial class PaletteWindow
     // ---- Screen awareness: the front window's text, a browser's tab ---------------------------------------------
 
     /// <summary>With Ask AI About Front Window / Screen: the window's own text, or (a browser) the active tab's address
-    /// and page, read in the background and added as chips when they arrive. Private browser windows give nothing.</summary>
+    /// and page, or (File Explorer) its selection, read in the background and added as chips when they arrive.
+    /// Private browser windows give nothing.</summary>
     private void AddScreenContext(IntPtr target)
     {
         var chatNow = chat;
@@ -120,6 +121,19 @@ public partial class PaletteWindow
         if (AiContextChip.IsBrowser(target))
         {
             AiContextChip.BrowserTab(target, (found, _) => Dispatcher.BeginInvoke(() => Add(found)));
+            return;
+        }
+        if (AiContextChip.IsExplorer(target))
+        {
+            // File Explorer: what's selected in it (else the folder it shows), names and sizes only; never its window text.
+            Extensions.ExplorerSelection.ReadWithFolder(target, Dispatcher, (paths, folder, _) =>
+            {
+                if (paths == null) return;
+                Task.Run(() => AiContextChip.FromExplorer(paths, folder)).ContinueWith(t =>
+                {
+                    if (t.IsCompletedSuccessfully && t.Result is { } chip) Dispatcher.BeginInvoke(() => Add(new List<AiContextChip> { chip }));
+                }, TaskScheduler.Default);
+            });
             return;
         }
         Task.Run(() => AiContextChip.WindowText(target, TimeSpan.FromSeconds(3))).ContinueWith(t =>

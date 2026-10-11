@@ -46,6 +46,15 @@ The preview shows the item in full: text, images, files, colours, and links with
 
 Links have **Save as Quicklink** in [[⌘K]]: a name and an optional keyword, and it's a [quicklink](quicklinks.md).
 
+On Windows, [[Ctrl+K]] also has:
+
+- **Paste as PNG** on images: the picture goes in as a `.png` file (with the picture beside it), for chat apps, upload fields and File Explorer, which take files rather than pictures. The file is deleted 10 minutes later.
+- **Share…**: Windows' share sheet (Nearby Sharing, Mail, Teams and other apps) with the text, the link, the picture as a PNG file, or the copied files.
+- **Delete Items from the Last Hour** and **Delete Items from the Last 24 Hours**: everything copied in that time, except pinned items.
+- **Send to AI Chat** ([[Ctrl+Shift+A]]): see [AI](../ai/ai.md).
+
+Also on Windows, when an app copies several times within half a second, only its last copy is kept as one item (several files copied in steps add up into one item). Switch it off in **Settings → Clipboard History → Copies at the same moment are one item**.
+
 ## Formatting
 
 Text copied from Pages, Safari, Mail or Word keeps its formatting: the HTML and RTF that came with it are stored next to the text (encrypted the same way, up to 1 MB an item) and go back on the clipboard when you paste or copy the item. [[⇧↵]] pastes the text alone. Copying the same text again with formatting updates the item; a plain copy of it leaves the formatting as it was.

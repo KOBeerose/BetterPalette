@@ -8,6 +8,8 @@ summary: Every key in one place. The first table is generated from the app's own
 
 In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to search this list.
 
+On Windows, [[F1]] or [[Ctrl+Shift+/]] (or **Open Manual** in root search) opens this manual in your browser, from the app's own folder: nothing is downloaded.
+
 ![The Keyboard Shortcuts sheet in the palette](../images/keyboard-shortcuts/shortcut-sheet.png)
 
 ## The sheet

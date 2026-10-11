@@ -142,11 +142,42 @@ internal static partial class SelfTestChecks
             palette.TestAddScreenContext((IntPtr)4242);
             if (!PumpUntil(() => chat.Chips.Count == 1, timeout)) return "window text chip";
             if (chat.Chips[0] is not { Kind: "window", Text: { } wt, Label: var wl } || wt.Length > AiContextChip.MaxWindowText + 100 || !wl.StartsWith($"notes.txt - Notepad · {20_000:N0} characters (cut)", StringComparison.Ordinal)) return "window chip: " + chat.Chips[0].Label;
-            Notes["aiContext"] = "clipboard, files, window text, browser tab; private window skipped";
+            palette.TestLeaveAi();
+            chat = palette.TestChat;
+
+            // File Explorer in front: its selection as one chip (paths, folders, sizes; never the files' text), removable,
+            // and only the chip's name saved; with nothing selected, the folder it shows.
+            var sub = Path.Combine(dir, "Invoices");
+            Directory.CreateDirectory(sub);
+            var report = Path.Combine(dir, "report.txt");
+            File.WriteAllText(report, "EXPLORER-FILE-TEXT");
+            AiContextChip.TestIsExplorer = h => h == (IntPtr)4343;
+            AiContextChip.TestWindowText = _ => ("Explorer window text", "SHOULD-NOT-BE-READ");
+            Environment.SetEnvironmentVariable("BP_TEST_FINDER_SELECTION", report + "\n" + sub);
+            Environment.SetEnvironmentVariable("BP_TEST_FINDER_FOLDER", dir);
+            palette.TestAddScreenContext((IntPtr)4343);
+            if (!PumpUntil(() => chat.Chips.Count == 1, timeout)) return "explorer chip";
+            if (chat.Chips[0] is not { Kind: "explorer", Label: "2 items selected in Explorer", Text: { } et }
+                || !et.Contains(report + " (18 bytes, modified ", StringComparison.Ordinal) || !et.Contains(sub + " (folder)", StringComparison.Ordinal)
+                || et.Contains("EXPLORER-FILE-TEXT", StringComparison.Ordinal) || et.Contains("SHOULD-NOT", StringComparison.Ordinal)) return "explorer chip: " + chat.Chips[0].Label + " " + chat.Chips[0].Text;
+            palette.TestSend("what are these?");
+            if (!PumpUntil(() => !chat.IsStreaming && chat.Messages.Count == 2 && chat.LastAnswer.Length > 0, timeout) || !chat.LastAnswer.Contains("context=explorer", StringComparison.Ordinal)) return "selection on the wire: " + chat.LastAnswer;
+            var savedSel = File.ReadAllText(ChatStore.FileFor(chat.Saved!.Id));
+            if (savedSel.Contains("report.txt (18", StringComparison.Ordinal) || !savedSel.Contains("2 items selected in Explorer", StringComparison.Ordinal)) return "saved chat: the selection's text was kept, or not its name";
+            palette.TestLeaveAi();
+            chat = palette.TestChat;
+            Environment.SetEnvironmentVariable("BP_TEST_FINDER_SELECTION", " "); // nothing selected ("" would unset it)
+            palette.TestAddScreenContext((IntPtr)4343);
+            if (!PumpUntil(() => chat.Chips.Count == 1, timeout)) return "explorer folder chip";
+            if (chat.Chips[0] is not { Kind: "explorer", Text: { } ft, Label: var fl } || !fl.EndsWith(" · open in Explorer", StringComparison.Ordinal) || !ft.EndsWith(dir, StringComparison.Ordinal)) return "explorer folder chip: " + chat.Chips[0].Label;
+            Notes["aiContext"] = "clipboard, files, window text, browser tab, explorer selection; private window skipped";
             return null;
         }
         finally
         {
+            Environment.SetEnvironmentVariable("BP_TEST_FINDER_SELECTION", null);
+            Environment.SetEnvironmentVariable("BP_TEST_FINDER_FOLDER", null);
+            AiContextChip.TestIsExplorer = null;
             AiContextChip.TestWindowText = null;
             ExtensionBrowser.ResetFake();
             palette.TestLeaveAi();
