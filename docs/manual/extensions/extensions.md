@@ -101,7 +101,7 @@ Each command runs in its own Node process with a cleaned-up environment, under a
 
 The switch is **Settings → Privacy & Permissions → Sandbox Raycast extensions**. Turn it off only to debug an extension.
 
-On a company network, extensions use the Mac's proxy settings and the root certificates IT has installed. An organization can also limit which extensions run. See [Managed Settings](../reference/managed-settings.md#corporate-proxy-and-certificates-for-extensions).
+On a company network, extensions use the system's proxy settings and the root certificates IT has installed, on the Mac and on Windows. An organization can also limit which extensions run. See [Managed Settings](../reference/managed-settings.md#corporate-proxy-and-certificates-for-extensions).
 
 ## Settings → Raycast Extensions
 

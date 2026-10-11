@@ -409,7 +409,10 @@ internal static class ExtensionStore
             var root = InstallerRoot() ?? throw new StoreException("install-extension.ps1 isn't next to BetterPalette.exe: rebuild with windows\\build.ps1");
             var (exe, args) = InstallCommand(d, root);
             ExtensionHost.Log($"[store] installing {d.Listing.Name} at {d.Listing.Commit} (tree {d.Tree})");
-            var (code, output) = Run(exe, args, new() { ["BP_HOME"] = ExtensionRegistry.Root }, line =>
+            // npm behind a company proxy or TLS-inspecting gateway needs the same as the extensions (CorporateNetwork.cs).
+            var env = new Dictionary<string, string?> { ["BP_HOME"] = ExtensionRegistry.Root };
+            foreach (var (k, v) in CorporateNetwork.NodeEnvironment()) env[k] = v;
+            var (code, output) = Run(exe, args, env, line =>
             {
                 foreach (var (prefix, status) in Steps) if (line.StartsWith(prefix, StringComparison.Ordinal)) progress(status);
             });

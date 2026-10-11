@@ -85,3 +85,12 @@ Extensions run on their own copy of Node, which normally ignores macOS's proxy s
 These are collected off the main thread when BetterPalette starts and refreshed every five minutes when an extension starts. The file is only rewritten when it changes. `~/Library/Logs/BetterPalette/extensions.log` records what was passed.
 
 **Limits:** proxy usernames and passwords aren't passed; use a proxy that authenticates by device or by Kerberos. SOCKS proxies aren't supported by Node. Address ranges such as `10.0.0.0/8` in the bypass list and "Exclude simple hostnames" have no `NO_PROXY` equivalent. With a PAC file, one proxy is used for every host not on the bypass list, rather than a choice per address. Automatic proxy discovery (WPAD) isn't read. Changes to the managed profile need a relaunch.
+
+### On Windows
+
+The same, from Windows' own settings:
+
+- **Proxy:** the proxy in *Settings → Network & internet → Proxy* (the per-user settings Group Policy and Intune set), or else the machine's WinHTTP proxy (`netsh winhttp set proxy`). A manual proxy is used as it is, `http=…;https=…` lists included; with a setup script or *Automatically detect settings* (WPAD), Windows is asked which proxy it picks for a public HTTPS address, and that one is used. The bypass list's host names and `*.domain` entries become `NO_PROXY`, with `localhost`. The same variables go to the extension builds the Store runs (npm).
+- **Certificates:** root certificates from the Group Policy and Enterprise root stores of the computer and the user, and those added to the computer's or user's own Trusted Root store (Intune's trusted-certificate profiles, `certutil -addstore Root`), CAs valid now and usable for TLS, are written to `%LOCALAPPDATA%\BetterPalette\network\extra-ca-certs.pem` and passed as `NODE_EXTRA_CA_CERTS`. Windows' automatically updated public roots aren't copied. The extension sandbox may read that folder.
+
+They're read when an extension starts, never at launch, refreshed in the background every five minutes, and recorded in `%LOCALAPPDATA%\BetterPalette\Logs\extensions.log`. Proxy credentials and SOCKS aren't passed; `<local>` and address wildcards (`10.*`) in the bypass list have no `NO_PROXY` equivalent.

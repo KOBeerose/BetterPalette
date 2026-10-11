@@ -3,7 +3,9 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Cryptography.X509Certificates;
 using BetterPalette.Core;
+using BetterPalette.Extensions;
 
 namespace BetterPalette;
 
@@ -86,6 +88,109 @@ internal static partial class SelfTestChecks
         Check("diagnostics: the root command", () => palette.CommandCatalog.Any(h => h.Action == "cmd:diagnostics" && h.Title == "Diagnostics") ? null : "no Diagnostics command");
         Check("scheduled export: when it's due, the file (settings and snippets, imports back), keep N, a missing folder, no timer when off", ScheduledExportCheck);
         Check("managed: AI memory forced, the organization's providers and key (parsed, laid over, never in settings.json, logs or diagnostics)", ManagedAiCheck);
+        Check("extensions: corporate proxy and root certificates for Node (Windows' settings → variables, the PEM)", CorporateNetworkCheck);
+        Check("extensions: Node goes through the proxy and around it for NO_PROXY (scripts/fixtures/proxy_mock.py)", ProxyAgainstMock);
+    }
+
+    private static string? CorporateNetworkCheck()
+    {
+        // Windows' proxy strings.
+        if (CorporateNetwork.ParseProxy("proxy.corp:8080") != ("http://proxy.corp:8080", "http://proxy.corp:8080")) return "one proxy";
+        if (CorporateNetwork.ParseProxy("http=a.corp:80;https=b.corp:3128;socks=c:1080") != ("http://a.corp", "http://b.corp:3128")) return "per scheme: " + CorporateNetwork.ParseProxy("http=a.corp:80;https=b.corp:3128;socks=c:1080");
+        if (CorporateNetwork.ParseProxy("socks=c:1080") != (null, null) || CorporateNetwork.ParseProxy("") != (null, null)) return "socks only";
+        if (CorporateNetwork.ParseProxy("[::1]:3128").Http != "http://[::1]:3128") return "ipv6: " + CorporateNetwork.ParseProxy("[::1]:3128").Http;
+        if (string.Join(",", CorporateNetwork.Bypass("<local>;*.corp.com;10.*;intranet; http://x.example ;192.168.1.0/24")) != "*.corp.com,intranet,x.example") return "bypass: " + string.Join(",", CorporateNetwork.Bypass("<local>;*.corp.com;10.*;intranet;http://x.example"));
+        var config = new CorporateNetwork.ProxyConfig(false, null, "proxy.corp:8080", "<local>;*.corp.com");
+        var env = CorporateNetwork.ProxyEnvironment(config, null);
+        if (env.GetValueOrDefault("HTTPS_PROXY") != "http://proxy.corp:8080" || env.GetValueOrDefault("http_proxy") != "http://proxy.corp:8080" || env.GetValueOrDefault("NODE_USE_ENV_PROXY") != "1") return "static: " + CorporateNetwork.Describe(env);
+        if (env["NO_PROXY"] != "localhost,127.0.0.1,::1,*.corp.com" || env["no_proxy"] != env["NO_PROXY"]) return "no proxy: " + env["NO_PROXY"];
+        // A setup script: asked only off the quick path; DIRECT is no proxy at all.
+        var pacConfig = new CorporateNetwork.ProxyConfig(false, "http://wpad.corp/proxy.pac", null, null);
+        if (CorporateNetwork.ProxyEnvironment(pacConfig, null).Count != 0) return "the quick path asked the PAC";
+        if (CorporateNetwork.ProxyEnvironment(pacConfig, _ => "http://pac.corp:3128").GetValueOrDefault("HTTP_PROXY") != "http://pac.corp:3128") return "pac";
+        if (CorporateNetwork.ProxyEnvironment(pacConfig, _ => null).Count != 0 || CorporateNetwork.ProxyEnvironment(new(false, null, null, null), _ => "http://x:1").Count != 0) return "direct";
+
+        // Certificates: CAs good for TLS, valid now; never a leaf, an expired CA or one only for code signing.
+        X509Certificate2 Make(string name, bool ca, DateTimeOffset from, DateTimeOffset to, string? eku = null)
+        {
+            using var key = System.Security.Cryptography.ECDsa.Create();
+            var request = new CertificateRequest("CN=" + name, key, System.Security.Cryptography.HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(ca, false, 0, true));
+            if (eku != null) request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new System.Security.Cryptography.OidCollection { new System.Security.Cryptography.Oid(eku) }, false));
+            return request.CreateSelfSigned(from, to);
+        }
+        var now = DateTimeOffset.Now;
+        var root = Make("BP Test Corp Root", true, now.AddDays(-1), now.AddYears(1));
+        var tls = Make("BP Test TLS CA", true, now.AddDays(-1), now.AddYears(1), "1.3.6.1.5.5.7.3.1");
+        var leaf = Make("bp.test", false, now.AddDays(-1), now.AddYears(1));
+        var old = Make("BP Old Root", true, now.AddYears(-3), now.AddYears(-1));
+        var signing = Make("BP Signing", true, now.AddDays(-1), now.AddYears(1), "1.3.6.1.5.5.7.3.3");
+        var verdicts = string.Join(",", new[] { root, tls, leaf, old, signing }.Select(c => CorporateNetwork.IsTlsRoot(c, DateTime.Now) ? "y" : "n"));
+        if (verdicts != "y,y,n,n,n") return "which roots: " + verdicts;
+        var dir = Path.Combine(Path.GetTempPath(), "bp-corpnet-" + Environment.ProcessId);
+        var pem = Path.Combine(dir, "extra-ca-certs.pem");
+        try
+        {
+            if (!CorporateNetwork.WritePem(new() { X509CertificateLoader.LoadCertificate(root.RawData), X509CertificateLoader.LoadCertificate(tls.RawData) }, pem)) return "no PEM written";
+            var back = new X509Certificate2Collection();
+            back.ImportFromPem(File.ReadAllText(pem));
+            if (back.Count != 2 || back[0].Thumbprint != root.Thumbprint || back[1].Thumbprint != tls.Thumbprint) return "PEM: " + back.Count;
+            File.SetLastWriteTimeUtc(pem, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            CorporateNetwork.WritePem(new() { X509CertificateLoader.LoadCertificate(root.RawData), X509CertificateLoader.LoadCertificate(tls.RawData) }, pem);
+            if (File.GetLastWriteTimeUtc(pem).Year != 2020) return "an unchanged PEM was rewritten";
+            if (CorporateNetwork.WritePem(new(), pem) || File.Exists(pem)) return "an empty list left a PEM";
+        }
+        finally
+        {
+            foreach (var c in new[] { root, tls, leaf, old, signing }) c.Dispose();
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        // This PC's own stores and proxy, read only (nothing is written outside the test folder): counted, not judged.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var roots = CorporateNetwork.TrustedRoots();
+        var proxy = CorporateNetwork.ReadProxy();
+        Notes["corporateNetwork"] = $"{roots.Count} IT/user roots read in {sw.ElapsedMilliseconds} ms; proxy: {(proxy.Proxy ?? (proxy.AutoConfigUrl != null ? "setup script" : proxy.AutoDetect ? "auto-detect" : "none"))}";
+        foreach (var c in roots) c.Dispose();
+        // An extension's environment gets them (merged into the scrubbed one, NODE_OPTIONS kept).
+        var child = Extensions.ExtensionHost.ChildEnvironment(false);
+        Extensions.ExtensionHost.WithNetwork(child);
+        if (!child["NODE_OPTIONS"].StartsWith("--preserve-symlinks", StringComparison.Ordinal)) return "NODE_OPTIONS lost";
+        return null;
+    }
+
+    private static string? ProxyAgainstMock()
+    {
+        var (node, _, why) = Extensions.NodeRuntime.Resolve();
+        if (node == null) { Notes["proxyMock"] = "skipped: " + why; return null; }
+        if (StartMock("proxy_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        try
+        {
+            var env = Extensions.ExtensionHost.ChildEnvironment(false);
+            foreach (var (k, v) in CorporateNetwork.ProxyEnvironment(new CorporateNetwork.ProxyConfig(false, null, $"127.0.0.1:{port}", "<local>"), null)) env[k] = v;
+            env["NODE_OPTIONS"] += " --disable-warning=UNDICI-EHPA";
+            // fetch (undici tunnels through CONNECT), the http module (absolute URLs), and localhost around the proxy.
+            var script = "const get = u => fetch(u).then(r => r.text()).catch(e => 'ERR ' + (e.cause?.cause?.message ?? e.cause?.code ?? e.message));"
+                + "const old = u => new Promise(ok => require('http').get(u, r => { let b = ''; r.on('data', d => b += d); r.on('end', () => ok(b)); }).on('error', e => ok('ERR ' + e.message)));"
+                + $"Promise.all([get('http://bp-proxy-test.invalid/hello'), old('http://bp-proxy-test.invalid/old'), get('http://localhost:{port}/direct')]).then(a => console.log(a.join('|')));";
+            var info = new System.Diagnostics.ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            info.ArgumentList.Add("-e");
+            info.ArgumentList.Add(script);
+            info.Environment.Clear();
+            foreach (var (k, v) in env) info.Environment[k] = v;
+            using var p = System.Diagnostics.Process.Start(info)!;
+            var output = p.StandardOutput.ReadToEndAsync();
+            var errors = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(30_000)) { p.Kill(); return "node timed out"; }
+            var text = output.Result.Trim();
+            // Through the proxy for a public name; straight to the server for localhost (NO_PROXY).
+            if (text != "proxied bp-proxy-test.invalid/hello|proxied bp-proxy-test.invalid/old|not a proxy request") return $"node said: {text} {errors.Result.Trim()}";
+            if (errors.Result.Contains("UNDICI-EHPA", StringComparison.Ordinal) || errors.Result.Contains("ExperimentalWarning", StringComparison.Ordinal)) return "the proxy warning wasn't silenced: " + errors.Result.Trim();
+            Notes["proxyMock"] = "Node " + node + ": proxied, and direct for localhost";
+            return null;
+        }
+        finally { StopMock(mock); }
     }
 
     private static string? ManagedAiCheck()

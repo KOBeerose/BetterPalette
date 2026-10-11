@@ -170,6 +170,16 @@ internal sealed class ExtensionHost : IDisposable
         return env;
     }
 
+    /// <summary>Adds CorporateNetwork's variables to a Node environment; true when there's a PEM the sandbox must read.</summary>
+    internal static bool WithNetwork(Dictionary<string, string> environment)
+    {
+        var network = CorporateNetwork.NodeEnvironment();
+        foreach (var (k, v) in network) environment[k] = v;
+        // Node 22 warns that EnvHttpProxyAgent is experimental on every request it makes through the proxy.
+        if (network.ContainsKey("NODE_USE_ENV_PROXY")) environment["NODE_OPTIONS"] = (environment.GetValueOrDefault("NODE_OPTIONS") + " --disable-warning=UNDICI-EHPA").Trim();
+        return network.ContainsKey("NODE_EXTRA_CA_CERTS");
+    }
+
     private void Launch(string node)
     {
         var caps = capabilities = ExtensionRegistry.Capabilities(Ext.Name);
@@ -180,6 +190,7 @@ internal sealed class ExtensionHost : IDisposable
         environment["BP_CAN_WINDOWS"] = caps.Contains("windows") ? "1" : "0";
         environment["BP_CAN_BROWSER"] = caps.Contains("browser") ? "1" : "0";
         if (Command.IsMenuBar) environment["BP_COMMAND_MODE"] = "menu-bar";
+        var network = WithNetwork(environment); // the system proxy and IT's root certificates (CorporateNetwork.cs)
         var support = ExtensionRegistry.SupportDirectory(Ext.Name);
         Directory.CreateDirectory(Path.Combine(support, ".vicinae"));
         Directory.CreateDirectory(Ext.Assets);
@@ -200,7 +211,7 @@ internal sealed class ExtensionHost : IDisposable
             LowIntegrity = Settings.Data.SandboxExtensions,
             Network = caps.Contains("network"),
             ChildProcesses = childProcesses,
-            SharedReadDirs = new[] { Path.GetDirectoryName(node)!, NodeRuntime.RuntimeDirectory },
+            SharedReadDirs = network ? new[] { Path.GetDirectoryName(node)!, NodeRuntime.RuntimeDirectory, CorporateNetwork.Folder } : new[] { Path.GetDirectoryName(node)!, NodeRuntime.RuntimeDirectory },
             ReadDirs = new[] { Ext.Dir },
             WriteDirs = new[] { support, Ext.Assets },
         };
