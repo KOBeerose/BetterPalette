@@ -147,6 +147,7 @@ public partial class PaletteWindow
             new("New Chat", "Ctrl+N", NewChat),
         };
         AddChatActions(list); // Regenerate, Copy Code Block, Chat History, Change Model…
+        AddChangesAction(list); // an AI command's Show / Hide Changes (PaletteWindow.AiCommands.cs)
         return list;
     }
 
@@ -221,7 +222,8 @@ public partial class PaletteWindow
         {
             inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + MessageAttachments(m)) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary }); // PaletteWindow.AiContext.cs
             inlines.Add(new LineBreak());
-            if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary, ChatText.FontSize); // fenced blocks, numbered
+            if (AddCommandChanges(inlines, m, secondary)) { } // an AI command's answer against the selection (PaletteWindow.AiCommands.cs)
+            else if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary, ChatText.FontSize); // fenced blocks, numbered
             else AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content, ChatText.FontSize);
             inlines.Add(new LineBreak());
             inlines.Add(new LineBreak());

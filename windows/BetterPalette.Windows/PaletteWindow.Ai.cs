@@ -151,6 +151,7 @@ public partial class PaletteWindow
             SelectionReader.Read(target, Dispatcher, text =>
             {
                 if (text.Trim().Length == 0 && AiCommandNeedsSelection(command.Prompt)) { Hud.Show($"Select some text in {app} first"); return; }
+                if (AiCommandSettings.For(command, Settings.Data).InPlace) { started?.Invoke(QuickFix(command, text, values, target)); return; } // PaletteWindow.AiCommands.cs
                 if (!Settings.IsTestRun) ShowPalette(Mode.Ai);
                 var task = BeginAiCommand(command, text, values);
                 started?.Invoke(task);
@@ -165,15 +166,24 @@ public partial class PaletteWindow
         chat.Agent = null;
         chat.Model = command.Model.Trim(); // the command's own model, if it has one (else the default)
         chat.FeatureModel = AiFeatures.ModelFor(AiFeatures.Commands, Settings.Data); // else AI commands' default (AI.Tuning.cs)
+        var options = AiCommandSettings.For(command, Settings.Data); // its creativity and reasoning (AiCommandExtras.cs)
+        (chat.Creativity, chat.Reasoning) = (options.Creativity, options.Reasoning);
         EnterChat();
         aiReplacesSelection = true;
+        aiCommandSelection = selection; // what the answer is compared with (PaletteWindow.AiCommands.cs)
         ModeChipText.Text = command.Name;
-        // Placeholders work in prompts ({clipboard}, {argument}, {date}…); {selection} puts the text there instead of after the prompt.
-        var prompt = Placeholders.Expand(command.Prompt, SnippetContext.Live(selection, arguments)).Text;
-        bool append = !Placeholders.Uses("selection", command.Prompt) && selection.Trim().Length > 0;
-        var task = chat.Send(append ? $"{prompt}\n\n---\n{selection}" : prompt, ChatUpdate);
+        var task = chat.Send(AiCommandPrompt(command, selection, arguments), ChatUpdate);
         RenderChat();
         return task;
+    }
+
+    /// <summary>The question an AI command sends. Placeholders work in prompts ({clipboard}, {argument}, {date}…);
+    /// {selection} puts the text there instead of after the prompt.</summary>
+    private static string AiCommandPrompt(AiCommand command, string selection, IReadOnlyDictionary<string, string>? arguments)
+    {
+        var prompt = Placeholders.Expand(command.Prompt, SnippetContext.Live(selection, arguments)).Text;
+        bool append = !Placeholders.Uses("selection", command.Prompt) && selection.Trim().Length > 0;
+        return append ? $"{prompt}\n\n---\n{selection}" : prompt;
     }
 
     private void StartAgent(AiAgent agent)

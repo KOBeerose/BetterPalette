@@ -108,6 +108,7 @@ public partial class SettingsWindow
         foreach (var card in FeatureModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));
+        AiSections.Children.Add(ShowChangesCard(s)); // SettingsWindow.AiCommands.cs
         AiSections.Children.Add(GroupHeader("Agents"));
         AiSections.Children.Add(AgentsCard(s));
         AiSections.Children.Add(GroupHeader("Personalization"));
@@ -142,7 +143,8 @@ public partial class SettingsWindow
             model.HorizontalAlignment = HorizontalAlignment.Left;
             model.IsEnabled = !ManagedPolicy.Current.LocksAiModel;
             var fields = Vertical(Box(c.Name, t => Edit(x => x.Name = t.Trim())), Box(c.Prompt, t => Edit(x => x.Prompt = t.Trim()), multiline: true),
-                                  Caption($"Model (empty: {AiModels.DefaultModel(s)}; model@Name for another provider)"), model);
+                                  Caption($"Model (empty: {AiModels.DefaultModel(s)}; model@Name for another provider)"), model,
+                                  AiCommandOptionsRow(c, s)); // Quick Fix, creativity, reasoning (SettingsWindow.AiCommands.cs)
             var content = new DockPanel();
             content.Children.Add(icon);
             content.Children.Add(fields);
@@ -150,8 +152,8 @@ public partial class SettingsWindow
         }
         if (s.AiCommands.Count == 0) list.Children.Add(Caption("No AI commands. Add one, or restore the defaults."));
         return Card("AI Commands", "\uE8BD",
-            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. The selection goes after the instruction, or where {selection} is. {argument name=tone} asks you first; {clipboard} and {date} work too. “Create AI Command” in the palette adds one.",
-            "ai commands selection selected text rewrite fix grammar spelling summarize explain translate prompt instruction",
+            "Select text in any app, open the palette and type the command's name. The answer streams in; Shift+↵ replaces your selection with it. With Quick Fix in place, the answer replaces the selection straight away, without the palette. The selection goes after the instruction, or where {selection} is. {argument name=tone} asks you first; {clipboard} and {date} work too. “Create AI Command” in the palette adds one.",
+            "ai commands selection selected text rewrite fix grammar spelling summarize explain translate prompt instruction quick fix in place creativity reasoning",
             Horizontal(Plain("Restore defaults", () => ChangeAndRebuild(n => n.AiCommands = AiCommand.Defaults())),
                        Accent("Add command", () => ChangeAndRebuild(n => n.AiCommands.Add(new AiCommand { Name = "New AI Command", Prompt = "Rewrite the text below…" })))),
             list);
