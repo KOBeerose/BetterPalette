@@ -9,7 +9,7 @@ summary: Copy the text out of anything on screen, read QR codes, find a screensh
 All of this runs on your Mac with Apple's Vision framework. Nothing is uploaded.
 
 ::: windows
-> **Note:** On Windows, OCR uses the system's own text recognition. QR codes aren't supported there yet; see [Windows](../reference/windows.md).
+> **Note:** On Windows, OCR uses the system's own text recognition. There are no QR code commands: Windows has no QR decoder built in, and BetterPalette adds no packages to get one. See [Windows](../reference/windows.md).
 :::
 
 ## Text and QR codes

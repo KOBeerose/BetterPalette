@@ -19,7 +19,7 @@ The Windows version is a WPF app on .NET 10 over the same Rust core as the Mac a
 - **Windows and apps:** Switch Windows, Running Applications, window commands and layouts, Quit All, Auto Quit, Caffeinate.
 - **System:** lock, sleep, sign out, restart, shut down, volume and media keys, microphone mute, Show Desktop, dark mode, hidden files, Copy Text from Screen and Pick Color.
 - **Commands:** aliases and a hotkey per command, Hide from Search, favourites, pins, `betterpalette://` links.
-- **Ask AI** with Ollama, an OpenAI-compatible server or Anthropic: saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats); the Mac has them too).
+- **Ask AI** with Ollama, an OpenAI-compatible server, Anthropic, or your own Claude or ChatGPT plan through Claude Code or the Codex CLI ([AI](../ai/ai.md#your-own-subscription-windows)): saved chats, a model picker, several providers, remote MCP servers and a translator ([AI](../ai/ai.md#saved-chats); the Mac has these too).
 
 What's still Mac-only or not ported is tracked in `windows/PARITY.md`. Some things have no Windows equivalent: QR codes and HEIC output (no decoder or encoder built into Windows), Apple Intelligence, and Calendar and Contacts (Windows only shares them with packaged apps).
 
@@ -43,7 +43,7 @@ Two differences: in Clipboard History and Snippets, delete is [[Ctrl+D]], becaus
 
 ## On Windows first
 
-These work on Windows today and aren't on the Mac yet.
+These came to Windows first. Most are on the Mac too now, as each says; the root search options aren't yet.
 
 **Shortcut conflicts** (on the Mac too since 2026-10-07). Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
@@ -74,11 +74,11 @@ Quick Look works on files anywhere they're listed (root search, Search Files, Re
 
 **Emoji.** Pick a default skin tone in Settings → General → Emoji. On any emoji, [[Ctrl+K]] has **Skin Tone…** ([[Ctrl+T]]) for that one emoji, **Pin Emoji** ([[Ctrl+Shift+P]], pinned emoji come first in the grid), **Add Keywords…** (your own words to find it by), **Paste and Keep Open** ([[Shift+↵]]) and **Copy Code Point** ([[Ctrl+Shift+C]]). The Mac has the same (with [[⌘]]); the two keep the settings under different keys for now.
 
-**Screenshots.** In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
+**Screenshots** (on the Mac too since 2026-10-07). In Search Screenshots, `name:`, `text:` and `date:` look in one place only: `name:invoice`, `text:"total due"`, `date:today`, `date:yesterday`, `date:2026-10`, `date:friday`. **Paste Latest Screenshot** pastes the newest one into the app you were in. Settings → General → More screenshot folders adds folders (ShareX, a OneDrive folder) to both. Search Screenshots is a grid of thumbnails, four to a line with the name and date under each; the bottom-left pill says whether the selected one has text ([[Ctrl+K]] copies it). The arrow keys move around the grid.
 
-**Brand Icons as a grid.** Brand Icons shows logo tiles, six to a line with the name under each, like the svgl grid. The arrow keys move around it; the bottom-left pill shows the selected logo's colour and slug. [[↵]], [[Ctrl+↵]], [[Shift+↵]] and [[Ctrl+K]] do what they do on the Mac.
+**Brand Icons as a grid** (on the Mac too since 2026-10-07). Brand Icons shows logo tiles, six to a line with the name under each, like the svgl grid. The arrow keys move around it; the bottom-left pill shows the selected logo's colour and slug. [[↵]], [[Ctrl+↵]], [[Shift+↵]] and [[Ctrl+K]] do what they do on the Mac.
 
-**Root search options.**
+**Root search options** (Windows only so far).
 - **Search sensitivity** (Settings → General → Search): **Low** shows every match, letters in order anywhere (`chrm` finds Chrome); **Medium** wants runs of letters or word starts (`clhi` finds Clipboard History, `fari` Safari); **High** only word starts and initials (`vsc`, `wm`). An alias you type always finds its command.
 - **Compact mode** (Settings → Palette): only the search bar until you type. [[↓]] shows the list without typing.
 - **More folders for apps** (Settings → General → Apps): shortcuts and programs in these folders, and two levels below, are found as apps. Installers and updaters are left out.
@@ -116,15 +116,22 @@ Plain words after a program (`calc history`, `control panel`) are more likely a 
 
 ## Settings
 
-Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI and About.
+Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI, Raycast Extensions, Import, Privacy and About.
 
 The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone, and each keeps the keys only the other knows when it saves. An export from Settings → Import (snippets, quicklinks or all settings, no secrets) imports on either.
 
 ## Newer on Windows
 
-These arrived on Windows first; the Mac will follow.
+These arrived on Windows on 2026-10-07 and aren't on the Mac yet:
 
-**Script commands** (both since 2026-10-07; the Mac's are in Commands & Hotkeys → Script Commands)
+- **AI chats:** edit and ask again, branch, find in a chat, creativity and reasoning, Archived and Recently Deleted, a model per feature, the AI Chat window, and context chips from Send to AI Chat ([Saved chats](../ai/ai.md#saved-chats)).
+- **Your own subscription:** Claude Code and the Codex CLI as providers ([AI](../ai/ai.md#your-own-subscription-windows)).
+- **Built-in AI tools** `@clipboard` and `@files` ([AI](../ai/ai.md#built-in-tools-clipboard-and-files-windows)), and the MCP catalog, per-server instructions and Ask commands ([MCP](../ai/ai.md#the-catalog-instructions-and-ask-commands-windows)).
+- **Snippets:** formatted snippets, a primary action and a sound ([Snippets](../core-features/snippets.md#formatted-snippets-windows)), and the `{calculator}` and `{browser-tab}` placeholders ([Placeholders](../core-features/snippets.md#placeholders)).
+- **Translator:** word and character counts, a source language and Swap Languages ([Translator](../ai/ai.md#translator)).
+- **Calculator:** a decimal comma when your region format uses one ([Calculator](../core-features/calculator.md#maths)).
+
+**Script commands** came here first too, and are on the Mac since 2026-10-07 (the Mac's are in Commands & Hotkeys → Script Commands):
 - More folders: Settings → Keywords & Aliases → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
 

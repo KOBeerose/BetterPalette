@@ -65,7 +65,7 @@ The same 13 keys are Windows policies under `HKLM\SOFTWARE\Policies\KobeTools\Be
 1. Copy the `.admx` to `C:\Windows\PolicyDefinitions` (or your domain's Central Store) and the `.adml` to its `en-US` folder. In Intune, import both under *Devices → Configuration → Import ADMX*.
 2. The policies are under *Administrative Templates → BetterPalette* (AI, Clipboard history, Raycast extensions, MCP servers), for computers and for users.
 
-Booleans are `REG_DWORD` 1 or 0, `ClipboardMaxDays` a `REG_DWORD`, strings `REG_SZ`. Lists are a subkey of the same name with one value per entry, which is what the template writes; a `REG_MULTI_SZ` or a comma-separated string works too. `ClipboardIgnoredApps` holds process names on Windows (`VpnClient`), and bundle ids in the same list are ignored there. As on the Mac, values are read at launch, never written to `settings.json`, and locked controls say "Managed by your organization".
+Booleans are `REG_DWORD` 1 or 0, `ClipboardMaxDays` a `REG_DWORD`, strings `REG_SZ`. Lists are a subkey of the same name with one value per entry, which is what the template writes; a `REG_MULTI_SZ` or a comma-separated string works too. `ClipboardIgnoredApps` holds process names on Windows (`VpnClient`), and bundle ids in the same list are ignored there. `AIAllowedProviders` and `AIProvider` also take `claude-code` and `codex` on Windows (your own subscription, through the CLI); a forced `AIBaseURL` rules both out, since they can't be sent to your endpoint, and `AIModel` is passed to them as their model. As on the Mac, values are read at launch, never written to `settings.json`, and locked controls say "Managed by your organization".
 
 ## Corporate proxy and certificates for extensions
 
