@@ -998,6 +998,7 @@ public partial class PaletteWindow : Window
             "cmd:menu" => GlyphMenu,
             "cmd:screenshots" => GlyphScreenshot,
             "cmd:displays" => GlyphDisplay,
+            "cmd:diagnostics" => "",
             "cmd:store" => "",
             _ when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => GlyphMenu,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
@@ -1501,7 +1502,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin) || OpenOps(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }

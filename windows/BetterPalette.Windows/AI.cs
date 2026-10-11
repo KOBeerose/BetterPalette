@@ -81,6 +81,9 @@ internal static class SecretStore
 
     public static bool Has(string name) => !string.IsNullOrEmpty(Get(name));
 
+    /// <summary>Every stored value, for Diagnostics to take out of its bundle (never shown or written anywhere).</summary>
+    internal static IReadOnlyCollection<string> AllValues() { lock (Gate) return Load().Values.Where(v => v.Length > 0).ToList(); }
+
     /// <summary>Sets (or, with null or "", removes) one secret.</summary>
     public static void Set(string name, string? value)
     {
