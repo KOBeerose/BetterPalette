@@ -221,8 +221,8 @@ public partial class PaletteWindow
         {
             inlines.Add(new Run((m.Role == "user" ? "You" : "AI") + MessageAttachments(m)) { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = secondary }); // PaletteWindow.AiContext.cs
             inlines.Add(new LineBreak());
-            if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary); // fenced blocks, numbered
-            else AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content);
+            if (m.Role == "assistant" && m.Content.Contains("```", StringComparison.Ordinal)) AddAnswerWithCode(inlines, m.Content, secondary, ChatText.FontSize); // fenced blocks, numbered
+            else AddMarkdown(inlines, m.Content.Length == 0 && m.Role == "assistant" ? "…" : m.Content, ChatText.FontSize);
             inlines.Add(new LineBreak());
             inlines.Add(new LineBreak());
         }
@@ -243,8 +243,58 @@ public partial class PaletteWindow
 
     internal static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas");
 
+    /// <summary>Markdown, cheaply: **bold** and `code` inline (as on the Mac), and by line # headings (bold; a little
+    /// larger when `size` is the text's size), - * + list items as bullets indented by level, and --- as a rule.
+    /// Numbered lists stay as typed. Everything else as typed; no HTML engine, a few runs per answer.</summary>
+    internal static void AddMarkdown(InlineCollection inlines, string text, double size = 0)
+    {
+        var lines = text.Split('\n');
+        var plain = new System.Text.StringBuilder();
+        bool blocks = false;
+        for (int n = 0; n < lines.Length; n++)
+        {
+            if (n > 0) plain.Append('\n');
+            var line = lines[n];
+            var (level, rest) = MarkdownLine(line);
+            if (level > 0)
+            {
+                // A heading: what came before, then the heading in its own run (inline marks dropped).
+                blocks = true;
+                if (plain.Length > 0) { AddInline(inlines, plain.ToString()); plain.Clear(); }
+                var title = rest.Replace("**", "").Replace("`", "");
+                var run = new Run(title) { FontWeight = level <= 2 ? FontWeights.Bold : FontWeights.SemiBold };
+                if (size > 0) run.FontSize = size * (level == 1 ? 1.3 : level == 2 ? 1.15 : 1.0);
+                inlines.Add(run);
+                continue;
+            }
+            if (rest != line) blocks = true;
+            plain.Append(rest);
+        }
+        if (!blocks) { AddInline(inlines, text); return; } // nothing by line: the text exactly as before
+        if (plain.Length > 0) AddInline(inlines, plain.ToString());
+    }
+
+    /// <summary>One line's block form: (heading level, its text), or (0, the line as shown: a bullet, a rule, or as is).</summary>
+    internal static (int Level, string Text) MarkdownLine(string line)
+    {
+        int indent = 0;
+        while (indent < line.Length && line[indent] == ' ') indent++;
+        var body = line.AsSpan(indent).TrimEnd('\r');
+        if (indent <= 3 && body.Length > 1 && body[0] == '#')
+        {
+            int hashes = 0;
+            while (hashes < body.Length && body[hashes] == '#') hashes++;
+            if (hashes <= 6 && hashes < body.Length && body[hashes] == ' ') return (hashes, body[(hashes + 1)..].Trim().TrimEnd('#').TrimEnd().ToString());
+        }
+        if (body.Length >= 2 && body[0] is '-' or '*' or '+' && body[1] == ' ')
+            return (0, new string(' ', indent / 2 * 4) + (indent >= 2 ? "◦ " : "• ") + body[2..].ToString());
+        if (indent <= 3 && body.Length >= 3 && (body.Trim().ToString() is var rule) && rule.Length >= 3 && rule.All(c => c == rule[0]) && rule[0] is '-' or '*' or '_')
+            return (0, new string('─', 24));
+        return (0, line);
+    }
+
     /// <summary>Inline Markdown only, as on the Mac: **bold** and `code`; everything else as typed.</summary>
-    internal static void AddMarkdown(InlineCollection inlines, string text)
+    private static void AddInline(InlineCollection inlines, string text)
     {
         int i = 0;
         while (i < text.Length)

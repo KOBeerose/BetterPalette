@@ -391,6 +391,7 @@ internal sealed class ChatWindow : Window
         if (mods == ModifierKeys.Control && e.Key == Key.N) { StartNew(); e.Handled = true; }
         else if (mods == ModifierKeys.Control && e.Key == Key.F) { OpenFind(); e.Handled = true; }
         else if (mods == ModifierKeys.Control && e.Key == Key.W) { Close(); e.Handled = true; }
+        else if (mods == ModifierKeys.Control && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets) { StepChat(e.Key == Key.OemOpenBrackets ? -1 : 1); e.Handled = true; }
         else if (e.Key == Key.Escape && mods == ModifierKeys.None)
         {
             if (findBar.Visibility == Visibility.Visible) CloseFind();
@@ -441,6 +442,37 @@ internal sealed class ChatWindow : Window
         chat = next;
         Render();
         RenderList();
+    }
+
+    /// <summary>Previous / next chat (Ctrl+[ / Ctrl+]): the chat above or below this one in the sidebar's order.</summary>
+    internal void StepChat(int step)
+    {
+        if (ChatStore.Shared.Neighbor(chat.Saved?.Id, step) is not { } next) { subtitle.Text = step < 0 ? "No newer chat" : "No older chat"; return; }
+        OpenSaved(next.Id);
+    }
+
+    /// <summary>"Regenerate with another model": the picker's models as a menu under the button.</summary>
+    private void ModelMenu(Button anchor)
+    {
+        var s = Settings.Data;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        foreach (var c in AiModels.Choices(s))
+        {
+            var item = new MenuItem { Header = c.IsDefault ? $"{AiModels.Describe(chat.FeatureModel, s)} (default)" : $"{c.Model} · {c.Provider}", IsChecked = string.Equals(c.Reference, chat.Model.Trim(), StringComparison.OrdinalIgnoreCase) };
+            var reference = c.Reference;
+            item.Click += (_, _) => RegenerateWith(reference);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The last answer again from another model, which becomes the chat's (the new answer replaces the old).</summary>
+    internal void RegenerateWith(string reference)
+    {
+        if (chat.IsStreaming || !chat.Messages.Any(m => m.Role == "user")) return;
+        chat.Model = reference.Trim();
+        chat.Regenerate(Update);
+        Render();
     }
 
     private void AttachFiles()
@@ -528,7 +560,7 @@ internal sealed class ChatWindow : Window
         {
             var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 24, 0, 0), Foreground = secondary, FontSize = 14,
                 Text = AiProviders.IsOn(Settings.Data)
-                    ? $"Ask anything with {chat.ModelLabel(Settings.Data)}. Your chats are the palette's too (AI Chats).\nEnter sends · Shift+Enter adds a line · ↑ edits your last question · Ctrl+F finds · Ctrl+N starts a new chat · @clipboard or @files lets the AI search them."
+                    ? $"Ask anything with {chat.ModelLabel(Settings.Data)}. Your chats are the palette's too (AI Chats).\nEnter sends · Shift+Enter adds a line · ↑ edits your last question · Ctrl+F finds · Ctrl+N starts a new chat · Ctrl+[ / Ctrl+] the previous or next chat · @clipboard or @files lets the AI search them."
                     : "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this PC)." };
             conversation.Children.Add(hint);
         }
@@ -554,7 +586,16 @@ internal sealed class ChatWindow : Window
         else if (!user && m.Content.Length > 0)
         {
             buttons.Children.Add(Small("", "Copy", () => ClipboardHistory.CopyText(m.Content)));
-            if (lastAnswer && !chat.IsStreaming) buttons.Children.Add(Small("", "Regenerate", () => { chat.Regenerate(Update); Render(); }));
+            if (lastAnswer && !chat.IsStreaming)
+            {
+                buttons.Children.Add(Small("", "Regenerate", () => { chat.Regenerate(Update); Render(); }));
+                if (!ManagedPolicy.Current.LocksAiModel)
+                {
+                    Button? other = null;
+                    other = Small("\uE8AB", "Regenerate with another model", () => ModelMenu(other!));
+                    buttons.Children.Add(other);
+                }
+            }
         }
         var top = new DockPanel();
         DockPanel.SetDock(buttons, Dock.Right);
@@ -562,8 +603,8 @@ internal sealed class ChatWindow : Window
         top.Children.Add(label);
         var body = new TextBlock { TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 2, 0, 0) };
         body.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        if (!user && m.Content.Contains("```", StringComparison.Ordinal)) PaletteWindow.AddAnswerWithCode(body.Inlines, m.Content, secondary);
-        else PaletteWindow.AddMarkdown(body.Inlines, m.Content.Length == 0 && !user ? "…" : m.Content);
+        if (!user && m.Content.Contains("```", StringComparison.Ordinal)) PaletteWindow.AddAnswerWithCode(body.Inlines, m.Content, secondary, FontSize);
+        else PaletteWindow.AddMarkdown(body.Inlines, m.Content.Length == 0 && !user ? "…" : m.Content, FontSize);
         var card = new Border { Padding = new Thickness(14, 10, 14, 12), CornerRadius = new CornerRadius(8), Margin = new Thickness(user ? 60 : 0, 6, user ? 0 : 60, 6), BorderThickness = new Thickness(1), Child = new StackPanel { Children = { top, body } } };
         card.SetResourceReference(Border.BackgroundProperty, user ? "SubtleFillColorSecondaryBrush" : "CardBackgroundFillColorDefaultBrush");
         card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");

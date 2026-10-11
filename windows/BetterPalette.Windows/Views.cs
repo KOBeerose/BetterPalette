@@ -150,6 +150,8 @@ public sealed record PaletteAction(string Title, string Shortcut, Action Run)
             "⌫" => key is Key.Back,
             "Tab" => key is Key.Tab,
             "," => key is Key.OemComma,
+            "[" => key is Key.OemOpenBrackets, // previous / next AI chat (US layout's keys; the same keys elsewhere)
+            "]" => key is Key.OemCloseBrackets,
             _ when keyName.Length == 1 && char.IsAsciiLetter(keyName[0]) => key == Key.A + (char.ToUpperInvariant(keyName[0]) - 'A'),
             _ when keyName.Length == 1 && char.IsAsciiDigit(keyName[0]) => key == Key.D0 + (keyName[0] - '0') || key == Key.NumPad0 + (keyName[0] - '0'),
             _ => false,
