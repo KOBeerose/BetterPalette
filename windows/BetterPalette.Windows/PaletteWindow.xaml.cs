@@ -1417,6 +1417,7 @@ public partial class PaletteWindow : Window
             if (Mode == Mode.Clipboard) list.Add(new("Filter by Type", "Ctrl+T", () => CycleClipFilter(1)));
             list.Add(new("Delete", "Ctrl+D", () => { ClipboardHistory.Shared.Delete(c.Id); clipThumbs.Remove(c.Id); Refresh(keepSelection: true); }));
             list.Add(new("Delete All Unpinned", "Ctrl+Shift+D", () => { ClipboardHistory.Shared.ClearUnpinned(); Refresh(); }));
+            AddClipboardMore(list, c); // Paste as PNG, Share…, delete the last hour or day (PaletteWindow.ClipExtras.cs)
             return list;
         }
         if (SelectedHit is not { } hit) return new();

@@ -1,7 +1,9 @@
 // Self-test for the productivity extras of 2026-10-11 (ROADMAP 6.8, 6.17–6.20, 6.23, 6.24): the calculator's thousands
-// separators (Answers/CalcNumbers.cs). Regions are made-up NumberFormatInfos, so nothing depends on the PC's.
+// separators (Answers/CalcNumbers.cs), with made-up NumberFormatInfos so nothing depends on the PC's region; clipboard
+// bursts, deleting by time, Paste as PNG and Share's data package on a store of the check's own (the sheet isn't shown).
 
 using System.Globalization;
+using System.Text;
 using BetterPalette.Core;
 
 namespace BetterPalette;
@@ -11,6 +13,101 @@ internal static partial class SelfTestChecks
     private static void ProductivityChecks(Action<string, Func<string?>> Check, PaletteWindow palette)
     {
         Check("calculator: thousands separators from the region (input, output, Copy Unformatted Answer)", () => CalcGroupingCheck(palette));
+        Check("clipboard: copies at the same moment grouped, delete the last hour or day, Paste as PNG, Share's package", () => ClipboardExtrasCheck(palette));
+    }
+
+    /// <summary>A fresh folder in the test run's data folder (deleted with it).</summary>
+    private static string ScratchDir(string name)
+    {
+        var dir = Path.Combine(Settings.LocalDirectory, name + "-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static string? ClipboardExtrasCheck(PaletteWindow palette)
+    {
+        var dir = ScratchDir("clip-productivity");
+        try
+        {
+            long now = 1_000_000;
+            var h = new ClipboardHistory(dir) { Clock = () => now, GroupBursts = true };
+            // A burst from one app: the last copy wins; files add up; another app, a pause or a pinned item breaks it.
+            h.Insert(ClipKind.Text, "first draft", null, "app");
+            now += 200;
+            h.Insert(ClipKind.Text, "final text", null, "app");
+            if (string.Join("|", h.Items().Select(i => i.Text)) != "final text") return "burst: " + string.Join("|", h.Items().Select(i => i.Text));
+            now += 200;
+            h.Insert(ClipKind.Text, "other app", null, "other");
+            now += 600;
+            h.Insert(ClipKind.Text, "after a pause", null, "other");
+            if (h.Items().Count != 3) return "a pause or another app was grouped: " + string.Join("|", h.Items().Select(i => i.Text));
+            now += 2000;
+            h.Insert(ClipKind.File, @"C:\a.txt", null, "explorer");
+            now += 100;
+            h.Insert(ClipKind.File, @"C:\b.txt", null, "explorer");
+            if (h.Items(kind: ClipKind.File).SingleOrDefault()?.Text != "C:\\a.txt\nC:\\b.txt") return "files: " + string.Join("|", h.Items(kind: ClipKind.File).Select(i => i.Text.Replace("\n", "+")));
+            now += 2000;
+            h.Insert(ClipKind.Text, "older item", null, "app"); // an existing item copied again isn't removed by the next copy
+            now += 2000;
+            h.Insert(ClipKind.Text, "final text", null, "app");
+            now += 100;
+            h.Insert(ClipKind.Text, "right after", null, "app");
+            if (h.Items("final text").Count != 1) return "an older item copied again was dropped by a burst";
+            var off = new ClipboardHistory(ScratchDir("clip-productivity-off")) { Clock = () => now, GroupBursts = false };
+            off.Insert(ClipKind.Text, "one", null, "app");
+            off.Insert(ClipKind.Text, "two", null, "app");
+            if (off.Items().Count != 2) return "grouping off still grouped";
+
+            // Delete the last hour: unpinned items newer than the cutoff go; older and pinned ones stay.
+            var old = h.Items("after a pause").Single();
+            h.Append(new ClipboardHistory.Record { Op = "touch", Id = old.Id, Created = DateTimeOffset.UtcNow.AddHours(-3).ToUnixTimeMilliseconds() });
+            var kept = h.Items("other app").Single();
+            h.SetPinned(kept.Id, true);
+            int gone = h.DeleteSince(DateTime.UtcNow.AddHours(-1));
+            var left = string.Join("|", h.Items().Select(i => i.Text).OrderBy(t => t, StringComparer.Ordinal));
+            if (left != "after a pause|other app") return $"delete the last hour: {gone} gone, left {left}";
+            if (Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(dir, "clipboard.db"))).Contains("right after", StringComparison.Ordinal)) return "log not sealed";
+            if (new ClipboardHistory(dir).Items().Count != 2) return "deleted items came back on reopening";
+
+            // Paste as PNG: a .png file named after the item, plus the PNG format; swept after 10 minutes.
+            var png = ScreenCapture.Png(4, 3, new byte[48]);
+            h.Insert(ClipKind.Image, "Image 4×3", png, "snip");
+            var image = h.Items(kind: ClipKind.Image).Single();
+            var data = h.ComposePng(image);
+            var files = data?.GetFileDropList();
+            if (files is not { Count: 1 } || Path.GetFileName(files[0]) != "Image 4×3.png" || !File.ReadAllBytes(files[0]!).SequenceEqual(png) || data!.GetData("PNG") is not MemoryStream) return "Paste as PNG's data";
+            var folder = Path.GetDirectoryName(files[0])!;
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddMinutes(-11));
+            h.SweepPngFiles(TimeSpan.FromMinutes(10));
+            if (Directory.Exists(folder)) return "the PNG file wasn't swept";
+            var (actions, _, _) = palette.TestClipActions(new ClipItem { Id = -301, Kind = ClipKind.Image, Text = "Image 4×3", Ocr = "" });
+            int at = actions.IndexOf("Paste as PNG");
+            if (at < 0 || !actions.Contains("Share…") || !actions.Contains("Delete Items from the Last Hour") || !actions.Contains("Delete Items from the Last 24 Hours")) return "actions: " + string.Join(", ", actions);
+            var (textActions, _, _) = palette.TestClipActions(new ClipItem { Id = -302, Kind = ClipKind.Text, Text = "x" });
+            if (textActions.Contains("Paste as PNG")) return "Paste as PNG on text";
+
+            // Share's package (the sheet itself is never shown in a test run): text, a link, a picture as a file and a bitmap.
+            var text = ClipShare.PackageAsync(new ClipItem { Kind = ClipKind.Text, Text = "hello there" }, h);
+            var link = ClipShare.PackageAsync(new ClipItem { Kind = ClipKind.Link, Text = "https://example.com/a" }, h);
+            var pic = ClipShare.PackageAsync(image, h);
+            var timeout = TimeSpan.FromSeconds(10);
+            if (!Pump(Task.WhenAll(text, link, pic), timeout)) return "share packages didn't finish";
+            return ShareFormats(text.Result, link.Result, pic.Result);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    private static string? ShareFormats(params Windows.ApplicationModel.DataTransfer.DataPackage?[] packages)
+    {
+        var formats = packages.Select(p => p == null ? "null" : $"{p.Properties.Title}:{string.Join(",", p.GetView().AvailableFormats.OrderBy(f => f, StringComparer.Ordinal))}").ToList();
+        string want0 = "hello there:Text", want1 = "https://example.com/a:Text,UniformResourceLocatorW";
+        if (formats[0] != want0 || formats[1] != want1
+            || !formats[2].StartsWith("Image 4×3:", StringComparison.Ordinal) || !formats[2].Contains("Bitmap", StringComparison.Ordinal) || !formats[2].Contains("Shell IDList Array", StringComparison.Ordinal)) // storage items, as the shell names them
+            return "share formats: " + string.Join(" | ", formats) + $" (want {want0} | {want1})";
+        return null;
     }
 
     private static NumberFormatInfo Region(string group, string dec, params int[] sizes)

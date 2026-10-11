@@ -517,6 +517,11 @@ internal sealed partial class ClipboardHistory
     internal void Insert(ClipKind kind, string text, byte[]? image, string app, int w = 0, int h = 0, RichClip? rich = null)
     {
         EnsureLoaded();
+        long tick = Clock();
+        // Several copies at the same moment from one app are one entry (ClipboardHistory.Extras.cs): files add up, else the last wins.
+        var burst = BurstPartner(app, tick);
+        if (burst is { Kind: ClipKind.File } && kind == ClipKind.File)
+            text = string.Join("\n", burst.Text.Split('\n').Concat(text.Split('\n')).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
         var hash = HashOf(kind, text, image);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // Copying something again moves it to the top instead of duplicating it.
@@ -524,6 +529,8 @@ internal sealed partial class ClipboardHistory
         {
             Append(new Record { Op = "touch", Id = existing, Created = now, App = app });
             RefreshRich(existing, rich);
+            if (burst != null && burst.Id != existing) Delete(burst.Id);
+            lastCopy = (existing, tick, app, burst != null && burst.Id == existing);
             return;
         }
         long id = nextId++;
@@ -534,6 +541,8 @@ internal sealed partial class ClipboardHistory
         }
         int formats = WriteRich(id, rich);
         Append(new Record { Op = "add", Id = id, Kind = kind, Text = text, App = app, Created = now, W = w, H = h, Hash = hash, Rich = formats != 0 ? formats : null });
+        if (burst != null) Delete(burst.Id);
+        lastCopy = (id, tick, app, true);
         if (items.Count > MaxItems + 50) Prune();
         if (image != null) RecognizeWhenIdle();
     }
@@ -667,6 +676,7 @@ internal sealed partial class ClipboardHistory
     public void Prune()
     {
         EnsureLoaded();
+        SweepPngFiles(TimeSpan.FromMinutes(10)); // Paste as PNG's files (ClipboardHistory.Extras.cs)
         var cutoff = PruneCutoff(DateTime.UtcNow, ManagedPolicy.Current.ClipboardRetention(Settings.Data.ClipboardRetentionDays, Settings.Data.ClipboardKeepForever));
         var keep = sorted.Where(i => i.Pinned || i.Created >= cutoff).Take(MaxItems).Select(i => i.Id).ToHashSet();
         foreach (var i in sorted.Where(i => !i.Pinned && !keep.Contains(i.Id)).ToList())
