@@ -142,6 +142,23 @@ When something doesn't work on your PC, the **Diagnostics** command (or Settings
 
 Your user folder shows as `%USERPROFILE%` throughout.
 
+## Games
+
+Installed Steam and Epic Games Store games show up in root search: type a few letters of the name (`portal`, `rocket`) and [[↵]] starts the game through its launcher, so updates, cloud saves and the overlay work as they do from the launcher's library. [[Ctrl+K]] also has **Show Install Folder** and **Copy Launch Link**. Steam's libraries on every drive count; games still downloading, Steam's own runtimes and Epic add-ons don't. The libraries are read when you start typing and forgotten when the palette closes. Switch it off in Settings → General → **Steam and Epic games in search**. Only on Windows.
+
+## System toggles and the volume mixer
+
+On top of the Mac's system commands, Windows has:
+
+| Command | What it does |
+|---|---|
+| **Hibernate** | Saves the session to disk and powers off. Listed only when hibernation is turned on for the PC (`powercfg /hibernate on`) |
+| **Toggle Bluetooth** | Turns the Bluetooth radio on or off, as the quick settings tile does |
+| **Toggle Wi-Fi** | The same for Wi-Fi |
+| **Volume Mixer** | Every app using the speakers, with its volume. Type to filter; [[↵]] mutes or unmutes; [[Ctrl+U]] and [[Ctrl+D]] turn it up or down by 10%; type a number (`40`) and [[↵]] sets the selected app to it. [[Ctrl+K]] has 0, 25, 50, 75 and 100% |
+
+Night Light, airplane mode and Do Not Disturb aren't there: Windows has no supported way for an app to switch them.
+
 ## Scheduled export
 
 Settings → Import & Export → **Scheduled export** saves your settings and snippets every day or every week to a folder, keeping the newest few; see [Settings Tour](settings.md#import--export).

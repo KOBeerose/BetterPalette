@@ -235,9 +235,9 @@ On 2026-10-07 work started on Windows in three parallel tracks while the Mac is 
 |---|---|---|---|
 | 6.27 | **Window-management extras**: fourths and sixths, maximize height or width, move keeping the size, multi-app layouts. BetterModifiers' job; only for colleagues without it | M | ☐ Mac · ☐ Windows |
 | 6.28 | **Themes**: palette colours, a light palette | M | ☐ Mac · ☐ Windows |
-| 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ☐ Windows |
+| 6.29 | **Game launcher** (Steam, Epic libraries) | S | ⛔ Mac · ✅ Windows 2026-10-11 (Steam libraries and Epic manifests as root results, launched through their URL schemes, read per session and dropped on hide) |
 | 6.30 | **Crypto rates** in the calculator: a new network source, opt-in | S | ☐ Mac · ☐ Windows |
-| 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · ☐ Windows |
+| 6.31 | **System toggles**: Bluetooth, airplane mode, Night Light and HDR, dismiss notifications; Hibernate, Do Not Disturb and a per-app volume mixer on Windows | M | ☐ Mac · 🟡 Windows 2026-10-11: done Hibernate (when it's on), Bluetooth and Wi-Fi (`Windows.Devices.Radios`), the Volume Mixer mode (Core Audio sessions); not airplane mode, Night Light, Do Not Disturb or dismissing notifications (no supported API), nor HDR |
 | 6.32 | **Ollama's model library** in the app (pull, delete) | S | ☐ Mac · ☐ Windows |
 
 ## Phase 4: documentation (for another agent)

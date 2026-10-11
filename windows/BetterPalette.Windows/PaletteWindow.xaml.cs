@@ -30,7 +30,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run, Mixer }
 
 internal static class ModeInfo
 {
@@ -57,6 +57,7 @@ internal static class ModeInfo
         Mode.Extension => "extension",
         Mode.Store => "store", // PaletteWindow.Store.cs
         Mode.Run => "run", // PaletteWindow.Run.cs
+        Mode.Mixer => "mixer", // PaletteWindow.Mixer.cs
         _ => "root",
     };
 
@@ -80,6 +81,7 @@ internal static class ModeInfo
         "cmd:displays" => Mode.Displays,
         "cmd:store" => Mode.Store,
         "cmd:run" => Mode.Run,
+        "cmd:mixer" => Mode.Mixer,
         _ => null,
     };
 
@@ -101,6 +103,7 @@ internal static class ModeInfo
         Mode.Displays => "Search resolutions…",
         Mode.Store => "Search Raycast's extension store…",
         Mode.Run => "Type a program, folder, document or command line…",
+        Mode.Mixer => "Search apps playing sound, or type a volume (40)…",
         Mode.Prompt or Mode.ScriptOutput or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -127,6 +130,7 @@ internal static class ModeInfo
         Mode.Extension => "Extension",
         Mode.Store => "Extension Store",
         Mode.Run => "Run",
+        Mode.Mixer => "Volume Mixer",
         _ => "BetterPalette",
     };
 }
@@ -377,6 +381,8 @@ public partial class PaletteWindow : Window
         GridsHidden();
         DesktopHidden();
         RecentFilesOnHide();
+        GamesHidden(); // the Steam and Epic lists go (PaletteWindow.Games.cs)
+        MixerHidden(); // PaletteWindow.Mixer.cs
         HideWindowCore();
         TrimWhenIdle();
     }
@@ -669,6 +675,7 @@ public partial class PaletteWindow : Window
             case Mode.Extension: RefreshExtension(); break;
             case Mode.Store: RefreshStore(); break;
             case Mode.Run: RefreshRun(); break;
+            case Mode.Mixer: RefreshMixer(); break;
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -787,6 +794,7 @@ public partial class PaletteWindow : Window
             else if (root.Find(pinnedAction) is { } entry) found.Insert(0, entry);
         }
         AddRunRow(found, trimmed);           // "Run “services.msc”" first, a bare program on PATH after the results (PaletteWindow.Run.cs)
+        AddGames(found, trimmed);            // Steam and Epic games, read once per session (PaletteWindow.Games.cs)
         AddRootFiles(found, trimmed);        // "Files": what the index returned for this search, never waited for (PaletteWindow.RootFiles.cs)
         ApplyFallbacks(found, trimmed, s);   // "Search Files for “q”", "Ask AI “q”", the web search, chosen quicklinks (PaletteWindow.Fallbacks.cs)
         hits = found.Select(h => h.Kind == Kind.Web ? h with { Subtitle = s.SearchEngineLabel, Action = s.SearchUrl(trimmed) } : h).ToList();
@@ -998,6 +1006,8 @@ public partial class PaletteWindow : Window
             "cmd:menu" => GlyphMenu,
             "cmd:screenshots" => GlyphScreenshot,
             "cmd:displays" => GlyphDisplay,
+            _ when hit.Action.StartsWith(Game.Prefix, StringComparison.Ordinal) => "",
+            "cmd:mixer" => "",
             "cmd:diagnostics" => "",
             "cmd:store" => "",
             _ when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => GlyphMenu,
@@ -1331,6 +1341,9 @@ public partial class PaletteWindow : Window
             case Mode.Run:
                 left = RunFooter();
                 break;
+            case Mode.Mixer:
+                left = MixerFooter(); // PaletteWindow.Mixer.cs
+                break;
             default:
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
@@ -1379,6 +1392,8 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
         if (RunActionsFor(SelectedHit) is { } runActions) return runActions; // Run rows, custom run commands (PaletteWindow.Run.cs)
+        if (GameActionsFor(SelectedHit) is { } gameActions) return gameActions; // Steam and Epic games (PaletteWindow.Games.cs)
+        if (Mode == Mode.Mixer) return MixerActions(); // PaletteWindow.Mixer.cs
         if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();
         if (Mode == Mode.Clipboard || SelectedHit?.Kind == Kind.Clipboard)
         {
@@ -1502,7 +1517,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin) || OpenOps(hit)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin) || OpenOps(hit) || OpenGame(hit) || OpenMixer(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }

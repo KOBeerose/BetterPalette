@@ -105,6 +105,7 @@ public partial class SettingsWindow
         AiSections.Children.Clear();
         AiSections.Children.Add(GroupHeader("Models and chats"));
         foreach (var card in ModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiModels.cs
+        foreach (var card in OllamaCards(s)) AiSections.Children.Add(card); // Ollama's models: pull, delete (SettingsWindow.Ops.cs)
         foreach (var card in FeatureModelCards(s)) AiSections.Children.Add(card); // SettingsWindow.AiChat.cs
         AiSections.Children.Add(GroupHeader("AI Commands on selected text"));
         AiSections.Children.Add(AiCommandsCard(s));

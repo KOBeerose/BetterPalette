@@ -1,0 +1,11 @@
+{
+	"FormatVersion": 0,
+	"bIsIncompleteInstall": false,
+	"DisplayName": "Rocket League - Season Pass",
+	"InstallLocation": "C:\\Program Files\\Epic Games\\rocketleague",
+	"CatalogNamespace": "9773aa1aa54f4f7b80e44bef04986cea",
+	"CatalogItemId": "1b6f0d2c5a5f4b2c9a1d3e4f5a6b7c8d",
+	"AppName": "SugarSeasonPass",
+	"MainGameAppName": "Sugar",
+	"AppCategories": ["public", "addons", "applications"]
+}

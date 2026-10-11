@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Security.Cryptography.X509Certificates;
 using BetterPalette.Core;
 using BetterPalette.Extensions;
+using BetterPalette.Native;
 
 namespace BetterPalette;
 
@@ -90,6 +91,200 @@ internal static partial class SelfTestChecks
         Check("managed: AI memory forced, the organization's providers and key (parsed, laid over, never in settings.json, logs or diagnostics)", ManagedAiCheck);
         Check("extensions: corporate proxy and root certificates for Node (Windows' settings → variables, the PEM)", CorporateNetworkCheck);
         Check("extensions: Node goes through the proxy and around it for NO_PROXY (scripts/fixtures/proxy_mock.py)", ProxyAgainstMock);
+        Check("games: Steam (both libraryfolders.vdf shapes, appmanifest .acf) and Epic manifests (windows/fixtures/games), root rows, actions", () => GamesCheck(palette));
+        Check("system toggles: Hibernate only when it's on, Bluetooth and Wi-Fi through Windows.Devices.Radios (read only here)", () => SystemTogglesCheck(palette));
+        Check("volume mixer: rows, filter, mute, ±10%, a typed level (stand-in sessions; this PC's only listed)", () => MixerCheck(palette));
+        Check("ollama library: list, pull with progress, delete, errors, the Settings card (scripts/fixtures/ollama_mock.py)", () => OllamaCheck(palette));
+    }
+
+    private static string? OllamaCheck(PaletteWindow palette)
+    {
+        // Where it asks: the main provider's address without /v1, else the first Ollama among the others, else the default.
+        if (OllamaLibrary.BaseUrl(new SettingsData { AiProvider = "ollama" }) != "http://localhost:11434") return "default address";
+        if (OllamaLibrary.BaseUrl(new SettingsData { AiProvider = "ollama", AiBaseUrl = "http://gpu-box:11434/v1/" }) != "http://gpu-box:11434") return "/v1 kept";
+        var extra = new SettingsData { AiProvider = "openai" };
+        extra.ExtraProviders.Add(new AiProviderConfig { Name = "Local", Provider = "ollama", BaseUrl = "http://127.0.0.1:11500" });
+        if (OllamaLibrary.BaseUrl(extra) != "http://127.0.0.1:11500" || !OllamaLibrary.Applies(extra) || OllamaLibrary.Applies(new SettingsData { AiProvider = "anthropic" })) return "another provider's Ollama";
+        if (!OllamaLibrary.IsModelName("qwen2.5-coder:7b") || OllamaLibrary.IsModelName("a b") || OllamaLibrary.IsModelName("x;rm")) return "model names";
+
+        if (StartMock("ollama_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        var url = $"http://127.0.0.1:{port}";
+        var timeout = TimeSpan.FromSeconds(20);
+        var before = Settings.Data.Clone();
+        SettingsWindow? w = null;
+        try
+        {
+            T Wait<T>(Task<T> task) => Pump(task, timeout) ? task.Result : throw new TimeoutException();
+            var models = Wait(OllamaLibrary.ListAsync(url, CancellationToken.None));
+            if (models.Count != 1 || models[0].Name != "llama3.2:latest" || !models[0].Details.StartsWith("3.2B · Q4_K_M · ", StringComparison.Ordinal) || !models[0].Details.EndsWith("GB", StringComparison.Ordinal)) return "list: " + string.Join(", ", models.Select(m => m.Name + " " + m.Details));
+            var progress = new List<OllamaPull>();
+            if (!Pump(OllamaLibrary.PullAsync(url, "tinyllama", p => { lock (progress) progress.Add(p); }, CancellationToken.None), timeout)) return "pull timed out";
+            if (progress.Count < 6 || progress[^1].Status != "success" || !progress.Any(p => p.Total == 4000000 && p.Completed == 4000000 && p.Text.Contains("(100%)", StringComparison.Ordinal))) return "progress: " + string.Join(" / ", progress.Select(p => p.Text));
+            if (Wait(OllamaLibrary.ListAsync(url, CancellationToken.None)).All(m => m.Name != "tinyllama:latest")) return "the pulled model isn't listed";
+            var failed = OllamaLibrary.PullAsync(url, "no-such-model", _ => { }, CancellationToken.None);
+            Pump(failed, timeout);
+            if (failed.Exception?.InnerException?.Message.Contains("file does not exist", StringComparison.Ordinal) != true) return "a failed pull: " + failed.Exception?.InnerException?.Message;
+            if (!Pump(OllamaLibrary.DeleteAsync(url, "tinyllama", CancellationToken.None), timeout) || Wait(OllamaLibrary.ListAsync(url, CancellationToken.None)).Count != 1) return "delete";
+            var again = OllamaLibrary.DeleteAsync(url, "tinyllama", CancellationToken.None);
+            Pump(again, timeout);
+            if (again.Exception?.InnerException?.Message.Contains("not found", StringComparison.Ordinal) != true) return "deleting a missing model: " + again.Exception?.InnerException?.Message;
+
+            // The Settings card, against the same mock: the list, a pull (its status), a delete.
+            var next = Settings.Data.Clone();
+            next.AiProvider = "ollama";
+            next.AiBaseUrl = url;
+            Settings.Update(next);
+            w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
+            w.BuildAiSections();
+            if (!Pump(w.TestListOllama(url), timeout) || !w.TestOllamaRows.Any(r => r.StartsWith("llama3.2:latest", StringComparison.Ordinal))) return "card rows: " + string.Join(" / ", w.TestOllamaRows);
+            if (!Pump(w.TestPullOllama(url, "phi4-mini"), timeout) || !w.TestOllamaStatus.StartsWith("✓ Pulled phi4-mini", StringComparison.Ordinal)) return "card pull: " + w.TestOllamaStatus;
+            if (!Pump(w.TestListOllama(url), timeout) || !w.TestOllamaRows.Any(r => r.StartsWith("phi4-mini:latest", StringComparison.Ordinal))) return "after the pull: " + string.Join(" / ", w.TestOllamaRows);
+            if (!Pump(w.TestDeleteOllama(url, "phi4-mini:latest"), timeout) || w.TestOllamaRows.Any(r => r.StartsWith("phi4-mini", StringComparison.Ordinal))) return "card delete: " + w.TestOllamaStatus;
+            if (!Pump(w.TestPullOllama(url, "bad name!"), timeout) || !w.TestOllamaStatus.StartsWith("Type a model name", StringComparison.Ordinal)) return "a bad name: " + w.TestOllamaStatus;
+            Notes["ollama"] = $"{progress.Count} progress lines; card: list, pull, delete";
+            return null;
+        }
+        finally
+        {
+            w?.Close();
+            Settings.Update(before);
+            StopMock(mock);
+        }
+    }
+
+    private static string? SystemTogglesCheck(PaletteWindow palette)
+    {
+        var catalog = palette.CommandCatalog.Select(h => h.Action).ToHashSet();
+        bool hibernate = SystemToggles.CanHibernate();
+        if (catalog.Contains("sys:hibernate") != hibernate) return $"Hibernate listed {catalog.Contains("sys:hibernate")}, available {hibernate}";
+        if (!catalog.Contains("sys:bluetooth") || !catalog.Contains("sys:wifi") || !catalog.Contains("cmd:mixer")) return "a toggle isn't in root search";
+        if (SystemToggles.All.Any(t => SystemCommands.Glyph("sys:" + t.Id) != t.Glyph)) return "glyphs";
+        if (SystemCommands.All.Any(c => SystemToggles.All.Any(t => t.Id == c.Id))) return "a Windows-only id in the Mac's list";
+        // The radios: whether this unpackaged app may switch them, and which there are. Nothing is switched.
+        var probe = SystemToggles.Probe();
+        if (!PumpUntil(() => probe.IsCompleted, TimeSpan.FromSeconds(15))) return "the radio API didn't answer";
+        if (probe.IsFaulted) return "radios: " + probe.Exception?.InnerException?.Message;
+        var (access, radios) = probe.Result;
+        Notes["systemToggles"] = $"hibernate {(hibernate ? "available" : "off")}; radio access {access}; radios: {(radios.Count == 0 ? "none" : string.Join(", ", radios))}";
+        return access is Windows.Devices.Radios.RadioAccessStatus.Allowed or Windows.Devices.Radios.RadioAccessStatus.DeniedByUser ? null : "radio access: " + access;
+    }
+
+    private static string? MixerCheck(PaletteWindow palette)
+    {
+        // This PC's sessions, read only.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var real = AudioSessions.Apps();
+        Notes["mixer"] = $"{real.Count} audio sessions ({string.Join(", ", real.Select(a => $"{a.Name} {a.Percent}%{(a.Muted ? " muted" : "")}"))}) in {sw.ElapsedMilliseconds} ms";
+        var apps = new List<AudioApp>
+        {
+            new(4242, "Spotify", @"C:\Apps\Spotify.exe", 0.8f, false, false),
+            new(4343, "Microsoft Teams", @"C:\Apps\ms-teams.exe", 0.5f, true, false),
+            new(0, "System Sounds", "", 1f, false, true),
+        };
+        var changes = new List<string>();
+        try
+        {
+            palette.UseMixerForTest(apps, (app, volume, mute) => { changes.Add($"{app.Name} {(volume is { } v ? MathF.Round(v * 100) + "%" : "-")} {(mute is { } m ? (m ? "mute" : "unmute") : "-")}"); return true; });
+            palette.TestEnter(Mode.Mixer, "");
+            var rows = palette.TestHits.Select(h => $"{h.Title} {h.Subtitle}").ToList();
+            if (string.Join(" | ", rows) != "Spotify 80% | Microsoft Teams Muted | System Sounds 100%") return "rows: " + string.Join(" | ", rows);
+            if (string.Join(", ", palette.TestMixerActions("Spotify").Take(3)) != "Mute [↵], Turn Up 10% [Ctrl+U], Turn Down 10% [Ctrl+D]") return "actions: " + string.Join(", ", palette.TestMixerActions("Spotify"));
+            palette.TestRunMixerAction("Spotify", "Mute");
+            if (palette.TestHits.FirstOrDefault()?.Subtitle != "Muted") return "the list didn't follow: " + palette.TestHits.FirstOrDefault()?.Subtitle;
+            palette.TestRunMixerAction("Spotify", "Turn Up 10%"); // as the volume keys do: louder unmutes
+            if (string.Join("; ", changes) != "Spotify - mute; Spotify 90% unmute") return "changes: " + string.Join("; ", changes);
+            if (palette.TestHits.FirstOrDefault()?.Subtitle != "90%") return "after turning up: " + palette.TestHits.FirstOrDefault()?.Subtitle;
+            palette.TestEnter(Mode.Mixer, "team");
+            if (palette.TestHits.Count != 1 || palette.TestHits[0].Title != "Microsoft Teams") return "filter";
+            // Unmuting a muted app first; a typed level lists every app and sets the selected one.
+            if (palette.TestMixerActions("Microsoft Teams").First() != "Unmute [↵]") return "unmute: " + palette.TestMixerActions("Microsoft Teams").First();
+            palette.TestEnter(Mode.Mixer, "40");
+            if (palette.TestHits.Count != 3 || palette.TestMixerActions("Spotify").First() != "Set to 40% [↵]" || !palette.TestMixerFooter("Spotify").Contains("Spotify to 40%", StringComparison.Ordinal)) return "a typed level: " + palette.TestMixerFooter("Spotify");
+            changes.Clear();
+            palette.TestRunMixerAction("Spotify", "Set to 40%");
+            if (string.Join("; ", changes) != "Spotify 40% -") return "set: " + string.Join("; ", changes);
+            if (palette.CommandCatalog.FirstOrDefault(h => h.Action == "cmd:mixer")?.Title != "Volume Mixer") return "no Volume Mixer command";
+            return null;
+        }
+        finally
+        {
+            palette.UseMixerForTest(null, null);
+            palette.TestEnter(Mode.Root, "");
+        }
+    }
+
+    private static string? GamesCheck(PaletteWindow palette)
+    {
+        string? fixtures = null;
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null && fixtures == null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "windows", "fixtures", "games"))) fixtures = Path.Combine(d.FullName, "windows", "fixtures", "games");
+        if (fixtures == null) { Notes["games"] = "skipped: windows/fixtures/games not found"; return null; }
+        var dir = Path.Combine(Path.GetTempPath(), "bp-games-" + Environment.ProcessId);
+        try
+        {
+            // Steam: the fixture's two libraries, copied with their real paths written as Steam writes them ("C:\\…").
+            foreach (var lib in new[] { "steam", "library2" })
+            {
+                foreach (var f in Directory.EnumerateFiles(Path.Combine(fixtures, lib), "*", SearchOption.AllDirectories))
+                {
+                    var to = Path.Combine(dir, lib, Path.GetRelativePath(Path.Combine(fixtures, lib), f));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.Copy(f, to);
+                }
+            }
+            var vdf = Path.Combine(dir, "steam", "steamapps", "libraryfolders.vdf");
+            File.WriteAllText(vdf, File.ReadAllText(vdf).Replace("%STEAM%", Path.Combine(dir, "steam").Replace(@"\", @"\\")).Replace("%LIBRARY2%", Path.Combine(dir, "library2").Replace(@"\", @"\\")));
+            var steam = Games.ScanSteam(Path.Combine(dir, "steam"));
+            var listed = string.Join(", ", steam.Select(g => $"{g.Name}:{g.Id}"));
+            if (listed != "Dota 2:570, Portal 2:620") return "steam: " + listed; // Hades is still downloading; the redistributables aren't a game
+            if (steam[1].LaunchUrl != "steam://rungameid/620" || steam[1].InstallDir != Path.Combine(dir, "library2", "steamapps", "common", "Portal 2") || steam[0].Store != Games.Steam) return "steam game: " + steam[1];
+            var old = Games.LibraryFolders(Vdf.Parse(File.ReadAllText(Path.Combine(fixtures, "steam", "steamapps", "libraryfolders-old.vdf")))).ToList();
+            if (string.Join("|", old) != @"D:\SteamLibrary|\\nas\games\Steam") return "old libraryfolders: " + string.Join("|", old);
+            try { Vdf.Parse("\"AppState\" { \"appid\" \"1\""); return "an unclosed block parsed"; } catch (FormatException) { }
+            if (Games.ScanSteam(Path.Combine(dir, "nowhere")).Count != 0 || Games.ScanSteam(null).Count != 0) return "no Steam";
+
+            // Epic: the game, not its season pass, not the unfinished install.
+            var epic = Games.ScanEpic(Path.Combine(fixtures, "epic", "Manifests"));
+            if (epic.Count != 1 || epic[0].Name != "Rocket League®" || epic[0].Store != Games.Epic) return "epic: " + string.Join(", ", epic.Select(g => g.Name));
+            if (epic[0].LaunchUrl != "com.epicgames.launcher://apps/9773aa1aa54f4f7b80e44bef04986cea%3A530145df28a24424923f5828cc9031a1%3ASugar?action=launch&silent=true") return "epic url: " + epic[0].LaunchUrl;
+            if (Games.ScanEpic(Path.Combine(dir, "nowhere")).Count != 0) return "no Epic";
+
+            // Root search: "portal" puts the game first; a word inside the name finds it after the results.
+            palette.UseGamesForTest(steam.Concat(epic).ToList());
+            palette.TestQuery("portal");
+            // (On a PC with Portal 2 installed, its Start Menu shortcut is that first row instead, and no game row repeats it.)
+            if (palette.TestHits.FirstOrDefault() is not { Title: "Portal 2" } top || top.Action.StartsWith(Game.Prefix, StringComparison.Ordinal) && (top.Action != "game:steam://rungameid/620" || top.Subtitle != Games.Steam)) return "portal: " + palette.TestHits.FirstOrDefault()?.Title;
+            if (palette.TestHits.Count(h => h.Title == "Portal 2") != 1) return "Portal 2 twice";
+            palette.TestQuery("rocket le");
+            if (palette.TestHits.FirstOrDefault()?.Title.StartsWith("Rocket League", StringComparison.Ordinal) != true) return "rocket le: " + palette.TestHits.FirstOrDefault()?.Title;
+            palette.TestQuery("league");
+            if (!palette.TestHits.Any(h => h.Title.StartsWith("Rocket League", StringComparison.Ordinal))) return "a word inside the name";
+            palette.TestQuery("zzqx");
+            if (palette.TestHits.Any(h => h.Action.StartsWith(Game.Prefix, StringComparison.Ordinal))) return "a game for nothing like it";
+            var actions = string.Join(", ", palette.TestGameActions("game:steam://rungameid/620"));
+            if (actions != "Launch Game, Copy Launch Link") return "actions: " + actions; // its install folder doesn't exist here
+            var before = Settings.Data.Clone();
+            var off = Settings.Data.Clone();
+            off.Games = false;
+            Settings.Update(off);
+            palette.TestQuery("portal");
+            bool shownWhileOff = palette.TestHits.Any(h => h.Action.StartsWith(Game.Prefix, StringComparison.Ordinal));
+            Settings.Update(before);
+            if (shownWhileOff) return "games with the setting off";
+            if (!palette.TestGamesReleased) return "the libraries were read without a window";
+
+            // This PC's own libraries, read only: counted.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var mine = Games.Scan();
+            Notes["games"] = $"{mine.Count(g => g.Store == Games.Steam)} Steam, {mine.Count(g => g.Store == Games.Epic)} Epic on this PC, read in {sw.ElapsedMilliseconds} ms";
+            return null;
+        }
+        finally
+        {
+            palette.UseGamesForTest(null);
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static string? CorporateNetworkCheck()

@@ -9,6 +9,7 @@ internal static class OpsCommands
     public static void Add(CoreIndex index, SettingsData s)
     {
         index.Add(Kind.Command, "Diagnostics", "BetterPalette · save a .zip for troubleshooting", "cmd:diagnostics", "diagnostics send feedback bug report logs troubleshoot support zip debug");
+        SystemToggles.Add(index, s); // Hibernate, Bluetooth, Wi-Fi, Volume Mixer (SystemToggles.cs)
     }
 }
 
