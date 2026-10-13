@@ -370,6 +370,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
         footer.onClick = { [unowned self] in self.press($0.keys) }
+        // With the actions open, a click anywhere else closes them (and does nothing else), as in Raycast.
+        panel.mouseDownHandler = { [unowned self] event in
+            guard self.actionsOpen else { return false }
+            if self.actionPanel.bounds.contains(self.actionPanel.convert(event.locationInWindow, from: nil)) { return false }
+            self.closeActions()
+            return true
+        }
         panel.onInput = { [unowned self] event in InputLatency.shared.record(event, in: self.panel.contentView ?? self.results) }
 
         let blur = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
@@ -661,7 +668,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func show(mode requested: Mode = .root, query initial: String? = nil) {
         // Reopening keeps what you typed (and the mode you were in), selected so typing replaces it.
         let s = Settings.shared.data
-        let keep = !panel.isVisible && requested == .root && initial == nil && s.keepQuery && (mode != .root || !query.isEmpty)
+        let keep = !panel.isVisible && requested == .root && initial == nil && s.keepQuery && keepOnNextShow && (mode != .root || !query.isEmpty)
             && (s.keepQueryFor <= 0 || Date().timeIntervalSince(hiddenAt) < s.keepQueryFor) && mode != .prompt
         if keep {
             refresh()
@@ -713,8 +720,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private var hiddenAt = Date.distantPast
+    /// Something ran from the palette (a result, an action) since it last changed mode: closing then
+    /// means you're done, so the next open starts fresh. Closing without having run anything (Esc, a click
+    /// elsewhere) keeps what you typed, as "Reopen with what you last typed" says.
+    private var ranSinceEnter = false
+    private var keepOnNextShow = false
 
     func hide() {
+        // Once per close: ordering out makes the panel resign key, which calls hide() again.
+        if panel.isVisible {
+            keepOnNextShow = !ranSinceEnter
+            ranSinceEnter = false
+        }
         hiddenAt = Date()
         footer.status = nil
         closeActions()
@@ -832,6 +849,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func enter(_ newMode: Mode) {
+        ranSinceEnter = false // e.g. ↵ on "Search Notion": you're in it, not done
         historyCursor = nil
         quickLook.close()
         if newMode == .displays { displayOptions = [] }
@@ -1318,7 +1336,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     /// "Ask AI ⇥" at the right of the search field while typing in root (Raycast's "Quick AI ⇥").
     private func updateAskHint() {
         let empty = query.trimmingCharacters(in: .whitespaces).isEmpty
+        // Only for the AI keyword ("ai", "ask"): ⇥ there goes into Ask AI; elsewhere ⇥ opens the result.
         let show = mode == .root && !empty && Settings.shared.data.aiProvider != .none
+            && mode(forKeyword: query.trimmingCharacters(in: .whitespaces).lowercased()) == .ai
         let showClock = mode == .root && empty && Settings.shared.data.showClock
         var changed = false
         if askHint.isHidden == show { askHint.isHidden = !show; changed = true }
@@ -2853,6 +2873,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func runAction(_ index: Int) {
         let list = actions()
         guard list.indices.contains(index) else { return }
+        ranSinceEnter = true
         if mode == .root { rememberQuery(query) }
         if mode == .root, let hit = selectedHit, hit.kind == .calc || hit.kind == .convert || hit.detail?.hasPrefix("card\u{1f}") == true {
             rememberCalculation(expression: query.trimmingCharacters(in: .whitespaces), result: hit.title)
@@ -3361,6 +3382,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     private func open(_ hit: Hit) {
+        ranSinceEnter = true
         if hit.kind != .glance { remember(hit) }
         if hit.action.hasPrefix("bang:") {
             field.stringValue = "!" + hit.action.dropFirst(5) + " "
@@ -3941,6 +3963,73 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     var footerHintsForTests: [FooterView.Hint] { footer.hints }
     var actionsOpenForTests: Bool { actionsOpen }
     func clickFooterForTests(_ hint: FooterView.Hint) { footer.onClick?(hint) }
+
+    /// Self-test: ⇥ in root search. "ai" ⇥ goes into Ask AI (and only there is the hint shown); ⇥ on other
+    /// text opens the selected result, here the first fallback (Search Files), never Ask AI.
+    func tabTest() -> String {
+        let provider = Settings.shared.data.aiProvider
+        if provider == .none { Settings.shared.data.aiProvider = .ollama } // the hint and Ask AI need one
+        defer { Settings.shared.data.aiProvider = provider; prepareSnapshot(mode: .root, query: "", actions: false) }
+        func tab() { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                                 characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: UInt16(kVK_Tab)) { _ = handleKey(e) } }
+        prepareSnapshot(mode: .root, query: "ai", actions: false)
+        let hintAI = !askHint.isHidden
+        tab()
+        let afterAI = mode
+        prepareSnapshot(mode: .root, query: "qqzzxx bp", actions: false)
+        let hintOther = !askHint.isHidden
+        let selected = selectedHit?.action ?? "-"
+        tab()
+        return "ai: hint=\(hintAI) mode=\(afterAI) | other: hint=\(hintOther) selected=\(selected.hasPrefix("files:") || selected.hasPrefix("cmd:files") ? "files" : selected) mode=\(mode)"
+    }
+
+    /// Self-test: "Reopen with what you last typed" keeps the search after Esc, not after something ran.
+    func keepQueryTest() -> String {
+        let saved = Settings.shared.data
+        Settings.shared.data.keepQuery = true
+        Settings.shared.data.keepQueryFor = 0
+        let alpha = panel.alphaValue
+        panel.alphaValue = 0.02 // really shown and hidden, as when you use it, but not seen
+        defer { hide(); panel.alphaValue = alpha; Settings.shared.data = saved; prepareSnapshot(mode: .root, query: "", actions: false) }
+        show()
+        typeForTest("bp kept text")
+        hide(); show() // closed without running anything (Esc, a click elsewhere)
+        let afterEsc = query
+        ranSinceEnter = true // as runAction, open or an action from ⌘K do
+        hide(); show()
+        let afterRun = query
+        return "esc=\(afterEsc) ran=\(afterRun.isEmpty ? "empty" : afterRun)"
+    }
+
+    /// Self-test: the action panel with the mouse, through the panel's own event path. A click on a row runs
+    /// that row (the run is caught, nothing happens), hovering selects, and a click outside closes the panel
+    /// without touching what's under it.
+    func actionPanelMouseTest() -> String {
+        prepareSnapshot(mode: .root, query: "safari", actions: false)
+        openActions()
+        guard actionsOpen, actionPanel.actions.count > 3 else { return "no actions" }
+        let real = actionPanel.onActivate
+        var ran: [Int] = []
+        actionPanel.onActivate = { ran.append($0) }
+        defer { actionPanel.onActivate = real; closeActions() }
+        func mouse(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        }
+        guard let row2 = actionPanel.windowPoint(ofRow: 2), let row3 = actionPanel.windowPoint(ofRow: 3) else { return "rows not drawn" }
+        if let move = mouse(.mouseMoved, row3) { actionPanel.mouseMoved(with: move) }
+        let hovered = actionPanel.selected
+        // AppKit only delivers clicks to a window on screen: shown nearly transparent, as --perf-live does.
+        let alpha = panel.alphaValue, wasVisible = panel.isVisible
+        panel.alphaValue = 0.02
+        panel.orderFrontRegardless()
+        defer { if !wasVisible { panel.orderOut(nil) }; panel.alphaValue = alpha }
+        if let down = mouse(.leftMouseDown, row2), let up = mouse(.leftMouseUp, row2) { panel.sendEvent(down); panel.sendEvent(up) }
+        let selectedRow = results.selected
+        let outside = results.convert(NSPoint(x: 20, y: 10), to: nil)
+        if let down = mouse(.leftMouseDown, outside), let up = mouse(.leftMouseUp, outside) { panel.sendEvent(down); panel.sendEvent(up) }
+        return "hover=\(hovered) clicked=\(ran.map(String.init).joined(separator: ",")) outside_closed=\(!actionsOpen) list_untouched=\(results.selected == selectedRow)"
+    }
     /// `--snapshot`: the footer alone, these hints, one hovered.
     func snapshotFooter(_ hints: [FooterView.Hint], hovered: Int, to path: String) {
         let f = FooterView(frame: NSRect(x: 0, y: 0, width: 760, height: footer.frame.height > 0 ? footer.frame.height : 44))
@@ -3977,6 +4066,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func closeActions() { actionPanel.isHidden = true }
 
     private func runActionFromPanel(_ i: Int) {
+        ranSinceEnter = true
         let list = actionPanel.actions
         closeActions()
         if list.indices.contains(i) { list[i].run() }
@@ -4120,9 +4210,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                 if let target = Mode.forCommand(hit.action) { enter(target); return true }
                 if hit.action.hasPrefix("bang:") || hit.action == "hint:quicklink" { open(hit); return true }
             }
-            // Otherwise ⇥ asks AI about what you typed.
-            let q = query.trimmingCharacters(in: .whitespaces)
-            if !q.isEmpty, Settings.shared.data.aiProvider != .none { leaveAgent(); enter(.ai); sendAI(q) }
+            // Otherwise ⇥ does what ↵ does on the selected result: the quick way into "Search Notion" and the
+            // like. Ask AI is "ai" ⇥ (a mode keyword, above), so a stray ⇥ never sends what you typed to AI.
+            if selectedHit != nil { runAction(0) }
             return true
         case kVK_Tab where mode == .snippets:
             // ⇥ cycles the tag filter (All → each tag), like the clipboard's type filter.

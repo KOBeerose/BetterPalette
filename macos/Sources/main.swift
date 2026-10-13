@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) { MCPHub.shared.stopAll() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        EditMenu.install(palette: palette.panel) // ⌘C ⌘V ⌘A ⌘Z in Settings and the other windows
         palette.onOpenSettings = { [unowned self] in settingsWindow.show() }
         palette.onOpenStore = { [unowned self] in settingsWindow.showStore() }
         palette.onStatusChange = { [unowned self] in updateStatusItem() }

@@ -68,6 +68,11 @@ extension Palette {
         out["clipboard_ocr_footer"] = footerHintsForTests.map { $0.label + ($0.preview.map { " [\($0)]" } ?? "") }
         if let actions = footerHintsForTests.first(where: { $0.label == "Actions" }) { clickFooterForTests(actions) }
         out["footer_click_opens_actions"] = actionsOpenForTests
+        closeActions()
+        out["action_panel_mouse"] = actionPanelMouseTest()
+        out["tab_root"] = tabTest()
+        out["keep_query"] = keepQueryTest()
+        out["edit_menu_paste"] = EditMenu.pasteItemForTests?.action.map(NSStringFromSelector) ?? "-"
         prepareSnapshot(mode: .root, query: "", actions: false)
         // Performance: query + row build for typed prefixes (what one keystroke costs, minus drawing).
         var times: [Double] = []

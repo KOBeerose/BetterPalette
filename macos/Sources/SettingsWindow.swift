@@ -1089,83 +1089,10 @@ private struct ClipboardPage: View {
 
 // MARK: - Snippets
 
-private struct SnippetsPage: View {
-    @ObservedObject var store = SnippetStore.shared
-    @ObservedObject var settings = Settings.shared
-    @State private var selection: UUID?
-    @State private var showOptions = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            MasterDetail(items: store.snippets, selection: $selection, row: { s in
-                VStack(alignment: .leading) {
-                    Text(s.name)
-                    Text(s.keyword.isEmpty ? String(s.text.prefix(40)) : s.keyword).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }, editor: { id in
-                if let i = store.snippets.firstIndex(where: { $0.id == id }) {
-                    Form {
-                        TextField("Name", text: $store.snippets[i].name)
-                        TextField("Keyword", text: $store.snippets[i].keyword, prompt: Text(";sig"))
-                        TextField("Tags", text: Binding(get: { store.snippets[i].tags.joined(separator: ", ") },
-                                                        set: { store.snippets[i].tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }),
-                                  prompt: Text("email, work"))
-                        Section {
-                            TextEditor(text: $store.snippets[i].text).font(.system(.body, design: .monospaced)).frame(minHeight: 180)
-                        } header: {
-                            HStack {
-                                Text("Text")
-                                Spacer()
-                                Menu("Insert Placeholder") {
-                                    ForEach(Self.placeholders, id: \.1) { label, token in Button(label) { store.snippets[i].text += token } }
-                                }.fixedSize()
-                            }
-                        }
-                        Section("Preview") { Text(store.snippets[i].expanded(.preview).text).textSelection(.enabled).foregroundStyle(.secondary) }
-                    }
-                    .formStyle(.grouped)
-                }
-            }, onAdd: {
-                let s = Snippet(name: "New Snippet", keyword: "", text: "")
-                store.snippets.append(s)
-                selection = s.id
-            }, onRemove: { id in
-                store.snippets.removeAll { $0.id == id }
-                selection = nil
-            }, onDuplicate: { id in
-                guard let s = store.snippets.first(where: { $0.id == id }) else { return }
-                let copy = Snippet(name: s.name + " copy", keyword: "", text: s.text, tags: s.tags)
-                store.snippets.append(copy)
-                selection = copy.id
-            }, empty: "Select a snippet, or press + to add one.")
-            Divider()
-            HStack {
-                Toggle("Expand keywords as I type", isOn: $settings.data.snippetExpansion)
-                Button("Expansion Options…") { showOptions = true }
-                    .popover(isPresented: $showOptions, arrowEdge: .top) { SnippetOptionsForm().frame(width: 420, height: 420) }
-                Spacer()
-                Hint("Needs Input Monitoring · never in password fields")
-            }
-            .padding(10)
-        }
-        .onReceive(store.$editRequest) { id in
-            guard let id else { return }
-            selection = id
-            store.editRequest = nil
-        }
-    }
-
-    static let placeholders: [(String, String)] = [
-        ("Cursor position", "{cursor}"), ("Clipboard", "{clipboard}"), ("Previous clipboard item", "{clipboard offset=1}"),
-        ("Selected text", "{selection}"), ("Date", "{date}"), ("Time", "{time}"), ("Date and time", "{datetime}"), ("Weekday", "{day}"),
-        ("Custom date (in 3 days)", "{date format=\"yyyy-MM-dd\" offset=\"+3d\"}"), ("Argument", "{argument name=\"name\" default=\"\"}"),
-        ("Argument with options", "{argument name=\"tone\" options=\"friendly, formal\"}"), ("Another snippet", "{snippet name=\"\"}"),
-        ("UUID", "{uuid}"), ("Clipboard, trimmed and uppercased", "{clipboard | trim | uppercase}"),
-    ]
-}
+// Settings → Snippets (SnippetsPage): SnippetsSettings.swift.
 
 /// Settings → Snippets → Expansion Options: when and where typed keywords expand.
-private struct SnippetOptionsForm: View {
+struct SnippetOptionsForm: View {
     @ObservedObject var settings = Settings.shared
 
     var body: some View {

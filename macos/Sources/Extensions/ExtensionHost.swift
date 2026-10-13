@@ -530,6 +530,8 @@ final class ExtensionHost {
                 if self.crashed && reason.hasPrefix("Extension exited prematurely") { return }
                 self.crashed = true
                 let line = String(reason.split(separator: "\n").first ?? "")
+                // Something that isn't an Error was thrown: its stack is "undefined", which says nothing.
+                if line.isEmpty || line == "undefined" { self.onFailure("\(self.ext.title) stopped with an error (details in extensions.log)"); return }
                 self.onFailure(line.hasPrefix("Error: ") ? "\(self.ext.title): \(line.dropFirst(7))" : "\(self.ext.title) crashed: \(line)")
             }
         default: break

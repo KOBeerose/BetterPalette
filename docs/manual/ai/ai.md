@@ -40,7 +40,7 @@ If your company already pays for Claude or ChatGPT seats, BetterPalette can answ
 ## Ask AI
 
 - Type `ai` or `ask` and a space, or run **Ask AI**.
-- From any search, press [[⇥]], or pick **Ask AI "your text"** at the bottom of the list.
+- Type `ai` and press [[⇥]] (or a space), or pick **Ask AI "your text"** at the bottom of any search. [[⇥]] on other text opens the selected result instead, so a stray Tab never sends your search to AI.
 
 ![Ask AI, waiting for a question](../images/ai/ask-ai.png)
 

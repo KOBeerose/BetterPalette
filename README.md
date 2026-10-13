@@ -31,7 +31,7 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | `~/Projects/`, `/Applications` | Browses that folder; ⇥ steps in |
 | A file name, three letters or more | Up to five files under "Files" (Spotlight, a moment later; typing never waits). The empty search lists Recent Files |
 | A mode keyword plus a space: `cb `, `e `, `logo `, `f `, `sn `, `ai ` | Jumps into that mode |
-| Anything, then ⇥ | Asks AI about it. The fallbacks at the bottom (Search Files, Ask AI, web, quicklinks) are yours to pick and order in Settings → General |
+| Anything, then ⇥ | Opens the selected result, as ↵ does (`ai` ⇥ is Ask AI). The fallbacks at the bottom (Search Files, Ask AI, web, quicklinks) are yours to pick and order in Settings → General |
 
 ### Keys
 
@@ -44,7 +44,7 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 | ⌘M | Native context menu: Open With, Show in Finder, Share, Move to Trash… |
 | Hold ⌘ | Shows ⌘1–9 on the visible rows; ⌘1–9 runs one |
 | ↑ on an empty search | Past searches |
-| ⇥ / ⇧⇥ | Enter a mode, or ask AI / put the selected title in the search |
+| ⇥ / ⇧⇥ | Enter a mode or open the selected result / put the selected title in the search |
 | ⌥↑ / ⌥↓ | Previous or next section |
 | Esc | Clears the text and leaves the mode in one press; on an empty search, closes (or "Esc closes at once" in Settings) |
 | Drag a row out / drop files in | Drags the app or file out / acts on dropped files |
@@ -78,7 +78,7 @@ Type `keyboard shortcuts` in the palette for the full list.
 ### AI
 
 Settings → AI. Pick Apple Intelligence (on-device), Ollama (local), OpenAI-compatible or Anthropic.
-- **Ask AI:** type `ai ` or press ⇥. ⌘↵ copies the answer, ⇧↵ pastes it, ⌘N starts a new chat, ⌘R asks again, ⌘⇧C copies a code block.
+- **Ask AI:** type `ai ` (or `ai` ⇥), or pick Ask AI at the bottom of any search. ⌘↵ copies the answer, ⇧↵ pastes it, ⌘N starts a new chat, ⌘R asks again, ⌘⇧C copies a code block.
 - **Saved chats:** "AI Chats" or ⌘H in a chat: search, open, rename (⌘R), pin (⌘P), delete (⌃X). Owner-only files in `ai-chats/`, never in settings backups; the same files as Windows.
 - **Models and providers:** ⌘M in a chat picks the model: more models of your provider, Apple Intelligence, and other providers with their own address, models and key (`model@Name` in agents and AI commands). Settings → AI → Check sends one tiny request.
 - **AI commands** on selected text, such as fixing spelling or translating: `{argument}`s asked first, a model per command, `{clipboard}`-only prompts need no selection, "Create AI Command" and "Save Question as AI Command…".

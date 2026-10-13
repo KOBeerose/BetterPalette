@@ -408,6 +408,19 @@ function overrides(base) {
 		PKCE.prototype.getRedirectURI = function () {
 			return "betterpalette://oauth?package_name=Extension";
 		};
+		// The host refuses sign-ins through Raycast's own OAuth service (and reports other failures) with a
+		// plain object; uncaught, that crashed the command as "undefined". An Error keeps the message.
+		const authorize = PKCE.prototype.authorize;
+		if (typeof authorize === "function") {
+			PKCE.prototype.authorize = async function (...args) {
+				try {
+					return await authorize.apply(this, args);
+				} catch (e) {
+					if (e instanceof Error) throw e;
+					throw new Error((e && (e.message || e.error_description || e.error)) || String(e));
+				}
+			};
+		}
 	}
 
 	return out;

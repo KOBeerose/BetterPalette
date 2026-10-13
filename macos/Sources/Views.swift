@@ -17,8 +17,12 @@ final class LauncherPanel: NSPanel {
     var onInput: ((NSEvent) -> Void)?
     var onFlagsChanged: ((NSEvent.ModifierFlags) -> Void)?
 
+    /// Sees every mouse-down first; returns true when it handled it (a click outside the action panel closes it).
+    var mouseDownHandler: ((NSEvent) -> Bool)?
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .flagsChanged { onFlagsChanged?(event.modifierFlags) }
+        if [.leftMouseDown, .rightMouseDown].contains(event.type), mouseDownHandler?(event) == true { return }
         if event.type == .keyDown, keyHandler?(event) == true {
             onInput?(event)
             return
@@ -608,7 +612,10 @@ struct PaletteAction {
 
 final class ActionPanelView: NSView {
     /// Every action for the selection; `actions` is what the typed filter leaves (what's drawn and run).
-    var all: [PaletteAction] = [] { didSet { filter = ""; applyFilter() } }
+    var all: [PaletteAction] = [] { didSet { filter = ""; applyFilter(); openedAt = CACurrentMediaTime(); pressedInside = false; rightMoved = false } }
+    private var openedAt: CFTimeInterval = 0
+    private var pressedInside = false
+    private var rightMoved = false
     var filter = "" { didSet { if filter != oldValue { applyFilter() } } }
     /// The selected item's name, shown above the actions (Raycast 2).
     var title = "" { didSet { needsDisplay = true } }
@@ -629,6 +636,11 @@ final class ActionPanelView: NSView {
     }
     var onActivate: (Int) -> Void = { _ in }
     var rowHeight: CGFloat { round(34 * scale) }
+    /// The middle of a drawn row, in window coordinates (self-test clicks).
+    func windowPoint(ofRow i: Int) -> NSPoint? {
+        guard i >= top, i < top + fitting else { return nil }
+        return convert(NSPoint(x: bounds.midX, y: headerHeight + (CGFloat(i - top) + 0.5) * rowHeight), to: nil)
+    }
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
@@ -698,13 +710,68 @@ final class ActionPanelView: NSView {
         text.draw(at: NSPoint(x: 16, y: searchTop + 12))
     }
 
-    override func mouseDown(with event: NSEvent) {
+    // MARK: Mouse: a menu as well as a keyboard list
+
+    /// The row under the pointer, if it's on one.
+    private func row(at event: NSEvent) -> Int? {
         let p = convert(event.locationInWindow, from: nil)
+        guard p.y >= headerHeight, p.y < bounds.height - searchHeight, p.x >= 0, p.x <= bounds.width else { return nil }
         let i = Int((p.y - headerHeight) / rowHeight) + top
-        guard actions.indices.contains(i), p.y >= headerHeight, p.y < bounds.height - searchHeight else { return }
+        return actions.indices.contains(i) && i < top + fitting ? i : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    /// Hovering selects, as in a menu; the keys carry on from there.
+    override func mouseMoved(with event: NSEvent) {
+        if let i = row(at: event), i != selected { selected = i }
+    }
+
+    /// Press, move to an action and release, or click: the action runs on release, on the row it ends on.
+    override func mouseDown(with event: NSEvent) {
+        pressedInside = true
+        if let i = row(at: event) { selected = i }
+    }
+    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseUp(with event: NSEvent) {
+        defer { pressedInside = false }
+        guard pressedInside, let i = row(at: event) else { return }
         selected = i
         onActivate(i)
     }
+    /// A right-click opened the panel: releasing the button on an action runs it, like a context menu,
+    /// but only once the pointer has moved onto it or the button was held (not the release of the click
+    /// that opened the panel, wherever the panel happens to be under the pointer).
+    override func rightMouseUp(with event: NSEvent) {
+        guard rightMoved || CACurrentMediaTime() - openedAt > 0.4, let i = row(at: event) else { rightMoved = false; return }
+        rightMoved = false
+        selected = i
+        onActivate(i)
+    }
+    override func rightMouseDragged(with event: NSEvent) {
+        if let i = row(at: event), i != selected { rightMoved = true }
+        mouseMoved(with: event)
+    }
+
+    /// Long lists (extensions') scroll under the pointer too.
+    override func scrollWheel(with event: NSEvent) {
+        let steps = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / rowHeight : event.scrollingDeltaY
+        scrollAccumulator -= steps
+        let whole = Int(scrollAccumulator.rounded(.towardZero))
+        guard whole != 0 else { return }
+        scrollAccumulator -= CGFloat(whole)
+        let maxTop = max(0, actions.count - fitting)
+        let next = min(max(0, top + whole), maxTop)
+        guard next != top else { return }
+        top = next
+        if selected < top { selected = top } else if selected >= top + fitting { selected = top + fitting - 1 }
+        needsDisplay = true
+    }
+    private var scrollAccumulator: CGFloat = 0
 }
 
 // MARK: - Footer

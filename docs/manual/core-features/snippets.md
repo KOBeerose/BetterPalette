@@ -33,12 +33,13 @@ The preview shows the text with its placeholders filled in. Nothing is read for 
 
 **From the palette:** type the text in Search Snippets and press [[↵]] on **Create Snippet “…”**, or press [[⌘N]]. With nothing typed, it uses the text on the clipboard. The root command **Create Snippet** does the same from the clipboard. You're then asked for a name (the first line is filled in) and an optional keyword, right in the search field.
 
-**In Settings → Snippets**, each snippet has:
+**In Settings → Snippets**, the list on the left has a search field and **+**; pinned snippets come first, and each row shows the first line of the text and the keyword. Right-click a row to pin, duplicate or delete it. The selected snippet has:
 
-- a **name**, which is what you search for;
+- a **name** at the top, which is what you search for, with Pin, Duplicate and Delete beside it;
 - an optional **keyword** such as `;sig`, for expansion;
 - optional **tags** (comma-separated, such as `email, work`), searchable as `#email`;
-- the **text**, with an **Insert Placeholder** menu above it and a live preview under it.
+- the **text**, in an editor that colours `{placeholders}`. **Insert Placeholder** puts one where the cursor is;
+- a **preview** of what it pastes now (arguments with their defaults).
 
 You can also save any clipboard item as a snippet with [[⌘S]] in [Clipboard History](clipboard-history.md).
 

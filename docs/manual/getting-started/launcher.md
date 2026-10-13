@@ -61,7 +61,7 @@ Every result has a main action and usually a few more. The footer pill on the ri
 
 ### The action panel
 
-[[⌘K]] opens a panel over the right side of the list, titled with the selected item. Each action shows its own shortcut as keycaps.
+[[⌘K]] opens a panel over the right side of the list, titled with the selected item. Each action shows its own shortcut as keycaps. It works with the mouse too: the action under the pointer is highlighted, a click runs it, the wheel or trackpad scrolls a long list, and a click anywhere else closes the panel. The buttons in the footer (the main action, Actions, and the others) are clickable as well.
 
 - Type to filter the actions; the search line is at the bottom of the panel.
 - [[↑]] [[↓]], [[⌃N]] [[⌃P]] or [[⌃J]] [[⌃K]] move, [[↵]] runs, [[Esc]] closes it.
@@ -96,7 +96,7 @@ On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder (
 | Hold [[⌘]] | Shows [[⌘1]] to [[⌘9]] on the visible rows |
 | [[⌘1–9]] | Runs that row's main action |
 | [[↑]] on an empty search | Steps back through your past searches |
-| [[⇥]] | Opens the mode a keyword names, completes a bang, or sends the text to AI |
+| [[⇥]] | Opens the mode a keyword names (`ai` [[⇥]] is Ask AI), completes a bang, or opens the selected result as [[↵]] does |
 | [[⇧⇥]] | Puts the selected title in the search |
 | [[⌫]] on an empty search | Leaves a mode and goes back to root search |
 | [[⌘Esc]] | Back to root search from any mode, with the search cleared |
@@ -122,7 +122,7 @@ All in **Settings → General → Palette**:
 | Show the date and time on the empty search | The clock in the search bar's corner |
 | Close when clicking outside it | Off keeps the palette open until you press Esc |
 | Esc closes it at once | Esc closes straight away and keeps your text and mode for next time |
-| Reopen with what you last typed | Your last search comes back selected, so typing replaces it |
+| Reopen with what you last typed | When you close the palette without running anything ([[Esc]], a click elsewhere), your search comes back selected next time, so typing replaces it. Once you've run something (an app, a command, an action), the next open starts fresh |
 | Start fresh after | Forget the last search after 1, 5 or 15 minutes, or never |
 
 In **Settings → General → Startup** you can open the palette on the screen of the active window instead of the mouse's, and reset its position to the centre.
