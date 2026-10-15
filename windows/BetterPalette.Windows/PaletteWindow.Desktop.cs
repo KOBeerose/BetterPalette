@@ -620,6 +620,7 @@ public partial class PaletteWindow
 
     private void OnDragDown(object sender, MouseButtonEventArgs e)
     {
+        if (pressClosedActions) { dragStart = null; return; } // that press only closed Ctrl+K (PaletteWindow.Mouse.cs)
         dragStart = e.GetPosition(Results);
         dragIndex = Results.IndexAt(dragStart.Value);
     }

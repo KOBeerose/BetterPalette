@@ -1,5 +1,5 @@
 // Context chips in the palette's chat (AiContext.cs): what goes with the next question, drawn under the
-// conversation as chips, each removable (Ctrl+K → Remove …, or ⌫ on an empty field takes the last one off).
+// conversation as chips, each removable (its ×, Ctrl+K → Remove …, or ⌫ on an empty field takes the last one off).
 // Sent questions show the names of what went with them.
 
 using System.Windows;
@@ -29,24 +29,43 @@ public partial class PaletteWindow
     {
         if (chat.Chips.Count == 0 && chat.Attachments.Count == 0) return;
         if (chat.Messages.Count > 0 || chat.PendingApproval != null) inlines.Add(new LineBreak());
-        inlines.Add(new Run("Goes with your next question (Ctrl+K to remove):") { FontSize = 12, Foreground = secondary });
+        else if (inlines.Count > 0) { inlines.Add(new LineBreak()); inlines.Add(new LineBreak()); } // under the empty chat's hint, not run on
+        inlines.Add(new Run("Goes with your next question (× or Ctrl+K to remove):") { FontSize = 12, Foreground = secondary });
         inlines.Add(new LineBreak());
-        foreach (var png in chat.Attachments)
+        foreach (var png in chat.Attachments.ToList())
         {
             var (w, h) = ScreenCapture.PngSize(png);
-            inlines.Add(Chip($"📷 Screenshot · {w}×{h}"));
+            inlines.Add(Chip($"📷 Screenshot · {w}×{h}", () => { chat.Attachments.Remove(png); RenderChat(); }));
         }
-        foreach (var c in chat.Chips) inlines.Add(Chip(c.Display));
+        foreach (var c in chat.Chips.ToList()) inlines.Add(Chip(c.Display, () => { chat.Chips.Remove(c); RenderChat(); }));
     }
 
-    private static InlineUIContainer Chip(string text)
+    private static readonly Brush ChipFill = Frozen(new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ChipHover = Frozen(new SolidColorBrush(Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ChipBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush CloseHover = Frozen(new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)));
+
+    /// <summary>A chip, lit under the pointer, with a × that takes it off (as Ctrl+K → Remove … does).</summary>
+    private static InlineUIContainer Chip(string text, Action remove)
     {
-        var label = new TextBlock { Text = text, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
+        var label = new TextBlock { Text = text, FontSize = 12, Foreground = SegmentText, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420, VerticalAlignment = VerticalAlignment.Center };
+        var close = new Border
+        {
+            Child = new TextBlock { Text = "×", FontSize = 13, Foreground = SegmentDim, Margin = new Thickness(0, -2, 0, 0), HorizontalAlignment = HorizontalAlignment.Center },
+            Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Margin = new Thickness(5, 0, -3, 0), Background = Brushes.Transparent,
+            Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Remove",
+        };
+        close.MouseEnter += (_, _) => close.Background = CloseHover;
+        close.MouseLeave += (_, _) => close.Background = Brushes.Transparent;
+        close.MouseLeftButtonDown += (_, e) => { e.Handled = true; remove(); }; // handled: the field keeps the keys
         var border = new Border
         {
-            Child = label, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(0, 4, 6, 0),
-            Background = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, close } },
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(0, 4, 6, 0),
+            Background = ChipFill, BorderBrush = ChipBorder, BorderThickness = new Thickness(1),
         };
+        border.MouseEnter += (_, _) => border.Background = ChipHover;
+        border.MouseLeave += (_, _) => border.Background = ChipFill;
         return new InlineUIContainer(border) { BaselineAlignment = BaselineAlignment.Center };
     }
 

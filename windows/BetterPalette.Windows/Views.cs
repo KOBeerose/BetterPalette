@@ -111,8 +111,12 @@ public sealed class Row : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-/// <summary>One "Information" line under the clipboard preview: label left, value right.</summary>
-public sealed record InfoRow(string Label, string Value);
+/// <summary>One "Information" line under the clipboard preview: label left, value right. A click copies the value, or
+/// opens `Link` when there is one (an extension's Detail.Metadata.Link).</summary>
+public sealed record InfoRow(string Label, string Value, string? Link = null)
+{
+    public bool IsLink => Link != null;
+}
 
 /// <summary>An action for the selection. `Shortcut` is written the Windows way ("↵", "Ctrl+↵",
 /// "Shift+↵", "Ctrl+Shift+D") and works straight from the list as well as inside Ctrl+K.</summary>

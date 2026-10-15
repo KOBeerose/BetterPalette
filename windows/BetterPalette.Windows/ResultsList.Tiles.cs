@@ -41,7 +41,7 @@ public sealed partial class ResultsList
             tiles = value;
             Measure();
             offset = Math.Clamp(offset, 0, Math.Max(0, extent - ActualHeight));
-            InvalidateVisual();
+            Redraw();
         }
     }
 

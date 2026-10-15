@@ -428,7 +428,7 @@ public partial class PaletteWindow
     private static InfoRow? MetaRow(ExtMetaEntry e) => e switch
     {
         ExtMetaEntry.Label l => new InfoRow(l.Title, l.Text),
-        ExtMetaEntry.Link k => new InfoRow(k.Title, k.Text),
+        ExtMetaEntry.Link k => new InfoRow(k.Title, k.Text, k.Target.Length > 0 ? k.Target : null),
         ExtMetaEntry.Tags t => new InfoRow(t.Title, string.Join(" · ", t.Items)),
         _ => null,
     };

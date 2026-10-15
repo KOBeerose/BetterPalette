@@ -225,10 +225,8 @@ public partial class PaletteWindow : Window
         PreviewKeyUp += OnPreviewKeyUp;
         PreviewTextInput += OnPreviewTextInput;
         SearchBox.TextChanged += (_, _) => OnTextChanged();
-        Results.PreviewMouseLeftButtonDown += OnResultsMouseDown;
-        Results.PreviewMouseRightButtonDown += OnResultsRightMouseDown;
         Results.SizeChanged += (_, e) => UpdateFade(e.NewSize.Height);
-        ActionList.PreviewMouseLeftButtonDown += OnActionsMouseDown;
+        WireMouse(); // rows, Ctrl+K, the footer, chips (PaletteWindow.Mouse.cs)
         SearchRow.MouseLeftButtonDown += OnDragArea;
         Footer.MouseLeftButtonDown += OnDragArea;
         ClipboardHistory.Shared.Changed += () => { if (shown && Mode == Mode.Clipboard) Refresh(keepSelection: true); };
@@ -658,6 +656,7 @@ public partial class PaletteWindow : Window
     private void Refresh(bool keepSelection = false)
     {
         int keep = Results.SelectedIndex;
+        refreshes++; // tests: the mouse never refreshes (PaletteWindow.Mouse.cs)
         hinted.Clear(); // the old rows (and their hints) are gone
         long t0 = Stopwatch.GetTimestamp();
         switch (Mode)
@@ -1045,6 +1044,9 @@ public partial class PaletteWindow : Window
                 clipFilter = ClipFilters[index].Kind;
                 Refresh();
             };
+            // Lit under the pointer, a step under the selected segment's fill.
+            segment.MouseEnter += (_, _) => { if (ClipFilters[index].Kind != clipFilter) segment.Background = SegmentHover; };
+            segment.MouseLeave += (_, _) => UpdateFilterBar();
             filterSegments.Add(segment);
             ClipFilterSegments.Children.Add(segment);
         }
@@ -1052,6 +1054,7 @@ public partial class PaletteWindow : Window
     }
 
     private static readonly Brush SegmentSelected = Frozen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush SegmentHover = Frozen(new SolidColorBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF)));
     private static readonly Brush SegmentText = Frozen(new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)));
     private static readonly Brush SegmentDim = Frozen(new SolidColorBrush(Color.FromRgb(0x8E, 0x8E, 0x93)));
 
@@ -1358,6 +1361,7 @@ public partial class PaletteWindow : Window
         FooterLeftText.Visibility = !pill && left.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FooterLeftPillText.Text = left;
         FooterLeftText.Text = left;
+        UpdateFooterPillClick(); // clickable where Tab cycles a filter (PaletteWindow.Mouse.cs)
     }
 
     // ---- Actions -----------------------------------------------------------------------------
@@ -1751,6 +1755,7 @@ public partial class PaletteWindow : Window
         // Long lists scroll inside the panel; it never covers the search field.
         ActionPanel.MaxHeight = Math.Max(120, ContentArea.ActualHeight - 8);
         ActionPanel.Visibility = Visibility.Visible;
+        ActionsOpened(); // the mouse's state for the panel (PaletteWindow.Mouse.cs)
         // Raycast crossfades the panel in over a couple of frames; the list behind stays as it is.
         ActionPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(70)));
     }
@@ -1837,40 +1842,6 @@ public partial class PaletteWindow : Window
         return null;
     }
 
-    // ---- Mouse -------------------------------------------------------------------------------
-
-    private int RowIndexAt(MouseButtonEventArgs e) => Results.IndexAt(e.GetPosition(Results));
-
-    private void OnResultsMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        int index = RowIndexAt(e);
-        if (index < 0) return;
-        e.Handled = true; // keep keyboard focus in the search field
-        CloseActions();
-        Results.SelectedIndex = index;
-        SelectionChanged();
-        if (e.ClickCount >= 2) RunAction(0);
-    }
-
-    /// <summary>Right-click a row: select it and open its actions (Ctrl+K), as in Raycast and Wox.</summary>
-    private void OnResultsRightMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        int index = RowIndexAt(e);
-        if (index < 0) return;
-        e.Handled = true;
-        CloseActions();
-        Results.SelectedIndex = index;
-        SelectionChanged();
-        OpenActions();
-    }
-
-    private void OnActionsMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (ItemsControl.ContainerFromElement(ActionList, (DependencyObject)e.OriginalSource) is not ListBoxItem item) return;
-        e.Handled = true;
-        RunActionFromPanel(ActionList.ItemContainerGenerator.IndexFromContainer(item));
-    }
-
     // ---- Keys --------------------------------------------------------------------------------
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1918,6 +1889,7 @@ public partial class PaletteWindow : Window
         }
         if (key is Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return false;
         HideHints();
+        Results.ClearHover(); // the keys have the list until the pointer moves again (ResultsList.Hover.cs)
 
         if (ActionsOpen) return HandlePanelKey(key, mods);
         if (CompactKey(key, mods)) return true; // ↓ shows the list in compact mode

@@ -455,6 +455,8 @@ public partial class PaletteWindow
             {
                 n++;
                 inlines.Add(new Run($"code {n}{(segment.Language.Length == 0 ? "" : " · " + segment.Language)}") { FontSize = 11, Foreground = secondary });
+                inlines.Add(new Run("  ·  ") { FontSize = 11, Foreground = secondary });
+                inlines.Add(CopyLink(segment.Text, secondary)); // the mouse's Copy Code Block (PaletteWindow.Mouse.cs)
                 inlines.Add(new LineBreak());
                 inlines.Add(new Run(segment.Text) { FontFamily = CodeFont, FontSize = 12.5 });
             }

@@ -57,7 +57,7 @@ public sealed partial class ResultsList : FrameworkElement
             if (value == columns) return;
             columns = value;
             Measure();
-            InvalidateVisual();
+            Redraw();
         }
     }
     private double extent;
@@ -68,6 +68,7 @@ public sealed partial class ResultsList : FrameworkElement
     {
         Focusable = false;
         ClipToBounds = true;
+        AddVisualChild(hoverLayer); // the hover highlight (ResultsList.Hover.cs)
     }
 
     /// <summary>The rows. Setting it scrolls back to the top; the palette selects a row right after.</summary>
@@ -82,7 +83,7 @@ public sealed partial class ResultsList : FrameworkElement
             selected = -1;
             Measure();
             offset = 0;
-            InvalidateVisual();
+            Redraw();
         }
     }
 
@@ -94,7 +95,8 @@ public sealed partial class ResultsList : FrameworkElement
             int next = items.Count == 0 ? -1 : Math.Clamp(value, -1, items.Count - 1);
             if (next == selected) return;
             selected = next;
-            InvalidateVisual();
+            Redraw();
+            if (hovered >= 0) DrawHover(); // none on the selected row
         }
     }
 
@@ -142,6 +144,7 @@ public sealed partial class ResultsList : FrameworkElement
 
     private void Measure()
     {
+        ClearHover(); // the rows moved
         tops = new double[items.Count];
         bodyTops = new double[items.Count];
         lefts = new double[items.Count];
@@ -228,7 +231,8 @@ public sealed partial class ResultsList : FrameworkElement
         value = Math.Clamp(value, 0, max);
         if (Math.Abs(value - offset) < 0.01) return;
         offset = value;
-        InvalidateVisual();
+        ClearHover();
+        Redraw();
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -255,7 +259,7 @@ public sealed partial class ResultsList : FrameworkElement
         int i = -1;
         // Only redraw when that row is on screen (icons arrive for visible rows; hints are visible rows).
         for (int k = 0; k < items.Count; k++) if (ReferenceEquals(items[k], row)) { i = k; break; }
-        if (i >= 0 && BodyTop(i) + BodyHeight(i) >= offset && tops[i] <= offset + ActualHeight) InvalidateVisual();
+        if (i >= 0 && BodyTop(i) + BodyHeight(i) >= offset && tops[i] <= offset + ActualHeight) Redraw();
     }
 
     protected override void OnRender(DrawingContext dc)

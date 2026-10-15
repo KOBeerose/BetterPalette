@@ -54,6 +54,7 @@ internal static partial class Snapshots
         await RunQuickLook(palette, dispatcher, dir, only); // Ctrl+Y on a text file, a picture, a folder: Snapshots.Keys.cs
         await RunRun(palette, dispatcher, dir, only); // Run rows, the Run mode, Ctrl+K on a history line: Snapshots.Run.cs
         await RunRootOptions(palette, dispatcher, dir, only); // compact mode: Snapshots.RootOptions.cs
+        await RunMouse(palette, dispatcher, dir, only); // a hovered row and tile, the footer's lit hint, chips' ×: Snapshots.Mouse.cs
     }
 
     private static void Save(PaletteWindow palette, string file)
