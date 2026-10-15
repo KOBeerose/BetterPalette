@@ -23,7 +23,7 @@ public partial class SettingsWindow
         var primary = new SettingsCard
         {
             Header = "Primary action", Icon = "", Keywords = "enter return paste copy primary action default snippet search snippets",
-            Description = "↵ on a snippet in Search Snippets pastes it into the app in front, or copies it; Ctrl+↵ does the other. A formatted snippet also has Paste as Plain Text (Shift+↵).",
+            Description = "What ↵ does on a snippet in Search Snippets; Ctrl+↵ does the other, Shift+↵ pastes plain text.",
             Content = snippetPrimaryBox,
         };
 
@@ -43,8 +43,8 @@ public partial class SettingsWindow
             Content = snippetSoundBox,
         };
 
-        // Under the snippet list, and in Expansion after its first card.
-        int list = PageSnippets.Children.IndexOf(CardOf(AddSnippet) ?? (System.Windows.UIElement)PageSnippets.Children[1]);
+        // Under the snippets, in the "Search Snippets" group, and in Expansion after its first card.
+        int list = PageSnippets.Children.IndexOf(SnippetSearchHeader);
         PageSnippets.Children.Insert(list + 1, primary);
         int expand = CardOf(SnippetExpansionBox) is { } e ? PageSnippets.Children.IndexOf(e) + 1 : PageSnippets.Children.Count;
         PageSnippets.Children.Insert(expand, sound);

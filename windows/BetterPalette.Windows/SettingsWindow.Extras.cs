@@ -36,7 +36,7 @@ public partial class SettingsWindow
         var s = Settings.Data;
         RetentionBox.Items.Add(new ComboBoxItem { Content = "Unlimited", Tag = UnlimitedTag.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         if (s.ClipboardKeepForever) RetentionBox.SelectedIndex = RetentionBox.Items.Count - 1;
-        if (CardOf(RetentionBox) is { } keep) keep.Description = "Older items are deleted (pinned ones stay); Unlimited never deletes by age. At most 1,000 items.";
+        if (CardOf(RetentionBox) is { } keep) keep.Description = "Older unpinned items are deleted, at most 1,000 kept; Unlimited never deletes by age.";
 
         primaryActionBox = Choice(190, (SettingsData.PrimaryPaste, "Paste"), (SettingsData.PrimaryCopy, "Copy"));
         Pick(primaryActionBox, s.ClipboardPrimaryAction);
@@ -44,7 +44,7 @@ public partial class SettingsWindow
         var primary = new SettingsCard
         {
             Header = "Primary action", Icon = "", Keywords = "enter return paste copy primary action default clipboard",
-            Description = "↵ on a clipboard item pastes it into the app in front, or copies it; Ctrl+↵ does the other. Formatting (HTML, rich text) is kept; Shift+↵ pastes plain text.",
+            Description = "What ↵ does on an item, formatting kept; Ctrl+↵ does the other, Shift+↵ pastes plain text.",
             Content = primaryActionBox,
         };
 

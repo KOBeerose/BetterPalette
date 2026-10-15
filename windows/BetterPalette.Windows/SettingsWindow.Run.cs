@@ -43,7 +43,7 @@ public partial class SettingsWindow
                 new SettingsCard
                 {
                     Header = "Run commands", Icon = "", Keywords = "run commands custom command line shell cmd alias keep window open",
-                    Description = "A command line with a name, in root search like any command (with an alias, and a hotkey from Keywords & Aliases). Ctrl+Shift+↵ runs it as administrator.",
+                    Description = "A command line with a name, in root search like any command (with an alias, and a hotkey from Commands & Hotkeys). Ctrl+Shift+↵ runs it as administrator.",
                     Content = add,
                     Body = runList,
                 },

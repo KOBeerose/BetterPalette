@@ -47,7 +47,7 @@ These came to Windows first. Most are on the Mac too now, as each says; the root
 
 **Shortcut conflicts** (on the Mac too since 2026-10-07). Settings won't give the main or clipboard hotkey keys that another BetterPalette command already has, and says which. If two commands end up on the same keys, or Windows refuses a hotkey because another app holds it, Settings → General lists it under **Shortcut conflicts**.
 
-**Double-taps and left/right hotkeys** (on the Mac too since 2026-10-07, with its own names: `Cmd Cmd`, `RightCmd`, `RightOption+Space`; see [Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)). Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Keywords & Aliases) also takes:
+**Double-taps and left/right hotkeys** (on the Mac too since 2026-10-07, with its own names: `Cmd Cmd`, `RightCmd`, `RightOption+Space`; see [Keyboard Shortcuts](../getting-started/keyboard-shortcuts.md#double-taps-and-leftright-hotkeys)). Any hotkey box (Open BetterPalette, Clipboard History, and every command's in Settings → Commands & Hotkeys) also takes:
 
 | Press in the box | Recorded as | Goes off when |
 |---|---|---|
@@ -62,7 +62,7 @@ A left-hand modifier records as either side, because that's what hands do withou
 
 | Keys | What it does |
 |---|---|
-| [[Ctrl+Shift+D]] | Disable the selected command (hide the selected app). Settings → Keywords & Aliases → Disabled commands enables it again |
+| [[Ctrl+Shift+D]] | Disable the selected command (hide the selected app). Settings → Commands & Hotkeys → Disabled commands enables it again |
 | [[Shift+Esc]] | Back to root search from any mode. Raycast's ⌘Esc; [[Ctrl+Esc]] is the Start menu on Windows |
 | [[Alt+J]] [[Alt+K]] | Next / previous row, like [[Ctrl+N]] [[Ctrl+P]]. Raycast's ⌃J ⌃K; [[Ctrl+K]] is the action panel here |
 | [[Ctrl+Alt+↑]] [[Ctrl+Alt+↓]] | Move a favorite up or down, on the empty search |
@@ -110,15 +110,15 @@ Plain words after a program (`calc history`, `control panel`) are more likely a 
 
 **The Run mode.** The **Run** command, the `run` keyword (`run regedit`), or `>` typed first opens it: what you type is the first row, then what you ran before from BetterPalette (**History**), what you ran from Win+R (**Win+R**, read only), and your run commands. [[Tab]] puts the selected line in the field; [[Ctrl+D]] removes a line from BetterPalette's history. BetterPalette never writes Win+R's own list.
 
-**Run commands.** Settings → General → Run → Run commands → **Add…**: a name, a command line, a shell (none, Command Prompt, Windows PowerShell or PowerShell 7), "Keep the window open" and an alias. Each is a root entry, so it also takes a hotkey in Keywords & Aliases.
+**Run commands.** Settings → General → Run → Run commands → **Add…**: a name, a command line, a shell (none, Command Prompt, Windows PowerShell or PowerShell 7), "Keep the window open" and an alias. Each is a root entry, so it also takes a hotkey in Commands & Hotkeys.
 
 `%VARIABLES%` come from your own environment. A `.ps1` runs in Windows PowerShell under your execution policy, instead of opening in Notepad.
 
 ## Settings
 
-Settings looks like a Windows 11 app, in the style of PowerToys: a navigation pane with **Find a setting** ([[Ctrl+F]]), and pages of setting cards that follow your light or dark mode and accent colour. It covers General, Palette, Clipboard History, Quicklinks, Snippets, Window Management, Keywords & Aliases, AI, Raycast Extensions, Import, Privacy and About.
+Settings looks like a Windows 11 app, in the style of Windows Settings and PowerToys. It has Mica, a back button in the title bar, and a navigation pane with **Find a setting** ([[Ctrl+F]]). Each page's rows are grouped in cards that follow your light or dark mode and accent colour. Its structure is the Mac's. The pages sit in the same groups with the same tiles: General, Palette, Commands & Hotkeys, Keywords, Import & Export, Privacy and About, then under **Features** AI, Clipboard History, Snippets, Quicklinks, Window Management and Raycast Extensions. Each page has a one-line subtitle. Snippets and Quicklinks are a list with an editor beside it. See the [Settings Tour](settings.md#on-windows).
 
-The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone, and each keeps the keys only the other knows when it saves. An export from Settings → Import (snippets, quicklinks or all settings, no secrets) imports on either.
+The settings file can be shared with a Mac: Windows keeps its own hotkeys (`windowsHotkey`, `windowsClipboardHotkey`, `windowsCommandHotkeys`) and leaves the Mac's alone, and each keeps the keys only the other knows when it saves. An export from Settings → Import & Export (snippets, quicklinks or all settings, no secrets) imports on either.
 
 ## Newer on Windows
 
@@ -132,7 +132,7 @@ These arrived on Windows on 2026-10-07 and aren't on the Mac yet:
 - **Calculator:** a decimal comma when your region format uses one ([Calculator](../core-features/calculator.md#maths)).
 
 **Script commands** came here first too, and are on the Mac since 2026-10-07 (the Mac's are in Commands & Hotkeys → Script Commands):
-- More folders: Settings → Keywords & Aliases → More script folders.
+- More folders: Settings → Commands & Hotkeys → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
 
 ## Diagnostics

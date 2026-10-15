@@ -50,6 +50,8 @@
   <ItemGroup>
     <Resource Include="Assets\BetterPalette.ico" />
     <None Include="Assets\BetterPalette.ico" Link="BetterPalette.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Settings window's pages (titles, subtitles, icon tiles, sidebar groups), shared with the Mac: SettingsPages.cs. -->
+    <EmbeddedResource Include="..\..\shared\settings-pages.json" LogicalName="settings-pages.json" />
     <!-- Bundled data (WindowsSettings.json from PowerToys, emoji from Unicode): see THIRD_PARTY.md. -->
     <None Include="..\data\**\*" LinkBase="data" CopyToOutputDirectory="PreserveNewest" />
     <!-- The Rust core, when it has been built on this machine (build.ps1 copies it into dist\ itself). -->

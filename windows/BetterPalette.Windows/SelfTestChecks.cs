@@ -438,6 +438,7 @@ internal static partial class SelfTestChecks
         CliChecks(Check); // Claude Code / Codex CLI as AI providers, against fake CLIs (SelfTestChecks.Cli.cs)
         PlaceholderExtraChecks(Check); // {calculator}, {browser-tab} (SelfTestChecks.Placeholders.cs)
         SnippetRichChecks(Check, palette); // rich-text snippets, ↵ in Search Snippets, the expansion sound (SelfTestChecks.Snippets.cs)
+        SettingsDesignChecks(Check, palette); // the Settings window's pages, groups, footnotes, snippet editor, themes (SelfTestChecks.SettingsDesign.cs)
         TranslateExtraChecks(Check, palette); // decimal comma, translator counts / source / swap (SelfTestChecks.Translate.cs)
         ChatExtraChecks(Check, palette); // headings and lists, regenerate with a model, previous / next chat (SelfTestChecks.ChatExtras.cs)
         McpControlChecks(Check); // Stop and Restart on an MCP server's card (SelfTestChecks.McpControl.cs)
