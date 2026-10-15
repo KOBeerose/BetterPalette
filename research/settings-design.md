@@ -90,3 +90,19 @@ The question: how should the Windows Settings window look native on Windows 11 a
 - **Not adopted**:
   - The segmented control. WPF's Fluent theme has none, and the toolkit's `Segmented` is a package, so a choice of three stays a ComboBox.
   - Forward in the title bar, which Windows 11 Settings doesn't have either; it's on Alt+→.
+  - One sidebar entry per installed extension. On Windows each extension is a card on the Raycast Extensions page. Pages of their own would need that card split into commands, preferences and manage groups, which wasn't cheap enough for this round.
+
+**Quicklinks** use the same master-detail as Snippets: the list, then the name as a title, then Link (with File… and Folder…), Keyword, Open with, Tags and Icon.
+
+## Cost (measured with `--perf`)
+
+Before this change, opening Settings took about 540 ms warm, and the window left 83 MB resident once closed. Both were over the budgets.
+
+Most of the open time went on laying out every row of General: some 70 rows, each a Fluent control template. Most of what stayed resident was pages the window had touched; the window itself is released.
+
+The fixes:
+- A page now lays out one screenful first and the rest after the first frame (`PagePanel`).
+- The AI sections are built when they're first needed.
+- After closing, a second trim releases the working set (`PaletteWindow.TrimAfterSettings`).
+
+Now it opens in 234 ms warm, and 25 MB is resident after the palette's next use (`windows/README.md` → Settings window).

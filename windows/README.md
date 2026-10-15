@@ -119,9 +119,19 @@ What it shares with the Mac:
 - **Snippets and Quicklinks**: master-detail, with a list on the left and the selected item's editor on the right, saved as you type. There's no dialog. Snippets has search, pin, duplicate and delete, Insert placeholder, the preview and the formatting.
 - **History**: back, Alt+← / Alt+→ and the mouse's back and forward buttons move between the pages you've seen.
 
-The window is created when it's opened and released when it's closed, with a trim like the palette's after hiding. Perf gates:
-- `settingsOpenWarmMs` ≤ 300.
-- `hiddenAfterSettingsMB` ≤ 55.
+The window is created when it's opened and released when it's closed. Three things keep that cheap:
+- **Progressive layout**: a long page is laid out one screenful first and the rest just after the first frame (`PagePanel`). General has some 70 rows, each a Fluent template, and laying them all out was most of the old open time.
+- **Lazy AI sections**: they're built when the AI page is first shown, or when a search looks at every card.
+- **Trim after closing**: `PaletteWindow.TrimAfterSettings` runs a trim, then a few seconds later a second one that also releases the working set. The closed window's pages stop counting as resident. The palette's first frame afterwards is a few milliseconds slower while its own pages fault back in.
+
+`--perf` gates and measures (2026-10-14, while other agents built on the same PC):
+
+| Measure | Gate | Measured |
+|---|---|---|
+| `settingsOpenWarmMs`, the median of three opens after the first, to the first frame | ≤ 300 ms | 234 ms (cold 521; at c4729a7: about 540 warm) |
+| `hiddenAfterSettingsMB`, after closing it and the palette's next use | ≤ 55 MB | 25 MB (at c4729a7: 83 MB without the release) |
+
+Private bytes (commit) stay around 74 MB after closing Settings.
 
 Files:
 - `SettingsWindow.xaml(.cs)`
