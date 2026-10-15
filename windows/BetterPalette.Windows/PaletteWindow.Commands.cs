@@ -1,5 +1,5 @@
 // Commands and root-search ergonomics (the Mac's Palette.swift): per-command hotkeys, Set Alias… (asked in
-// the search field with the snippets' prompt, as on the Mac), Set Hotkey… (Settings → Keywords & Aliases), Hide from Search, the
+// the search field with the snippets' prompt, as on the Mac), Record Hotkey… (in the field, PaletteWindow.HotkeyRecord.cs), Hide from Search, the
 // Keyboard Shortcuts sheet, Alt+↑/↓ section jumps and Shift+Tab (the selected title into the search).
 
 using System.Windows;
@@ -85,7 +85,7 @@ public partial class PaletteWindow
         Refresh();
     }
 
-    /// <summary>Set Alias…, Set Hotkey…, Hide from Search: on root results that are in the index.</summary>
+    /// <summary>Set Alias…, Record Hotkey…, Hide from Search: on root results that are in the index.</summary>
     private void AddCommandActions(List<PaletteAction> list, Hit hit)
     {
         if (root.Find(hit.Action) == null) return;
@@ -102,7 +102,7 @@ public partial class PaletteWindow
         })));
         if (alias != null) list.Add(new("Remove Alias", "", () => RemoveAliasOrHotkey(hit, alias: true))); // ROADMAP 6.24
         var hotkey = s.CommandHotkeys.GetValueOrDefault(hit.Action);
-        list.Add(new(hotkey == null ? "Set Hotkey…" : $"Change Hotkey ({hotkey})…", "", () => { HidePalette(); OpenSettingsPageRequested?.Invoke("Keywords", hit.Title); }));
+        list.Add(RecordHotkeyAction(hit, hotkey)); // recorded right here (PaletteWindow.HotkeyRecord.cs)
         if (hotkey != null) list.Add(new("Remove Hotkey", "", () => RemoveAliasOrHotkey(hit, alias: false)));
         if (hit.Kind == Kind.App)
         {
@@ -153,7 +153,4 @@ public partial class PaletteWindow
         JumpSection(1);
         return (sheet, Results.SelectedIndex);
     }
-
-    /// <summary>Opens Settings on a page, with its search filled in (Set Hotkey… → the command's row).</summary>
-    public event Action<string, string>? OpenSettingsPageRequested;
 }

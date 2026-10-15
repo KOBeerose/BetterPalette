@@ -1876,6 +1876,7 @@ public partial class PaletteWindow : Window
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (RecordHotkeyKeyDown(key, e.IsRepeat, e.Timestamp)) { e.Handled = true; return; } // Record Hotkey… (PaletteWindow.HotkeyRecord.cs)
         var mods = Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt | ModifierKeys.Windows);
         e.Handled = HandleKey(key, mods, e.IsRepeat);
     }
@@ -1883,6 +1884,7 @@ public partial class PaletteWindow : Window
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (RecordHotkeyKeyUp(key, e.Timestamp)) { e.Handled = true; return; }
         if (key is Key.LeftCtrl or Key.RightCtrl)
         {
             HideHints();

@@ -76,7 +76,7 @@ Actions that most results share:
 
 - **Add to Favorites** ([[⌘⇧F]]): pins it to the empty search.
 - **Pin to "your text"**: typing exactly that again puts this result first.
-- **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys). On Windows, **Remove Alias** and **Remove Hotkey** take them off again.
+- **Set Alias…** and **Set Hotkey…**: see [Search, Keywords & Favorites](search.md#aliases-and-hotkeys). On Windows, **Record Hotkey…** records the hotkey right in the search field, and **Remove Alias** and **Remove Hotkey** take them off again.
 - **Reset Ranking**: forgets how often you picked it.
 - **Copy Deeplink**: a `betterpalette://run?action=…` link that runs it.
 - **Disable Command** ([[⌘⇧D]]): takes it out of search. See [Search, Keywords & Favorites](search.md#hiding-and-resetting).

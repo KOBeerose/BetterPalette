@@ -112,6 +112,16 @@ public sealed partial class Quicklink // the icon, Arguments() and Clone(): Sett
         {
             start = new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true };
         }
+        if (ExistingTab.Applies(this, target, Settings.Data) && System.Windows.Application.Current?.Dispatcher is { } ui)
+        {
+            // A browser window already showing it comes forward instead (ExistingTab.cs); else it opens, a moment later.
+            ExistingTab.FocusOrOpen(target, OpenWith, ui, () =>
+            {
+                try { System.Diagnostics.Process.Start(start)?.Dispose(); }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Hud.Show($"Couldn't open {Name}: {e.Message}"); }
+            });
+            return;
+        }
         System.Diagnostics.Process.Start(start)?.Dispose();
     }
 }

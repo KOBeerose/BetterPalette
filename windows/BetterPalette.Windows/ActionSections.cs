@@ -11,7 +11,7 @@ internal static class ActionSections
 {
     private static readonly string[] OrganizePrefixes =
     {
-        "Pin", "Unpin", "Move ", "Set Alias", "Change Alias", "Set Hotkey", "Change Hotkey", "Disable", "Enable", "Hide from Search", "Rename",
+        "Pin", "Unpin", "Move ", "Set Alias", "Change Alias", "Set Hotkey", "Record Hotkey", "Change Hotkey", "Disable", "Enable", "Hide from Search", "Rename",
         "Edit", "Auto Quit", "Stop Auto Quit", "Add Keywords", "Edit Keywords", "Save as", "Exclude from Index", "Sort by", "Add to Favorites",
         "Skin Tone", "Add to Paste Stack", "Archive", "Unarchive",
     };

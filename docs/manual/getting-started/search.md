@@ -74,6 +74,8 @@ Any command, app, quicklink or snippet can have an **alias** and a global **hotk
 
 Set them from **⌘K → Set Alias…** in the palette, or in **Settings → Commands & Hotkeys**, which lists every command grouped by type with Alias and Hotkey columns. Hotkeys can use any modifiers, including [[⌃⌥⇧⌘]] chords from a hyper key.
 
+On Windows, **Ctrl+K → Record Hotkey…** on a command, app, quicklink or snippet records its hotkey right in the search field: press the keys (a chord, a modifier tapped twice, or a right-hand modifier on its own, as in Settings). Keys another command already uses are refused, naming it, and you can try others; [[Esc]] cancels and [[⌫]] removes the hotkey. While it records, BetterPalette's own hotkeys are paused, so pressing one is refused rather than run.
+
 ### Hiding and resetting
 
 - **⌘K → Hide from Search** ([[⌘⇧D]]) on an app hides it. **Settings → General → Palette** lists hidden apps with an **Unhide** menu.

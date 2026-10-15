@@ -163,7 +163,7 @@ public partial class App : Application
         SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
         palette.WelcomeTourRequested += ShowOnboarding;
-        palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
+        palette.SuspendHotkeys = SuspendAllHotkeys; // while Record Hotkey… records (PaletteWindow.HotkeyRecord.cs)
         palette.QuitRequested += Quit;
         palette.Prewarm();
         palette.ReloadIndexes(_ => { WarmAnswers(); palette.WarmTyping(); });
