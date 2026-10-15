@@ -289,7 +289,7 @@ internal sealed class ChatWindow : Window
         target.Reset();
         target.Attachments.Clear();
         target.Chips.Clear();
-        target.Agent = Settings.Data.Agents.FirstOrDefault(a => a.Id.ToString().ToUpperInvariant() == file.Chat.Agent);
+        target.Agent = AiAgents.Find(Settings.Data, file.Chat.Agent); // yours or a built-in one (BuiltInAgents.cs)
         target.Model = file.Chat.Model;
         target.Creativity = AiTuning.Normalize(file.Chat.Creativity, AiTuning.Creativities);
         target.Reasoning = AiTuning.Normalize(file.Chat.Reasoning, AiTuning.Efforts);
@@ -567,8 +567,8 @@ internal sealed class ChatWindow : Window
         reasoning.SelectedItem = reasoning.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == chat.Reasoning);
         agent.Items.Clear();
         agent.Items.Add(new ComboBoxItem { Content = "No agent", Tag = null });
-        foreach (var a in s.Agents.Where(a => a.Name.Trim().Length > 0)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + a.Name, Tag = a });
-        if (chat.Agent is { } current && !s.Agents.Any(a => a.Id == current.Id)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + current.Name, Tag = current });
+        foreach (var a in AiAgents.All(s).Where(a => a.Name.Trim().Length > 0)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + a.Name, Tag = a });
+        if (chat.Agent is { } current && !AiAgents.All(s).Any(a => a.Id == current.Id)) agent.Items.Add(new ComboBoxItem { Content = "Agent: " + current.Name, Tag = current });
         agent.SelectedItem = agent.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as AiAgent)?.Id == chat.Agent?.Id) ?? agent.Items[0];
         agent.Visibility = agent.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         project.Items.Clear();

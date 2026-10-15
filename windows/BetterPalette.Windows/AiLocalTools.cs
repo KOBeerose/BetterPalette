@@ -73,11 +73,14 @@ internal static class AiLocalTools
     /// <summary>Whether the clipboard tool may run: clipboard history on (a managed policy that turns it off wins).</summary>
     public static bool ClipboardAllowed(SettingsData s) => s.ClipboardHistory && ManagedPolicy.Current.ClipboardHistoryEnabled != false;
 
-    /// <summary>The built-in tools for a request: those @-mentioned in the chat's questions, or switched on in Settings.</summary>
-    public static List<McpTool> For(IEnumerable<ChatMessage> history, SettingsData s)
+    /// <summary>The built-in tools for a request: those @-mentioned in the chat's questions, switched on in Settings, or in
+    /// the chat's agent's scope (AgentOptions.BuiltInTools: the built-in agents', BuiltInAgents.cs).</summary>
+    public static List<McpTool> For(IEnumerable<ChatMessage> history, SettingsData s, AiAgent? agent = null)
     {
         var asked = string.Join("\n", history.Where(m => m.Role == "user").Select(m => m.Content));
-        bool Mentioned(string name) => asked.Contains("@" + name, StringComparison.OrdinalIgnoreCase) || s.WindowsAiTools.Contains(name, StringComparer.OrdinalIgnoreCase);
+        var scoped = agent == null ? null : AgentSettings.For(agent, s).BuiltInTools;
+        bool Mentioned(string name) => asked.Contains("@" + name, StringComparison.OrdinalIgnoreCase) || s.WindowsAiTools.Contains(name, StringComparer.OrdinalIgnoreCase)
+                                       || scoped?.Contains(name, StringComparer.OrdinalIgnoreCase) == true;
         var output = new List<McpTool>();
         if (Mentioned(Clipboard) && ClipboardAllowed(s)) output.Add(ClipboardTool);
         if (Mentioned(Files)) output.Add(FilesTool);

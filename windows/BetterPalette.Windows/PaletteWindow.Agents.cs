@@ -23,7 +23,7 @@ public partial class PaletteWindow
             rows.Add(new Row { Title = title, Subtitle = about.Length > 120 ? about[..119] + "…" : about, Accessory = chat.Agent?.Id == a?.Id ? "Current" : "", Glyph = AiCatalog.Glyph(a?.Symbol ?? "") });
         }
         Add(null);
-        foreach (var a in Settings.Data.Agents.Where(a => a.Name.Trim().Length > 0)) Add(a);
+        foreach (var a in AiAgents.All(Settings.Data).Where(a => a.Name.Trim().Length > 0)) Add(a); // the built-in ones too (BuiltInAgents.cs)
         if (rows.Count == 0) rows.Add(new Row { Title = "No agent named like that", Glyph = GlyphAi });
     }
 
@@ -49,7 +49,7 @@ public partial class PaletteWindow
     /// <summary>Ctrl+G in a chat, when there are agents.</summary>
     private void AddAgentActions(List<PaletteAction> list)
     {
-        if (aiView != AiView.Chat || chat.IsStreaming || !Settings.Data.Agents.Any(a => a.Name.Trim().Length > 0)) return;
+        if (aiView != AiView.Chat || chat.IsStreaming || !AiAgents.All(Settings.Data).Any(a => a.Name.Trim().Length > 0)) return;
         list.Add(new($"Switch Agent… ({chat.Agent?.Name ?? "none"})", "Ctrl+G", () => ShowAiView(AiView.Agents, AiView.Chat)));
     }
 }

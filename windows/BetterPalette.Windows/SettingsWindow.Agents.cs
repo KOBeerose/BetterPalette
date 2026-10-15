@@ -25,6 +25,23 @@ public partial class SettingsWindow
         effort.SelectionChanged += (_, _) => { if (effort.SelectedItem is ComboBoxItem { Tag: string v }) Edit(x => x.Reasoning = v); };
         panel.Children.Add(effort);
 
+        // Built-in tools offered in every chat with it, as if @-mentioned (AgentOptions.BuiltInTools; the built-in agents' copies have some).
+        var builtIn = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        builtIn.Children.Add(new TextBlock { Text = "Always offered:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource("Caption") });
+        foreach (var tool in new[] { AiLocalTools.Clipboard, AiLocalTools.Files, AiLocalTools.Snippets, AiLocalTools.Quicklinks })
+        {
+            var box = new CheckBox { Content = "@" + tool, IsChecked = o.BuiltInTools?.Contains(tool) == true, Margin = new Thickness(0, 2, 14, 2) };
+            box.Click += (_, _) => Edit(x =>
+            {
+                var names = x.BuiltInTools ?? new List<string>();
+                names.Remove(tool);
+                if (box.IsChecked == true) names.Add(tool);
+                x.BuiltInTools = names.Count == 0 ? null : names;
+            });
+            builtIn.Children.Add(box);
+        }
+        panel.Children.Add(builtIn);
+
         // MCP scope: all, or chosen servers and tools.
         var only = new CheckBox { Content = $"Only some MCP tools ({AgentSettings.Describe(o)})", IsChecked = o.McpScope != null, Margin = new Thickness(0, 8, 0, 2), IsEnabled = a.UseMcp };
         only.Click += (_, _) => Edit(x => x.McpScope = only.IsChecked == true ? new Dictionary<string, List<string>>() : null, rebuild: true);

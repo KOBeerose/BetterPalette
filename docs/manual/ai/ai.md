@@ -154,6 +154,19 @@ On Windows, an agent also has:
 - **Reasoning**: its reasoning effort, used when the chat hasn't picked one.
 - **Only some MCP tools**: tick it to choose which servers the agent may use, each with all its tools or only the ones you tick. A server's tools are listed once it has run (**List tools** starts it). A server you don't tick is never offered to the agent.
 - **Switch agent in a chat**: Ctrl+G in a chat lists **No agent** and your agents; the one you pick answers from your next question, and the conversation stays. The AI Chat window has the same choice at the top.
+- **Always offered**: built-in tools (`@clipboard`, `@files`, `@snippets`, `@quicklinks`) the agent gets in every chat, as if you'd mentioned them.
+
+### Built-in agents (Windows)
+
+Three agents come with the app and are listed with yours once AI is set up:
+
+| Agent | What it's for | Tools |
+|---|---|---|
+| **Writer** | Drafts, rewrites, emails: your tone, plain words, the improved text first | `@snippets`, `@clipboard`, skills; no MCP tools |
+| **Coder** | Working code first, then a short explanation; points out bugs and edge cases | `@files`, `@clipboard`, skills and MCP tools; medium reasoning |
+| **Researcher** | Breaks a question down, looks things up, says where each fact came from | `@files`, `@quicklinks`, `@clipboard`, skills and MCP tools; high reasoning |
+
+They can't be changed. **Settings → AI → Built-in agents → Edit a Copy** makes an agent of your own with the same instructions and tools, which you can then change; while one of your agents has a built-in agent's name, yours is listed instead. Your own agents are never changed or replaced. The switch on that card hides all three.
 
 ## Projects (Windows)
 

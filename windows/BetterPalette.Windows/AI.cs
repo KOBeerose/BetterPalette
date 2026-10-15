@@ -271,7 +271,7 @@ internal sealed partial class AiChat
             if (project != null) system += await project;
             // Tools: a non-streamed tool loop; without any, the usual stream.
             var tools = useMcp ? AgentScope(ScopeTools(await McpHub.Shared.ToolsAsync())) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs); the agent's scope (AgentExtras.cs)
-            if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data)); // @clipboard, @files (AiLocalTools.cs)
+            if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data, Agent)); // @clipboard, @files, @snippets, @quicklinks, the agent's (AiLocalTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);
             if (tools.Count > 0) await ToolLoop(e, tools, system, history, answer, token, update);

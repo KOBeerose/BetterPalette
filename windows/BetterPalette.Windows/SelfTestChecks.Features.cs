@@ -1,6 +1,7 @@
 // Self-test for the features of 2026-10-14 (ROADMAP 6.24 rest, ...): Prefer Existing Tab against the fake browsers
 // (ExtensionBrowser.Fake.cs; nothing real is focused or opened), the inline hotkey recorder (Record Hotkey… in Ctrl+K).
 
+using System.Text.Json;
 using BetterPalette.Extensions;
 
 namespace BetterPalette;
@@ -11,6 +12,71 @@ internal static partial class SelfTestChecks
     {
         Check("quicklinks: Prefer Existing Tab finds the window showing the link (fake browsers), never a private one, else opens", () => PreferTabCheck());
         Check("keys: Record Hotkey… in Ctrl+K records in the field, refuses another command's keys, saves and removes", () => RecordHotkeyCheck(palette));
+        Check("agents: built-in Writer, Coder, Researcher listed with yours, scoped tools, copies are yours, never overwrite (against the mock)", () => BuiltInAgentsCheck(palette));
+    }
+
+    private static string? BuiltInAgentsCheck(PaletteWindow palette)
+    {
+        var mine = new AiAgent { Name = "writer", Instructions = "Mine." };
+        var on = new SettingsData { AiProvider = "ollama", Agents = new() { new AiAgent { Name = "Helper" } } };
+        if (string.Join(",", AiAgents.All(on).Select(a => a.Name)) != "Helper,Writer,Coder,Researcher") return "listed: " + string.Join(",", AiAgents.All(on).Select(a => a.Name));
+        if (AiAgents.All(new SettingsData { AiProvider = "none" }).Any() || AiAgents.All(new SettingsData { AiProvider = "ollama", ShowBuiltInAgents = false }).Any()) return "shown with AI off or switched off";
+        var withMine = new SettingsData { AiProvider = "ollama", Agents = new() { mine } };
+        if (string.Join(",", AiAgents.All(withMine).Select(a => a.Name)) != "writer,Coder,Researcher") return "a same-named agent of yours wins";
+        // Their scope: Writer no MCP and @snippets/@clipboard; Researcher @files/@quicklinks and high reasoning.
+        var writer = BuiltInAgents.Presets.First(a => a.Name == "Writer");
+        var researcher = BuiltInAgents.Presets.First(a => a.Name == "Researcher");
+        if (AgentSettings.For(writer, on).McpScope is not { Count: 0 } || AgentSettings.Reasoning(researcher, on) != "high") return "options";
+        var plain = new List<ChatMessage> { new("user", "hello") };
+        var s = new SettingsData { ClipboardHistory = true };
+        if (string.Join(",", AiLocalTools.For(plain, s, writer).Select(t => t.Qualified)) != "clipboard__search,snippets__search") return "writer tools: " + string.Join(",", AiLocalTools.For(plain, s, writer).Select(t => t.Qualified));
+        if (AiLocalTools.For(plain, new SettingsData { ClipboardHistory = false }, writer).Any(t => t.Server == "clipboard")) return "the clipboard tool with clipboard history off";
+        if (AiLocalTools.For(plain, s, new AiAgent { Name = "Plain" }).Count != 0) return "an agent of yours with no tools";
+        // Edit a Copy: a new agent of yours with the options; the built-in untouched; a taken name numbered; nothing replaced.
+        var edit = withMine.Clone();
+        var copy = BuiltInAgents.AddCopy(edit, writer.Id);
+        if (copy.Id == writer.Id || copy.Name != "Writer 2" || edit.Agents.Count != 2 || edit.Agents[0].Instructions != "Mine.") return $"copy: {copy.Name} {edit.Agents.Count}";
+        var copied = AgentSettings.For(copy, edit);
+        if (copied.McpScope is not { Count: 0 } || copied.BuiltInTools is not { Count: 2 } || copy.Instructions != writer.Instructions) return "the copy's options";
+        copied.BuiltInTools.Clear(); // editing the copy's options never reaches the preset
+        if (BuiltInAgents.OptionsFor(writer.Id)!.BuiltInTools is not { Count: 2 }) return "the preset changed";
+        if (AiAgents.Find(edit, writer.Id.ToString().ToUpperInvariant()) != writer) return "a saved chat with a hidden built-in";
+        if (JsonSerializer.Serialize(edit, Settings.Json).Contains("B3E0C1A2-6F1E-4C38-9C3B-1D2A0C1B0101", StringComparison.Ordinal)) return "a built-in written to settings";
+        return BuiltInAgentsAgainstMock(palette);
+    }
+
+    private static string? BuiltInAgentsAgainstMock(PaletteWindow palette)
+    {
+        if (StartMock("ai_chat_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        var before = Settings.Data.Clone();
+        try
+        {
+            var next = Settings.Data.Clone();
+            next.AiProvider = "openai";
+            next.AiBaseUrl = $"http://127.0.0.1:{port}/v1";
+            next.AiModel = "main-model";
+            next.McpServers = new();
+            next.SkillFolders = new();
+            next.AiMemory = false;
+            next.ClipboardHistory = true;
+            next.McpConfirm = false;
+            next.WindowsAiTools = new();
+            next.ShowBuiltInAgents = true;
+            Settings.Update(next);
+            palette.ReloadIndexes();
+            if (!PumpUntil(() => palette.TestQuery("researcher").Any(h => h.Title == "Researcher" && h.Subtitle == "AI Agent"), TimeSpan.FromSeconds(10))) return "no Researcher in root search";
+            var chat = new AiChat { Agent = BuiltInAgents.Presets.First(a => a.Name == "Writer") };
+            if (!Pump(chat.Send("hello", () => { }), TimeSpan.FromSeconds(40))) return "timed out";
+            if (!chat.LastAnswer.Contains("tools=clipboard__search,snippets__search", StringComparison.Ordinal)) return "the Writer's tools on the wire: " + chat.LastAnswer;
+            return null;
+        }
+        finally
+        {
+            Settings.Update(before);
+            palette.ReloadIndexes();
+            StopMock(mock);
+        }
     }
 
     private static string? PreferTabCheck()
