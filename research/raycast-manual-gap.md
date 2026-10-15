@@ -58,6 +58,7 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Fuzzy matching | Matches without an exact string | ✅ | ✅ | First letter must start a word (`matcher.rs`) |
 | Bangs and web fallback | (Raycast: a web search fallback) | ✅ | ✅ | 13k offline bangs plus a web fallback; goes beyond Raycast |
 | "@manual" help through AI | Ask the AI about the manual | ❌ | ❌ | The manual is a static site (`scripts/build-docs.sh`) |
+| The row or tile under the pointer lit; footer hints and chips as buttons | (Raycast is clickable throughout) | 🟡 | ✅ | Mac: clickable footer hints and ⌘K. Win 2026-10-15: hover on rows and tiles, footer and mode chip as buttons, chips' ×, copyable detail values (`ResultsList.Hover.cs`, `PaletteWindow.Mouse.cs`) |
 
 ## 2. Action Panel
 
@@ -67,7 +68,8 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Primary, secondary and tertiary actions | ↵, ⌘↵ and ⌥↵ (Raycast) | ✅ | ✅ | ↵, ⌘↵ / Ctrl+↵ and ⇧↵ / Shift+↵ (the third key differs) |
 | Sections in the panel | Favorites, Configure, Deeplink, Manage | 🟡 | ✅ | A flat list: `PaletteAction` (`Views.swift`, `Views.cs`) has no section. Win 2026-10-11: Ctrl+K sections (`ActionSections.cs`). |
 | Submenus | Nested action lists; Esc goes back | ✅ | ✅ | Extension submenus (›) |
-| Inline Set Hotkey recorder | Record a hotkey right inside the panel | 🟡 | 🟡 | "Set Hotkey…" opens Settings on the command (`Palette.swift`, `PaletteWindow.Commands.cs`) |
+| Inline Set Hotkey recorder | Record a hotkey right inside the panel | 🟡 | ✅ | "Set Hotkey…" opens Settings on the command (`Palette.swift`, `PaletteWindow.Commands.cs`). Win 2026-10-15: Ctrl+K → Record Hotkey… records in the search field, clashes refused (`PaletteWindow.HotkeyRecord.cs`). |
+| Action panel with the mouse | Hover selects, click or release runs, the wheel scrolls | ✅ | ✅ | Mac: `ActionPanelView` (Views.swift). Win 2026-10-15: `PaletteWindow.Mouse.cs` |
 | Set Alias from the panel | Text field inline | ✅ | ✅ | ⌘K → Set Alias…; Win asks in the search field |
 | Delete Hotkey or Alias from the panel | Shown when one is set | 🟡 | 🟡 | Mac: Settings → Commands & Hotkeys. Win: "Change Alias…" with an empty answer removes it; hotkeys in Settings |
 | Configure Command / Extension (⇧⌘,) | Opens settings for the command or extension | ✅ | ✅ | ⌘⇧, / Ctrl+Shift+, (extensions only) |
@@ -219,7 +221,7 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Pin / Hide in Root Search | — | ✅ | ✅ | Favorites, query pins, and Disable Command (⇧⌘D / Ctrl+Shift+D) |
 | Copy Name / Copy Link | — | 🟡 | ✅ | ⌘↵ / Ctrl+↵ copies the link; no Copy Name. Win 2026-10-11: Copy Name on quicklinks. |
 | Duplicate, Delete (with a warning) | — | 🟡 | 🟡 | In Settings. Mac: right-click Duplicate and Delete (ROADMAP 1.23). Win: edit and delete, no duplicate |
-| Prefer existing tabs | Switch to an open tab instead of a new one | ❌ | ❌ | — |
+| Prefer existing tabs | Switch to an open tab instead of a new one | ❌ | 🟡 | Win 2026-10-15: a window already showing the address comes forward (`ExistingTab.cs`, `windowsQuicklinkPreferExistingTab`); background tabs have no address. |
 | Pass selected text as the argument | When run by hotkey | 🟡 | 🟡 | `{selection}` in the link works; not automatic for a hotkey |
 | Save as Quicklink (from file search) | Action | 🟡 | ✅ | On typed URLs and clipboard links, not on files. Win 2026-10-11: on files and folders (`FileExtras.cs`). |
 | Import JSON | — | ✅ | ✅ | Raycast export, CSV; Mac also Wox and Alfred, Win Flow Launcher and PowerToys |
@@ -308,7 +310,7 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Automatic background updates | — | ⛔ | ⛔ | Pinned commits by design (SCOPE §4) |
 | Check for Extension Updates / version history | Manual check | ✅ | ✅ | Commit or source tree against `extensions.lock.json`; no version history |
 | Private org extensions | — | ⛔ | ⛔ | Raycast teams store (SCOPE §5) |
-| AI Extensions (extensions as AI tools) | Extensions expose tools to AI | ❌ | ❌ | AI tools are MCP, skills and memory only |
+| AI Extensions (extensions as AI tools) | Extensions expose tools to AI | ❌ | ✅ | AI tools are MCP, skills and memory only. Win 2026-10-15: an extension's `tools`, per-extension switch, @-mentioned, approved like MCP (`Extensions/ExtensionTools.cs`). |
 | Sandboxed extension runtime | (Raycast: not sandboxed) | ✅ | ✅ | Mac `ExtensionSandbox.swift`; Win AppContainer + Job object. Goes beyond Raycast |
 | OAuth sign-in | — | 🟡 | 🟡 | Your own redirect works; Raycast's OAuth proxy is refused |
 | Menu-bar commands | — | ✅ | ✅ | Mac `ExtensionMenuBar.swift`; Win submenus of the tray menu |
@@ -377,7 +379,7 @@ Windows has no calendar access: WinRT's `AppointmentManager` needs package ident
 | Natural-language input ("2 power 10") | — | 🟡 | 🟡 | Symbols and common functions; few word operators |
 | Units | — | ✅ | ✅ | `core/src/convert/units.rs` |
 | Currency | — | ✅ | ✅ | ECB daily rates, offline |
-| Crypto | — | ❌ | ❌ | Would mean a new network source |
+| Crypto | — | ❌ | ✅ | Would mean a new network source. Win 2026-10-15: opt-in CoinGecko prices, cached hourly (`CryptoRates.cs`, `windowsCryptoRates`). |
 | Percentages, discounts, tips | — | ✅ | ✅ | `15% of`, `+10%`, `25% off` |
 | Time zones ("5pm ldn in sf") | — | ✅ | ✅ | `WorldClock.swift`, `Answers/WorldClock.cs` |
 | Dates ("monday in 3 weeks", days left in the quarter) | — | 🟡 | 🟡 | until, since, between, ± offsets; no quarter or week-number queries |
@@ -418,9 +420,9 @@ The command lists are identical on both shells (`Providers.swift` `windowCommand
 | Reasonable size, almost maximize, center half | — | ✅ | ✅ | — |
 | Next display | — | ✅ | ✅ | — |
 | Previous display | — | ✅ | ✅ | ROADMAP 5.16 |
-| Fourths and sixths | — | ❌ | ❌ | Low (BetterModifiers) |
-| Maximize height or width | — | ❌ | ❌ | Low |
-| Move up, down, left or right (keep size) | — | ❌ | ❌ | Low |
+| Fourths and sixths | — | ❌ | ✅ | Low (BetterModifiers). Win 2026-10-15: with the window commands. |
+| Maximize height or width | — | ❌ | ✅ | Low. Win 2026-10-15: with the window commands. |
+| Move up, down, left or right (keep size) | — | ❌ | ✅ | Low. Win 2026-10-15: with the window commands. |
 | Exact move or resize commands | — | 🟡 | 🟡 | Custom layouts as screen fractions (`customLayouts`) |
 | Restore previous size | — | ✅ | ✅ | ROADMAP 5.16 |
 | Toggle fullscreen; minimize | — | 🟡 | 🟡 | Toggle Fullscreen (Win: maximize); minimize only from Switch Windows |
@@ -615,8 +617,8 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| `@`-mention tools in chat | — | ❌ | 🟡 | Mac: tools are always offered when MCP is on. Win: `@clipboard` and `@files` when mentioned; MCP tools always |
-| Built-in tools: calendar, clipboard, file search, Finder, snippets, quicklinks, reminders, weather, location, selected text, browser, terminal, manual | ~20 tools | 🟡 | 🟡 | `load_skill` and `remember` (`Skills.*`, `Memory+AI.swift`); Win also `@clipboard` and `@files` (`AiLocalTools.cs`) |
+| `@`-mention tools in chat | — | ❌ | ✅ | Mac: tools are always offered when MCP is on. Win: `@clipboard` and `@files` when mentioned; MCP tools always. Win 2026-10-15: built-in and extension tools by @-mention. |
+| Built-in tools: calendar, clipboard, file search, Finder, snippets, quicklinks, reminders, weather, location, selected text, browser, terminal, manual | ~20 tools | 🟡 | 🟡 | `load_skill` and `remember` (`Skills.*`, `Memory+AI.swift`); Win also `@clipboard` and `@files` (`AiLocalTools.cs`). Win 2026-10-15: `@snippets` and `@quicklinks` too. |
 | Approval: Ask, Auto, Always Allow; per-chat override; auto-review rules | — | 🟡 | 🟡 | Ask with Always Allow per tool, plus `mcpConfirm`; no "Auto" read-only class |
 | Allow, Always Allow, Deny, Allow All, Show Command | — | 🟡 | 🟡 | ↵ / ⌘↵ / Esc; no Allow All |
 
@@ -624,7 +626,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Scheduled AI prompts (once, hourly, daily, cron) into a chat | — | ❌ | ❌ | Both have saved chats to post into |
+| Scheduled AI prompts (once, hourly, daily, cron) into a chat | — | ❌ | 🟡 | Both have saved chats to post into. Win 2026-10-15: once, hourly or daily into the prompt's chat (`ScheduledPrompts.cs`); no cron. |
 
 ## 37. AI: Agents
 
@@ -635,7 +637,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 | Reasoning effort | — | ❌ | ✅ | Win 2026-10-11: per agent, used when the chat has none. |
 | Switch agent mid-chat (⌘K or /) | — | ❌ | ✅ | Win 2026-10-11: Ctrl+G, or the chat window's agent box. |
 | In root search with an alias or hotkey | — | ✅ | ✅ | — |
-| Enable or disable; built-in agents (Deep Research) | — | 🟡 | 🟡 | No built-in agents |
+| Enable or disable; built-in agents (Deep Research) | — | 🟡 | ✅ | No built-in agents. Win 2026-10-15: Writer, Coder and Researcher built in, Edit a Copy (`BuiltInAgents.cs`). |
 | Shared org agents | — | ⛔ | ⛔ | Teams cloud (SCOPE §5) |
 
 ## 38. AI: MCP
@@ -739,12 +741,13 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 ## Counts
 
-Counted from the Mac and Windows columns above, 470 rows each. Rows marked "goes beyond Raycast" count as ✅.
+Counted from the Mac and Windows columns above, 472 rows each (two added on 2026-10-15 for the mouse). Rows marked "goes beyond Raycast" count as ✅.
 
 | | ✅ | 🟡 | ❌ | ⛔ |
 |---|---|---|---|---|
-| **Mac** | 227 | 103 | 99 | 41 |
-| **Windows** | 291 | 87 | 36 | 56 |
+| **Mac** | 228 | 104 | 99 | 41 |
+| **Windows** | 301 | 86 | 29 | 56 |
+| 2026-10-11 evening Windows | 291 | 87 | 36 | 56 |
 | 2026-10-11 morning Windows | 249 | 102 | 63 | 56 |
 | 2026-10-07 Mac | 176 | 107 | 147 | 40 |
 | 2026-10-07 Windows | 219 | 99 | 96 | 56 |
@@ -774,8 +777,8 @@ Ranked for daily use and for a rollout to about 4,000 people. Won't-dos are excl
 | 10 | **Calendar extras** (after 5.11): attendees, location and reminders in Create Event, block time, email attendees, the Meet browser, auto-join with a confirmation, a menu-bar countdown | Mac (⛔ on Windows) | Core workday flow (§17) | M |
 | 11 | **Quick Fix in place** and AI command extras: replace the selection without opening the palette, creativity and reasoning per command, highlight changes | Mac | Windows since 2026-10-11 (§34) | S |
 | 12 | **Projects**: chats grouped with instructions, memory and a working directory that reads `AGENTS.md` | Mac | Windows since 2026-10-11 (§40) | M |
-| 13 | **Scheduled AI prompts** into a chat (once, hourly, daily), run locally while the app runs | Both | (§36) | M |
-| 14 | **Extensions as AI tools** (Raycast's AI Extensions) | Both | Many extensions ship `tools`; they'd reach the AI without MCP (§14, §35) | L |
+| 13 | **Scheduled AI prompts** into a chat (once, hourly, daily), run locally while the app runs | Mac | Windows since 2026-10-15 (§36) | M |
+| 14 | **Extensions as AI tools** (Raycast's AI Extensions) | Mac | Many extensions ship `tools`; they'd reach the AI without MCP. Windows since 2026-10-15 (§14, §35) | L |
 | 15 | **Clipboard extras**: group simultaneous copies, Paste as PNG, delete by time window, Share (Mac); a setting to paste plain by default (both) | Mac; Both | Windows has the rest since 2026-10-11 (§10) | S |
 | 16 | **File search extras**: sort a folder per folder, exclude from index, Open in Terminal, Save as Quicklink on files | Mac | Windows since 2026-10-11 (§13) | S |
 | 17 | **Emoji `:` autocomplete** in any text field, through the snippet keyboard hook | Both | (§16) | M |
@@ -783,8 +786,8 @@ Ranked for daily use and for a rollout to about 4,000 people. Won't-dos are excl
 | 19 | **Diagnostics and a local Send Feedback bundle**: version, settings without secrets, recent logs and self-test results in a file you choose; nothing sent | Mac | Support for a rollout without telemetry; Windows since 2026-10-11 (§46) | S |
 | 20 | **Scheduled exports** with auto-delete | Mac | Windows since 2026-10-11 (§5) | S |
 | 21 | **Managed settings extras**: an AI memory key, an org-supplied provider list and key | Mac | Admins asked for by Raycast Enterprise's page; Windows since 2026-10-11 (§45) | S |
-| 22 | **Agents extras**: a per-tool MCP scope, switch agent mid-chat, reasoning effort (Mac); built-in agents (both) | Mac; Both | ROADMAP 2.12 promised per-tool scope (§37) | M |
-| 23 | **Window-management extras**: fourths, sixths, maximize height or width, move keeping size, multi-app layouts | Both | Only for colleagues without BetterModifiers (§20) | M |
+| 22 | **Agents extras**: a per-tool MCP scope, switch agent mid-chat, reasoning effort, built-in agents | Mac | ROADMAP 2.12 promised per-tool scope (§37) | M |
+| 23 | **Window-management extras**: fourths, sixths, maximize height or width, move keeping size (Mac; Windows since 2026-10-15), multi-app layouts (both) | Mac; Both | Only for colleagues without BetterModifiers (§20) | M |
 | 24 | **Themes, crypto rates, airplane mode, Night Light (both); Bluetooth and Wi-Fi toggles (Mac)**; Windows has a game launcher, Hibernate and a volume mixer since 2026-10-11 | Both / Mac | Low value at work, or a new network source (§18, §25, §27, §29) | M |
 
 Gone from the 2026-10-07 list: the Run command (✅ on Windows, ⛔ on the Mac).
