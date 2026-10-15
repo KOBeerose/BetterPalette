@@ -13,6 +13,101 @@ internal static partial class SelfTestChecks
         Check("quicklinks: Prefer Existing Tab finds the window showing the link (fake browsers), never a private one, else opens", () => PreferTabCheck());
         Check("keys: Record Hotkey… in Ctrl+K records in the field, refuses another command's keys, saves and removes", () => RecordHotkeyCheck(palette));
         Check("agents: built-in Writer, Coder, Researcher listed with yours, scoped tools, copies are yours, never overwrite (against the mock)", () => BuiltInAgentsCheck(palette));
+        Check("ai: scheduled prompts (once, hourly, daily; a missed run within the day once; into their own chat; policy and chat history respected; no timer when none)", () => ScheduledPromptsCheck());
+    }
+
+    private static string? ScheduledPromptsCheck()
+    {
+        // When: once, hourly, daily; a new or edited prompt never runs for a time already past; a missed run within a day once.
+        var t0 = new DateTime(2026, 10, 15, 9, 0, 0);
+        var daily = new ScheduledPrompt { Prompt = "x", Repeat = "daily", Start = t0 };
+        var hourly = new ScheduledPrompt { Prompt = "x", Repeat = "hourly", Start = t0.AddMinutes(5) };
+        var once = new ScheduledPrompt { Prompt = "x", Repeat = "once", Start = t0 };
+        if (ScheduledPrompts.LastDue(daily, t0.AddMinutes(-1)) != null || ScheduledPrompts.LastDue(daily, t0.AddDays(2).AddHours(3)) != t0.AddDays(2)) return "daily LastDue";
+        if (ScheduledPrompts.NextDue(daily, t0.AddDays(2).AddHours(3)) != t0.AddDays(3) || ScheduledPrompts.NextDue(daily, t0.AddDays(-1)) != t0) return "daily NextDue";
+        if (ScheduledPrompts.LastDue(hourly, t0.AddHours(3)) != t0.AddHours(2).AddMinutes(5) || ScheduledPrompts.NextDue(hourly, t0.AddHours(3)) != t0.AddHours(3).AddMinutes(5)) return "hourly";
+        if (ScheduledPrompts.LastDue(once, t0.AddDays(5)) != t0 || ScheduledPrompts.NextDue(once, t0.AddMinutes(1)) != null) return "once";
+        if (new ScheduledPrompt { Repeat = "weekly" }.Repeat != "daily") return "an unknown repeat";
+        var fresh = ScheduledPrompts.Decide(daily, null, t0.AddHours(5));
+        if (fresh.Run || fresh.Mark != t0) return "a new prompt ran for a past time";
+        var shape = "daily|" + t0.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
+        var seen = new ScheduledPrompts.Record { Shape = shape, Due = t0 };
+        if (ScheduledPrompts.Decide(daily, seen, t0.AddHours(5)) != (false, null)) return "ran twice for one time";
+        if (ScheduledPrompts.Decide(daily, seen, t0.AddDays(1).AddHours(5)) != (true, t0.AddDays(1))) return "a missed run within the day";
+        if (ScheduledPrompts.Decide(daily, seen, t0.AddDays(3).AddHours(1)) != (true, t0.AddDays(3))) return "only the latest missed run";
+        // Once, set for later: runs when due, or on start within a day; two days late, it's skipped.
+        var waiting = new ScheduledPrompts.Record { Shape = "once|" + t0.ToString("s", System.Globalization.CultureInfo.InvariantCulture) };
+        if (ScheduledPrompts.Decide(once, waiting, t0.AddMinutes(-5)) != (false, null) || ScheduledPrompts.Decide(once, waiting, t0.AddHours(20)) != (true, t0)) return "once when due";
+        if (ScheduledPrompts.Decide(once, waiting, t0.AddDays(2)) != (false, t0)) return "a run missed more than a day ago";
+        if (ScheduledPrompts.Decide(new ScheduledPrompt { Prompt = "x", Repeat = "daily", Start = t0.AddHours(1) }, seen, t0.AddHours(5)).Run) return "an edited prompt ran at once";
+        return ScheduledPromptsAgainstMock();
+    }
+
+    private static string? ScheduledPromptsAgainstMock()
+    {
+        var before = Settings.Data.Clone();
+        var policy = ManagedOverlay.Current;
+        var dispatcher = System.Windows.Application.Current.Dispatcher;
+        // None set: no timer.
+        ScheduledPrompts.Configure(new SettingsData(), dispatcher);
+        if (ScheduledPrompts.IsArmed) return "a timer with no prompts";
+        if (StartMock("ai_chat_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        Guid? chatId = null;
+        try
+        {
+            var start = DateTime.Today.AddHours(6);
+            var p = new ScheduledPrompt { Name = "BP-SCHED brief", Prompt = "BP-SCHED-MARK tip for {date format=\"yyyy\"}", Repeat = "daily", Start = start };
+            var next = Settings.Data.Clone();
+            next.AiProvider = "openai";
+            next.AiBaseUrl = $"http://127.0.0.1:{port}/v1";
+            next.AiModel = "main-model";
+            next.AiChatHistory = true;
+            next.ScheduledPrompts = new() { p };
+            Settings.Update(next);
+            ScheduledPrompts.Configure(Settings.Data, dispatcher);
+            if (!ScheduledPrompts.IsArmed) return "no timer with a prompt on";
+            var key = p.Id.ToString().ToUpperInvariant();
+            // First seen: counted from now, nothing asked.
+            ScheduledPrompts.Tick(start.AddHours(1));
+            if (ScheduledPrompts.Load().GetValueOrDefault(key) is not { Due: { } baseline } || baseline != start || ScheduledPrompts.Load()[key].Chat != null) return "first look";
+            // A day later (as if the app had been off): it runs once, into its own chat.
+            ScheduledPrompts.Tick(start.AddDays(1).AddHours(2));
+            if (!PumpUntil(() => ScheduledPrompts.Load().GetValueOrDefault(key)?.Chat != null, TimeSpan.FromSeconds(30))) return "no run: " + ScheduledPrompts.Load().GetValueOrDefault(key)?.Result;
+            chatId = ScheduledPrompts.Load()[key].Chat;
+            var file = ChatStore.Shared.Load(chatId!.Value);
+            if (file == null || file.Chat.Title != "BP-SCHED brief" || file.Messages.Count != 2 || file.Messages[0].Content != $"BP-SCHED-MARK tip for {DateTime.Now.Year}"
+                || !file.Messages[1].Content.Contains("BP-SCHED-MARK", StringComparison.Ordinal) || file.Messages[1].Content.Contains("tools=clipboard", StringComparison.Ordinal)) return "the chat: " + string.Join(" | ", file?.Messages.Select(m => m.Content) ?? Array.Empty<string>());
+            // The same due time again: nothing. The next day: added to the same chat.
+            ScheduledPrompts.Tick(start.AddDays(1).AddHours(3));
+            ScheduledPrompts.Tick(start.AddDays(2).AddMinutes(1));
+            if (!PumpUntil(() => ChatStore.Shared.Load(chatId.Value)?.Messages.Count == 4, TimeSpan.FromSeconds(30))) return "the second run: " + ChatStore.Shared.Load(chatId.Value)?.Messages.Count;
+            // A managed policy that turns AI off: skipped, said why, nothing asked.
+            ManagedOverlay.Current = new ManagedOverlay(new ManagedPolicy(new Dictionary<string, object> { ["AIEnabled"] = false }));
+            ScheduledPrompts.Tick(start.AddDays(3).AddMinutes(1));
+            Pump(Task.Delay(500), TimeSpan.FromSeconds(2));
+            if (ChatStore.Shared.Load(chatId.Value)?.Messages.Count != 4 || !ScheduledPrompts.Load()[key].Result.StartsWith("Skipped", StringComparison.Ordinal)) return "ran under a policy with AI off: " + ScheduledPrompts.Load()[key].Result;
+            ManagedOverlay.Current = policy;
+            // Saving chats off: skipped too.
+            next = Settings.Data.Clone();
+            next.AiChatHistory = false;
+            Settings.Update(next);
+            if (ScheduledPrompts.WhyNot(Settings.Data) is not { } why || !why.Contains("Keep chat history is off", StringComparison.Ordinal)) return "chat history off";
+            // Switched off: the timer goes.
+            next = Settings.Data.Clone();
+            next.ScheduledPrompts[0].Enabled = false;
+            Settings.Update(next);
+            ScheduledPrompts.Configure(Settings.Data, dispatcher);
+            return ScheduledPrompts.IsArmed ? "a timer with every prompt off" : null;
+        }
+        finally
+        {
+            ManagedOverlay.Current = policy;
+            if (chatId is { } id) ChatStore.Shared.DeletePermanently(id);
+            Settings.Update(before);
+            ScheduledPrompts.Configure(Settings.Data, dispatcher);
+            StopMock(mock);
+        }
     }
 
     private static string? BuiltInAgentsCheck(PaletteWindow palette)

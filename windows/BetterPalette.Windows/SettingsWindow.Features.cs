@@ -1,8 +1,10 @@
 // Settings cards for the features of 2026-10-14 (keys next to each feature), built in code with the existing card
 // helpers so the XAML stays as it was:
 //   Quicklinks: Prefer existing tab (ExistingTab.cs);
-//   AI → Agents: the built-in agents (BuiltInAgents.cs).
+//   AI → Agents: the built-in agents (BuiltInAgents.cs);
+//   AI → Scheduled prompts (ScheduledPrompts.cs).
 
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -55,6 +57,58 @@ public partial class SettingsWindow
             Switch(s.ShowBuiltInAgents, on => ChangeAndRebuild(n => n.ShowBuiltInAgents = on)),
             list);
     }
+
+    /// <summary>Settings → AI → Scheduled prompts (ScheduledPrompts.cs): each with its name, prompt, repeat, first time and switch.</summary>
+    private SettingsCard ScheduledPromptsCard(SettingsData s)
+    {
+        if (!scheduledWired)
+        {
+            scheduledWired = true;
+            Action refresh = () => Dispatcher.BeginInvoke(BuildAiSections);
+            ScheduledPrompts.Ran += refresh;
+            Closed += (_, _) => ScheduledPrompts.Ran -= refresh;
+        }
+        const string Format = "yyyy-MM-dd HH:mm";
+        var list = new StackPanel();
+        var why = ScheduledPrompts.WhyNot(s);
+        foreach (var p in s.ScheduledPrompts)
+        {
+            var id = p.Id;
+            void Edit(Action<ScheduledPrompt> f) => Change(n => { if (n.ScheduledPrompts.FirstOrDefault(x => x.Id == id) is { } x) f(x); });
+            var repeat = new ComboBox { MinWidth = 120, Margin = new Thickness(0, 0, 8, 0) };
+            foreach (var (value, label) in new[] { (ScheduledPrompt.Once, "Once"), (ScheduledPrompt.Hourly, "Every hour"), (ScheduledPrompt.Daily, "Every day") })
+                repeat.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            repeat.SelectedItem = repeat.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == p.Repeat);
+            repeat.SelectionChanged += (_, _) => { if (repeat.SelectedItem is ComboBoxItem { Tag: string v }) ChangeAndRebuild(n => { if (n.ScheduledPrompts.FirstOrDefault(x => x.Id == id) is { } x) x.Repeat = v; }); };
+            var start = Box(p.Start.ToString(Format, CultureInfo.InvariantCulture), t =>
+            {
+                if (DateTime.TryParseExact(t.Trim(), Format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) ChangeAndRebuild(n => { if (n.ScheduledPrompts.FirstOrDefault(x => x.Id == id) is { } x) x.Start = at; });
+                else BuildAiSections(); // not a date: back to the saved one
+            });
+            start.Width = 150;
+            start.ToolTip = "The first time, as 2026-10-15 09:00 (your local time). Every day: that time each day; every hour: that minute past each hour.";
+            var on = Switch(p.Enabled, v => ChangeAndRebuild(n => { if (n.ScheduledPrompts.FirstOrDefault(x => x.Id == id) is { } x) x.Enabled = v; }));
+            on.Margin = new Thickness(12, 0, 0, 0);
+            var copy = p.Clone();
+            var run = Plain("Run Now", () => { _ = ScheduledPrompts.RunAsync(copy); });
+            run.IsEnabled = why == null && p.Prompt.Trim().Length > 0;
+            var fields = Vertical(
+                Caption("Name (its chat in AI Chats)"), Box(p.Name, t => Edit(x => x.Name = t.Trim())),
+                Caption("Prompt ({date} and {time} work)"), Box(p.Prompt, t => Edit(x => x.Prompt = t.Trim()), multiline: true),
+                Horizontal(repeat, Caption("from "), start, on, run),
+                Caption(ScheduledPrompts.Status(p, DateTime.Now)));
+            list.Children.Add(Row(fields, Glyph("", "Delete", () => ChangeAndRebuild(n => n.ScheduledPrompts.RemoveAll(x => x.Id == id)))));
+        }
+        if (s.ScheduledPrompts.Count == 0) list.Children.Add(Caption("No scheduled prompts. Nothing runs, and no timer is kept, until you add one."));
+        return Card("Scheduled prompts", "",
+            (why != null ? $"Not running now: {why}. " : "")
+            + "A prompt asked once, every hour or every day while BetterPalette runs; each answer is added to the prompt's own chat in AI Chats, with a short note on screen. A time missed while the PC was off or asleep runs once when BetterPalette starts, if it was within the last day. Answers are plain: no tools, skills or memory, since nobody is there to approve them.",
+            "scheduled prompts schedule timer daily hourly once recurring ai chat brief automation",
+            Accent("Add prompt", () => ChangeAndRebuild(n => n.ScheduledPrompts.Add(new ScheduledPrompt { Name = "Daily brief", Prompt = "Give me one useful tip for today ({date}).", Start = DateTime.Today.AddDays(1).AddHours(9) }))),
+            list);
+    }
+
+    private bool scheduledWired;
 
     private void OnSettingsChangedFeatures(SettingsData old, SettingsData next) => Dispatcher.BeginInvoke(RefreshFeatureCards);
 

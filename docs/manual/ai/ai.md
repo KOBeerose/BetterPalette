@@ -179,6 +179,14 @@ A project groups chats that share instructions, a memory and a working directory
 
 In a chat, [[⌘K]] → **Project…** (Ctrl+K on Windows) moves it into a project or out of one; Ctrl+N keeps you in the project. AI Chats shows each chat's project and finds chats by its name; the AI Chat window has a project box at the top.
 
+## Scheduled prompts (Windows)
+
+A scheduled prompt is a question BetterPalette asks for you, **once**, **every hour** or **every day**, while it's running. Add one under **Settings → AI → Scheduled prompts**: a name, the prompt, how often, and the first time (as `2026-10-15 09:00`; every day keeps that time, every hour that minute). `{date}`, `{time}` and the other date placeholders work in the prompt; `{clipboard}` and `{selection}` stay empty, since nobody is there.
+
+Each answer is added to the prompt's own chat, named after it, in **AI Chats**, and a short note shows at the bottom of the screen (not a Windows notification). Each run is a fresh question: the chat's earlier answers aren't sent again. Answers are plain: no MCP tools, skills, memory or built-in tools, because nobody is there to approve a tool call.
+
+If BetterPalette wasn't running (or the PC was asleep) when a prompt was due, it runs once when BetterPalette starts, as long as that was within the last day; it never catches up on a backlog. A prompt you've just added or changed waits for its next time. Nothing runs while AI isn't set up, while your organization's policy turns AI off or blocks the provider, or while **Keep chat history** is off. **Run Now** asks it straight away. With no scheduled prompts, nothing runs in the background at all.
+
 ## Skills
 
 Skills are folders with a `SKILL.md` file whose front matter has a `name` and a `description`, the convention Claude and other agents use. BetterPalette looks in:

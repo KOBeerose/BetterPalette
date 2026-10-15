@@ -113,6 +113,8 @@ public partial class SettingsWindow
         AiSections.Children.Add(GroupHeader("Agents"));
         AiSections.Children.Add(AgentsCard(s));
         AiSections.Children.Add(BuiltInAgentsCard(s)); // Writer, Coder, Researcher (SettingsWindow.Features.cs)
+        AiSections.Children.Add(GroupHeader("Scheduled prompts"));
+        AiSections.Children.Add(ScheduledPromptsCard(s)); // SettingsWindow.Features.cs
         AiSections.Children.Add(GroupHeader("Projects"));
         AiSections.Children.Add(ProjectsCard(s)); // SettingsWindow.Projects.cs
         AiSections.Children.Add(GroupHeader("Personalization"));
