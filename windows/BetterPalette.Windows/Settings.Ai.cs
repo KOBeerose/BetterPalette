@@ -148,6 +148,7 @@ public sealed partial class SettingsData
     internal static bool AiIndexChanged(SettingsData a, SettingsData b) =>
         JsonSerializer.Serialize(a.AiCommands, Settings.Json) != JsonSerializer.Serialize(b.AiCommands, Settings.Json)
         || JsonSerializer.Serialize(a.Agents, Settings.Json) != JsonSerializer.Serialize(b.Agents, Settings.Json)
+        || a.ShowBuiltInAgents != b.ShowBuiltInAgents || AiProviders.IsOn(a) != AiProviders.IsOn(b) // the built-in agents (BuiltInAgents.cs)
         || JsonSerializer.Serialize(a.McpServers, Settings.Json) != JsonSerializer.Serialize(b.McpServers, Settings.Json) // "Ask <server>" (McpExtras.cs)
         || JsonSerializer.Serialize(a.WindowsAiProjects.Select(p => p.Name), Settings.Json) != JsonSerializer.Serialize(b.WindowsAiProjects.Select(p => p.Name), Settings.Json); // projects' commands (PaletteWindow.Projects.cs)
 }

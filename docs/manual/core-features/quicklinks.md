@@ -25,6 +25,12 @@ Quicklinks also show in root search by name or `#tag`. [[↵]] opens one in its 
 
 On Windows, **Search Quicklinks** lists all of them by name, filtered by name, keyword, link or `#tag` as you type, and every quicklink has **Copy Name** ([[Ctrl+Shift+C]]) in [[Ctrl+K]].
 
+### Prefer an open tab (Windows)
+
+With **Settings → Quicklinks → Prefer an open tab** on, opening a web quicklink first looks for a browser window that already shows that page (Edge, Chrome, Brave, Vivaldi, Arc or Firefox) and brings that window to the front instead of opening another tab. The address is compared without `www.`, a trailing slash or the `#part`, and `http` and `https` count as the same.
+
+BetterPalette reads the browsers the way a screen reader does, and only reads: it never clicks a tab. So only the tab each window is showing counts; a page open in a background tab opens again. Private windows (InPrivate, Incognito, Private Browsing) are never read. If no window matches within about a second and a half, the link opens as usual. It's off by default.
+
 ## Making a quicklink
 
 Open **Settings → Quicklinks** and add one:

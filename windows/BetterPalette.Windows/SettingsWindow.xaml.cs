@@ -166,6 +166,7 @@ public partial class SettingsWindow : Window
         BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
         BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
         BuildProductivityCards(); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
+        BuildFeatureCards(); // prefer an open tab… (SettingsWindow.Features.cs)
         ApplyManagedLocks();
         Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
     }

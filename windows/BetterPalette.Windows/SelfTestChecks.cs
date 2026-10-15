@@ -133,7 +133,7 @@ internal static partial class SelfTestChecks
         Check("commands: ctrl+k", () =>
         {
             var actions = palette.TestActions("notepad");
-            foreach (var want in new[] { "Set Alias…", "Set Hotkey…", "Hide from Search" })
+            foreach (var want in new[] { "Set Alias…", "Record Hotkey…", "Hide from Search" })
                 if (!actions.Contains(want)) return $"no {want} in {string.Join(", ", actions)}";
             return null;
         });
@@ -448,6 +448,7 @@ internal static partial class SelfTestChecks
         OpsChecks(Check, palette); // shared keys, diagnostics, scheduled exports, managed AI, proxy, games, toggles, Ollama (SelfTestChecks.Ops.cs)
         ProductivityChecks(Check, palette); // thousands separators, clipboard, files, emoji, Auto Quit, scripts, quicklinks (SelfTestChecks.Productivity.cs)
         MouseChecks(Check, palette); // hover, clicks, Ctrl+K as a menu, the footer's buttons, chips (SelfTestChecks.Mouse.cs)
+        FeatureChecks(Check, palette); // prefer an open tab, Record Hotkey… (SelfTestChecks.Features.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).

@@ -67,6 +67,7 @@ internal static partial class SelfTestChecks
             next.AiChatHistory = true;
             next.EscapeCloses = false;
             next.Agents = new() { scoped, marked };
+            next.ShowBuiltInAgents = false; // only these two in the picker (the built-in ones: SelfTestChecks.Features.cs)
             AgentSettings.Edit(next, scoped.Id, o => { o.Reasoning = "high"; o.McpScope = new() { [AgentSettings.Key(beta.Id)] = new() { "add" } }; });
             Settings.Update(next);
 

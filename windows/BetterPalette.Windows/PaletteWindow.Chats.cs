@@ -224,7 +224,7 @@ public partial class PaletteWindow
         chat.Reset();
         chat.Attachments.Clear();
         chat.Chips.Clear();
-        chat.Agent = Settings.Data.Agents.FirstOrDefault(a => a.Id.ToString().ToUpperInvariant() == file.Chat.Agent);
+        chat.Agent = AiAgents.Find(Settings.Data, file.Chat.Agent); // yours or a built-in one (BuiltInAgents.cs)
         chat.Model = file.Chat.Model;
         chat.Creativity = AiTuning.Normalize(file.Chat.Creativity, AiTuning.Creativities);
         chat.Reasoning = AiTuning.Normalize(file.Chat.Reasoning, AiTuning.Efforts);

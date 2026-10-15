@@ -21,6 +21,7 @@ public partial class App : Application
     private PaletteWindow? palette;
     private TrayIcon? tray;
     private CurrencyRates? rates;
+    private readonly CryptoRates crypto = new();
     private SettingsWindow? settingsWindow;
     private readonly KeyHook keyHook = new(); // double-taps and left/right hotkeys (App.Hotkeys.cs)
     private Inhibit? inhibit;
@@ -163,7 +164,7 @@ public partial class App : Application
         SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
         palette.WelcomeTourRequested += ShowOnboarding;
-        palette.OpenSettingsPageRequested += (page, search) => { OpenSettings(); settingsWindow?.ShowPage(page, search); };
+        palette.SuspendHotkeys = SuspendAllHotkeys; // while Record Hotkey… records (PaletteWindow.HotkeyRecord.cs)
         palette.QuitRequested += Quit;
         palette.Prewarm();
         palette.ReloadIndexes(_ => { WarmAnswers(); palette.WarmTyping(); });
@@ -175,10 +176,12 @@ public partial class App : Application
         if (Settings.Data.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher);
         rates = new CurrencyRates();
         rates.Start((date, r) => palette.SetRates(date, r));
+        crypto.Configure(Settings.Data.CryptoPrices, r => palette?.SetCryptoRates(r)); // nothing while off (CryptoRates.cs)
         Settings.Changed += Apply;
         Caffeinate.Changed += UpdateTray;
         AutoQuit.Shared.Configure(Settings.Data, Dispatcher);
         ScheduledExport.Configure(Settings.Data, Dispatcher); // a timer only while scheduled exports are on (ScheduledExport.cs)
+        ScheduledPrompts.Configure(Settings.Data, Dispatcher); // a timer only while a scheduled AI prompt is on (ScheduledPrompts.cs)
         WireSnippets();
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
@@ -212,6 +215,8 @@ public partial class App : Application
         }
         AutoQuit.Shared.Configure(now, Dispatcher); // cheap: only (un)installs when rules appear or go
         if (JsonSerializer.Serialize(now.ScheduledExport) != JsonSerializer.Serialize(old.ScheduledExport)) ScheduledExport.Configure(now, Dispatcher);
+        if (JsonSerializer.Serialize(now.ScheduledPrompts) != JsonSerializer.Serialize(old.ScheduledPrompts)) ScheduledPrompts.Configure(now, Dispatcher);
+        if (now.CryptoPrices != old.CryptoPrices) crypto.Configure(now.CryptoPrices, r => palette?.SetCryptoRates(r));
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
             || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts)
@@ -441,6 +446,7 @@ public partial class App : Application
         foreach (var w in watchers) w.Dispose();
         tray?.Dispose();
         rates?.Dispose();
+        crypto.Dispose();
         if (messages != null) ClipboardHistory.Shared.Stop(messages);
         ScriptWatcher.Stop();
         messages?.Dispose();

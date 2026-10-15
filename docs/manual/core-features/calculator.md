@@ -60,6 +60,10 @@ Timestamps are shown in UTC. A bare number only counts as a timestamp between 20
 
 Rates are the European Central Bank's daily reference rates. They're downloaded once a day, cached, and work offline; the card shows the rate date. The default currency is CAD; change it in **Settings → General → Search → Default currency**. `$` always means US dollars; write `c$` or `ca$` for Canadian dollars.
 
+### Crypto prices (Windows)
+
+With **Settings → General → Crypto prices in the calculator** on, `0.5 btc to usd`, `100 eur in eth` and `1 sol` work like currencies, for BTC, ETH, SOL, XRP, BNB, ADA, LTC, DOT, TRX and XLM (by their tickers). Coin amounts keep four significant digits (`0.001852 BTC`), and the card says CoinGecko. It's off by default, and until you switch it on nothing is asked. On, BetterPalette asks CoinGecko's free public price service (`api.coingecko.com`, no account) for these coins' euro prices at most once an hour, keeps the last answer for offline use, and converts through the ECB rates. The request names only the coins and the euro.
+
 ## Units
 
 Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 km to mi`, `72 f to c`, `3 cups in ml`, `500 GB to GiB`. With no target, you get the usual conversions for that unit. `pt` on its own is a pint; write `points` for type sizes.

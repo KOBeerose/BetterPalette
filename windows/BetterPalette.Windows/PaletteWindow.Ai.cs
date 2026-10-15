@@ -16,7 +16,7 @@ internal static class AiCatalog
 {
     public static void Add(CoreIndex index, SettingsData s)
     {
-        foreach (var a in s.Agents.Where(a => a.Name.Trim().Length > 0)) index.Add(Kind.Command, a.Name, "AI Agent", a.Action, "ai agent assistant chat " + a.Name);
+        foreach (var a in AiAgents.All(s).Where(a => a.Name.Trim().Length > 0)) index.Add(Kind.Command, a.Name, "AI Agent", a.Action, "ai agent assistant chat " + a.Name); // yours, then the built-in ones (BuiltInAgents.cs)
         foreach (var c in s.AiCommands.Where(c => c.Name.Trim().Length > 0)) index.Add(Kind.Command, c.Name, "AI · selected text", c.Action, "ai selection " + c.Name);
         index.Add(Kind.Command, "Search Selection", "BetterPalette · selected text or files", "cmd:selection", "selected text explorer files highlight");
         index.Add(Kind.Command, "Ask AI About Screen Area", "AI · screen", "cmd:ai-area", "screenshot vision see look explain image ai capture region snip");
@@ -42,6 +42,9 @@ internal static class AiCatalog
         "text.append" => "",
         "questionmark.bubble" => "",
         "character.bubble" => "",
+        "pencil" => "\uE70F", // the built-in agents' (BuiltInAgents.cs)
+        "chevron.left.forwardslash.chevron.right" => "\uE943",
+        "magnifyingglass" => "\uE721",
         "person.crop.circle.badge.sparkles" => "",
         _ => "",
     };
@@ -53,7 +56,7 @@ public partial class PaletteWindow
     private bool aiReplacesSelection;
 
     private static AiCommand? AiCommandFor(string action) => Settings.Data.AiCommands.FirstOrDefault(c => c.Action == action);
-    private static AiAgent? AgentFor(string action) => Settings.Data.Agents.FirstOrDefault(a => a.Action == action);
+    private static AiAgent? AgentFor(string action) => AiAgents.All(Settings.Data).FirstOrDefault(a => a.Action == action);
 
     /// <summary>The row glyph for the AI commands, or null.</summary>
     private static string? AiGlyph(string action) => action switch

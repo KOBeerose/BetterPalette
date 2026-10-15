@@ -91,6 +91,10 @@ Commands with required arguments (like Wikipedia's Open Page) ask for them in th
 - **Toast actions** (such as "Retry" or "Report Error") appear in ⌘K with their shortcuts while the toast is showing.
 - **Sign-in (OAuth):** register `betterpalette://oauth?package_name=Extension` as the redirect with the provider. Sign-in opens your browser, and the tokens are saved in `extensions/<name>/oauth.json` (owner-only). Extensions that sign in through Raycast's own OAuth proxy (GitHub, Linear, Slack…) are refused; give them a personal access token in Configure Extension instead. The installer warns about these.
 
+### Extensions as AI tools (Windows)
+
+Some extensions come with **AI tools** (svgl's "Get SVG Logo", GitHub's issue and pull-request searches…), which Raycast calls AI Extensions. Once an extension is installed, **Settings → AI → Extensions as AI tools** lists it with its tools; switch it on, then mention it in a question with @ and its name: "@svgl get the Raycast logo". Its tools are offered only to the chat you mention it in, and only for extensions you've switched on (all are off at first). Each call asks first, like an MCP tool, while **Ask before each tool call** is on, and runs in the extension's own sandbox with its own preferences; what it returns goes to your AI provider. An extension installed before this needs installing again (Store → Update, or `install-extension.ps1`) for its tools to be built.
+
 ## The sandbox
 
 Each command runs in its own Node process with a cleaned-up environment, under a macOS sandbox profile built from its capability scan:

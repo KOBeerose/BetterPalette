@@ -154,6 +154,19 @@ On Windows, an agent also has:
 - **Reasoning**: its reasoning effort, used when the chat hasn't picked one.
 - **Only some MCP tools**: tick it to choose which servers the agent may use, each with all its tools or only the ones you tick. A server's tools are listed once it has run (**List tools** starts it). A server you don't tick is never offered to the agent.
 - **Switch agent in a chat**: Ctrl+G in a chat lists **No agent** and your agents; the one you pick answers from your next question, and the conversation stays. The AI Chat window has the same choice at the top.
+- **Always offered**: built-in tools (`@clipboard`, `@files`, `@snippets`, `@quicklinks`) the agent gets in every chat, as if you'd mentioned them.
+
+### Built-in agents (Windows)
+
+Three agents come with the app and are listed with yours once AI is set up:
+
+| Agent | What it's for | Tools |
+|---|---|---|
+| **Writer** | Drafts, rewrites, emails: your tone, plain words, the improved text first | `@snippets`, `@clipboard`, skills; no MCP tools |
+| **Coder** | Working code first, then a short explanation; points out bugs and edge cases | `@files`, `@clipboard`, skills and MCP tools; medium reasoning |
+| **Researcher** | Breaks a question down, looks things up, says where each fact came from | `@files`, `@quicklinks`, `@clipboard`, skills and MCP tools; high reasoning |
+
+They can't be changed. **Settings → AI → Built-in agents → Edit a Copy** makes an agent of your own with the same instructions and tools, which you can then change; while one of your agents has a built-in agent's name, yours is listed instead. Your own agents are never changed or replaced. The switch on that card hides all three.
 
 ## Projects (Windows)
 
@@ -165,6 +178,14 @@ A project groups chats that share instructions, a memory and a working directory
 - **Memory**: notes for the project. In a project's chat, "remember …" adds to it rather than to your own memory, and only that project's chats see it. It's kept on this computer only, never in settings backups.
 
 In a chat, [[⌘K]] → **Project…** (Ctrl+K on Windows) moves it into a project or out of one; Ctrl+N keeps you in the project. AI Chats shows each chat's project and finds chats by its name; the AI Chat window has a project box at the top.
+
+## Scheduled prompts (Windows)
+
+A scheduled prompt is a question BetterPalette asks for you, **once**, **every hour** or **every day**, while it's running. Add one under **Settings → AI → Scheduled prompts**: a name, the prompt, how often, and the first time (as `2026-10-15 09:00`; every day keeps that time, every hour that minute). `{date}`, `{time}` and the other date placeholders work in the prompt; `{clipboard}` and `{selection}` stay empty, since nobody is there.
+
+Each answer is added to the prompt's own chat, named after it, in **AI Chats**, and a short note shows at the bottom of the screen (not a Windows notification). Each run is a fresh question: the chat's earlier answers aren't sent again. Answers are plain: no MCP tools, skills, memory or built-in tools, because nobody is there to approve a tool call.
+
+If BetterPalette wasn't running (or the PC was asleep) when a prompt was due, it runs once when BetterPalette starts, as long as that was within the last day; it never catches up on a backlog. A prompt you've just added or changed waits for its next time. Nothing runs while AI isn't set up, while your organization's policy turns AI off or blocks the provider, or while **Keep chat history** is off. **Run Now** asks it straight away. With no scheduled prompts, nothing runs in the background at all.
 
 ## Skills
 
@@ -231,9 +252,9 @@ The picture goes only to your provider, which needs a vision-capable model. The 
 
 On Windows, **Ask AI About Front Window** and **Ask AI About Screen** also read the window you were in, and show what they read as chips you can remove before you ask: the window's own text (through the accessibility interface; never a password field, a password manager or BetterPalette itself), or, when it's a browser (Edge, Chrome, Brave, Vivaldi, Arc, Firefox), the address and text of the tab you're on. Private windows (InPrivate, Incognito, Private Browsing) are never read. When it's File Explorer, the chip lists the files and folders you've selected there (their paths, sizes and dates, not what's in them; up to 200), or the folder it shows when nothing is selected. To send a file's contents, use **Send to AI Chat** on it.
 
-## Built-in tools: @clipboard and @files (Windows)
+## Built-in tools: @clipboard, @files, @snippets and @quicklinks (Windows)
 
-Type **@clipboard** in a question to let the AI search what you copied ("@clipboard what was the flight number I copied this morning?"), or **@files** to let it find files through Windows Search ("@files where's my 2026 budget?"). They're offered only to the chat you mention them in, unless you switch them on for every chat in **Settings → AI → Built-in tools**. Each search asks first, like an MCP tool, while **Ask before each tool call** is on. The clipboard tool never sees items from password managers or apps you've told clipboard history to ignore, and isn't offered while clipboard history is off. The file tool sees names, folders, sizes and dates, not what's in the files.
+Type **@clipboard** in a question to let the AI search what you copied ("@clipboard what was the flight number I copied this morning?"), **@files** to let it find files through Windows Search ("@files where's my 2026 budget?"), **@snippets** to let it read your snippets ("@snippets rewrite my email signature to be shorter") or **@quicklinks** to let it look through your quicklinks ("@quicklinks which one opens our wiki?"). They're offered only to the chat you mention them in, unless you switch them on for every chat in **Settings → AI → Built-in tools**. Each search asks first, like an MCP tool, while **Ask before each tool call** is on. The clipboard tool never sees items from password managers or apps you've told clipboard history to ignore, and isn't offered while clipboard history is off. The file tool sees names, folders, sizes and dates, not what's in the files. The snippets tool sees each snippet's name, keyword, tags and text as you saved it (placeholders such as `{clipboard}` aren't filled in, so it never reads your clipboard through them); the quicklinks tool sees names, keywords, tags and links. Each search returns at most 20 entries.
 
 ## Personalization and memory
 

@@ -15,8 +15,12 @@ public sealed class AgentOptions
     public Dictionary<string, List<string>>? McpScope { get; set; }
     /// <summary>"" (the chat's, else the provider's default) or one of AiTuning.Efforts.</summary>
     public string Reasoning { get; set; } = "";
+    /// <summary>Built-in tools (AiLocalTools.cs: "clipboard", "files", "snippets", "quicklinks") offered in every chat with
+    /// this agent, as if @-mentioned; null or empty: only when mentioned. The built-in agents' scope (BuiltInAgents.cs).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? BuiltInTools { get; set; }
 
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsDefault => McpScope == null && Reasoning.Length == 0;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsDefault => McpScope == null && Reasoning.Length == 0 && BuiltInTools is not { Count: > 0 };
 }
 
 public sealed partial class SettingsData
@@ -32,7 +36,8 @@ internal static class AgentSettings
 
     public static string Key(Guid id) => id.ToString().ToUpperInvariant();
 
-    public static AgentOptions For(AiAgent agent, SettingsData s) => s.WindowsAgentOptions.GetValueOrDefault(Key(agent.Id)) ?? new AgentOptions();
+    public static AgentOptions For(AiAgent agent, SettingsData s) =>
+        BuiltInAgents.OptionsFor(agent.Id) ?? s.WindowsAgentOptions.GetValueOrDefault(Key(agent.Id)) ?? new AgentOptions(); // a built-in's own (BuiltInAgents.cs)
 
     public static string Reasoning(AiAgent? agent, SettingsData s) => agent == null ? "" : AiTuning.Normalize(For(agent, s).Reasoning, AiTuning.Efforts);
 

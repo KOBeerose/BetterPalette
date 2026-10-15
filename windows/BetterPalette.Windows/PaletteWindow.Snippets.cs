@@ -232,6 +232,12 @@ public partial class PaletteWindow
 
     private void RefreshPrompt()
     {
+        if (RecordingRow() is { } recordingRow) // Record Hotkey… (PaletteWindow.HotkeyRecord.cs)
+        {
+            hits = new() { recordingRow };
+            rows = hits.Select(h => new Row { Title = h.Title, Subtitle = h.Subtitle, Glyph = GlyphInput }).ToList();
+            return;
+        }
         var title = pendingPrompt?.Title ?? "";
         var q = Query;
         var options = promptOptions.Where(o => q.Length == 0 || o.Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();

@@ -62,6 +62,7 @@
     <!-- The Store's installer (Extensions/ExtensionStore.cs), laid out as in the repo so the script finds its pins: an installed copy has no repo above it. -->
     <None Include="..\install-extension.ps1" Link="installer\windows\install-extension.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scripts\extension-scan.py" Link="installer\scripts\extension-scan.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\scripts\extension-tools.py" Link="installer\windows\scripts\extension-tools.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scripts\esbuild-pin\package.json" Link="installer\scripts\esbuild-pin\package.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scripts\esbuild-pin\package-lock.json" Link="installer\scripts\esbuild-pin\package-lock.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
