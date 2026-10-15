@@ -4055,6 +4055,105 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let down = mouse(.leftMouseDown, outside), let up = mouse(.leftMouseUp, outside) { panel.sendEvent(down); panel.sendEvent(up) }
         return "hover=\(hovered) clicked=\(ran.map(String.init).joined(separator: ",")) outside_closed=\(!actionsOpen) list_untouched=\(results.selected == selectedRow)"
     }
+
+    /// Self-test (ROADMAP 6.33): the rest of the palette with the mouse, through the views' own handlers. The row
+    /// and the tile under the pointer (a move to the same point ignored, only the two rows' rects redrawn, a key
+    /// clears it); the mode chip (back as Esc, never closing); the footer's pill and Ask AI ⇥ (they press ⇥); an
+    /// Information value and a code block's Copy link (copied, "Copied" shown; the copy is caught).
+    func mouseHoverTest() -> String {
+        func mouse(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+        }
+        func key(_ code: Int, _ chars: String) {
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                        characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code)) { _ = handleKey(e) }
+        }
+        var out: [String] = []
+        let saved = Settings.shared.data
+        defer { Settings.shared.data = saved; clipFilter = nil; prepareSnapshot(mode: .root, query: "", actions: false) }
+
+        // The row under the pointer.
+        prepareSnapshot(mode: .root, query: "safari", actions: false)
+        if let r1 = results.rect(of: 1), let r2 = results.rect(of: 2) {
+            let before = results.hoverRedraws
+            let p1 = NSPoint(x: r1.midX, y: r1.midY)
+            if let move = mouse(.mouseMoved, results.convert(p1, to: nil)) { results.mouseMoved(with: move) }
+            let first = results.hovered
+            results.hover(at: p1) // the pointer still (AppKit's move after a window appears): ignored
+            let still = results.hoverRedraws - before
+            results.hover(at: NSPoint(x: r2.midX, y: r2.midY))
+            let second = results.hovered
+            let redraws = results.hoverRedraws - before
+            key(kVK_DownArrow, "\u{F701}")
+            out.append("row=\(first.map(String.init) ?? "-") still=\(still) moved=\(second.map(String.init) ?? "-") redraws=\(redraws) key_cleared=\(results.hovered == nil)")
+        } else { out.append("rows not laid out") }
+
+        // The tile under the pointer (Brand Icons).
+        prepareSnapshot(mode: .logos, query: "", actions: false)
+        if !grid.isHidden, let t = grid.rect(of: 1) {
+            grid.hover(at: NSPoint(x: t.midX, y: t.midY))
+            let tile = grid.hovered
+            key(kVK_RightArrow, "\u{F703}")
+            out.append("tile=\(tile.map(String.init) ?? "-") key_cleared=\(grid.hovered == nil)")
+        } else { out.append("grid not laid out") }
+
+        // The mode chip: back as Esc; with "Esc closes it at once" on, back to root search rather than closing.
+        func clickChip() {
+            let c = NSPoint(x: modeChip.bounds.midX, y: modeChip.bounds.midY)
+            if let down = mouse(.leftMouseDown, modeChip.convert(c, to: nil)) { modeChip.mouseDown(with: down) }
+        }
+        Settings.shared.data.escapeCloses = false
+        prepareSnapshot(mode: .clipboard, query: "", actions: false)
+        clickChip()
+        let back = mode
+        Settings.shared.data.escapeCloses = true
+        prepareSnapshot(mode: .clipboard, query: "", actions: false)
+        clickChip()
+        out.append("chip=\(back) esc_closes=\(mode)")
+        Settings.shared.data.escapeCloses = saved.escapeCloses
+
+        // The footer's left pill presses ⇥ where ⇥ cycles its filter (the clipboard's type), and is a plain label in root.
+        prepareSnapshot(mode: .clipboard, query: "", actions: false)
+        clipFilter = nil
+        refresh()
+        let pill = footer.clickLeftForTests()
+        let filter = clipFilter?.rawValue ?? "all"
+        clipFilter = nil
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        out.append("pill=\(pill ? filter : "-") root_pill=\(footer.clickLeftForTests())")
+
+        // "Ask AI ⇥" clicked: into Ask AI, as ⇥.
+        if Settings.shared.data.aiProvider == .none { Settings.shared.data.aiProvider = .ollama } // the hint needs one
+        prepareSnapshot(mode: .root, query: "ai", actions: false)
+        if !askHint.isHidden, let hint = askHint.hints.first { askHint.onClick?(hint) }
+        out.append("ask_ai=\(mode)")
+
+        // An Information value clicked: copied, the palette stays, the value reads "Copied".
+        prepareSnapshotExtras("clipboard-rich")
+        var copied: [String] = []
+        let realCopy = detail.copyValue
+        detail.copyValue = { copied.append($0) }
+        defer { detail.copyValue = realCopy }
+        if let first = detail.metaLinesForTests.first, let p = detail.valuePointForTests(0), let down = mouse(.leftMouseDown, detail.convert(p, to: nil)) {
+            detail.mouseDown(with: down)
+            out.append("value_copied=\(copied.first == first.1) shows_copied=\(detail.copiedRow == 0)")
+        } else { out.append("no information rows") }
+
+        // A code block's Copy link in an answer: the block copied, the link reads "Copied".
+        let tv = NSTextView()
+        tv.textStorage?.setAttributedString(Self.transcript([ChatMessage(role: "assistant", content: "Run:\n```bash\ndate\n```\ndone")]))
+        var link: (value: Any, index: Int)?
+        if let storage = tv.textStorage {
+            storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+                if let value { link = (value, range.location); stop.pointee = true }
+            }
+        }
+        copied = []
+        if let link { _ = detail.textView(tv, clickedOnLink: link.value, at: link.index) }
+        out.append("code_copy=\(copied.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "-") shows_copied=\(tv.string.contains("Copied"))")
+        return out.joined(separator: " | ")
+    }
     /// `--snapshot`: the footer alone, these hints, one hovered.
     func snapshotFooter(_ hints: [FooterView.Hint], hovered: Int, to path: String) {
         let f = FooterView(frame: NSRect(x: 0, y: 0, width: 760, height: footer.frame.height > 0 ? footer.frame.height : 44))
