@@ -111,6 +111,17 @@ Before Calendar access is allowed, the page has an **Allow Calendar Access…** 
 
 The overview of installed extensions, with search, the Store and a switch per extension. Each extension also has its own page under **Extensions** at the bottom of the sidebar: its preferences, its commands with alias, hotkey and an on/off checkbox, what it can do, and where it came from. See [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
 
+## On Windows
+
+The Windows Settings window has the same sidebar, in the same groups and words, with the same tiles: the page titles and subtitles come from one file both share. It looks like Windows 11's own Settings:
+
+- **Title bar**: Mica behind it, a back button in the title bar ([[Alt+←]] and [[Alt+→]], or the mouse's back and forward buttons, also move between pages), and light and dark following Windows.
+- **Search**: **Find a setting** ([[Ctrl+F]]) finds single settings rather than pages.
+- **Rows**: the rows of a section sit in one card. A row's longer explanation is under the section, starting with the row's name in bold.
+- **Snippets and Quicklinks**: each has its list and editor side by side, saved as you type. For Snippets, the expansion options are ordinary sections further down the page.
+- **Extra pages**: Windows has two pages the Mac doesn't. **Palette** holds what the Mac keeps in General's Palette section. **Window Management** covers Switch Windows, Running Applications, window commands, menus and displays.
+- **Not on Windows**: the Calendar page, and a sidebar entry for each installed extension.
+
 ## Where settings live
 
 Settings are one JSON file, `~/Library/Application Support/BetterPalette/settings.json`, saved as soon as you change something. Snippets are next to it in `snippets.json`.

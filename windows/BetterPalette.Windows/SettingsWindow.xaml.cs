@@ -160,8 +160,8 @@ public partial class SettingsWindow : Window
         BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
         BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
         BuildProductivityCards(); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
-        ApplyManagedLocks();
         BuildCommandsPage(); // aliases, script commands and disabled commands move from Keywords, as the Mac has them (SettingsWindow.Navigation.cs)
+        ApplyManagedLocks();
         WireSnippetEditor(); // Snippets' list and editor (SettingsWindow.SnippetEditor.cs)
         WireQuicklinkEditor(); // Quicklinks' list and editor (SettingsWindow.QuicklinkEditor.cs)
         ShowPage(Pages.Any(p => p.Id == lastPage) ? lastPage : Pages[0].Id, remember: false);
@@ -248,7 +248,8 @@ public partial class SettingsWindow : Window
         var output = new List<(NavEntry, SettingsCard)>();
         foreach (var page in Pages)
         {
-            foreach (var card in Descendants<SettingsCard>(PanelFor(page.Id))) output.Add((page, card));
+            if (PanelFor(page.Id) is { } panel) // null only while the window is being built
+                foreach (var card in Descendants<SettingsCard>(panel)) output.Add((page, card));
         }
         return output;
     }
@@ -286,15 +287,17 @@ public partial class SettingsWindow : Window
             .ToList();
     }
 
-    /// <summary>Every word must appear in the header, description or keywords; header matches count most.</summary>
+    /// <summary>Every word must appear in the header, keywords or description; header matches count most, then the
+    /// keywords (chosen for search) over the description (which may mention other things in passing).</summary>
     private static int Score(SettingsCard card, string[] words)
     {
-        string header = card.Header, rest = $"{card.Description as string} {card.Keywords}";
+        string header = card.Header, keywords = card.Keywords, description = card.Description as string ?? "";
         int score = 0;
         foreach (var w in words)
         {
             if (header.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += header.StartsWith(w, StringComparison.CurrentCultureIgnoreCase) ? 4 : 3;
-            else if (rest.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += 1;
+            else if (keywords.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += 2;
+            else if (description.Contains(w, StringComparison.CurrentCultureIgnoreCase)) score += 1;
             else return 0;
         }
         return score;

@@ -40,6 +40,7 @@ internal static partial class SelfTestChecks
                 w.ShowPage("Snippets");
                 w.ShowPage("Commands");
                 if (!w.CanGoBack || w.CurrentPage != "Commands") return "history";
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); // bindings
                 if (((NavEntry)w.PageHeader.DataContext).Title != "Commands & Hotkeys" || w.HeaderTitle.Text != "Commands & Hotkeys") return "header " + w.HeaderTitle.Text;
                 if (w.HeaderSubtitle.Text != SettingsPages.Windows.First(p => p.Id == "Commands").Subtitle) return "subtitle";
                 w.GoBack();
