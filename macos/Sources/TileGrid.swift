@@ -136,9 +136,14 @@ final class TileGridView: NSView, NSDraggingSource {
         let changedSource = source !== self.source
         self.source = source
         guard let source else { return }
-        if changedSource || source.tileGeneration != laidOutGeneration || bounds.width != laidOutWidth { relayout(source, resetScroll: changedSource) }
+        let before = offset
+        if changedSource || source.tileGeneration != laidOutGeneration || bounds.width != laidOutWidth {
+            relayout(source, resetScroll: changedSource)
+            hovered = nil // new tiles: the one under the pointer is lit again on the next move
+        }
         selected = min(max(0, index), max(0, tiles.count - 1))
         keepVisible()
+        if offset != before { hovered = nil } // scrolled to the selection: the tiles moved under the pointer
         needsDisplay = true
     }
 
@@ -250,7 +255,46 @@ final class TileGridView: NSView, NSDraggingSource {
         let next = min(max(0, offset - delta), max(0, contentHeight - bounds.height))
         guard next != offset else { return }
         offset = next
+        hovered = nil // the next move lights the tile there now
         needsDisplay = true
+    }
+
+    // MARK: Hover: a faint ring on the tile under the pointer (a fill would tint its picture)
+
+    /// The tile under the pointer, or nil; cleared as ResultsView's is (leaving, scrolling, new tiles, any key).
+    private(set) var hovered: Int?
+    private var lastPointer: NSPoint?
+    /// Self-test: how many tile rects the hover asked to redraw.
+    private(set) var hoverRedraws = 0
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { lastPointer = nil; setHover(nil) }
+
+    /// The pointer at `p` (view coordinates); a move to the same point is ignored, so a still pointer never fights the keys.
+    func hover(at p: NSPoint) {
+        guard p != lastPointer else { return }
+        lastPointer = p
+        setHover(index(at: p))
+    }
+
+    func clearHover() { setHover(nil) }
+
+    private func setHover(_ index: Int?) {
+        let new = index.flatMap { tiles.indices.contains($0) ? $0 : nil }
+        guard new != hovered else { return }
+        let old = hovered
+        hovered = new
+        for changed in [old, new] {
+            guard let i = changed, let r = rect(of: i) else { continue }
+            hoverRedraws += 1
+            setNeedsDisplay(r.insetBy(dx: -2, dy: -2))
+        }
     }
 
     private func index(at p: NSPoint) -> Int? {
@@ -359,6 +403,11 @@ final class TileGridView: NSView, NSDraggingSource {
                 NSColor.labelColor.withAlphaComponent(0.65).setStroke()
                 let ring = NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
                 ring.lineWidth = 2
+                ring.stroke()
+            } else if i == hovered {
+                NSColor.labelColor.withAlphaComponent(0.28).setStroke()
+                let ring = NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
+                ring.lineWidth = 1
                 ring.stroke()
             }
             var ty = frame.maxY + 4
