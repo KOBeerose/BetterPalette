@@ -158,6 +158,7 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Open folders in Finder tabs | Toggle | ❌ | ❌ | Explorer tabs on Windows |
 | System proxy and custom CA | Connection settings | ✅ | ✅ | Mac: `CorporateNetwork.swift` gives extensions' Node the system proxy (static or PAC) and trusted roots (ROADMAP 5.23); no proxy credentials or SOCKS. Win: .NET follows the system proxy; extensions' Node gets neither. Win 2026-10-11: the system or WinHTTP proxy and enterprise roots for Node (`Extensions/CorporateNetwork.cs`). |
 | Settings search | Search all settings | ✅ | ✅ | "Search settings…" / "Find a setting" |
+| Settings window layout | Grouped sidebar, page headers, list and editor for snippets and quicklinks | ✅ | ✅ | Mac: `SettingsWindow.swift`, `SnippetsSettings.swift`. Win 2026-10-15: the Mac's groups, order and subtitles from `shared/settings-pages.json`, Windows 11 cards with footnotes, Snippets and Quicklinks as list and editor (`SettingsPages.cs`, `SettingsWindow.SnippetEditor.cs`, `SettingsWindow.QuicklinkEditor.cs`) |
 | Applications: extra search scopes | Add folders to scan for apps | ❌ | ✅ | Mac: fixed roots (`Providers.swift`). Win: `windowsAppFolders`, two levels deep (`AppFolders.cs`) |
 | Per-app alias, hotkey and enable | — | ✅ | ✅ | Commands / Keywords & Aliases; Hide from Search |
 | Hotkey action on an app: toggle visibility | Pressing an app's hotkey hides it if it's in front | ❌ | ✅ | Mac: a command hotkey only launches (`Hotkeys.swift`). Win: `windowsAppHotkeyToggles` minimizes the app when it's in front (`PaletteWindow.RootOptions.cs`) |
@@ -741,12 +742,12 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 ## Counts
 
-Counted from the Mac and Windows columns above, 472 rows each (two added on 2026-10-15 for the mouse). Rows marked "goes beyond Raycast" count as ✅.
+Counted from the Mac and Windows columns above, 473 rows each (three added on 2026-10-15: the mouse and the Settings window). Rows marked "goes beyond Raycast" count as ✅.
 
 | | ✅ | 🟡 | ❌ | ⛔ |
 |---|---|---|---|---|
-| **Mac** | 228 | 104 | 99 | 41 |
-| **Windows** | 301 | 86 | 29 | 56 |
+| **Mac** | 229 | 104 | 99 | 41 |
+| **Windows** | 302 | 86 | 29 | 56 |
 | 2026-10-11 evening Windows | 291 | 87 | 36 | 56 |
 | 2026-10-11 morning Windows | 249 | 102 | 63 | 56 |
 | 2026-10-07 Mac | 176 | 107 | 147 | 40 |
