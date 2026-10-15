@@ -19,7 +19,7 @@ public partial class SettingsWindow
     /// <summary>Called once from the constructor, before the pages are listed.</summary>
     private void BuildExtensionsPage()
     {
-        PageExtensions = new StackPanel { Tag = "Raycast Extensions", Visibility = Visibility.Collapsed };
+        PageExtensions = new PagePanel { Tag = "Raycast Extensions", Visibility = Visibility.Collapsed };
         ((Panel)PageAbout.Parent).Children.Add(PageExtensions);
         FillExtensionsPage();
     }

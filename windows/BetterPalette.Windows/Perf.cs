@@ -190,28 +190,50 @@ internal static partial class Perf
         report["threads"] = Process.GetCurrentProcess().Threads.Count;
         report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
 
-        // Settings (ROADMAP 6.34): opened off-screen, cold then warm, until its first frame, and closed. It's created on
-        // open and released on close (App.OpenSettings trims after it as the palette does after hiding), so hidden
-        // memory afterwards should be back within the gates.
+        // Settings (ROADMAP 6.34): opened off-screen until its first frame, once cold and three times warm (the median is
+        // reported), and closed. It's created on open and released on close (App.OpenSettings trims after it:
+        // PaletteWindow.TrimAfterSettings), so hidden memory comes back within the gates: measured after closing it, then
+        // after the palette's next use (shown and hidden once), which is what Task Manager shows from then on.
         var settingsOpen = new List<double>();
-        for (int i = 0; i < 2; i++)
+        var settingsPhases = new JsonArray();
+        WeakReference? released = null;
+        for (int i = 0; i < 4; i++)
         {
+            var parts = new List<string>();
+            Trace = (name, ms) => { if (ms >= 3) parts.Add($"{name[(name.IndexOf(':') + 1)..]} {ms:F0}"); };
             var sw = Stopwatch.StartNew();
             var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
             };
+            Trace = null;
+            double built = sw.Elapsed.TotalMilliseconds;
             w.Show();
+            double shown = sw.Elapsed.TotalMilliseconds;
             await Idle(dispatcher);
             settingsOpen.Add(Math.Round(sw.Elapsed.TotalMilliseconds, 1));
+            // Where a slow open went: building (its parts over 3 ms), showing (layout of the page's first screen), the first frame.
+            settingsPhases.Add($"built {built:F0} ({string.Join(", ", parts)}), shown {shown - built:F0}, rendered {sw.Elapsed.TotalMilliseconds - shown:F0}");
+            released = new WeakReference(w);
             w.Close();
             await Idle(dispatcher);
+            await Task.Delay(200);
         }
         report["settingsOpenColdMs"] = settingsOpen[0];
-        report["settingsOpenWarmMs"] = settingsOpen[1];
-        palette.TrimWhenIdle();
+        report["settingsOpenWarmMs"] = settingsOpen.Skip(1).Order().ElementAt(1);
+        report["settingsOpenPhases"] = settingsPhases;
+        palette.TrimAfterSettings(); // as App does when Settings closes
+        await Task.Delay(8000);
+        report["hiddenRightAfterSettingsMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
+        palette.ShowPalette(Mode.Root);
+        await Idle(dispatcher);
+        await Frames(2);
+        palette.HidePalette();
         await Task.Delay(4000);
         report["hiddenAfterSettingsMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
+        report["privateBytesAfterSettingsMB"] = Math.Round(Memory.PrivateBytes() / 1048576.0, 1);
+        report["gcHeapAfterSettingsMB"] = Math.Round(GC.GetGCMemoryInfo().HeapSizeBytes / 1048576.0, 1);
+        report["settingsReleased"] = released?.IsAlive == false; // nothing keeps the closed window alive
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
         async Task Late(string text)
@@ -422,6 +444,7 @@ internal static partial class Perf
 /// <summary>This process's memory as Task Manager reports it.</summary>
 internal static class Memory
 {
+
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_MEMORY_COUNTERS_EX2
     {
@@ -446,6 +469,13 @@ internal static class Memory
     public static long PrivateWorkingSet() => (long)Read().PrivateWorkingSetSize;
 
     public static long PrivateBytes() => (long)Read().PrivateUsage;
+
+    [DllImport("psapi.dll")] private static extern bool EmptyWorkingSet(IntPtr process);
+
+    /// <summary>After the Settings window (PaletteWindow.TrimAfterSettings): the process's pages leave its working set
+    /// (to Windows' standby list, still committed), so what the closed window touched stops counting as resident; the
+    /// palette's own pages come back on its next show, a few milliseconds of soft faults on that one frame (--perf).</summary>
+    public static void ReleaseWorkingSet() => EmptyWorkingSet(Process.GetCurrentProcess().Handle);
 
     /// <summary>The trim-on-hide: one full GC that compacts and decommits, the large object heap too. (Measured and not
     /// kept: HeapCompact on the native heaps, and a second GC after the finalizers: the private working set didn't move.)</summary>

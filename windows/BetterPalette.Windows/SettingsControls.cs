@@ -133,6 +133,62 @@ internal static partial class SettingsGroups
     }
 }
 
+/// <summary>A settings page: a vertical StackPanel that can lay out only its first screenful at first (`Defer`), so a long
+/// page (General has some 70 rows, each a Fluent template) is on screen in one short layout pass; `Reveal` lays out the
+/// rest, a moment after the first frame (SettingsWindow.ShowPage).</summary>
+public class PagePanel : StackPanel
+{
+    private double deferBelow = double.PositiveInfinity;
+    private int measured;
+
+    public bool IsDeferred => !double.IsPositiveInfinity(deferBelow);
+
+    /// <summary>Lays out only the children that start within `height`; the others aren't measured, templated or drawn yet.</summary>
+    public void Defer(double height)
+    {
+        deferBelow = height;
+        InvalidateMeasure();
+    }
+
+    public void Reveal()
+    {
+        if (!IsDeferred) return;
+        deferBelow = double.PositiveInfinity;
+        InvalidateMeasure();
+    }
+
+    protected override Size MeasureOverride(Size constraint)
+    {
+        if (!IsDeferred || Orientation != Orientation.Vertical) return base.MeasureOverride(constraint);
+        var available = new Size(constraint.Width, double.PositiveInfinity);
+        double width = 0, height = 0;
+        measured = 0;
+        foreach (UIElement child in InternalChildren)
+        {
+            if (height >= deferBelow) break;
+            child.Measure(available);
+            measured++;
+            width = Math.Max(width, child.DesiredSize.Width);
+            height += child.DesiredSize.Height;
+        }
+        return new Size(width, height);
+    }
+
+    protected override Size ArrangeOverride(Size arrangeSize)
+    {
+        if (!IsDeferred || Orientation != Orientation.Vertical) return base.ArrangeOverride(arrangeSize);
+        double y = 0;
+        int i = 0;
+        foreach (UIElement child in InternalChildren)
+        {
+            if (i++ >= measured) break;
+            child.Arrange(new Rect(0, y, arrangeSize.Width, child.DesiredSize.Height));
+            y += child.DesiredSize.Height;
+        }
+        return arrangeSize;
+    }
+}
+
 /// <summary>A left-pane entry: a glyph and a label, with the page's sidebar group, subtitle and icon tile
 /// (shared/settings-pages.json). An extension's own page has a breadcrumb (`Crumb`, "Raycast Extensions").</summary>
 public sealed record NavEntry(string Id, string Title, string Glyph)

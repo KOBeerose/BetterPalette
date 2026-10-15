@@ -330,7 +330,7 @@ public partial class App : Application
         {
             settingsWindow = new SettingsWindow(() => palette?.IndexSummary ?? new Dictionary<string, int>(), () => palette?.CommandCatalog ?? Array.Empty<Hit>());
             // Released on close; its garbage goes back to Windows as the palette's does after hiding.
-            settingsWindow.Closed += (_, _) => { settingsWindow = null; palette?.TrimWhenIdle(); };
+            settingsWindow.Closed += (_, _) => { settingsWindow = null; palette?.TrimAfterSettings(); };
             settingsWindow.WelcomeTourRequested += ShowOnboarding;
             settingsWindow.SuspendHotkeys = SuspendAllHotkeys;
         }

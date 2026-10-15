@@ -138,7 +138,7 @@ public partial class SettingsWindow : Window
     {
         this.summary = summary;
         this.catalog = catalog;
-        InitializeComponent();
+        Timed("InitializeComponent", InitializeComponent);
         // The .ico's largest picture for About and the title bar: WPF takes its first (16 px) one and stretches it to a blur.
         try
         {
@@ -146,25 +146,34 @@ public partial class SettingsWindow : Window
             AboutIcon.Source = TitleIcon.Source = frames.OrderByDescending(f => f.PixelWidth).First();
         }
         catch (Exception e) when (e is IOException or NotSupportedException or InvalidOperationException) { }
-        BuildExtensionsPage();
-        WireNavigation(); // the sidebar's groups, back and forward, the page header (SettingsWindow.Navigation.cs)
+        Timed("BuildExtensionsPage", BuildExtensionsPage);
+        Timed("WireNavigation", WireNavigation); // the sidebar's groups, back and forward, the page header (SettingsWindow.Navigation.cs)
         SourceInitialized += (_, _) => ApplyBackdrop();
-        BuildParityPages(); // Import, Privacy, Script commands, Welcome Tour, managed settings (SettingsWindow.Parity.cs)
-        Load();
-        Wire();
-        BuildDesktopCards();
-        BuildPhase5Cards(); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
-        BuildExtras(); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
-        BuildRunCards(); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
-        BuildRootOptionCards(); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
-        BuildSnippetChoices(); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
-        BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
-        BuildProductivityCards(); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
-        BuildCommandsPage(); // aliases, script commands and disabled commands move from Keywords, as the Mac has them (SettingsWindow.Navigation.cs)
-        ApplyManagedLocks();
-        WireSnippetEditor(); // Snippets' list and editor (SettingsWindow.SnippetEditor.cs)
-        WireQuicklinkEditor(); // Quicklinks' list and editor (SettingsWindow.QuicklinkEditor.cs)
-        ShowPage(Pages.Any(p => p.Id == lastPage) ? lastPage : Pages[0].Id, remember: false);
+        Timed("BuildParityPages", BuildParityPages); // Import, Privacy, Script commands, Welcome Tour, managed settings (SettingsWindow.Parity.cs)
+        Timed("Load", Load);
+        Timed("Wire", Wire);
+        Timed("BuildDesktopCards", BuildDesktopCards);
+        Timed("BuildPhase5Cards", BuildPhase5Cards); // files, fallbacks, emoji, hotkey conflicts, disabled commands (SettingsWindow.Phase5.cs)
+        Timed("BuildExtras", BuildExtras); // clipboard choices, export, script folders (SettingsWindow.Extras.cs)
+        Timed("BuildRunCards", BuildRunCards); // General → Run: Win+R history, run history, custom run commands (SettingsWindow.Run.cs)
+        Timed("BuildRootOptionCards", BuildRootOptionCards); // search sensitivity, app folders, app hotkey toggle, compact mode (SettingsWindow.RootOptions.cs)
+        Timed("BuildSnippetChoices", BuildSnippetChoices); // Search Snippets' ↵, the expansion sound (SettingsWindow.Snippets.cs)
+        Timed("BuildOpsCards", BuildOpsCards); // Diagnostics… (SettingsWindow.Ops.cs)
+        Timed("BuildProductivityCards", BuildProductivityCards); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
+        Timed("BuildCommandsPage", BuildCommandsPage); // aliases, script commands and disabled commands move from Keywords, as the Mac has them (SettingsWindow.Navigation.cs)
+        Timed("ApplyManagedLocks", ApplyManagedLocks);
+        Timed("WireSnippetEditor", WireSnippetEditor); // Snippets' list and editor (SettingsWindow.SnippetEditor.cs)
+        Timed("WireQuicklinkEditor", WireQuicklinkEditor); // Quicklinks' list and editor (SettingsWindow.QuicklinkEditor.cs)
+        Timed("ShowPage", () => ShowPage(Pages.Any(p => p.Id == lastPage) ? lastPage : Pages[0].Id, remember: false));
+    }
+
+    /// <summary>--perf: how long each part of building the window takes (Perf.Trace, "settings:<part>").</summary>
+    private static void Timed(string name, Action build)
+    {
+        if (Perf.Trace is not { } trace) { build(); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        build();
+        trace("settings:" + name, sw.Elapsed.TotalMilliseconds);
     }
 
     // ---- Window chrome: Mica, light/dark caption buttons that follow Windows ------------------------
@@ -230,6 +239,7 @@ public partial class SettingsWindow : Window
     private void ShowPage(string id, bool remember)
     {
         var panel = PanelFor(id);
+        if (panel == PageAi) EnsureAiSections();
         var entry = Pages.FirstOrDefault(p => p.Id == id) ?? Pages[0];
         if (remember && currentPage != null && currentPage != entry.Id) { back.Push(currentPage); forward.Clear(); }
         foreach (var p in PagePanels()) p.Visibility = p == panel ? Visibility.Visible : Visibility.Collapsed;
@@ -240,11 +250,38 @@ public partial class SettingsWindow : Window
         ContentScroll.ScrollToTop();
         if (!Equals(Nav.SelectedItem, entry)) { navigating = true; Nav.SelectedItem = entry; navigating = false; }
         UpdateHistoryButtons();
+        LayOutProgressively(panel);
+    }
+
+    private bool snapshotting;
+    private PagePanel? revealAfterFirstFrame;
+
+    /// <summary>A long page (General has some 70 rows, each a Fluent template) is laid out a screenful first and the rest
+    /// a moment after that frame (PagePanel): opening Settings or switching to a page costs one short layout pass, not one
+    /// over every row. On opening, the rest follows the window's first frame.</summary>
+    private void LayOutProgressively(StackPanel panel)
+    {
+        if (panel is not PagePanel page) return;
+        if (snapshotting) { page.Reveal(); return; }
+        page.Defer(Math.Max(ContentScroll.ActualHeight, Height - 100)); // a screenful below the header
+        if (IsLoaded) Dispatcher.BeginInvoke(page.Reveal, System.Windows.Threading.DispatcherPriority.Background);
+        else if (revealAfterFirstFrame == null)
+        {
+            revealAfterFirstFrame = page;
+            ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => { if (PanelFor(currentPage ?? "General") is PagePanel shown) shown.Reveal(); }, System.Windows.Threading.DispatcherPriority.Background);
+        }
+    }
+
+    /// <summary>The whole of the page shown, laid out now (before bringing a row into view).</summary>
+    private void RevealPage()
+    {
+        if (currentPage != null && PanelFor(currentPage) is PagePanel page) page.Reveal();
     }
 
     /// <summary>Every card, with the page it's on (for "Find a setting" and the self-test).</summary>
     internal List<(NavEntry Page, SettingsCard Card)> AllCards()
     {
+        EnsureAiSections();
         var output = new List<(NavEntry, SettingsCard)>();
         foreach (var page in Pages)
         {
@@ -309,6 +346,7 @@ public partial class SettingsWindow : Window
         SearchPopup.IsOpen = false;
         var page = AllCards().FirstOrDefault(c => c.Card == hit.Card).Page;
         if (page != null) ShowPage(page.Id);
+        RevealPage();
         // Bring the card into view and outline it in the accent colour for a moment.
         Dispatcher.BeginInvoke(() =>
         {
@@ -359,7 +397,8 @@ public partial class SettingsWindow : Window
         AiBaseUrlBox.Text = s.AiBaseUrl;
         AiModelBox.Text = s.AiModel;
         UpdateAiHints(s);
-        BuildAiSections(); // AI Commands, Agents, Personalization, Skills, MCP servers (SettingsWindow.Ai.cs)
+        // AI Commands, Agents, Personalization, Skills, MCP servers (SettingsWindow.Ai.cs): built when the AI page is first
+        // shown or a search looks at every card (EnsureAiSections), not on opening.
         LoginBox.IsChecked = App.LaunchAtLogin;
         ClipboardBox.IsChecked = s.ClipboardHistory;
         PickNearest(RetentionBox, s.ClipboardRetentionDays);
@@ -373,7 +412,7 @@ public partial class SettingsWindow : Window
         quicklinks = s.Quicklinks.Select(Copy).ToList();
         ShowQuicklinkRows();
 
-        LoadSnippets();
+        Timed("LoadSnippets", LoadSnippets);
         SnippetExpansionBox.IsChecked = s.SnippetExpansion;
         Pick(SnippetModeBox, s.SnippetOptions.Mode);
         SnippetWithinWordsBox.IsChecked = s.SnippetOptions.WithinWords;
@@ -381,14 +420,15 @@ public partial class SettingsWindow : Window
         SnippetDisabledBox.Text = string.Join(Environment.NewLine, s.SnippetOptions.DisabledApps.Where(SnippetOptions.IsWindowsApp));
 
         BuildKeywordCards(s);
-        aliasRows = catalog()
+        Timed("aliasRows", () => aliasRows = catalog()
             .GroupBy(h => h.Action).Select(g => g.First())
             .OrderBy(h => h.Kind).ThenBy(h => h.Title, StringComparer.CurrentCultureIgnoreCase)
             .Select(h => new AliasRow { Title = h.Title, Kind = KindLabel(h.Kind), Action = h.Action, Alias = s.Aliases.GetValueOrDefault(h.Action, ""), Hotkey = s.CommandHotkeys.GetValueOrDefault(h.Action, "") })
-            .ToList();
+            .ToList());
         AliasList.ItemsSource = aliasRows;
 
-        var counts = summary();
+        IReadOnlyDictionary<string, int> counts = new Dictionary<string, int>();
+        Timed("summary", () => counts = summary());
         VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version?.ToString(3)} · .NET {Environment.Version} · Windows build {Environment.OSVersion.Version.Build}";
         CountsText.Text = $"{counts.GetValueOrDefault("apps")} apps · {counts.GetValueOrDefault("settings")} settings pages · {counts.GetValueOrDefault("bangs"):N0} bangs · " +
                           $"{counts.GetValueOrDefault("emoji"):N0} emoji · {ClipboardHistory.Shared.Count} clipboard items · indexed in {counts.GetValueOrDefault("ms")} ms";
@@ -775,6 +815,7 @@ public partial class SettingsWindow : Window
     internal void Snapshot(string dir)
     {
         Directory.CreateDirectory(dir);
+        snapshotting = true; // every page laid out whole
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         foreach (var page in Pages)
         {

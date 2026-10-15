@@ -82,7 +82,7 @@ public partial class SettingsWindow
     /// disabled commands. Keywords keeps the mode keywords.</summary>
     private void BuildCommandsPage()
     {
-        PageCommands = new StackPanel { Tag = "Commands", Visibility = Visibility.Collapsed };
+        PageCommands = new PagePanel { Tag = "Commands", Visibility = Visibility.Collapsed };
         ((Panel)PageAbout.Parent).Children.Add(PageCommands);
         int from = PageKeywords.Children.IndexOf(KeywordCards) + 1;
         var moving = PageKeywords.Children.Cast<UIElement>().Skip(from).ToList();

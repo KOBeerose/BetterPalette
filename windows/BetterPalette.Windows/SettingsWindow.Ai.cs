@@ -91,6 +91,12 @@ public partial class SettingsWindow
 
     // ---- The sections ---------------------------------------------------------------------------------
 
+    /// <summary>The AI sections, built the first time they're needed (the AI page, a search over every card).</summary>
+    internal void EnsureAiSections()
+    {
+        if (!aiWired) BuildAiSections();
+    }
+
     /// <summary>(Re)builds every AI section from the current settings, keeping the scroll position.</summary>
     internal void BuildAiSections()
     {

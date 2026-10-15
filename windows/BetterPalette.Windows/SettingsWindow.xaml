@@ -127,7 +127,7 @@
                 <Grid x:Name="PagesHost">
 
                     <!-- ================= General ================= -->
-                    <StackPanel x:Name="PageGeneral" Tag="General">
+                    <local:PagePanel x:Name="PageGeneral" Tag="General">
                         <TextBlock Text="General" Style="{StaticResource PageTitle}" />
 
                         <TextBlock Text="Hotkeys" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
@@ -226,10 +226,10 @@
                                 </ItemsControl>
                             </local:SettingsCard.Body>
                         </local:SettingsCard>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Palette ================= -->
-                    <StackPanel x:Name="PagePalette" Tag="Palette" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PagePalette" Tag="Palette" Visibility="Collapsed">
                         <TextBlock Text="Palette" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="Appearance" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
                         <local:SettingsCard Header="Size" Icon="&#xE740;" Keywords="scale compact comfortable large zoom"
@@ -285,10 +285,10 @@
                                             Description="Software drawing is as fast here and keeps about 40 MB less while hidden; applies after a restart.">
                             <CheckBox x:Name="GpuBox" Style="{StaticResource ToggleSwitch}" />
                         </local:SettingsCard>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Clipboard ================= -->
-                    <StackPanel x:Name="PageClipboard" Tag="Clipboard" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageClipboard" Tag="Clipboard" Visibility="Collapsed">
                         <TextBlock Text="Clipboard History" Style="{StaticResource PageTitle}" />
                         <local:SettingsCard Header="Keep clipboard history" Icon="&#xE77F;" Keywords="clipboard history record"
                                             Description="Text, links, colours, images and files you copy, encrypted on this PC; &quot;cb&quot; opens it.">
@@ -322,10 +322,10 @@
                             <Button x:Name="ClearClipboard" Content="Delete…" MinWidth="96" />
                         </local:SettingsCard>
                         <TextBlock x:Name="ClipboardInfo" Style="{StaticResource Caption}" Margin="2,8,0,0" />
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Quicklinks ================= -->
-                    <StackPanel x:Name="PageQuicklinks" Tag="Quicklinks" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageQuicklinks" Tag="Quicklinks" Visibility="Collapsed">
                         <TextBlock Text="Quicklinks" Style="{StaticResource PageTitle}" />
                         <!-- Master-detail, as the Mac's Quicklinks page: the list and the selected link's fields beside it, saved as you
                              type (SettingsWindow.QuicklinkEditor.cs). -->
@@ -370,10 +370,10 @@
                                 </Border>
                             </local:SettingsCard.Body>
                         </local:SettingsCard>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Window Management ================= -->
-                    <StackPanel x:Name="PageWindows" Tag="Window Management" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageWindows" Tag="Window Management" Visibility="Collapsed">
                         <TextBlock Text="Window Management" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="Windows and apps" Style="{StaticResource GroupHeader}" Margin="1,0,0,8" />
                         <local:SettingsCard Header="Switch Windows" Icon="&#xE7C4;" Keywords="window switcher alt tab virtual desktop focus win"
@@ -438,10 +438,10 @@
                                 </local:SettingsCard.Body>
                             </local:SettingsCard>
                         </StackPanel>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Snippets ================= -->
-                    <StackPanel x:Name="PageSnippets" Tag="Snippets" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageSnippets" Tag="Snippets" Visibility="Collapsed">
                         <TextBlock Text="Snippets" Style="{StaticResource PageTitle}" />
                         <!-- Master-detail, as the Mac's Snippets page: the list (search, pinned first, the keyword as a chip) and the
                              selected snippet's editor beside it, saved as you type (SettingsWindow.SnippetEditor.cs). -->
@@ -537,10 +537,10 @@
                                          FontFamily="Cascadia Mono, Consolas" FontSize="13" />
                             </local:SettingsCard.Body>
                         </local:SettingsCard>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= Keywords & aliases ================= -->
-                    <StackPanel x:Name="PageKeywords" Tag="Keywords" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageKeywords" Tag="Keywords" Visibility="Collapsed">
                         <TextBlock Text="Keywords" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="Mode keywords" Style="{StaticResource GroupHeader}" Margin="1,0,0,4" />
                         <TextBlock Style="{StaticResource Caption}" Margin="1,0,0,10" Text="Type one and a space (or Tab) to jump in: &quot;cb cats&quot; searches the clipboard. Comma-separated." />
@@ -582,10 +582,10 @@
                                 </ListBox>
                             </local:SettingsCard.Body>
                         </local:SettingsCard>
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= AI ================= -->
-                    <StackPanel x:Name="PageAi" Tag="AI" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageAi" Tag="AI" Visibility="Collapsed">
                         <TextBlock Text="AI" Style="{StaticResource PageTitle}" />
                         <local:SettingsCard Header="Provider" Icon="&#xE99A;" Keywords="ai provider ollama openai anthropic claude model chat claude code codex cli subscription seat plan"
                                             Description="Ollama runs on this PC; the others get what you ask, only when you send it.">
@@ -620,10 +620,10 @@
                                             Description="In secrets.dat in the data folder, sealed with Windows DPAPI for your account. Never in settings.json." />
                         <!-- AI Commands, Agents, Personalization, Skills, MCP servers: built in SettingsWindow.Ai.cs. -->
                         <StackPanel x:Name="AiSections" />
-                    </StackPanel>
+                    </local:PagePanel>
 
                     <!-- ================= About ================= -->
-                    <StackPanel x:Name="PageAbout" Tag="About" Visibility="Collapsed">
+                    <local:PagePanel x:Name="PageAbout" Tag="About" Visibility="Collapsed">
                         <TextBlock Text="About" Style="{StaticResource PageTitle}" />
                         <Border CornerRadius="4" BorderThickness="1" Padding="20" Margin="0,0,0,4"
                                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
@@ -648,7 +648,7 @@
                                             Description="The only request BetterPalette makes on its own is the daily ECB exchange-rate file. Ask AI talks to the provider you chose, only when you send a question (or type &quot;… in french&quot; for the translation card)." />
                         <local:SettingsCard Header="Clipboard history is encrypted" Icon="&#xE72E;" Keywords="encryption aes dpapi clipboard"
                                             Description="AES-256-GCM, with the key protected by Windows DPAPI for your account." />
-                    </StackPanel>
+                    </local:PagePanel>
                 </Grid>
               </StackPanel>
             </ScrollViewer>

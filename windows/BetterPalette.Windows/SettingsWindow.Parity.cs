@@ -84,7 +84,7 @@ public partial class SettingsWindow
 
     private static StackPanel NewPage(string tag, string title)
     {
-        var page = new StackPanel { Tag = tag, Visibility = Visibility.Collapsed };
+        var page = new PagePanel { Tag = tag, Visibility = Visibility.Collapsed };
         page.Children.Add(new TextBlock { Text = title }.Styled("PageTitle"));
         return page;
     }
