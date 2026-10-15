@@ -121,7 +121,7 @@ final class PanelChrome: NSView {
 // MARK: - Results list
 
 final class ResultsView: NSView, NSDraggingSource {
-    var rows: [Row] = [] { didSet { top = 0; pixelOffset = 0; titleWidths.removeAll(keepingCapacity: true); needsDisplay = true } }
+    var rows: [Row] = [] { didSet { top = 0; pixelOffset = 0; hovered = nil; titleWidths.removeAll(keepingCapacity: true); needsDisplay = true } }
     var selected = 0 { didSet { if selected != oldValue { keepVisible(); needsDisplay = true; onSelect(selected); announceSelection() } } }
     var onActivate: () -> Void = {}
     var onSelect: (Int) -> Void = { _ in }
@@ -175,11 +175,12 @@ final class ResultsView: NSView, NSDraggingSource {
 
     /// Replaces the rows (same count and order) without resetting scroll or selection.
     func setRows(_ new: [Row], keepingSelection index: Int) {
-        let savedTop = top, savedOffset = pixelOffset
+        let savedTop = top, savedOffset = pixelOffset, savedHover = hovered
         rows = new
         top = min(savedTop, max(0, rows.count - 1))
         pixelOffset = top == savedTop ? savedOffset : 0
         selected = min(index, max(0, rows.count - 1))
+        if top == savedTop, pixelOffset == savedOffset, let h = savedHover, rows.indices.contains(h) { hovered = h } // same rows, same place
         needsDisplay = true
     }
     /// Palette size (Settings → General): every metric below scales with it.
@@ -285,6 +286,12 @@ final class ResultsView: NSView, NSDraggingSource {
         while index < rows.count, y < bounds.height {
             let row = rows[index]
             if pixelOffset == 0, y + height(of: index) > bounds.height + 1 { break } // at rest, no half-drawn row at the bottom
+            // A hover change redraws two rows' rects: the rows outside them aren't laid out again.
+            if !needsToDraw(NSRect(x: 0, y: y, width: bounds.width, height: height(of: index))) {
+                y += height(of: index)
+                index += 1
+                continue
+            }
             if let section = row.section {
                 (section as NSString).draw(at: NSPoint(x: 14, y: y + round(6 * scale)), withAttributes: [.font: sectionFont, .foregroundColor: NSColor.secondaryLabelColor])
                 y += sectionHeight
@@ -293,6 +300,9 @@ final class ResultsView: NSView, NSDraggingSource {
             let isSelected = index == selected
             if isSelected {
                 NSColor.labelColor.withAlphaComponent(0.1).setFill()
+                NSBezierPath(roundedRect: rect.insetBy(dx: 4, dy: 1), xRadius: 8, yRadius: 8).fill()
+            } else if index == hovered { // under the pointer: a step lighter than the selection
+                NSColor.labelColor.withAlphaComponent(0.05).setFill()
                 NSBezierPath(roundedRect: rect.insetBy(dx: 4, dy: 1), xRadius: 8, yRadius: 8).fill()
             }
             if let card = row.card {
@@ -417,7 +427,61 @@ final class ResultsView: NSView, NSDraggingSource {
         guard t != top || position - y != pixelOffset else { return }
         top = t
         pixelOffset = position - y
+        hovered = nil // the rows moved under the pointer; the next move lights the one there now
         needsDisplay = true
+    }
+
+    // MARK: Hover: the row under the pointer, lit a step lighter than the selection (Raycast)
+
+    /// The row under the pointer, or nil. Cleared when the pointer leaves, the list scrolls or changes, and on
+    /// any key (the palette's handleKey); back on the next real move. Never drawn on the selected row.
+    private(set) var hovered: Int?
+    /// Where the last move was: AppKit can send a move with the pointer still (a window shown under it), and a
+    /// still pointer must never take the highlight back from the keys.
+    private var lastPointer: NSPoint?
+    /// Self-test: how many rects the hover asked to redraw (two rows' at most per move, never the list).
+    private(set) var hoverRedraws = 0
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { lastPointer = nil; setHover(nil) }
+
+    /// The pointer at `p` (view coordinates): what a move does, and what the self-test drives.
+    func hover(at p: NSPoint) {
+        guard p != lastPointer else { return }
+        lastPointer = p
+        setHover(index(at: p))
+    }
+
+    /// A key was pressed: no highlight until the pointer moves again.
+    func clearHover() { setHover(nil) }
+
+    private func setHover(_ index: Int?) {
+        let new = index.flatMap { rows.indices.contains($0) ? $0 : nil }
+        guard new != hovered else { return }
+        let old = hovered
+        hovered = new
+        for changed in [old, new] {
+            guard let i = changed, let r = rowRect(i) else { continue }
+            hoverRedraws += 1
+            setNeedsDisplay(r)
+        }
+    }
+
+    /// Row `index`'s rect (without its section header), even half scrolled out at the bottom.
+    private func rowRect(_ index: Int) -> NSRect? {
+        guard index >= top, index < rows.count else { return nil }
+        var y: CGFloat = -pixelOffset
+        for i in top..<index {
+            y += height(of: i)
+            if y > bounds.height { return nil }
+        }
+        return NSRect(x: 0, y: y + height(of: index) - ownHeight(index), width: bounds.width, height: ownHeight(index))
     }
 }
 
