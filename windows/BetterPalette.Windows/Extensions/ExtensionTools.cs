@@ -110,7 +110,7 @@ internal static class ExtensionTools
         try { entry = WriteWrapper(t); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Task.FromResult(($"Couldn't prepare the tool: {e.Message}", true)); }
         var command = new ExtensionCommand { Name = entry, Title = t.Title, Subtitle = t.Ext.Title, Mode = "no-view", Manifest = t.Manifest };
-        var ui = Dispatcher.CurrentDispatcher;
+        var ui = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher; // the host's callbacks come here
         var host = new ExtensionHost(t.Ext, command, ui) { LaunchOptions = new ExtLaunchOptions { Arguments = (JsonObject)arguments.DeepClone() } };
         DispatcherTimer? timer = null;
         void Finish(string text, bool error)
