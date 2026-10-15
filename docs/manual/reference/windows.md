@@ -126,7 +126,7 @@ These arrived on Windows on 2026-10-07 and aren't on the Mac yet:
 
 - **AI chats:** edit and ask again, branch, find in a chat, creativity and reasoning, Archived and Recently Deleted, a model per feature, the AI Chat window, and context chips from Send to AI Chat ([Saved chats](../ai/ai.md#saved-chats)).
 - **Your own subscription:** Claude Code and the Codex CLI as providers ([AI](../ai/ai.md#your-own-subscription-windows)).
-- **Built-in AI tools** `@clipboard` and `@files` ([AI](../ai/ai.md#built-in-tools-clipboard-and-files-windows)), and the MCP catalog, per-server instructions and Ask commands ([MCP](../ai/ai.md#the-catalog-instructions-and-ask-commands-windows)).
+- **Built-in AI tools** `@clipboard`, `@files`, `@snippets` and `@quicklinks` ([AI](../ai/ai.md#built-in-tools-clipboard-files-snippets-and-quicklinks-windows)), and the MCP catalog, per-server instructions and Ask commands ([MCP](../ai/ai.md#the-catalog-instructions-and-ask-commands-windows)).
 - **Snippets:** formatted snippets, a primary action and a sound ([Snippets](../core-features/snippets.md#formatted-snippets-windows)), and the `{calculator}` and `{browser-tab}` placeholders ([Placeholders](../core-features/snippets.md#placeholders)).
 - **Translator:** word and character counts, a source language and Swap Languages ([Translator](../ai/ai.md#translator)).
 - **Calculator:** a decimal comma when your region format uses one ([Calculator](../core-features/calculator.md#maths)).

@@ -1,5 +1,6 @@
 // Built-in AI tools (Windows first, Raycast's "AI Extensions"): @clipboard searches the clipboard history, @files
-// searches files through Windows Search. They're offered to the model like an MCP server's tools (same tool loop,
+// searches files through Windows Search, @snippets and @quicklinks search your snippets and quicklinks (names,
+// keywords, tags and the saved text or link, placeholders unfilled). They're offered to the model like an MCP server's tools (same tool loop,
 // same approval prompt, "🔧 clipboard · search" in the answer), but only in a chat where you @-mention one, or when
 // it's switched on in Settings → AI → Built-in tools (`windowsAiTools`). Never for an extension's AI.ask.
 //
@@ -18,7 +19,9 @@ internal static class AiLocalTools
 {
     public static readonly Guid ClipboardId = new("B3E0C1A2-6F1E-4C38-9C3B-1D2A0C1B0001");
     public static readonly Guid FilesId = new("B3E0C1A2-6F1E-4C38-9C3B-1D2A0C1B0002");
-    public const string Clipboard = "clipboard", Files = "files";
+    public static readonly Guid SnippetsId = new("B3E0C1A2-6F1E-4C38-9C3B-1D2A0C1B0003");
+    public static readonly Guid QuicklinksId = new("B3E0C1A2-6F1E-4C38-9C3B-1D2A0C1B0004");
+    public const string Clipboard = "clipboard", Files = "files", Snippets = "snippets", Quicklinks = "quicklinks";
 
     private const int MaxItems = 20, MaxItemChars = 2_000, MaxResultChars = 20_000;
 
@@ -47,7 +50,25 @@ internal static class AiLocalTools
             ["required"] = new JsonArray("query"),
         });
 
-    public static bool Owns(McpTool tool) => tool.ServerId == ClipboardId || tool.ServerId == FilesId;
+    public static McpTool SnippetsTool { get; } = new(SnippetsId, Snippets, "search",
+        "Search the user's text snippets (saved texts they paste by name or keyword). Returns each snippet's name, keyword, tags and text. The texts are templates: {clipboard}, {date}, {argument} and similar placeholders are filled in only when the user pastes one. An empty query lists them all.",
+        QueryAndLimit("Words in the name, keyword, tags or text (case-insensitive); empty for all"));
+
+    public static McpTool QuicklinksTool { get; } = new(QuicklinksId, Quicklinks, "search",
+        "Search the user's quicklinks (saved links, folders and app links they open by name or keyword). Returns each one's name, keyword, tags and link; {argument} in a link is replaced by what the user types when opening it. An empty query lists them all.",
+        QueryAndLimit("Words in the name, keyword, tags or link (case-insensitive); empty for all"));
+
+    private static JsonObject QueryAndLimit(string query) => new()
+    {
+        ["type"] = "object",
+        ["properties"] = new JsonObject
+        {
+            ["query"] = new JsonObject { ["type"] = "string", ["description"] = query },
+            ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "At most this many (1-20, default 10)" },
+        },
+    };
+
+    public static bool Owns(McpTool tool) => tool.ServerId == ClipboardId || tool.ServerId == FilesId || tool.ServerId == SnippetsId || tool.ServerId == QuicklinksId;
 
     /// <summary>Whether the clipboard tool may run: clipboard history on (a managed policy that turns it off wins).</summary>
     public static bool ClipboardAllowed(SettingsData s) => s.ClipboardHistory && ManagedPolicy.Current.ClipboardHistoryEnabled != false;
@@ -60,17 +81,18 @@ internal static class AiLocalTools
         var output = new List<McpTool>();
         if (Mentioned(Clipboard) && ClipboardAllowed(s)) output.Add(ClipboardTool);
         if (Mentioned(Files)) output.Add(FilesTool);
+        if (Mentioned(Snippets)) output.Add(SnippetsTool);
+        if (Mentioned(Quicklinks)) output.Add(QuicklinksTool);
         return output;
     }
 
     public static Task<(string Text, bool IsError)> CallAsync(McpTool tool, JsonObject arguments)
     {
         string Str(string key) => arguments[key] is JsonValue v && v.TryGetValue<string>(out var t) ? t : "";
-        if (tool.ServerId == ClipboardId)
-        {
-            int limit = arguments["limit"] is JsonValue l && l.TryGetValue<int>(out var n) ? Math.Clamp(n, 1, MaxItems) : 10;
-            return Task.FromResult(SearchClipboard(Str("query").Trim(), limit, ClipboardHistory.Shared, Settings.Data));
-        }
+        int limit = arguments["limit"] is JsonValue l && l.TryGetValue<int>(out var n) ? Math.Clamp(n, 1, MaxItems) : 10;
+        if (tool.ServerId == ClipboardId) return Task.FromResult(SearchClipboard(Str("query").Trim(), limit, ClipboardHistory.Shared, Settings.Data));
+        if (tool.ServerId == SnippetsId) return Task.FromResult(SearchSnippets(Str("query").Trim(), limit, SnippetStore.Shared.All));
+        if (tool.ServerId == QuicklinksId) return Task.FromResult(SearchQuicklinks(Str("query").Trim(), limit, Settings.Data.Quicklinks));
         bool contents = arguments["contents"] is JsonValue c && c.TryGetValue<bool>(out var b) && b;
         return SearchFiles(Str("query").Trim(), contents);
     }
@@ -93,6 +115,47 @@ internal static class AiLocalTools
               .Append(i.AppName.Length > 0 ? " from " + i.AppName : "").Append(i.Title.Length > 0 ? $" (named “{i.Title}”)" : "").Append(":\n").Append(text).Append("\n\n");
             if (sb.Length > MaxResultChars) break;
         }
+        var result = sb.ToString().TrimEnd();
+        return (result.Length > MaxResultChars ? result[..MaxResultChars] : result, false);
+    }
+
+    /// <summary>Whether every word of `query` is in one of the fields (case-insensitive); an empty query matches all.</summary>
+    private static bool Matches(string query, params string[] fields) =>
+        query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => fields.Any(f => f.Contains(w, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>The snippets tool's answer: pinned first, then the file's order; the text as saved (placeholders unfilled), capped.</summary>
+    internal static (string Text, bool IsError) SearchSnippets(string query, int limit, IReadOnlyList<Snippet> all)
+    {
+        var found = all.Where(x => Matches(query, x.Name, x.Keyword, string.Join(" ", x.Tags), x.Text)).OrderByDescending(x => x.Pinned).Take(limit).ToList();
+        if (found.Count == 0) return (query.Length == 0 ? "There are no snippets." : $"No snippet matches “{query}”.", false);
+        var sb = new StringBuilder();
+        foreach (var x in found)
+        {
+            Named(sb, x.Name, x.Keyword, x.Tags).Append(":\n").Append(x.Text.Length > MaxItemChars ? x.Text[..MaxItemChars] + "…" : x.Text).Append("\n\n");
+            if (sb.Length > MaxResultChars) break;
+        }
+        return Capped(sb);
+    }
+
+    /// <summary>The quicklinks tool's answer: name, keyword, tags and the link as saved (its {argument} unfilled).</summary>
+    internal static (string Text, bool IsError) SearchQuicklinks(string query, int limit, IReadOnlyList<Quicklink> all)
+    {
+        var found = all.Where(q => Matches(query, q.Name, q.Keyword, string.Join(" ", q.Tags), q.Url)).Take(limit).ToList();
+        if (found.Count == 0) return (query.Length == 0 ? "There are no quicklinks." : $"No quicklink matches “{query}”.", false);
+        var sb = new StringBuilder();
+        foreach (var q in found)
+        {
+            Named(sb, q.Name, q.Keyword, q.Tags).Append(": ").Append(q.Url.Length > MaxItemChars ? q.Url[..MaxItemChars] + "…" : q.Url).Append('\n');
+            if (sb.Length > MaxResultChars) break;
+        }
+        return Capped(sb);
+    }
+
+    private static StringBuilder Named(StringBuilder sb, string name, string keyword, List<string> tags) =>
+        sb.Append("- “").Append(name).Append('”').Append(keyword.Length > 0 ? $" (keyword {keyword})" : "").Append(tags.Count > 0 ? " #" + string.Join(" #", tags) : "");
+
+    private static (string Text, bool IsError) Capped(StringBuilder sb)
+    {
         var result = sb.ToString().TrimEnd();
         return (result.Length > MaxResultChars ? result[..MaxResultChars] : result, false);
     }
@@ -149,7 +212,7 @@ internal static class AiLocalTools
 
 public sealed partial class SettingsData
 {
-    /// <summary>Windows first: built-in AI tools offered in every chat ("clipboard", "files"); otherwise only when @-mentioned.</summary>
+    /// <summary>Windows first: built-in AI tools offered in every chat ("clipboard", "files", "snippets", "quicklinks"); otherwise only when @-mentioned.</summary>
     public List<string> WindowsAiTools { get => aiTools; set => aiTools = value ?? new(); }
     private List<string> aiTools = new();
 }

@@ -589,7 +589,7 @@ internal sealed class ChatWindow : Window
         {
             var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 24, 0, 0), Foreground = secondary, FontSize = 14,
                 Text = AiProviders.IsOn(Settings.Data)
-                    ? $"Ask anything with {chat.ModelLabel(Settings.Data)}. Your chats are the palette's too (AI Chats).\nEnter sends · Shift+Enter adds a line · ↑ edits your last question · Ctrl+F finds · Ctrl+N starts a new chat · Ctrl+[ / Ctrl+] the previous or next chat · @clipboard or @files lets the AI search them."
+                    ? $"Ask anything with {chat.ModelLabel(Settings.Data)}. Your chats are the palette's too (AI Chats).\nEnter sends · Shift+Enter adds a line · ↑ edits your last question · Ctrl+F finds · Ctrl+N starts a new chat · Ctrl+[ / Ctrl+] the previous or next chat · @clipboard, @files, @snippets or @quicklinks lets the AI search them."
                     : "AI is off. Pick a provider in Settings → AI (Ollama keeps everything on this PC)." };
             conversation.Children.Add(hint);
         }

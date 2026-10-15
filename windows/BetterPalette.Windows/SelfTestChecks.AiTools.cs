@@ -52,7 +52,40 @@ internal static partial class SelfTestChecks
             }
         });
 
-        Check("ai tools: the tool loop with @clipboard and @files, approval, nothing without a mention (against the mock)", () => AiToolsAgainstMock());
+        Check("ai tools: @snippets and @quicklinks search names, keywords, tags and text, capped; offered when mentioned or on", () =>
+        {
+            var snippets = new List<Snippet>
+            {
+                new() { Name = "Email signature", Keyword = ";sig", Text = "Best,\nTaha\n{date}", Tags = new() { "work" } },
+                new() { Name = "Address", Keyword = ";addr", Text = "12 Example Street" },
+                new() { Name = "Pinned long one", Text = new string('x', 5_000), Pinned = true },
+            };
+            var (sig, err) = AiLocalTools.SearchSnippets("signature", 10, snippets);
+            if (err || sig != "- “Email signature” (keyword ;sig) #work:\nBest,\nTaha\n{date}") return "snippets: " + sig;
+            if (AiLocalTools.SearchSnippets("work taha", 10, snippets).Text != sig) return "every word, across fields";
+            var all = AiLocalTools.SearchSnippets("", 10, snippets).Text;
+            if (!all.StartsWith("- “Pinned long one”:\n", StringComparison.Ordinal) || !all.Contains(new string('x', 2_000) + "…", StringComparison.Ordinal) || all.Contains(new string('x', 2_001), StringComparison.Ordinal)) return "pinned first and capped";
+            if (AiLocalTools.SearchSnippets("zebra", 10, snippets).Text != "No snippet matches “zebra”." || AiLocalTools.SearchSnippets("", 10, Array.Empty<Snippet>()).Text != "There are no snippets.") return "none";
+            var many = Enumerable.Range(0, 30).Select(i => new Snippet { Name = $"Many {i}", Text = new string('y', 1_900) }).ToList();
+            if (AiLocalTools.SearchSnippets("many", 20, many).Text.Length > 20_000) return "the result isn't capped";
+            var links = new List<Quicklink>
+            {
+                new() { Name = "Jira ticket", Url = "https://jira.example.com/browse/{argument}", Keyword = "jira", Tags = new() { "work" } },
+                new() { Name = "Downloads", Url = @"%USERPROFILE%\Downloads" },
+            };
+            var (jira, jerr) = AiLocalTools.SearchQuicklinks("ticket", 10, links);
+            if (jerr || jira != "- “Jira ticket” (keyword jira) #work: https://jira.example.com/browse/{argument}") return "quicklinks: " + jira;
+            if (AiLocalTools.SearchQuicklinks("", 1, links).Text != jira || !AiLocalTools.SearchQuicklinks("downloads", 10, links).Text.EndsWith(@"%USERPROFILE%\Downloads", StringComparison.Ordinal)) return "limit or link";
+            if (AiLocalTools.SearchQuicklinks("zebra", 10, links).Text != "No quicklink matches “zebra”.") return "no quicklink";
+            var s = new SettingsData();
+            if (AiLocalTools.For(new List<ChatMessage> { new("user", "what's my signature?") }, s).Count != 0) return "offered without a mention";
+            if (string.Join(",", AiLocalTools.For(new List<ChatMessage> { new("user", "@snippets and @QuickLinks") }, s).Select(t => t.Qualified)) != "snippets__search,quicklinks__search") return "mentioned";
+            if (AiLocalTools.For(new List<ChatMessage> { new("user", "hi") }, new SettingsData { WindowsAiTools = new() { "quicklinks" } }).SingleOrDefault()?.Qualified != "quicklinks__search") return "switched on";
+            if (!AiLocalTools.Owns(AiLocalTools.SnippetsTool) || !AiLocalTools.Owns(AiLocalTools.QuicklinksTool)) return "owns";
+            return null;
+        });
+
+        Check("ai tools: the tool loop with @clipboard, @files, @snippets and @quicklinks, approval, nothing without a mention (against the mock)", () => AiToolsAgainstMock());
     }
 
     private static string? AiToolsAgainstMock()
@@ -62,6 +95,7 @@ internal static partial class SelfTestChecks
         var before = Settings.Data.Clone();
         var timeout = TimeSpan.FromSeconds(40);
         var history = ClipboardHistory.Shared;
+        Snippet? added = null;
         try
         {
             var next = Settings.Data.Clone();
@@ -88,6 +122,18 @@ internal static partial class SelfTestChecks
             if (!Pump(files.Send("@files find budget", () => { }), timeout)) return "files tool loop timed out";
             if (!files.LastAnswer.Contains("🔧 files · search ✓", StringComparison.Ordinal) || !files.LastAnswer.Contains(@"tool said: - C:\nowhere\Budget 2026.xlsx", StringComparison.Ordinal)) return "files tool: " + files.LastAnswer;
 
+            // @snippets and @quicklinks: the user's own, through the same loop.
+            added = SnippetStore.Shared.Add("BP-SNIP-MARK greeting", "Hello from the snippet tool", ";bpsnip");
+            var snip = new AiChat();
+            if (!Pump(snip.Send("@snippets find BP-SNIP-MARK", () => { }), timeout)) return "snippets tool loop timed out";
+            if (!snip.LastAnswer.Contains("🔧 snippets · search ✓", StringComparison.Ordinal) || !snip.LastAnswer.Contains("tool said: - “BP-SNIP-MARK greeting” (keyword ;bpsnip):\nHello from the snippet tool", StringComparison.Ordinal)) return "snippets tool: " + snip.LastAnswer;
+            next = Settings.Data.Clone();
+            next.Quicklinks.Add(new Quicklink { Name = "BP-LINK-MARK wiki", Url = "https://wiki.example.com/{argument}", Keyword = "bpwiki" });
+            Settings.Update(next);
+            var link = new AiChat();
+            if (!Pump(link.Send("@quicklinks find BP-LINK-MARK", () => { }), timeout)) return "quicklinks tool loop timed out";
+            if (!link.LastAnswer.Contains("🔧 quicklinks · search ✓", StringComparison.Ordinal) || !link.LastAnswer.Contains("tool said: - “BP-LINK-MARK wiki” (keyword bpwiki): https://wiki.example.com/{argument}", StringComparison.Ordinal)) return "quicklinks tool: " + link.LastAnswer;
+
             // No mention: no tools at all (a plain stream).
             var none = new AiChat();
             if (!Pump(none.Send("find BP-CLIP please", () => { }), timeout) || !none.LastAnswer.Contains("tools=-", StringComparison.Ordinal)) return "offered without a mention: " + none.LastAnswer;
@@ -110,6 +156,7 @@ internal static partial class SelfTestChecks
         finally
         {
             AiLocalTools.TestFileSearch = null;
+            if (added != null) SnippetStore.Shared.Remove(added.Id);
             foreach (var i in history.Items("BP-CLIP-")) history.Delete(i.Id);
             Settings.Update(before);
             StopMock(mock);
