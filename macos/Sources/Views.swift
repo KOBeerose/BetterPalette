@@ -493,15 +493,25 @@ final class FilterBar: NSView {
     var hint = "⇥"
     var scale: CGFloat = 1 { didSet { needsDisplay = true } }
     var onSelect: (Int) -> Void = { _ in }
+    /// A click on the ⇥ cap: the palette presses ⇥ (the next filter), as the key does.
+    var onHint: (() -> Void)?
     private var frames: [NSRect] = []
+    private var hintRect: NSRect?
+    /// The segment (or the cap, `hintIndex`) under the pointer, lit a step lighter than the selected one.
+    private(set) var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
+    static let hintIndex = -1
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false } // its clicks are buttons, not a drag of the palette
 
     override func draw(_ dirtyRect: NSRect) {
         let font = NSFont.systemFont(ofSize: 11.5 * scale, weight: .medium)
         let h = bounds.height
         var x: CGFloat = 0
+        let oldFrames = frames, oldHint = hintRect
+        defer { if frames != oldFrames || hintRect != oldHint { window?.invalidateCursorRects(for: self) } }
         frames = []
+        hintRect = nil
         let widths = items.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 16 * scale }
         let total = widths.reduce(0, +) + 6
         let outline = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 0.5, width: total - 1, height: h - 1), xRadius: 7, yRadius: 7)
@@ -513,30 +523,53 @@ final class FilterBar: NSView {
         for (i, item) in items.enumerated() {
             let r = NSRect(x: x, y: 3, width: widths[i], height: h - 6)
             frames.append(r)
-            if i == selected {
-                NSColor.labelColor.withAlphaComponent(0.14).setFill()
+            if i == selected || i == hovered {
+                NSColor.labelColor.withAlphaComponent(i == selected ? 0.14 : 0.07).setFill()
                 NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
             }
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: i == selected ? NSColor.labelColor : NSColor.secondaryLabelColor]
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: i == selected || i == hovered ? NSColor.labelColor : NSColor.secondaryLabelColor]
             let size = (item as NSString).size(withAttributes: attrs)
             (item as NSString).draw(at: NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2), withAttributes: attrs)
             x += widths[i]
         }
         if !hint.isEmpty, total + 30 < bounds.width {
-            drawCap(hint, at: NSPoint(x: total + 8, y: floor((h - 18 * scale) / 2)), height: 18 * scale, font: .systemFont(ofSize: 10.5 * scale, weight: .medium),
-                    textColor: .tertiaryLabelColor, minWidth: 18 * scale)
+            let lit = hovered == Self.hintIndex && onHint != nil
+            let w = drawCap(hint, at: NSPoint(x: total + 8, y: floor((h - 18 * scale) / 2)), height: 18 * scale, font: .systemFont(ofSize: 10.5 * scale, weight: .medium),
+                            textColor: lit ? .labelColor : .tertiaryLabelColor, minWidth: 18 * scale)
+            hintRect = NSRect(x: total + 4, y: 0, width: w + 8, height: h)
         }
     }
 
+    /// What's under `p`: a segment's index, `hintIndex` for the ⇥ cap (when it does something), or nil.
+    private func target(at p: NSPoint) -> Int? {
+        if let i = frames.firstIndex(where: { $0.contains(p) }) { return i }
+        if onHint != nil, let r = hintRect, r.contains(p) { return Self.hintIndex }
+        return nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { hovered = target(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hovered = nil }
+
+    override func resetCursorRects() {
+        for r in frames { addCursorRect(r, cursor: .pointingHand) }
+        if onHint != nil, let r = hintRect { addCursorRect(r, cursor: .pointingHand) }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        if let i = frames.firstIndex(where: { $0.contains(p) }) { selected = i; onSelect(i) }
+        guard let i = target(at: convert(event.locationInWindow, from: nil)) else { return }
+        if i == Self.hintIndex { onHint?() } else { selected = i; onSelect(i) }
     }
 }
 
 // MARK: - Detail pane (clipboard and logo previews)
 
-final class DetailView: NSView {
+final class DetailView: NSView, NSTextViewDelegate {
     private let imageView = NSImageView()
     private let textView = NSTextView()
     private let scroll = NSScrollView()
@@ -550,6 +583,7 @@ final class DetailView: NSView {
         textView.drawsBackground = false
         textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         textView.textContainerInset = NSSize(width: 4, height: 6)
+        textView.delegate = self // an answer's code blocks have a Copy link (textView(_:clickedOnLink:at:))
         scroll.documentView = textView
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -603,16 +637,106 @@ final class DetailView: NSView {
         let para = NSMutableParagraphStyle()
         para.alignment = .right
         para.lineBreakMode = .byTruncatingTail
-        for (label, value) in metaLines {
+        for (n, line) in metaLines.enumerated() {
+            let (label, value) = line
             y -= metaRow
             NSColor.separatorColor.setFill()
             NSRect(x: x, y: y + metaRow - 0.5, width: w, height: 0.5).fill()
             let labelAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
             let lw = ceil((label as NSString).size(withAttributes: labelAttrs).width)
             (label as NSString).draw(at: NSPoint(x: x, y: y + 4), withAttributes: labelAttrs)
-            (value as NSString).draw(with: NSRect(x: x + lw + 12, y: y + 4, width: w - lw - 12, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                     attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor, .paragraphStyle: para])
+            var valueAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            if n == copiedRow { valueAttrs[.foregroundColor] = NSColor.secondaryLabelColor }
+            else if n == hoveredValue { valueAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            let shown = n == copiedRow ? "Copied" : value
+            (shown as NSString).draw(with: NSRect(x: x + lw + 12, y: y + 4, width: w - lw - 12, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                     attributes: valueAttrs)
         }
+    }
+
+    // MARK: Mouse: an Information value copies itself, "Copied" for a moment (the palette stays)
+
+    /// What a click on a value does with it (the self-test swaps it for a recorder).
+    var copyValue: (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+    /// The value under the pointer (underlined), and the one reading "Copied".
+    private var hoveredValue: Int? { didSet { if hoveredValue != oldValue { needsDisplay = true } } }
+    private(set) var copiedRow: Int?
+    private var copiedGeneration = 0
+
+    /// Where value `i` is drawn (right-aligned after its label), for clicks and the hand cursor.
+    private func valueRect(_ i: Int) -> NSRect? {
+        guard !fullHeight, metaLines.indices.contains(i) else { return nil }
+        let x: CGFloat = 14, w = bounds.width - 28
+        let y = metaHeight - metaHeader - CGFloat(i + 1) * metaRow
+        let font = NSFont.systemFont(ofSize: 12)
+        let lw = ceil((metaLines[i].0 as NSString).size(withAttributes: [.font: font]).width)
+        let area = w - lw - 12
+        let vw = min(area, ceil((metaLines[i].1 as NSString).size(withAttributes: [.font: font]).width))
+        guard vw > 0 else { return nil }
+        return NSRect(x: x + w - vw - 2, y: y, width: vw + 4, height: metaRow)
+    }
+
+    private func valueIndex(at event: NSEvent) -> Int? {
+        let p = convert(event.locationInWindow, from: nil)
+        return metaLines.indices.first { valueRect($0)?.contains(p) == true }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { hoveredValue = valueIndex(at: event) }
+    override func mouseExited(with event: NSEvent) { hoveredValue = nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        for i in metaLines.indices { if let r = valueRect(i) { addCursorRect(r, cursor: .pointingHand) } }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let i = valueIndex(at: event) else { super.mouseDown(with: event); return }
+        clickValue(i)
+    }
+
+    /// Value `i` clicked (mouseDown, or the self-test): copied, and it reads "Copied" for 1.2 s.
+    func clickValue(_ i: Int) {
+        guard metaLines.indices.contains(i) else { return }
+        copyValue(metaLines[i].1)
+        copiedRow = i
+        copiedGeneration += 1
+        let generation = copiedGeneration
+        needsDisplay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, self.copiedGeneration == generation else { return }
+            self.copiedRow = nil
+            self.needsDisplay = true
+        }
+    }
+
+    /// Self-test: the Information rows shown, and where value `i` is (view coordinates).
+    var metaLinesForTests: [(String, String)] { metaLines }
+    func valuePointForTests(_ i: Int) -> NSPoint? { valueRect(i).map { NSPoint(x: $0.midX, y: $0.midY) } }
+
+    // MARK: Copy links in rich text (an AI answer's code blocks)
+
+    /// A `.link` value that copies the rest of the string instead of opening it (PaletteAI.transcript).
+    static let copyLinkPrefix = "bp-copy:"
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let s = link as? String, s.hasPrefix(Self.copyLinkPrefix) else { return false } // other links open as before
+        copyValue(String(s.dropFirst(Self.copyLinkPrefix.count)))
+        if let storage = textView.textStorage, charIndex < storage.length {
+            var range = NSRange(location: 0, length: 0)
+            _ = storage.attribute(.link, at: charIndex, effectiveRange: &range)
+            storage.replaceCharacters(in: range, with: "Copied")
+            storage.removeAttribute(.link, range: NSRange(location: range.location, length: 6))
+        }
+        return true
     }
 
     /// Rich text filling the whole pane (AI chat); no image or metadata block.
@@ -623,6 +747,9 @@ final class DetailView: NSView {
         imageView.isHidden = true
         scroll.isHidden = false
         metaLines = []
+        copiedRow = nil
+        hoveredValue = nil
+        window?.invalidateCursorRects(for: self)
         separatorVisible = false
         fullHeight = true
         needsDisplay = true
@@ -643,6 +770,9 @@ final class DetailView: NSView {
         textView.string = String((text ?? "").prefix(20_000))
         textView.scrollToBeginningOfDocument(nil)
         metaLines = Array(lines.filter { !$0.1.isEmpty }.map { ($0.0, $0.1.replacingOccurrences(of: "\n", with: " ")) }.prefix(7))
+        copiedRow = nil
+        hoveredValue = nil
+        window?.invalidateCursorRects(for: self) // the values' hand cursor
         separatorVisible = !metaLines.isEmpty
         needsLayout = true
         needsDisplay = true
@@ -849,7 +979,13 @@ final class FooterView: NSView {
     }
     /// A click on a hint: the palette presses its keys, so it does exactly what the shortcut does.
     var onClick: ((Hint) -> Void)?
+    /// A click on the left pill, when `leftClickable` (where ⇥ cycles a filter the pill names: the palette presses ⇥).
+    var onLeftClick: (() -> Void)?
+    var leftClickable = false { didSet { if leftClickable != oldValue { needsDisplay = true } } }
+    /// `hovered` for the left pill.
+    static let leftIndex = -1
     private var hintRects: [(rect: NSRect, index: Int)] = []
+    private var leftRect: NSRect?
     private var hovered: Int? {
         didSet {
             guard hovered != oldValue else { return }
@@ -939,11 +1075,15 @@ final class FooterView: NSView {
         let pillHeight: CGFloat = round(28 * scale)
         let pillY = floor((bounds.height - pillHeight) / 2)
         var x = bounds.width - (plain ? 0 : 10)
+        // The hand cursor follows the buttons' rects: rebuilt only when they moved (the spinner redraws 20 times a second).
+        let oldRects = hintRects.map(\.rect), oldLeft = leftRect
+        defer { if hintRects.map(\.rect) != oldRects || leftRect != oldLeft { window?.invalidateCursorRects(for: self) } }
+        hintRects = []
+        leftRect = nil
         if !hints.isEmpty {
             let groupWidth = hintsWidth
             if !plain { pill(NSRect(x: x - groupWidth - 20, y: pillY, width: groupWidth + 20, height: pillHeight)); x -= 10 }
             let capY = floor((bounds.height - capHeight) / 2)
-            hintRects = []
             for (n, hint) in hints.enumerated().reversed() {
                 let hintEnd = x
                 // Where this hint will sit, measured first so the hover highlight goes under it.
@@ -951,7 +1091,7 @@ final class FooterView: NSView {
                 for key in hint.keys { width += max(capHeight, ceil((key as NSString).size(withAttributes: [.font: capFont]).width) + 10) + 3 }
                 let hit = NSRect(x: hintEnd - width - 5, y: pillY + 3, width: width + 7, height: pillHeight - 6)
                 hintRects.append((hit, n))
-                if hovered == n, onClick != nil, !plain {
+                if hovered == n, onClick != nil { // the plain "Ask AI ⇥" too: it's a button as well
                     NSColor.labelColor.withAlphaComponent(0.08).setFill()
                     NSBezierPath(roundedRect: hit, xRadius: hit.height / 3, yRadius: hit.height / 3).fill()
                 }
@@ -986,7 +1126,15 @@ final class FooterView: NSView {
         let maxWidth = max(0, x - 30)
         let textWidth = min(maxWidth, ceil((left as NSString).size(withAttributes: attrs).width) + 2)
         if leftPill {
-            pill(NSRect(x: 10, y: pillY, width: textWidth + 24, height: pillHeight))
+            let pillRect = NSRect(x: 10, y: pillY, width: textWidth + 24, height: pillHeight)
+            pill(pillRect)
+            if leftClickable, onLeftClick != nil {
+                leftRect = pillRect
+                if hovered == Self.leftIndex { // lit like a hint under the pointer
+                    NSColor.labelColor.withAlphaComponent(0.06).setFill()
+                    NSBezierPath(roundedRect: pillRect.insetBy(dx: 0.5, dy: 0.5), xRadius: pillRect.height / 2.6, yRadius: pillRect.height / 2.6).fill()
+                }
+            }
             attrs[.foregroundColor] = NSColor.labelColor.withAlphaComponent(0.75)
             (left as NSString).draw(with: NSRect(x: 22, y: pillY + floor((pillHeight - 16 * scale) / 2), width: textWidth, height: 16 * scale), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
         } else {
@@ -1012,13 +1160,32 @@ final class FooterView: NSView {
         return hintRects.first { $0.rect.contains(p) }?.index
     }
 
-    override func mouseMoved(with event: NSEvent) { hovered = onClick == nil ? nil : hint(at: event) }
+    /// The left pill under the pointer, when it's a button.
+    private func onLeft(_ event: NSEvent) -> Bool {
+        guard let leftRect, onLeftClick != nil else { return false }
+        return leftRect.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) { hovered = onLeft(event) ? Self.leftIndex : onClick == nil ? nil : hint(at: event) }
     override func mouseExited(with event: NSEvent) { hovered = nil }
 
+    override func resetCursorRects() {
+        if onClick != nil { for h in hintRects { addCursorRect(h.rect, cursor: .pointingHand) } }
+        if let leftRect, onLeftClick != nil { addCursorRect(leftRect, cursor: .pointingHand) }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if onLeft(event), let onLeftClick { closePreview(); onLeftClick(); return }
         guard let n = hint(at: event), hints.indices.contains(n), let onClick else { super.mouseDown(with: event); return }
         closePreview()
         onClick(hints[n])
+    }
+
+    /// Self-test: a click on the left pill as mouseDown takes it (false when the pill isn't a button).
+    func clickLeftForTests() -> Bool {
+        guard leftPill, leftClickable, status == nil, !left.isEmpty, let onLeftClick else { return false }
+        onLeftClick()
+        return true
     }
 
     override func viewDidMoveToWindow() {
