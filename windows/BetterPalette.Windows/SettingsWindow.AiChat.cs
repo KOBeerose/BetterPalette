@@ -90,11 +90,11 @@ public partial class SettingsWindow
             "Lets the AI find files through Windows Search (names, or contents). Type @files in a question to offer it to that chat, or switch it on for every chat. It sees paths, sizes and dates, not the files' contents.",
             "files tool @files ai extension built-in search windows search",
             Switch(s.WindowsAiTools.Contains(AiLocalTools.Files), on => Change(n => { n.WindowsAiTools.Remove(AiLocalTools.Files); if (on) n.WindowsAiTools.Add(AiLocalTools.Files); })));
-        yield return Card("Snippets tool (@snippets)", "",
+        yield return Card("Search snippets tool (@snippets)", "",
             "Lets the AI search your snippets: names, keywords, tags and their text as saved (placeholders aren't filled in). Type @snippets in a question to offer it to that chat, or switch it on for every chat.",
             "snippets tool @snippets ai extension built-in search text",
             Switch(s.WindowsAiTools.Contains(AiLocalTools.Snippets), on => Change(n => { n.WindowsAiTools.Remove(AiLocalTools.Snippets); if (on) n.WindowsAiTools.Add(AiLocalTools.Snippets); })));
-        yield return Card("Quicklinks tool (@quicklinks)", "",
+        yield return Card("Search quicklinks tool (@quicklinks)", "",
             "Lets the AI search your quicklinks: names, keywords, tags and links. Type @quicklinks in a question to offer it to that chat, or switch it on for every chat.",
             "quicklinks tool @quicklinks ai extension built-in search links bookmarks",
             Switch(s.WindowsAiTools.Contains(AiLocalTools.Quicklinks), on => Change(n => { n.WindowsAiTools.Remove(AiLocalTools.Quicklinks); if (on) n.WindowsAiTools.Add(AiLocalTools.Quicklinks); })));
