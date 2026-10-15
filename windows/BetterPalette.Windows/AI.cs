@@ -272,6 +272,7 @@ internal sealed partial class AiChat
             // Tools: a non-streamed tool loop; without any, the usual stream.
             var tools = useMcp ? AgentScope(ScopeTools(await McpHub.Shared.ToolsAsync())) : new List<McpTool>(); // "Ask <server>": its tools only (McpExtras.cs); the agent's scope (AgentExtras.cs)
             if (!Plain) tools.AddRange(AiLocalTools.For(history, Settings.Data, Agent)); // @clipboard, @files, @snippets, @quicklinks, the agent's (AiLocalTools.cs)
+            if (!Plain) tools.AddRange(Extensions.ExtensionTools.For(history, Settings.Data)); // an allowed extension's tools, when @-mentioned (ExtensionTools.cs)
             if (skills.Count > 0) tools.Add(Skills.Tool(skills));
             if (memory) tools.Add(AiMemory.Tool);
             if (tools.Count > 0) await ToolLoop(e, tools, system, history, answer, token, update);
@@ -383,7 +384,9 @@ internal sealed partial class AiChat
                     {
                         try
                         {
-                            (text, isError) = AiLocalTools.Owns(tool) ? await AiLocalTools.CallAsync(tool, call.Arguments) : await McpHub.Shared.CallAsync(tool, call.Arguments);
+                            (text, isError) = AiLocalTools.Owns(tool) ? await AiLocalTools.CallAsync(tool, call.Arguments)
+                                : Extensions.ExtensionTools.Owns(tool) ? await Extensions.ExtensionTools.CallAsync(tool, call.Arguments) // in the extension's sandboxed host
+                                : await McpHub.Shared.CallAsync(tool, call.Arguments);
                             answer.Content += isError ? " — returned an error" : " ✓";
                         }
                         catch (Exception ex) when (ex is McpException or IOException or InvalidOperationException or TimeoutException)

@@ -78,6 +78,8 @@ internal sealed class ExtensionHost : IDisposable
     public Action<string, JsonObject>? SideEffectOverride { get; set; }
 
     public ExtLaunchOptions LaunchOptions { get; set; } = new();
+    /// <summary>An AI tool run (ExtensionTools.cs): its {result} or {error}, on the UI thread.</summary>
+    public Action<JsonObject>? OnToolResult { get; set; }
     public List<ExtToastAction> ToastActions { get; } = new();
 
     // Stats (UI thread).
@@ -752,6 +754,11 @@ internal sealed class ExtensionHost : IDisposable
                 {
                     if (error != null) ReplyError(id, error); else Reply(id, result);
                 }));
+                break;
+            case "BP/toolResult":
+                // An AI tool's answer, from the wrapper ExtensionTools.cs writes ({result} or {error}).
+                var toolResult = p.DeepClone();
+                OnUi(id, () => { OnToolResult?.Invoke((JsonObject)toolResult); return null; });
                 break;
             case "BP/native" or "BP/pickColor":
                 ReplyError(id, $"{method.Replace("BP/", "")} isn't available to extensions on Windows yet.");

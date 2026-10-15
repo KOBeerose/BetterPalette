@@ -2,6 +2,7 @@
 // (ExtensionBrowser.Fake.cs; nothing real is focused or opened), the inline hotkey recorder (Record Hotkey… in Ctrl+K).
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BetterPalette.Extensions;
 
 namespace BetterPalette;
@@ -13,7 +14,100 @@ internal static partial class SelfTestChecks
         Check("quicklinks: Prefer Existing Tab finds the window showing the link (fake browsers), never a private one, else opens", () => PreferTabCheck());
         Check("keys: Record Hotkey… in Ctrl+K records in the field, refuses another command's keys, saves and removes", () => RecordHotkeyCheck(palette));
         Check("agents: built-in Writer, Coder, Researcher listed with yours, scoped tools, copies are yours, never overwrite (against the mock)", () => BuiltInAgentsCheck(palette));
+        Check("ai: extensions as AI tools (the fixture's echo: declared, allowed and @-mentioned only, its sandboxed host, approval; against the mock)", () => ExtensionToolsCheck());
         Check("ai: scheduled prompts (once, hourly, daily; a missed run within the day once; into their own chat; policy and chat history respected; no timer when none)", () => ScheduledPromptsCheck());
+    }
+
+    private static string? ExtensionToolsCheck()
+    {
+        if (!ExtensionTools.Mentions("ask @bp-fixture now", "bp-fixture") || !ExtensionTools.Mentions("@BP-Fixture", "bp-fixture") || ExtensionTools.Mentions("@bp-fixture-extra", "bp-fixture")
+            || ExtensionTools.Mentions("me@bp-fixture.dev", "bp-fixture")) return "mentions";
+        if (ExtensionTesting.InstallFixture() is not { } fixture) return "the fixture isn't installed";
+        var tools = ExtensionTools.Of(fixture);
+        if (tools.Count != 1 || tools[0].Name != "echo" || tools[0].Input["required"]?[0]?.ToString() != "text" || tools[0].Input["properties"]?["text"]?["description"]?.ToString() != "The text to echo") return "declared tools: " + string.Join(",", tools.Select(t => t.Name));
+        var asked = new List<ChatMessage> { new("user", "@bp-fixture find hi") };
+        var plain = new List<ChatMessage> { new("user", "find hi") };
+        var policy = ManagedOverlay.Current;
+        var before = Settings.Data.Clone();
+        var effects = new List<string>();
+        try
+        {
+            if (ExtensionTools.For(asked, new SettingsData()).Count != 0) return "offered while not allowed (the default)";
+            var allowed = new SettingsData { ExtensionAiTools = new() { "bp-fixture" } };
+            if (ExtensionTools.For(plain, allowed).Count != 0) return "offered without a mention";
+            var offered = ExtensionTools.For(asked, allowed);
+            if (offered.SingleOrDefault() is not { } tool || tool.Qualified != "bp-fixture__echo" || !ExtensionTools.Owns(tool) || AiLocalTools.Owns(tool)) return "offered: " + string.Join(",", offered.Select(t => t.Qualified));
+            ManagedOverlay.Current = new ManagedOverlay(new ManagedPolicy(new Dictionary<string, object> { ["ExtensionsEnabled"] = false }));
+            if (ExtensionTools.For(asked, allowed).Count != 0) return "offered with extensions off by policy";
+            ManagedOverlay.Current = policy;
+
+            // A call, in the fixture's own sandboxed host: its preference, its clipboard (recorded), a string, an object, an error.
+            var next = Settings.Data.Clone();
+            next.ExtensionAiTools = new() { "bp-fixture" };
+            Settings.Update(next);
+            ExtensionTools.TestSideEffects = (m, p) => effects.Add(m + " " + p.ToJsonString());
+            (string Text, bool IsError) Call(JsonObject args)
+            {
+                var task = ExtensionTools.CallAsync(tool, args);
+                return Pump(task, TimeSpan.FromSeconds(45)) ? task.Result : ("timed out", true);
+            }
+            var said = Call(new JsonObject { ["text"] = "hi" });
+            if (said != ("echo Hello: hi", false)) return $"call: {said}";
+            if (!effects.Any(e => e.Contains("Hello: hi", StringComparison.Ordinal))) return "no clipboard write recorded: " + string.Join(" | ", effects);
+            var json = Call(new JsonObject { ["text"] = "x", ["asObject"] = true });
+            if (json.IsError || !json.Text.Contains("\"echoed\":\"Hello: x\"", StringComparison.Ordinal)) return $"object: {json}";
+            var failed = Call(new JsonObject { ["text"] = "x", ["fail"] = true });
+            if (failed != ("asked to fail", true)) return $"error: {failed}";
+            return ExtensionToolsAgainstMock();
+        }
+        finally
+        {
+            ManagedOverlay.Current = policy;
+            ExtensionTools.TestSideEffects = null;
+            Settings.Update(before);
+        }
+    }
+
+    private static string? ExtensionToolsAgainstMock()
+    {
+        if (StartMock("ai_chat_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        var before = Settings.Data.Clone();
+        try
+        {
+            var next = Settings.Data.Clone();
+            next.AiProvider = "openai";
+            next.AiBaseUrl = $"http://127.0.0.1:{port}/v1";
+            next.AiModel = "main-model";
+            next.McpServers = new();
+            next.SkillFolders = new();
+            next.AiMemory = false;
+            next.McpConfirm = true;
+            next.McpAlwaysAllow = new();
+            next.ExtensionAiTools = new() { "bp-fixture" };
+            Settings.Update(next);
+            var timeout = TimeSpan.FromSeconds(60);
+            // Asked first, like an MCP tool: allowed, it runs and the answer has its result.
+            var chat = new AiChat();
+            var run = chat.Send("@bp-fixture find BP-EXT-MARK", () => { });
+            if (!PumpUntil(() => chat.PendingApproval != null, timeout) || chat.PendingApproval!.Title != "bp-fixture · echo") return "no approval: " + chat.PendingApproval?.Title;
+            chat.AnswerApproval(true);
+            if (!Pump(run, timeout)) return "timed out";
+            if (!chat.LastAnswer.Contains("🔧 bp-fixture · echo ✓", StringComparison.Ordinal) || !chat.LastAnswer.Contains("tool said: echo Hello: BP-EXT-MARK", StringComparison.Ordinal)) return "answer: " + chat.LastAnswer;
+            // Denied: nothing runs.
+            var denied = new AiChat();
+            run = denied.Send("@bp-fixture find BP-EXT-NO", () => { });
+            if (!PumpUntil(() => denied.PendingApproval != null, timeout)) return "no second approval";
+            denied.AnswerApproval(false);
+            if (!Pump(run, timeout) || !denied.LastAnswer.Contains("— declined", StringComparison.Ordinal) || denied.LastAnswer.Contains("echo Hello", StringComparison.Ordinal)) return "denied: " + denied.LastAnswer;
+            Notes["extensionTools"] = "bp-fixture's echo tool through the tool loop in its sandboxed host";
+            return null;
+        }
+        finally
+        {
+            Settings.Update(before);
+            StopMock(mock);
+        }
     }
 
     private static string? ScheduledPromptsCheck()

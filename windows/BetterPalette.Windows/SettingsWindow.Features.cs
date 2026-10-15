@@ -110,6 +110,32 @@ public partial class SettingsWindow
 
     private bool scheduledWired;
 
+    /// <summary>Settings → AI → Built-in tools: a switch per installed extension that declares AI tools (Extensions/ExtensionTools.cs).</summary>
+    private SettingsCard ExtensionToolsCard(SettingsData s)
+    {
+        var list = new StackPanel();
+        foreach (var ext in Extensions.ExtensionTools.WithTools())
+        {
+            var name = ext.Name;
+            var tools = Extensions.ExtensionTools.Of(ext);
+            var blocked = ManagedPolicy.Current.ExtensionBlockReason(name);
+            var on = Switch(s.ExtensionAiTools.Contains(name, StringComparer.OrdinalIgnoreCase), v => Change(n =>
+            {
+                n.ExtensionAiTools.RemoveAll(x => string.Equals(x, name, StringComparison.OrdinalIgnoreCase));
+                if (v) n.ExtensionAiTools.Add(name);
+            }));
+            on.IsEnabled = blocked == null;
+            var title = new TextBlock { Text = $"{ext.Title}  ·  @{name}", Style = (Style)FindResource("Body") };
+            var about = Caption(blocked ?? string.Join(" · ", tools.Select(t => t.Title + (t.Description.Length > 0 ? ": " + t.Description : ""))));
+            list.Children.Add(Row(Vertical(title, about), on));
+        }
+        if (list.Children.Count == 0) list.Children.Add(Caption("None of your installed extensions has AI tools."));
+        return Card("Extensions as AI tools", "",
+            "Extensions that come with AI tools (the svgl and GitHub extensions, for example). Allow one, then type @ and its name in a question (\"@svgl get the Raycast logo\") to let the AI use its tools in that chat; they're never offered otherwise. Each call runs in the extension's own sandbox and asks first, like an MCP tool, while “Ask before each tool call” is on.",
+            "extensions ai tools raycast ai extensions @mention allow tool",
+            body: list);
+    }
+
     private void OnSettingsChangedFeatures(SettingsData old, SettingsData next) => Dispatcher.BeginInvoke(RefreshFeatureCards);
 
     private void RefreshFeatureCards()

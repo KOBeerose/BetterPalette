@@ -250,6 +250,31 @@ try {
         $built += $cmd
     }
     if ($built.Count -eq 0) { throw 'nothing built' }
+    # AI tools (the manifest's `tools`, ROADMAP 6.15): src\tools\<name>.* → tools\<name>.js, bundled like a command,
+    # and their `Input` types → tools.json (scripts\extension-tools.py reads the source; nothing in it is run).
+    $builtTools = @()
+    $toolNames = @(if ($pkg.PSObject.Properties['tools']) { @($pkg.tools) | Where-Object { $_.PSObject.Properties['name'] } | ForEach-Object { $_.name } })
+    foreach ($tool in $toolNames) {
+        if ($tool -notmatch '^[\w-]+$') { continue }
+        $entry = $null
+        foreach ($ext in 'tsx', 'ts', 'jsx', 'js') { if (Test-Path (Join-Path $work "src\tools\$tool.$ext")) { $entry = "src/tools/$tool.$ext"; break } }
+        if (-not $entry) { Write-Host "  tool $tool`: no src\tools\$tool.* (skipped)"; continue }
+        if ($Plan) { Write-Host "  tool $tool`: would bundle $entry → tools\$tool.js"; continue }
+        New-Item -ItemType Directory -Force (Join-Path $out 'tools') | Out-Null
+        $bundle = Join-Path $out "tools\$tool.js"
+        Invoke-Scrubbed $Esbuild @($entry, '--bundle', '--platform=node', '--format=cjs', '--target=node22', '--jsx=automatic',
+            '--external:@raycast/api', '--external:react', '--external:react/jsx-runtime', '--external:react-reconciler',
+            '--external:swift:*', '--external:rust:*', '--log-level=warning', "--outfile=$bundle") $work | Out-Null
+        $text = [IO.File]::ReadAllText($bundle)
+        $rewritten = [regex]::Replace($text, '\bimport\("((?:swift|rust):[^"]*)"\)', 'globalThis.__bpNative("$1")')
+        if ($rewritten -ne $text) { [IO.File]::WriteAllText($bundle, $rewritten, (New-Object Text.UTF8Encoding $false)) }
+        Write-Host ("  tool {0} → tools\{0}.js {1:N0} KB" -f $tool, ((Get-Item $bundle).Length / 1KB))
+        $builtTools += $tool
+    }
+    if ($builtTools.Count -gt 0) {
+        & $Python @PythonArgs (Join-Path $PSScriptRoot 'scripts\extension-tools.py') $work $out
+        if ($LASTEXITCODE -ne 0) { throw "reading the tools' input types failed" }
+    }
     if (Test-Path (Join-Path $work 'assets')) { Copy-Item (Join-Path $work 'assets') (Join-Path $out 'assets') -Recurse }
 
     # ---- 4. Capability scan, install, lock -------------------------------------------------------------------------
@@ -300,6 +325,7 @@ try {
     if (-not $lock.PSObject.Properties['extensions']) { $lock | Add-Member -NotePropertyName extensions -NotePropertyValue ([pscustomobject]@{}) }
     $bundles = [ordered]@{}
     foreach ($c in $built) { $bundles["$c.js"] = Get-Sha256 (Join-Path $dest "$c.js") }
+    foreach ($t in $builtTools) { $bundles["tools/$t.js"] = Get-Sha256 (Join-Path $dest "tools\$t.js") }
     $source = [ordered]@{ repo_path = $(if ($repoRel) { $repoRel.TrimEnd('/') } else { $Src }); commit = $sourceCommit; local_changes = $dirty }
     if ($tree) { $source.tree = $tree }
     if ($Store) {

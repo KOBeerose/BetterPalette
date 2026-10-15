@@ -23,5 +23,8 @@
     { "name": "windows", "title": "Fixture Windows", "description": "WindowManagement: desktops, windows, setWindowBounds", "mode": "no-view" },
     { "name": "browser", "title": "Fixture Browser", "description": "BrowserExtension: getTabs and getContent (fake browsers in tests)", "mode": "no-view" },
     { "name": "terminal","title": "Fixture Terminal", "description": "runInTerminal (recorded in tests, asked first for real)", "mode": "no-view" }
+  ],
+  "tools": [
+    { "name": "echo", "title": "Echo Text", "description": "Echoes the text back with the greeting preference, and copies it" }
   ]
 }

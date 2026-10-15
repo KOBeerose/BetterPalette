@@ -218,4 +218,9 @@ public sealed partial class SettingsData
     /// <summary>Windows first: built-in AI tools offered in every chat ("clipboard", "files", "snippets", "quicklinks"); otherwise only when @-mentioned.</summary>
     public List<string> WindowsAiTools { get => aiTools; set => aiTools = value ?? new(); }
     private List<string> aiTools = new();
+
+    /// <summary>Windows first: extensions whose AI tools may be offered, when @-mentioned in a chat (Extensions/ExtensionTools.cs). Empty by default.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("windowsExtensionAiTools")]
+    public List<string> ExtensionAiTools { get => extensionAiTools; set => extensionAiTools = value ?? new(); }
+    private List<string> extensionAiTools = new();
 }
