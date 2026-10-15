@@ -141,7 +141,7 @@ struct AICommand: Codable, Equatable, Hashable, Identifiable {
 final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let panel: LauncherPanel
     let field = NSTextField()
-    let modeChip = NSTextField(labelWithString: "")
+    let modeChip = ModeChip(labelWithString: "") // a click goes back as Esc would (goBack)
     let results = ResultsView()
     private let grid = TileGridView() // extension Grid views, Brand Icons, Screenshots; mirrors results.selected
     /// Brand Icons' and Screenshots' tiles (the grid's source in those modes), and the screenshots' thumbnails.
@@ -370,6 +370,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         panel.delegate = self
         panel.keyHandler = { [unowned self] in self.handleKey($0) }
         footer.onClick = { [unowned self] in self.press($0.keys) }
+        // The rest of the palette with the mouse (ROADMAP 6.33): what a click does is what the keys do.
+        footer.onLeftClick = { [unowned self] in self.press(["⇥"]) } // only where ⇥ cycles the pill's filter (updateFooter)
+        askHint.onClick = { [unowned self] in self.press($0.keys) } // "Ask AI ⇥"
+        clipFilterBar.onHint = { [unowned self] in self.press(["⇥"]) }
+        modeChip.onClick = { [unowned self] in self.goBack() }
         // With the actions open, a click anywhere else closes them (and does nothing else), as in Raycast.
         panel.mouseDownHandler = { [unowned self] event in
             guard self.actionsOpen else { return false }
@@ -646,6 +651,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let fieldY = height - fieldHeight + floor((fieldHeight - fh) / 2) + 2
         field.frame = NSRect(x: 18 + chipWidth, y: fieldY, width: width - 36 - chipWidth - hintWidth, height: fh)
         modeChip.frame = NSRect(x: 18, y: fieldY + floor((fh - round(18 * scale)) / 2), width: chipWidth, height: round(18 * scale))
+        panel.invalidateCursorRects(for: modeChip) // its hand cursor follows its width
         askHint.frame = NSRect(x: width - 18 - hintWidth, y: fieldY + floor((fh - round(30 * scale)) / 2), width: hintWidth, height: round(30 * scale))
         let ch = ceil(clock.attributedStringValue.size().height)
         clock.frame = NSRect(x: width - 18 - clockWidth, y: fieldY + floor((fh - ch) / 2), width: clockWidth, height: ch)
@@ -2464,6 +2470,25 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         hints.append(.init(label: "Actions", keys: ["⌘", "K"]))
         footer.hints = hints
         footer.leftPill = mode != .root
+        footer.leftClickable = footerPillCycles
+    }
+
+    /// The modes whose ⇥ cycles a filter the footer's left pill names: there the pill is a button that presses ⇥.
+    var footerPillCycles: Bool {
+        switch mode {
+        case .clipboard: return true
+        case .snippets: return SnippetStore.shared.snippets.contains { !$0.tags.isEmpty }
+        case .ai: return aiView == .translate // ⇥ changes the language
+        case .extensionCommand: return extensionView?.dropdownLabel != nil
+        default: return false
+        }
+    }
+
+    /// The mode chip clicked: back where Esc goes (out of an extension's pushed view, an Ask AI list, a mode), but
+    /// never closing the palette: with "Esc closes it at once" on, back to root search as ⌘Esc does.
+    func goBack() {
+        guard mode != .root else { return }
+        press(Settings.shared.data.escapeCloses ? ["⌘", "⎋"] : ["⎋"])
     }
 
     // MARK: Actions
@@ -4104,6 +4129,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         let key = Int(event.keyCode)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        // The keys take the list back from the pointer: no hover highlight until it really moves again.
+        results.clearHover()
+        grid.clearHover()
 
         // ⌘Esc: back to root search from any mode, the action panel and Quick Look included (Ergonomics.swift).
         if key == kVK_Escape, flags == .command { closeActions(); quickLook.close(); return handleErgonomicKey(key, flags) }

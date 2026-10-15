@@ -567,6 +567,35 @@ final class FilterBar: NSView {
     }
 }
 
+// MARK: - Mode chip (the mode's name before the search text)
+
+/// A label that is a button back where Esc goes (Palette sets `onClick`): brighter under the pointer, a hand cursor.
+final class ModeChip: NSTextField {
+    var onClick: (() -> Void)?
+    private var hovering = false { didSet { if hovering != oldValue { textColor = hovering ? .labelColor : .secondaryLabelColor } } }
+    override var mouseDownCanMoveWindow: Bool { onClick == nil } // a click, not a drag of the palette
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) } // only ours: the text field keeps its own
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = onClick != nil }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func resetCursorRects() { if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) } }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let onClick else { super.mouseDown(with: event); return }
+        hovering = false
+        onClick()
+    }
+}
+
 // MARK: - Detail pane (clipboard and logo previews)
 
 final class DetailView: NSView, NSTextViewDelegate {
