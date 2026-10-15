@@ -1,0 +1,29 @@
+{
+  "$comment": [
+    "SessionStart/SessionEnd run scripts/local-sync.sh in the background: clone missing",
+    ".examples/ repos and sync .local/ with the R2 bucket, so a new machine sets itself up."
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && nohup bash scripts/local-sync.sh sync </dev/null >/dev/null 2>&1 &"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && nohup bash scripts/local-sync.sh push </dev/null >/dev/null 2>&1 &"
+          }
+        ]
+      }
+    ]
+  }
+}

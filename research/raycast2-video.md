@@ -1,8 +1,8 @@
 # Raycast 2.0 video study: features, UI feel, settings, gaps
 
-_2026-10-01. Source: "102 Things You Can Do With Raycast 2.0" (YouTube `G7_7F_FBqQE`, 413 s, 1080p, 24 fps), in `.examples/raycast/` with `transcript.txt`. Compared against `README.md`, `SCOPE.md` (§5, §11, "Wox parity pass") and `macos/Sources/`._
+_2026-10-01. Source: "102 Things You Can Do With Raycast 2.0" (YouTube `G7_7F_FBqQE`, 413 s, 1080p, 24 fps), in `.local/raycast/` with `transcript.txt`. Compared against `README.md`, `SCOPE.md` (§5, §11, "Wox parity pass") and `macos/Sources/`._
 
-**Frames** (all in `.examples/raycast/frames/`, gitignored):
+**Frames** (all in `.local/raycast/frames/`, gitignored):
 - `fNNN.jpg`: 1 fps, 960 px wide. `fNNN` is at about second NNN−1.
 - `full/FNNN.jpg`: the same moments at full 1920×1080.
 - `sheets/sNN.jpg`: 4×3 contact sheets, 12 s each. Sheet `sNN` tile `p` is `f((NN−1)·12+p)`.

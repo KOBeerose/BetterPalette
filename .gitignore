@@ -6,5 +6,9 @@ core/target/
 build/
 build-*/
 
-# agent worktrees and local tool config
-.claude/
+# local-only files, synced across machines by scripts/local-sync.sh
+.local/
+
+# agent worktrees and local tool config; settings.json holds the shared hooks
+.claude/*
+!.claude/settings.json
