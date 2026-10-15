@@ -1,7 +1,7 @@
 ---
 title: Launcher Basics
 order: 2
-summary: The palette is one window with a search bar, a results list and two floating pills at the bottom. Here's how to drive it from the keyboard.
+summary: The palette is one window with a search bar, a results list and two floating pills at the bottom. Here's how to drive it from the keyboard and the mouse.
 ---
 
 # Launcher Basics
@@ -106,6 +106,30 @@ On apps you also get Show in Finder, Copy Path, Copy Name, Show Info in Finder (
 The numbers count from the first row you can see, not the first row in the list.
 
 ![Holding ⌘ shows a number on each visible row](../images/launcher/number-hints.png)
+
+## With the mouse
+
+Everything in the palette works with the mouse as well as the keys, in every mode.
+
+| Mouse | What it does |
+|---|---|
+| Click a row or tile | Selects it |
+| Double-click | Runs its main action, as [[↵]] does |
+| Right-click | Selects it and opens the action panel |
+| Wheel or trackpad | Scrolls the list, or the action panel under the pointer |
+| Click a footer button | Does what its keys do: the main action ([[↵]]) or Actions ([[⌘K]]) |
+| Click the mode's name in the search bar | Goes back, as [[Esc]] does |
+
+In the action panel, the action under the pointer is selected, as in a menu. A click runs it, and so does pressing on one action, moving to another and letting go there. After a right-click opens the panel, letting go of the button on an action runs it, like a context menu. A click anywhere outside the panel closes it and does nothing else.
+
+On Windows:
+
+- The row or tile under the pointer is lit, a step lighter than the selection. The highlight goes away when you type, press a key or scroll, and comes back when you move the mouse.
+- Where [[⇥]] switches a filter (the clipboard's type, snippet tags, AI chat history, the translator's language, an extension's dropdown), the left footer pill is a button that does the same. So is the [[⇥]] key next to the clipboard's filter bar.
+- **Ask AI** [[⇥]] in the search bar is clickable.
+- Each context chip in an AI chat has a **×** that removes it.
+- A click on a value in a preview's **Information** list copies it, and opens it if it's a link.
+- Each code block in an AI answer has a **Copy** link.
 
 ## Drag and drop
 

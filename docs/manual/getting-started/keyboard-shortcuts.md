@@ -10,6 +10,8 @@ In the palette, type `keyboard shortcuts` (or run **Keyboard Shortcuts**) to sea
 
 On Windows, [[F1]] or [[Ctrl+Shift+/]] (or **Open Manual** in root search) opens this manual in your browser, from the app's own folder: nothing is downloaded.
 
+Every key here has a mouse counterpart in the palette (click, double-click, right-click, the footer's buttons): see [With the mouse](launcher.md#with-the-mouse).
+
 ![The Keyboard Shortcuts sheet in the palette](../images/keyboard-shortcuts/shortcut-sheet.png)
 
 ## The sheet
