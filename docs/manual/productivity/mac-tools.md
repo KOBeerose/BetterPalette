@@ -39,6 +39,8 @@ Window commands move and resize the front window. They're **off by default**, be
 
 Left Half, Right Half, Top Half, Bottom Half, Maximize, Almost Maximize, Center, First / Center / Last Third, First / Last Two Thirds, the four quarters, Center Half, Reasonable Size, Next Display, Previous Display, Toggle Fullscreen and Restore.
 
+On Windows there are also the four **fourths** (First, Second, Third and Last Fourth: columns a quarter of the screen wide), the six **sixths** (Top Left, Top Center, Top Right, Bottom Left, Bottom Center and Bottom Right Sixth), **Maximize Height** and **Maximize Width** (the other side stays as it is), and **Move Left**, **Move Right**, **Move Up** and **Move Down**, which push the window against that edge of the screen without changing its size.
+
 - **Run a half again to cycle it.** Left Half on a window that's already the left half makes it the left third, then the left two thirds, then the half again. The same goes for the right, top and bottom.
 - **Restore** puts the window back where it was before the first window command. If you move it yourself in between, that new spot is the one remembered.
 - **Gaps:** **Settings → General → Window layouts → Gap between windows** leaves that many points between tiled windows and around the screen's edge (0 to 40).

@@ -20,6 +20,7 @@ summary: What BetterPalette stores, what it sends, and which macOS permissions i
 | What | When |
 |---|---|
 | ECB exchange rates | Once a day, cached for offline use |
+| Crypto prices (Windows) | Only with Settings → General → Crypto prices in the calculator on (off by default): the euro prices of ten fixed coins from `api.coingecko.com`, at most once an hour, cached |
 | Site icons (favicons) | When a URL, bang, quicklink or web-search row is drawn: only from that site itself, and never for private domains |
 | Your AI provider | Only when you use AI, and only to the provider you picked. Apple Intelligence and Ollama stay on the Mac |
 | Extensions | Whatever an extension does, within its sandbox. The installer's capability summary says whether it uses the network |

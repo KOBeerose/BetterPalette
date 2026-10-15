@@ -519,7 +519,8 @@ public partial class PaletteWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 if (generation != reloadGeneration) return; // a newer reload is on its way
-                if (rates is { } r) index.SetRates("EUR", r.Date, r.Rates);
+                if (rates is { } r) index.SetRates("EUR", r.Date, WithCrypto(r.Rates)); // with crypto prices when on (CryptoRates.cs)
+                else if (cryptoRates.Count > 0) index.SetRates("EUR", "", cryptoRates);
                 root = index;
                 appTargets = linkTargets;
                 if (emoji != null && emojiList != null)
@@ -544,7 +545,7 @@ public partial class PaletteWindow : Window
     public void SetRates(string date, Dictionary<string, double> newRates)
     {
         rates = (date, newRates);
-        root.SetRates("EUR", date, newRates);
+        root.SetRates("EUR", date, WithCrypto(newRates));
         if (shown) Refresh();
     }
 
@@ -765,6 +766,7 @@ public partial class PaletteWindow : Window
         long r0 = Stopwatch.GetTimestamp();
         var found = root.Query(Query);
         CalcNumbers.Apply(found, root, trimmed, s.CalculatorGrouping); // the region's thousands separators (Answers/CalcNumbers.cs)
+        CryptoAnswers(found); // coin amounts with their digits (CryptoRates.cs)
         long r1 = Stopwatch.GetTimestamp();
         RemoveDisabled(found); // commands switched off with Ctrl+Shift+D (PaletteWindow.Ergonomics.cs)
         RootSensitivity.Apply(found, trimmed, s, root); // Medium / High drop scattered matches (RootSensitivity.cs)

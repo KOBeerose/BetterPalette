@@ -12,7 +12,7 @@ namespace BetterPalette;
 
 public partial class SettingsWindow
 {
-    private CheckBox? preferTabBox;
+    private CheckBox? preferTabBox, cryptoBox;
 
     /// <summary>Once, from the constructor.</summary>
     private void BuildFeatureCards()
@@ -26,6 +26,15 @@ public partial class SettingsWindow
             Description = "Opening a web quicklink first looks for a browser window already showing that page (Edge, Chrome, Brave, Vivaldi, Arc or Firefox) and brings it to the front instead of opening a new tab. Only the tab each window shows counts, private windows are never read, and if none matches within a moment the link opens as usual.",
             Content = preferTabBox,
         });
+        cryptoBox = Switch((d, on) => d.CryptoPrices = on);
+        var crypto = new SettingsCard
+        {
+            Header = "Crypto prices in the calculator", Icon = "", Keywords = "crypto bitcoin btc ethereum eth solana prices rates calculator currency convert coingecko",
+            Description = $"\"0.5 btc to usd\", \"100 eur in eth\": {string.Join(", ", CryptoRates.Coins.Select(c => c.Ticker))}. Prices come from CoinGecko's free public API (api.coingecko.com, no account): BetterPalette asks for these coins' euro prices at most once an hour while this is on, and keeps the last ones for offline use. Off, nothing is asked.",
+            Content = cryptoBox,
+        };
+        int at = CardOf(CurrencyBox) is { } currency ? PageGeneral.Children.IndexOf(currency) + 1 : PageGeneral.Children.Count;
+        PageGeneral.Children.Insert(at, crypto);
         RefreshFeatureCards();
         Settings.Changed += OnSettingsChangedFeatures;
         Closed += (_, _) => Settings.Changed -= OnSettingsChangedFeatures;
@@ -144,6 +153,7 @@ public partial class SettingsWindow
         bool was = loading;
         loading = true;
         preferTabBox.IsChecked = Settings.Data.QuicklinkPreferExistingTab;
+        cryptoBox!.IsChecked = Settings.Data.CryptoPrices;
         loading = was;
     }
 }

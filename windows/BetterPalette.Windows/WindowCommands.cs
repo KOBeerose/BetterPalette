@@ -10,6 +10,9 @@
 // - windowGap is in DIPs (the Mac's points), scaled by the monitor's DPI.
 // - Toggle Fullscreen is Windows' own maximize (SW_MAXIMIZE ↔ SW_RESTORE): Windows apps share no full-screen
 //   mode. Maximize fills the work area like the Mac's (with the gap), so Restore can undo it.
+// - Windows first (ROADMAP 6.27, 2026-10-14, Raycast's names): fourths (four columns), sixths (three columns, two
+//   rows), Maximize Height / Maximize Width (the other side kept), and Move Left / Right / Up / Down, which puts the
+//   window against that edge of the work area keeping its size (shrunk only when it's bigger than the area).
 // The geometry is pure (Frame in, Frame out) and checked by SelfTestChecks; only Run touches a window.
 
 using System.Globalization;
@@ -58,6 +61,14 @@ internal static class WindowCommands
         ("Center Half", "centerhalf", "window middle focus"), ("Reasonable Size", "reasonable", "window medium center 60%"),
         ("Next Display", "nextdisplay", "window move monitor screen"), ("Previous Display", "prevdisplay", "window move monitor screen"),
         ("Restore", "restore", "window undo previous size back"), ("Toggle Fullscreen", "fullscreen", "window full screen zoom maximize"),
+        // Windows first (ROADMAP 6.27): not on the Mac yet.
+        ("First Fourth", "fourth1", "window left quarter column"), ("Second Fourth", "fourth2", "window quarter column"),
+        ("Third Fourth", "fourth3", "window quarter column"), ("Last Fourth", "fourth4", "window right quarter column"),
+        ("Top Left Sixth", "sixth1", "window corner"), ("Top Center Sixth", "sixth2", "window middle"), ("Top Right Sixth", "sixth3", "window corner"),
+        ("Bottom Left Sixth", "sixth4", "window corner"), ("Bottom Center Sixth", "sixth5", "window middle"), ("Bottom Right Sixth", "sixth6", "window corner"),
+        ("Maximize Height", "maxheight", "window tall vertical fill stretch"), ("Maximize Width", "maxwidth", "window wide horizontal fill stretch"),
+        ("Move Left", "moveleft", "window edge keep size"), ("Move Right", "moveright", "window edge keep size"),
+        ("Move Up", "moveup", "window top edge keep size"), ("Move Down", "movedown", "window bottom edge keep size"),
     };
 
     /// <summary>Segoe Fluent Icons: displays, restore and fullscreen get their own; every layout shares one.</summary>
@@ -86,6 +97,8 @@ internal static class WindowCommands
             "q3" => new Frame(0, 0.5, 0.5, 0.5),
             "q4" => new Frame(0.5, 0.5, 0.5, 0.5),
             "centerhalf" => new Frame(0.25, 0, 0.5, 1),
+            "fourth1" or "fourth2" or "fourth3" or "fourth4" => new Frame(0.25 * (id[^1] - '1'), 0, 0.25, 1),
+            "sixth1" or "sixth2" or "sixth3" or "sixth4" or "sixth5" or "sixth6" => new Frame(third * ((id[^1] - '1') % 3), (id[^1] - '1') / 3 * 0.5, third, 0.5),
             _ => null,
         };
     }
@@ -122,6 +135,24 @@ internal static class WindowCommands
                 return new Frame(area.MidX - frame.Width / 2, area.MidY - frame.Height / 2, frame.Width, frame.Height).Integral();
             case "reasonable":
                 return new Frame(area.MidX - area.Width * 0.3, area.MidY - area.Height * 0.35, area.Width * 0.6, area.Height * 0.7).Integral();
+            case "maxheight" or "maxwidth":
+            {
+                var full = Place(new Frame(0, 0, 1, 1), area, gap);
+                return id == "maxheight" ? new Frame(frame.X, full.Y, frame.Width, full.Height).Integral() : new Frame(full.X, frame.Y, full.Width, frame.Height).Integral();
+            }
+            case "moveleft" or "moveright" or "moveup" or "movedown":
+            {
+                var inner = area.Inset(gap, gap);
+                double w = Math.Min(frame.Width, inner.Width), h = Math.Min(frame.Height, inner.Height);
+                double x = Math.Clamp(frame.X, inner.X, inner.Right - w), y = Math.Clamp(frame.Y, inner.Y, inner.Bottom - h);
+                return (id switch
+                {
+                    "moveleft" => new Frame(inner.X, y, w, h),
+                    "moveright" => new Frame(inner.Right - w, y, w, h),
+                    "moveup" => new Frame(x, inner.Y, w, h),
+                    _ => new Frame(x, inner.Bottom - h, w, h),
+                }).Integral();
+            }
             default:
                 return (custom ?? Fractions(id)) is { } f ? Place(f, area, gap) : null;
         }

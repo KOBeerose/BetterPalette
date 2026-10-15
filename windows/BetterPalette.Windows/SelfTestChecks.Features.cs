@@ -1,8 +1,12 @@
-// Self-test for the features of 2026-10-14 (ROADMAP 6.24 rest, ...): Prefer Existing Tab against the fake browsers
-// (ExtensionBrowser.Fake.cs; nothing real is focused or opened), the inline hotkey recorder (Record Hotkey… in Ctrl+K).
+// Self-test for the features of 2026-10-14 (ROADMAP 6.24 rest, 6.16 rest, 6.14, 6.15, 6.30, 6.27): Prefer Existing Tab
+// against the fake browsers (ExtensionBrowser.Fake.cs; nothing real is focused or opened), the inline hotkey recorder
+// (Record Hotkey… in Ctrl+K), the built-in agents, scheduled prompts with the clock handed in, extensions as AI tools
+// with the fixture's echo tool, crypto prices against scripts/fixtures/crypto_mock.py, and the window extras' geometry.
+// The AI parts run against scripts/fixtures/ai_chat_mock.py (127.0.0.1).
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BetterPalette.Core;
 using BetterPalette.Extensions;
 
 namespace BetterPalette;
@@ -15,7 +19,83 @@ internal static partial class SelfTestChecks
         Check("keys: Record Hotkey… in Ctrl+K records in the field, refuses another command's keys, saves and removes", () => RecordHotkeyCheck(palette));
         Check("agents: built-in Writer, Coder, Researcher listed with yours, scoped tools, copies are yours, never overwrite (against the mock)", () => BuiltInAgentsCheck(palette));
         Check("ai: extensions as AI tools (the fixture's echo: declared, allowed and @-mentioned only, its sandboxed host, approval; against the mock)", () => ExtensionToolsCheck());
+        Check("calculator: crypto prices (off by default and silent, one cached request when on, coin amounts; against the mock)", () => CryptoRatesCheck(palette));
+        Check("windows: fourths, sixths, maximize height / width, move keeping the size (geometry)", () => WindowExtrasCheck());
         Check("ai: scheduled prompts (once, hourly, daily; a missed run within the day once; into their own chat; policy and chat history respected; no timer when none)", () => ScheduledPromptsCheck());
+    }
+
+    private static string? WindowExtrasCheck()
+    {
+        var area = new Frame(0, 0, 1920, 1040);
+        var frame = new Frame(100, 200, 800, 600);
+        string At(string id, Frame f, double gap = 0) => WindowCommands.Target(id, f, area, gap)?.ToString() ?? "-";
+        var want = new (string Id, string Frame)[]
+        {
+            ("fourth1", "0,0 480x1040"), ("fourth2", "480,0 480x1040"), ("fourth4", "1440,0 480x1040"),
+            ("sixth1", "0,0 640x520"), ("sixth3", "1280,0 640x520"), ("sixth5", "640,520 640x520"), ("sixth6", "1280,520 640x520"),
+            ("maxheight", "100,0 800x1040"), ("maxwidth", "0,200 1920x600"),
+            ("moveleft", "0,200 800x600"), ("moveright", "1120,200 800x600"), ("moveup", "100,0 800x600"), ("movedown", "100,440 800x600"),
+        };
+        foreach (var (id, expected) in want) if (At(id, frame) != expected) return $"{id}: {At(id, frame)} (want {expected})";
+        if (At("moveleft", new Frame(50, 200, 2000, 600)) != "0,200 1920x600") return "a window wider than the screen";
+        if (At("moveright", frame, 8) != "1112,200 800x600" || At("maxheight", frame, 8) != "100,8 800x1024") return "with a gap: " + At("moveright", frame, 8) + " " + At("maxheight", frame, 8);
+        if (WindowCommands.All.Select(c => c.Id).Distinct().Count() != WindowCommands.All.Length) return "duplicate ids";
+        return WindowCommands.All.Count(c => c.Id.StartsWith("fourth", StringComparison.Ordinal) || c.Id.StartsWith("sixth", StringComparison.Ordinal) || c.Id.StartsWith("move", StringComparison.Ordinal) || c.Id is "maxheight" or "maxwidth")
+            == 16 ? null : "the new commands";
+    }
+
+    private static string? CryptoRatesCheck(PaletteWindow palette)
+    {
+        var parsed = CryptoRates.Parse(System.Text.Encoding.UTF8.GetBytes("{\"bitcoin\":{\"eur\":50000},\"ethereum\":{\"eur\":-1},\"solana\":{\"usd\":3}}"));
+        if (parsed is not { Count: 1 } || Math.Abs(parsed["BTC"] - 0.00002) > 1e-12) return "parse";
+        if (CryptoRates.Parse("[]"u8.ToArray()) != null || CryptoRates.Parse("nope"u8.ToArray()) != null) return "bad answers";
+        if (PaletteWindow.CoinAmount(100 / 1.08 * 0.00002) != "0.001852" || PaletteWindow.CoinAmount(1.25) != "1.25" || PaletteWindow.CoinAmount(12345.678) != "12,345.68") return "amounts: " + PaletteWindow.CoinAmount(100 / 1.08 * 0.00002);
+        if (CryptoRates.Coins.Any(c => c.Ticker.Length != 3)) return "a ticker the core can't read";
+        if (StartMock("crypto_mock.py") is not { } started) return null;
+        var (mock, port) = started;
+        var baseUrl = CryptoRates.BaseUrl;
+        var cache = Path.Combine(Settings.LocalDirectory, "crypto-rates.json");
+        var crypto = new CryptoRates();
+        using var http = new System.Net.Http.HttpClient();
+        string Count() => http.GetStringAsync($"http://127.0.0.1:{port}/count").GetAwaiter().GetResult();
+        try
+        {
+            CryptoRates.BaseUrl = $"http://127.0.0.1:{port}";
+            if (File.Exists(cache)) File.Delete(cache);
+            Dictionary<string, double>? got = null;
+            // Off (the default): nothing asked, no timer.
+            if (new SettingsData().CryptoPrices) return "on by default";
+            crypto.Configure(false, r => got = r);
+            Pump(Task.Delay(300), TimeSpan.FromSeconds(2));
+            if (crypto.IsOn || got != null || !Count().StartsWith("0 ", StringComparison.Ordinal)) return "something happened while off: " + Count();
+            // On: one GET with the fixed coin list in euros, cached, handed to the calculator.
+            crypto.Configure(true, r => got = r);
+            if (!PumpUntil(() => got is { Count: > 0 }, TimeSpan.FromSeconds(10))) return "no rates";
+            var count = Count();
+            if (!count.StartsWith("1 ids=bitcoin,ethereum,solana", StringComparison.Ordinal) || !count.EndsWith("&vs_currencies=eur", StringComparison.Ordinal) || !File.Exists(cache) || got!.Count != 2) return "request: " + count;
+            crypto.Configure(true, r => got = r);
+            Pump(Task.Delay(300), TimeSpan.FromSeconds(2));
+            if (!Count().StartsWith("1 ", StringComparison.Ordinal)) return "asked again within the hour";
+            palette.SetCryptoRates(got);
+            var toEur = palette.TestQuery("1 btc to eur").FirstOrDefault(h => h.Kind == Kind.Convert);
+            if (toEur?.Title != "50,000.00 EUR" || !toEur.Subtitle.EndsWith("· CoinGecko", StringComparison.Ordinal)) return $"1 btc to eur: {toEur?.Title} | {toEur?.Subtitle}";
+            var toBtc = palette.TestQuery("100 eur to btc").FirstOrDefault(h => h.Kind == Kind.Convert);
+            if (toBtc?.Title != "0.002 BTC" || toBtc.Action != "copy:0.002 BTC") return $"100 eur to btc: {toBtc?.Title} {toBtc?.Action}";
+            // Off again: the rates go.
+            crypto.Configure(false, r => got = r);
+            palette.SetCryptoRates(got!);
+            if (crypto.IsOn || got!.Count != 0 || palette.TestQuery("1 btc to eur").Any(h => h.Kind == Kind.Convert && h.Title.Contains("EUR", StringComparison.Ordinal) && h.Subtitle.Contains("BTC", StringComparison.Ordinal))) return "still converting when off";
+            Notes["cryptoRates"] = "against crypto_mock.py: one request, cached, 1 btc and 100 eur to btc";
+            return null;
+        }
+        finally
+        {
+            crypto.Dispose();
+            CryptoRates.BaseUrl = baseUrl;
+            palette.SetCryptoRates(new());
+            try { File.Delete(cache); } catch (IOException) { }
+            StopMock(mock);
+        }
     }
 
     private static string? ExtensionToolsCheck()
