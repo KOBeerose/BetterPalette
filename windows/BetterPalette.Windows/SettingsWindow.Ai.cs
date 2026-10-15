@@ -183,7 +183,7 @@ public partial class SettingsWindow
         }
         if (s.Agents.Count == 0) list.Children.Add(Caption("No agents yet."));
         return Card("Agents", "\uE77B",
-            "Each agent is a command: type its name, or give it an alias or hotkey in Keywords & Aliases. It keeps its own instructions and can use a different model.",
+            "Each agent is a command: type its name, or give it an alias or hotkey in Commands & Hotkeys. It keeps its own instructions and can use a different model.",
             "agent agents assistant persona instructions model custom",
             Accent("Add agent", () => ChangeAndRebuild(n => n.Agents.Add(new AiAgent { Name = "New Agent", Instructions = "You help me with …. Keep answers short and practical." }))),
             list);

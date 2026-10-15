@@ -50,7 +50,7 @@ public partial class SettingsWindow
                 new SettingsCard
                 {
                     Header = "An app's shortcut hides it when it's in front", Icon = "\uE73F", Keywords = "app hotkey toggle hide minimize visibility front",
-                    Description = "Press the hotkey you gave an app (Keywords & Aliases) while it's the app in front: it's minimized, and you're back where you were. Off: the hotkey opens it again.",
+                    Description = "Press the hotkey you gave an app (Commands & Hotkeys) while it's the app in front: it's minimized, and you're back where you were. Off: the hotkey opens it again.",
                     Content = appToggleBox,
                 },
             },

@@ -477,7 +477,7 @@ internal static class ParityChecks
             try
             {
                 var headers = w.AllCards().Select(c => $"{c.Page.Id}/{c.Card.Header}").ToList();
-                foreach (var want in new[] { "Import/Import a File…", "Import/Not importable on Windows", "Privacy/Private domains", "Privacy/Icon cache", "Keywords/Script commands", "About/Welcome Tour" })
+                foreach (var want in new[] { "Import/Import a File…", "Import/Not importable on Windows", "Privacy/Private domains", "Privacy/Icon cache", "Commands/Script commands", "About/Welcome Tour" })
                 {
                     if (!headers.Contains(want)) return $"no {want}";
                 }

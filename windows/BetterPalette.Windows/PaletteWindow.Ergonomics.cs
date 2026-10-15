@@ -56,7 +56,7 @@ public partial class PaletteWindow
         Settings.Update(next);
         recents.RemoveAll(r => r.Action == hit.Action);
         WriteJson(RecentsFile, recents);
-        Hud.Show($"{hit.Title} is disabled (Settings → Keywords & Aliases → Disabled commands brings it back)");
+        Hud.Show($"{hit.Title} is disabled (Settings → Commands & Hotkeys → Disabled commands brings it back)");
         Refresh(keepSelection: true);
     }
 

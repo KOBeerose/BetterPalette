@@ -42,7 +42,8 @@ public sealed class QuicklinkRow
     private static string SafeTarget(Quicklink l) { try { return l.Target(); } catch (ArgumentException) { return ""; } }
     public Quicklink Link { get; }
     public string Glyph { get; }
-    public string Name => Link.Name;
+    public string Name => Link.Name.Trim().Length > 0 ? Link.Name : "Untitled";
+    public string Url => Link.Url;
     public string Keyword => Link.Keyword;
     public Visibility KeywordVisibility => Link.Keyword.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string Detail { get; }
@@ -76,7 +77,7 @@ public sealed class LayoutRow
     }
 }
 
-/// <summary>A snippet as listed: pin or quote glyph, name, the start of its text and its tags, keyword.</summary>
+/// <summary>A snippet as listed: pin or quote glyph, name, the first line of its text, keyword.</summary>
 public sealed class SnippetRow
 {
     internal SnippetRow(Snippet s)
@@ -84,16 +85,22 @@ public sealed class SnippetRow
         Id = s.Id;
         Name = s.Name;
         Keyword = s.Keyword;
-        Glyph = s.Pinned ? "" : "";
+        Pinned = s.Pinned;
+        Glyph = s.Pinned ? "\uE718" : "\uE70B";
         var firstLine = s.Text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+        FirstLine = firstLine.Length == 0 ? "Empty" : firstLine.Length > 120 ? firstLine[..120] : firstLine;
         Detail = (firstLine.Length > 120 ? firstLine[..120] : firstLine) + (s.Tags.Count > 0 ? "   ·   " + string.Join(" ", s.Tags.Select(t => "#" + t)) : "")
                  + (s.Rich != null ? "   ·   formatted" : "");
     }
     public Guid Id { get; }
     public string Glyph { get; }
     public string Name { get; }
+    /// <summary>The name in the list: "Untitled" for an empty one.</summary>
+    public string ListName => Name.Trim().Length > 0 ? Name : "Untitled";
     public string Keyword { get; }
+    public bool Pinned { get; }
     public Visibility KeywordVisibility => Keyword.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string FirstLine { get; }
     public string Detail { get; }
 }
 
@@ -108,21 +115,9 @@ public sealed class AliasRow
 
 public partial class SettingsWindow : Window
 {
-    private static readonly NavEntry[] Pages =
-    {
-        new("General", "General", ""),
-        new("Palette", "Palette", ""),
-        new("Clipboard", "Clipboard History", ""),
-        new("Quicklinks", "Quicklinks", ""),
-        new("Snippets", "Snippets", ""),
-        new("Windows", "Window Management", ""),
-        new("Keywords", "Keywords & Aliases", ""),
-        new("Ai", "AI", ""),
-        new("Extensions", "Raycast Extensions", ""),
-        new("Import", "Import", ""),   // built in SettingsWindow.Parity.cs
-        new("Privacy", "Privacy", ""),
-        new("About", "About", ""),
-    };
+    /// <summary>The pages in sidebar order, in the Mac's groups, with their titles, subtitles and tiles (shared/settings-pages.json).
+    /// Import and Privacy are built in SettingsWindow.Parity.cs, Commands in SettingsWindow.Navigation.cs.</summary>
+    private static IReadOnlyList<NavEntry> Pages => SettingsPages.Windows;
 
     /// <summary>The page shown last, so reopening Settings goes back there (for this run of the app).</summary>
     private static string lastPage = "General";
@@ -144,16 +139,15 @@ public partial class SettingsWindow : Window
         this.summary = summary;
         this.catalog = catalog;
         InitializeComponent();
-        // The .ico's largest picture for About: WPF takes its first (16 px) one and stretches it to a blur.
+        // The .ico's largest picture for About and the title bar: WPF takes its first (16 px) one and stretches it to a blur.
         try
         {
             var frames = BitmapDecoder.Create(new Uri("pack://application:,,,/Assets/BetterPalette.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames;
-            AboutIcon.Source = frames.OrderByDescending(f => f.PixelWidth).First();
+            AboutIcon.Source = TitleIcon.Source = frames.OrderByDescending(f => f.PixelWidth).First();
         }
         catch (Exception e) when (e is IOException or NotSupportedException or InvalidOperationException) { }
         BuildExtensionsPage();
-        Nav.ItemsSource = Pages;
-        Nav.SelectionChanged += (_, _) => { if (Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };
+        WireNavigation(); // the sidebar's groups, back and forward, the page header (SettingsWindow.Navigation.cs)
         SourceInitialized += (_, _) => ApplyBackdrop();
         BuildParityPages(); // Import, Privacy, Script commands, Welcome Tour, managed settings (SettingsWindow.Parity.cs)
         Load();
@@ -167,7 +161,10 @@ public partial class SettingsWindow : Window
         BuildOpsCards(); // Diagnostics… (SettingsWindow.Ops.cs)
         BuildProductivityCards(); // calculator grouping, clipboard, files, emoji, Auto Quit, scripts (SettingsWindow.Productivity.cs)
         ApplyManagedLocks();
-        Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == lastPage) ?? Pages[0];
+        BuildCommandsPage(); // aliases, script commands and disabled commands move from Keywords, as the Mac has them (SettingsWindow.Navigation.cs)
+        WireSnippetEditor(); // Snippets' list and editor (SettingsWindow.SnippetEditor.cs)
+        WireQuicklinkEditor(); // Quicklinks' list and editor (SettingsWindow.QuicklinkEditor.cs)
+        ShowPage(Pages.Any(p => p.Id == lastPage) ? lastPage : Pages[0].Id, remember: false);
     }
 
     // ---- Window chrome: Mica, light/dark caption buttons that follow Windows ------------------------
@@ -199,7 +196,7 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageKeywords, PageAi, PageExtensions, PageImport, PagePrivacy, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageCommands, PageKeywords, PageAi, PageExtensions, PageImport, PagePrivacy, PageAbout };
 
     private StackPanel PanelFor(string id) => id switch
     {
@@ -208,6 +205,7 @@ public partial class SettingsWindow : Window
         "Quicklinks" => PageQuicklinks,
         "Snippets" => PageSnippets,
         "Windows" => PageWindows,
+        "Commands" => PageCommands,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
         "Extensions" => PageExtensions,
@@ -217,21 +215,31 @@ public partial class SettingsWindow : Window
         _ => PageGeneral,
     };
 
-    /// <summary>A page, with the commands list filtered (Ctrl+K → Set Hotkey… lands on the command's row).</summary>
+    /// <summary>A page, with the commands list filtered (Ctrl+K → Set Hotkey… lands on the command's row). The commands
+    /// list was on "Keywords" before it had a page of its own: that id with a filter still lands there.</summary>
     public void ShowPage(string id, string? filter)
     {
+        if (filter != null && id == "Keywords") id = "Commands";
         ShowPage(id);
-        if (filter != null && id == "Keywords") { AliasFilter.Text = filter; AliasList.ScrollIntoView(AliasList.Items.Count > 0 ? AliasList.Items[0] : null); }
+        if (filter != null && id == "Commands") { AliasFilter.Text = filter; AliasList.ScrollIntoView(AliasList.Items.Count > 0 ? AliasList.Items[0] : null); }
     }
 
-    public void ShowPage(string id)
+    public void ShowPage(string id) => ShowPage(id, remember: true);
+
+    /// <summary>Shows a page: its panel, its header, its groups; `remember` puts the page left on the back stack.</summary>
+    private void ShowPage(string id, bool remember)
     {
         var panel = PanelFor(id);
+        var entry = Pages.FirstOrDefault(p => p.Id == id) ?? Pages[0];
+        if (remember && currentPage != null && currentPage != entry.Id) { back.Push(currentPage); forward.Clear(); }
         foreach (var p in PagePanels()) p.Visibility = p == panel ? Visibility.Visible : Visibility.Collapsed;
-        lastPage = id;
+        currentPage = entry.Id;
+        lastPage = entry.Id;
+        PageHeader.DataContext = entry;
+        SettingsGroups.Apply(panel);
         ContentScroll.ScrollToTop();
-        var entry = Pages.FirstOrDefault(p => p.Id == id);
-        if (entry != null && !Equals(Nav.SelectedItem, entry)) Nav.SelectedItem = entry;
+        if (!Equals(Nav.SelectedItem, entry)) { navigating = true; Nav.SelectedItem = entry; navigating = false; }
+        UpdateHistoryButtons();
     }
 
     /// <summary>Every card, with the page it's on (for "Find a setting" and the self-test).</summary>
@@ -360,7 +368,7 @@ public partial class SettingsWindow : Window
         UpdateWindowHints(s);
 
         quicklinks = s.Quicklinks.Select(Copy).ToList();
-        QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
+        ShowQuicklinkRows();
 
         LoadSnippets();
         SnippetExpansionBox.IsChecked = s.SnippetExpansion;
@@ -541,15 +549,6 @@ public partial class SettingsWindow : Window
                 ClipboardHistory.Shared.ClearUnpinned();
             }
         };
-        AddQuicklink.Click += (_, _) =>
-        {
-            var q = new Quicklink { Name = "", Keyword = "", Url = "" };
-            if (QuicklinkDialog.Edit(this, q, isNew: true)) { quicklinks.Add(q); CommitQuicklinks(); }
-        };
-        AddSnippet.Click += (_, _) =>
-        {
-            if (SnippetDialog.Edit(this, new Snippet { Name = "New Snippet" }, isNew: true) is { } added) SnippetStore.Shared.Put(added);
-        };
         Toggle(SnippetExpansionBox, (s, on) => s.SnippetExpansion = on);
         SnippetModeBox.SelectionChanged += (_, _) => Change(s => s.SnippetOptions.Mode = (string)((ComboBoxItem)SnippetModeBox.SelectedItem).Tag);
         Toggle(SnippetWithinWordsBox, (s, on) => s.SnippetOptions.WithinWords = on);
@@ -558,10 +557,6 @@ public partial class SettingsWindow : Window
         SnippetDisabledBox.LostFocus += (_, _) => Change(s => s.SnippetOptions.DisabledApps = s.SnippetOptions.DisabledApps.Where(a => !SnippetOptions.IsWindowsApp(a))
             .Concat(SnippetDisabledBox.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        // The palette (pin, duplicate, delete, Create Snippet) changes snippets while this window is open.
-        Action reload = () => Dispatcher.BeginInvoke(LoadSnippets);
-        SnippetStore.Shared.Changed += reload;
-        Closed += (_, _) => SnippetStore.Shared.Changed -= reload;
         AliasFilter.TextChanged += (_, _) =>
         {
             AliasPlaceholder.Visibility = AliasFilter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -591,24 +586,6 @@ public partial class SettingsWindow : Window
     }
 
     private void OnAutoQuitChanged(object sender, SelectionChangedEventArgs e) => Dispatcher.BeginInvoke(CommitAutoQuit);
-
-    private void OnEditQuicklink(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not QuicklinkRow row) return;
-        var copy = Copy(row.Link);
-        if (!QuicklinkDialog.Edit(this, copy, isNew: false)) return;
-        int i = quicklinks.FindIndex(q => q.Id == row.Link.Id);
-        if (i >= 0) quicklinks[i] = copy;
-        CommitQuicklinks();
-    }
-
-    private void OnDeleteQuicklink(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not QuicklinkRow row) return;
-        if (MessageBox.Show(this, $"Delete the quicklink “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        quicklinks.RemoveAll(q => q.Id == row.Link.Id);
-        CommitQuicklinks();
-    }
 
     private void OnUnhideApp(object sender, RoutedEventArgs e)
     {
@@ -669,32 +646,6 @@ public partial class SettingsWindow : Window
     private void CommitLayouts() =>
         Change(s => s.CustomLayouts = layoutRows.Select(r => r.ToLayout(s.CustomLayouts.FirstOrDefault(l => l.Id == r.Id))).ToList());
 
-    internal int SnippetRowCount => (SnippetList.ItemsSource as System.Collections.ICollection)?.Count ?? 0;
-
-    private void LoadSnippets() => SnippetList.ItemsSource = SnippetStore.Shared.All.Select(s => new SnippetRow(s)).ToList();
-
-    private void OnEditSnippet(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is SnippetRow row) EditSnippet(row.Id);
-    }
-
-    private void OnDeleteSnippet(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not SnippetRow row) return;
-        if (MessageBox.Show(this, $"Delete the snippet “{row.Name}”?", "BetterPalette", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        SnippetStore.Shared.Remove(row.Id);
-    }
-
-    /// <summary>Settings → Snippets with that snippet's editor open (the palette's "Edit Snippet…").</summary>
-    internal void EditSnippet(Guid id)
-    {
-        ShowPage("Snippets");
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (SnippetStore.Shared.Find(id) is { } s && SnippetDialog.Edit(this, s, isNew: false) is { } edited) SnippetStore.Shared.Put(edited);
-        }, System.Windows.Threading.DispatcherPriority.Loaded);
-    }
-
     private void OnAliasEdited(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AliasRow row) return;
@@ -705,10 +656,11 @@ public partial class SettingsWindow : Window
         });
     }
 
+    /// <summary>Writes the quicklinks back (a link without a name or a target isn't saved yet) and redraws the list (SettingsWindow.QuicklinkEditor.cs).</summary>
     private void CommitQuicklinks()
     {
         Change(s => s.Quicklinks = quicklinks.Where(q => q.Name.Trim().Length > 0 && q.Url.Trim().Length > 0).Select(Copy).ToList());
-        QuicklinkList.ItemsSource = quicklinks.Select(q => new QuicklinkRow(q)).ToList();
+        ShowQuicklinkRows();
     }
 
     /// <summary>Writes the Auto Quit rules back, keeping keys this build can't use (a Mac file's bundle ids).</summary>
@@ -730,18 +682,16 @@ public partial class SettingsWindow : Window
     {
         var provider = AiProviders.Normalize(s.AiProvider);
         AiDetails.IsEnabled = provider != "none";
-        AiDetails.Opacity = provider == "none" ? 0.55 : 1;
         AiBaseUrlCard.Description = provider == "none" ? "Pick a provider first." : $"Empty uses {AiProviders.DefaultBaseUrl(provider)} and {AiProviders.DefaultModel(provider)}.";
         AiKeyRow.Visibility = AiProviders.NeedsKey(provider) ? Visibility.Visible : Visibility.Collapsed;
         AiKeyRow.Description = SecretStore.Has(AiChat.KeyName) ? "A key is saved (sealed with DPAPI). Saving a new one replaces it." : "No key saved yet.";
         UpdateCliHints(provider); // SettingsWindow.AiCli.cs: Claude Code / Codex CLI
     }
 
-    /// <summary>The gap and layouts only matter with window commands on (the Mac hides them; here they dim).</summary>
+    /// <summary>The gap and layouts only matter with window commands on (the Mac hides them; here they're disabled, and dim).</summary>
     private void UpdateWindowHints(SettingsData s)
     {
         WindowDetails.IsEnabled = s.WindowCommands;
-        WindowDetails.Opacity = s.WindowCommands ? 1 : 0.55;
     }
 
     private void UpdatePaletteHints(SettingsData s)

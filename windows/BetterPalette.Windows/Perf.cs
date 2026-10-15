@@ -189,6 +189,29 @@ internal static partial class Perf
         report["assemblies"] = string.Join(", ", AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).Where(n => n != null && !n.StartsWith("System.", StringComparison.Ordinal)).OrderBy(n => n));
         report["threads"] = Process.GetCurrentProcess().Threads.Count;
         report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
+
+        // Settings (ROADMAP 6.34): opened off-screen, cold then warm, until its first frame, and closed. It's created on
+        // open and released on close (App.OpenSettings trims after it as the palette does after hiding), so hidden
+        // memory afterwards should be back within the gates.
+        var settingsOpen = new List<double>();
+        for (int i = 0; i < 2; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
+            };
+            w.Show();
+            await Idle(dispatcher);
+            settingsOpen.Add(Math.Round(sw.Elapsed.TotalMilliseconds, 1));
+            w.Close();
+            await Idle(dispatcher);
+        }
+        report["settingsOpenColdMs"] = settingsOpen[0];
+        report["settingsOpenWarmMs"] = settingsOpen[1];
+        palette.TrimWhenIdle();
+        await Task.Delay(4000);
+        report["hiddenAfterSettingsMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
         async Task Late(string text)

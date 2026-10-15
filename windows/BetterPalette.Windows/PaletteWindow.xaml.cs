@@ -396,7 +396,7 @@ public partial class PaletteWindow : Window
     /// <summary>Two seconds after hiding (unless it's shown again), one full GC that also decommits: the garbage a
     /// session of typing leaves behind goes back to Windows instead of sitting in the heap until the next session.
     /// Hidden, so its few milliseconds are never on screen; a quick hide-show-hide only pays for the last one.</summary>
-    private void TrimWhenIdle()
+    internal void TrimWhenIdle()
     {
         trimTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.ApplicationIdle, (_, _) =>
         {

@@ -447,7 +447,7 @@ internal static partial class SelfTestChecks
                 w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog);
                 var headers = w.AllCards().Select(c => $"{c.Page.Id}/{c.Card.Header}").ToList();
                 foreach (var want in new[] { "General/Shortcut conflicts", "General/Files in root search", "General/Recent files on the empty search", "General/Folders to search", "General/Hidden files",
-                    "General/Fallback commands", "General/Default skin tone", "General/Your emoji", "General/More screenshot folders", "Keywords/Disabled commands" })
+                    "General/Fallback commands", "General/Default skin tone", "General/Your emoji", "General/More screenshot folders", "Commands/Disabled commands" })
                 {
                     if (!headers.Contains(want)) return $"no card {want}";
                 }

@@ -329,7 +329,8 @@ public partial class App : Application
         if (settingsWindow == null)
         {
             settingsWindow = new SettingsWindow(() => palette?.IndexSummary ?? new Dictionary<string, int>(), () => palette?.CommandCatalog ?? Array.Empty<Hit>());
-            settingsWindow.Closed += (_, _) => settingsWindow = null;
+            // Released on close; its garbage goes back to Windows as the palette's does after hiding.
+            settingsWindow.Closed += (_, _) => { settingsWindow = null; palette?.TrimWhenIdle(); };
             settingsWindow.WelcomeTourRequested += ShowOnboarding;
             settingsWindow.SuspendHotkeys = SuspendAllHotkeys;
         }
@@ -415,7 +416,7 @@ public partial class App : Application
             case ("run", var action): palette.RunCommand(action); break;
             case ("settings", var page):
                 OpenSettings();
-                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" or "commands" => "Keywords", "ai" => "Ai", "import" => "Import", "privacy" => "Privacy", "about" => "About", _ => "General" });
+                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" => "Keywords", "commands" => "Commands", "snippets" => "Snippets", "windows" => "Windows", "extensions" => "Extensions", "ai" => "Ai", "import" => "Import", "privacy" => "Privacy", "about" => "About", _ => "General" });
                 break;
             default: Hud.Show($"Unknown link: {link}"); break;
         }

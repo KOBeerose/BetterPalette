@@ -26,7 +26,7 @@ public partial class SettingsWindow
 
         // ---- Import ----
         PageImport = NewPage("Import", "Import");
-        PageImport.Children.Add(new TextBlock { Text = "Bring quicklinks and snippets over from other apps on this PC. Read-only: nothing is changed in them.", Margin = new Thickness(1, 0, 0, 12) }.Styled("Caption"));
+        PageImport.Children.Add(new TextBlock { Text = "Import", Margin = new Thickness(1, 0, 0, 8) }.Styled("GroupHeader")); // the page's subtitle says what it's for
         PageImport.Children.Add(Importers.BuildList(this));
         host.Children.Add(PageImport);
 

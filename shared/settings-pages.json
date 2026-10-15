@@ -1,0 +1,84 @@
+{
+  "about": "The Settings window's pages, shared by both shells: sidebar group and order, title, one-line subtitle, search words, icon (an SF Symbol for the Mac, a Segoe Fluent Icons code point for Windows) and the icon tile's two colours (top, bottom). Seeded from macos/Sources/SettingsWindow.swift (SettingsPage). Windows reads it at run time (embedded in the exe); the Mac doesn't yet. A \"windows\" or \"mac\" object overrides fields for that shell. research/settings-design.md has the rules for rows.",
+  "groups": [
+    { "id": "app", "title": "" },
+    { "id": "features", "title": "Features" },
+    { "id": "extensions", "title": "Extensions" }
+  ],
+  "pages": [
+    {
+      "id": "general", "group": "app", "title": "General", "symbol": "gearshape.fill", "glyph": "E713", "colors": ["#8C8C8C", "#595959"],
+      "summary": "Hotkeys, startup, where the palette opens and what root search includes.",
+      "keywords": "hotkey shortcut launch login menu bar position screen blur close stats cpu memory bangs system window commands vm remote pause emoji skin tone pinned keywords screenshots folders",
+      "windows": { "keywords": "hotkey shortcut launch login tray position screen bangs system commands run files fallbacks emoji skin tone screenshots auto quit hidden apps" }
+    },
+    {
+      "id": "palette", "group": "app", "title": "Palette", "symbol": "macwindow", "glyph": "E790", "colors": ["#E659CC", "#B33399"], "platforms": ["windows"],
+      "summary": "How the palette looks and behaves: its size, what Esc does, and where it opens.",
+      "keywords": "size scale translucent acrylic clock esc escape keep query position monitor gpu compact"
+    },
+    {
+      "id": "commands", "group": "app", "title": "Commands & Hotkeys", "symbol": "command", "glyph": "EDA7", "colors": ["#5973F2", "#3847BF"],
+      "summary": "Give any command an alias or a global hotkey. Script commands live here too.",
+      "keywords": "alias hotkey shortcut script scripts raycast folder disabled commands"
+    },
+    {
+      "id": "keywords", "group": "app", "title": "Keywords", "symbol": "character.cursor.ibeam", "glyph": "E8AC", "colors": ["#33BFBF", "#1A808C"],
+      "summary": "Words that jump straight into a mode when followed by a space, like “cb ” for the clipboard.",
+      "keywords": "keyword mode jump prefix"
+    },
+    {
+      "id": "importing", "group": "app", "title": "Import & Export", "symbol": "square.and.arrow.down.fill", "glyph": "E896", "colors": ["#4DCC73", "#268C4D"],
+      "summary": "Bring quicklinks, snippets, aliases and clipboard history over from other apps, or move yours to another computer. Read-only on the source.",
+      "keywords": "import export backup json raycast aliases hotkeys wox alfred maccy text replacements migrate windows",
+      "windows": { "summary": "Bring quicklinks and snippets over from other apps on this PC, or move yours to another computer. Read-only on the source.", "keywords": "import export backup json raycast powertoys flow launcher espanso schedule migrate mac" }
+    },
+    {
+      "id": "privacy", "group": "app", "title": "Privacy & Permissions", "symbol": "hand.raised.fill", "glyph": "EA18", "colors": ["#4D99FF", "#2666D9"],
+      "summary": "Favicons, the extension sandbox and the macOS permissions BetterPalette uses.",
+      "keywords": "favicon private domains sandbox accessibility input monitoring calendar permissions",
+      "windows": { "title": "Privacy", "summary": "Favicons, private domains, and what BetterPalette keeps on this PC.", "keywords": "favicon private domains icon cache stored data telemetry managed policy" }
+    },
+    {
+      "id": "about", "group": "app", "title": "About", "symbol": "info.circle.fill", "glyph": "E946", "colors": ["#808080", "#4D4D4D"],
+      "summary": "Version, what's indexed, and where your data lives.",
+      "keywords": "version index data folder logs diagnostics welcome tour"
+    },
+    {
+      "id": "ai", "group": "features", "title": "AI", "symbol": "sparkles", "glyph": "E99A", "colors": ["#FF6673", "#D92659"],
+      "summary": "Ask AI, AI commands on selected text and MCP tools. Bring your own provider, or stay on-device.",
+      "keywords": "ai provider ollama openai anthropic apple intelligence model models providers check connection key chat history chats mcp tools servers remote http sse url headers oauth sign in claude commands",
+      "windows": { "keywords": "ai provider ollama openai anthropic claude code codex model models providers check connection key chat history chats mcp tools servers remote http oauth commands agents skills" }
+    },
+    {
+      "id": "clipboard", "group": "features", "title": "Clipboard History", "symbol": "list.clipboard.fill", "glyph": "E77F", "colors": ["#FFA640", "#E6661A"],
+      "summary": "Encrypted history of what you copy, with OCR for images. Password managers are skipped.",
+      "keywords": "clipboard history ignore apps retention forever unlimited ocr images primary action paste copy rich text html rtf formatting"
+    },
+    {
+      "id": "snippets", "group": "features", "title": "Snippets", "symbol": "text.quote", "glyph": "E70B", "colors": ["#FFCC40", "#E6990D"],
+      "summary": "Reusable text with placeholders, searchable from the palette or expanded as you type.",
+      "keywords": "snippet expansion text placeholder"
+    },
+    {
+      "id": "quicklinks", "group": "features", "title": "Quicklinks", "symbol": "link", "glyph": "E71B", "colors": ["#40A6FF", "#1A73E6"],
+      "summary": "Keyword searches and links for the sites you use most.",
+      "keywords": "quicklink link url search site icon emoji arguments browser tab"
+    },
+    {
+      "id": "calendar", "group": "features", "title": "Calendar", "symbol": "calendar", "glyph": "E787", "colors": ["#FF5C54", "#DB2933"], "platforms": ["mac"],
+      "summary": "My Schedule's calendars, new events typed in plain words, and the hours Copy Availability shares.",
+      "keywords": "calendar schedule events meeting join zoom teams meet availability free slots working hours create event invitation"
+    },
+    {
+      "id": "windows", "group": "features", "title": "Window Management", "symbol": "macwindow.on.rectangle", "glyph": "E7C4", "colors": ["#8CCC40", "#59991A"], "platforms": ["windows"],
+      "summary": "Switch, quit and tile windows, and the menus and displays they live on.",
+      "keywords": "window switch tile snap layout quit running apps menu displays gap"
+    },
+    {
+      "id": "extensions", "group": "features", "title": "Raycast Extensions", "symbol": "puzzlepiece.extension.fill", "glyph": "EA86", "colors": ["#B373FF", "#8040D9"],
+      "summary": "Raycast extensions built from source, each in its own sandbox.",
+      "keywords": "extension raycast preferences install sandbox store node"
+    }
+  ]
+}

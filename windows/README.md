@@ -103,7 +103,37 @@ What it does, and never does:
 
 ## Settings window
 
-A native Windows 11 window, in the style of PowerToys Settings: Mica under a custom title bar with the system's caption buttons, a navigation pane with "Find a setting" (Ctrl+F), and pages of setting cards with toggle switches. It uses WPF's own Fluent theme (`ThemeMode="System"`, .NET 9+; no packages), so light and dark mode and the accent colour follow Windows. The palette keeps its own dark look. Files: `SettingsWindow.xaml(.cs)`, `SettingsTheme.xaml` (cards, toggle switch, navigation items), `SettingsControls.cs`, `QuicklinkDialog.cs`.
+A native Windows 11 window with the Mac's structure (2026-10-14, ROADMAP 6.34; the research and the decision are in `research/settings-design.md`). It looks like Windows 11 Settings and PowerToys Settings:
+- Mica under a custom title bar, with a back button and the system's caption buttons.
+- A navigation pane with "Find a setting" (Ctrl+F).
+- Pages of setting rows with toggle switches.
+
+It uses WPF's own Fluent theme (`ThemeMode="System"`, .NET 9+; no packages), so light and dark mode and the accent colour follow Windows. The palette keeps its own dark look.
+
+What it shares with the Mac:
+- **Sidebar**: the Mac's groups. At the top: General, Palette (Windows only), Commands & Hotkeys, Keywords, Import & Export, Privacy, About. Under "Features": AI, Clipboard History, Snippets, Quicklinks, Window Management (Windows only), Raycast Extensions. Each page has a coloured icon tile.
+- **Page header**: the page's tile, title and one-line subtitle.
+- **Pages, titles, subtitles, tiles and order**: they come from `shared/settings-pages.json`, seeded from the Mac's `SettingsPage` and embedded in the exe (`SettingsPages.cs`).
+- **Rows**: rows that follow each other form one group, a single card surface with a line between rows (`SettingsGroups` in `SettingsControls.cs`). A row keeps a one-sentence description under its label. A longer one moves under the group as a footnote that starts with the row's label. The grouping is worked out from the page as built, so cards added in code follow the rule without changes.
+- **Commands & Hotkeys**: has the commands list (aliases and hotkeys), script commands and disabled commands. The Keywords page keeps the mode keywords. `ShowPage("Keywords", filter)` from Set Hotkey… still lands on the commands list.
+- **Snippets and Quicklinks**: master-detail, with a list on the left and the selected item's editor on the right, saved as you type. There's no dialog. Snippets has search, pin, duplicate and delete, Insert placeholder, the preview and the formatting.
+- **History**: back, Alt+← / Alt+→ and the mouse's back and forward buttons move between the pages you've seen.
+
+The window is created when it's opened and released when it's closed, with a trim like the palette's after hiding. Perf gates:
+- `settingsOpenWarmMs` ≤ 300.
+- `hiddenAfterSettingsMB` ≤ 55.
+
+Files:
+- `SettingsWindow.xaml(.cs)`
+- `SettingsWindow.Navigation.cs`
+- `SettingsWindow.SnippetEditor.cs`
+- `SettingsWindow.QuicklinkEditor.cs`
+- `SettingsTheme.xaml` (rows, toggle switch, tiles, navigation and list items)
+- `SettingsControls.cs`
+- `SettingsPages.cs`
+- `QuicklinkDialog.cs` (the palette's Create Quicklink)
+
+`--snapshot-settings <dir> light|dark` renders every page.
 
 ## One settings.json for both OSes
 
@@ -1150,3 +1180,4 @@ The notes from 2026-10-01, before the first run on the PC (2026-10-03); most of 
     - **Auto Quit:** Settings → General → Auto Quit after, for new apps: 5 min; Ctrl+K on Notepad++ (or any desktop app): "Auto Quit After 5 Minutes Unused". Play a video in a browser with an Auto Quit rule, switch away for longer than its time: it stays open; pause the video: it closes within a minute or two. Join a Teams or Zoom call (microphone on): no app closes during it. Ctrl+K on File Explorer: no Auto Quit action; Add App… with `C:\Windows\explorer.exe`: refused.
     - **Script commands:** run Create Script Command → "Weather" → Python: an editor opens `weather.py` in the scripts folder; root search finds "Weather". Add `# @raycast.icon https://www.google.com/favicon.ico`, `# @raycast.description Today's weather`, `# @raycast.author Me` and `# @raycast.authorURL https://example.com`: the row shows the icon (once fetched), the description and "Script · Me"; Ctrl+K → Open Me's Page. Settings → General → Fallback commands: tick Weather; type `paris` in root search: "Weather: paris" at the bottom runs it with "paris".
     - **Quicklinks and keys:** Search Quicklinks: all your quicklinks, `#work` filters by tag; Ctrl+Shift+C copies a name. Ctrl+K on an app: sections (Actions, Copy, Organize, Remove) with headers that aren't highlighted; ↑↓ skip over them. Set an alias on Caffeinate, Ctrl+K: Remove Alias takes it off. F1 and Ctrl+Shift+/ in the palette: the manual opens in the browser from `…\BetterPalette\manual\`.
+85. **Settings window, Windows 11 look with the Mac's structure (2026-10-14; `--selftest` checks the structure, the snippet and quicklink editors and both themes off-screen, `--snapshot-settings` renders each page; the look on the real desktop needs eyes):** open Settings from the tray in light mode, then switch Windows to dark (Settings → Personalization → Colors) with it open. The window follows, Mica shows the wallpaper's tint behind the sidebar, and the caption buttons switch theme too. The sidebar has "Features" above AI, and each page has its coloured tile. Visit General, Snippets, then AI. The title bar's back arrow, Alt+←, and the mouse's back button return to Snippets, then General; Alt+→ goes forward. On General the hotkeys' explanations sit under the group, with each row's label in bold. In Snippets, press New snippet and type a name and some text, then close Settings and reopen it: the snippet is there. Type `sn ` in the palette: it's listed. Delete it from the editor's trash button. Quicklinks behaves the same way. Ctrl+K → Set Hotkey… on an app lands on Commands & Hotkeys with that app filtered.

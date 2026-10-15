@@ -98,6 +98,10 @@ if (-not $SkipPerf) {
     Check 'hidden at start <= 48 MB' ($p.hiddenAtStartMB -le 48) "($($p.hiddenAtStartMB))"
     Check 'hidden after searching <= 50 MB' ($p.hiddenAfterTypingMB -le 50) "($($p.hiddenAfterTypingMB))"
     Check 'hidden after every mode <= 55 MB' ($p.hiddenPrivateWorkingSetMB -le 55) "($($p.hiddenPrivateWorkingSetMB))"
+    # Settings: created on open, released on close (ROADMAP 6.34).
+    Write-Host ("  Settings opens in {0} ms cold, {1} ms warm · hidden after closing it {2} MB" -f $p.settingsOpenColdMs, $p.settingsOpenWarmMs, $p.hiddenAfterSettingsMB)
+    Check 'Settings opens <= 300 ms warm' ($p.settingsOpenWarmMs -le 300) "($($p.settingsOpenWarmMs))"
+    Check 'hidden after closing Settings <= 55 MB' ($p.hiddenAfterSettingsMB -le 55) "($($p.hiddenAfterSettingsMB))"
 }
 
 if ($failures.Count -gt 0) { Write-Host "`n$($failures.Count) failed" -ForegroundColor Red; exit 1 }

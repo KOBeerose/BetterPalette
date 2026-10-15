@@ -75,8 +75,8 @@ public partial class SettingsWindow
         scriptFoldersCard.Body = scriptFoldersList;
         loading = false;
         UpdateLayout();
-        var top = scriptsCard.TranslatePoint(new Point(0, 0), PageKeywords);
-        double w = PageKeywords.ActualWidth, h = scriptsCard.ActualHeight + scriptFoldersCard.ActualHeight + 12;
+        var top = scriptsCard.TranslatePoint(new Point(0, 0), PageCommands);
+        double w = PageCommands.ActualWidth, h = scriptsCard.ActualHeight + scriptFoldersCard.ActualHeight + 12;
         if (w <= 0 || h <= 0) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         var bitmap = new RenderTargetBitmap((int)(w * dpi.DpiScaleX), (int)(h * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
@@ -84,7 +84,7 @@ public partial class SettingsWindow
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle(Background, null, new Rect(0, 0, w, h));
-            dc.DrawRectangle(new VisualBrush(PageKeywords) { Viewbox = new Rect(0, top.Y, w, h), ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new VisualBrush(PageCommands) { Viewbox = new Rect(0, top.Y, w, h), ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
         }
         bitmap.Render(visual);
         var encoder = new PngBitmapEncoder();
