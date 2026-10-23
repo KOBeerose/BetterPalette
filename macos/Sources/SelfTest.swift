@@ -73,6 +73,23 @@ extension Palette {
         out["tab_root"] = tabTest()
         out["keep_query"] = keepQueryTest()
         out["edit_menu_paste"] = EditMenu.pasteItemForTests?.action.map(NSStringFromSelector) ?? "-"
+        // System Settings' own search: options by their label, sections by their words, each deep-linked.
+        let settingsStart = CACurrentMediaTime()
+        let settingOptions = Providers.loadSettingOptions()
+        out["settings_index_ms"] = (CACurrentMediaTime() - settingsStart) * 1000
+        out["settings_entries"] = settingOptions.count
+        Providers.settingOptionsCache = settingOptions
+        let appendStart = CACurrentMediaTime()
+        Providers.settingOptions(into: CoreIndex())
+        out["settings_append_ms"] = (CACurrentMediaTime() - appendStart) * 1000
+        reloadIndexes()
+        prepareSnapshot(mode: .root, query: "", actions: false)
+        var settingsHits: [String: String] = [:]
+        for q in ["show  inline predictive text", "inline predictive", "accessibility privacy", "filevault", "tap to click", "natural scrolling", "night shift", "automatically hide the dock", "low power mode", "battery", "headphone"] {
+            typeForTest(q)
+            settingsHits[q] = hits.first { $0.kind == .setting }.map { "\($0.title) | \($0.subtitle) | \($0.action)" } ?? "-"
+        }
+        out["settings_search"] = settingsHits
         prepareSnapshot(mode: .root, query: "", actions: false)
         // Performance: query + row build for typed prefixes (what one keystroke costs, minus drawing).
         var times: [Double] = []

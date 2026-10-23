@@ -33,7 +33,7 @@ The date and time sit in the top-right corner of the search bar.
 
 Type and the list swaps on every keystroke; nothing animates. Results come in sections:
 
-- **Results:** apps, System Settings panes, commands, extension commands, snippets and quicklinks, ranked by how well they match and how often you pick them.
+- **Results:** apps, System Settings panes and the options inside them, commands, extension commands, snippets and quicklinks, ranked by how well they match and how often you pick them.
 - **Files:** up to five files whose names match, once you've typed three letters. They arrive a moment later; typing never waits for them.
 - **Use "your text" with…:** fallbacks at the bottom: Search Files (Spotlight), Ask AI when a provider is set up, and a web search, or the ones you chose in Settings → General → Fallback Commands.
 

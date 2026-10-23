@@ -1,6 +1,7 @@
 // Platform-side data sources that feed the core's indexes.
 
 import AppKit
+import IOKit.ps
 
 enum Providers {
     // MARK: Apps
@@ -42,20 +43,142 @@ enum Providers {
 
     /// System Settings panes are ExtensionKit extensions on the Settings UI extension point.
     static func settingsPanes(into index: CoreIndex) -> Int {
+        let panes = settingsPaneBundles()
+        for pane in panes {
+            index.add(.setting, pane.name, "System Settings", "x-apple.systempreferences:\(pane.id)", keywords: "settings preferences")
+        }
+        return panes.count
+    }
+
+    /// The options inside the panes, once `loadSettingOptions()` has read them: appended to a built index, no rebuild.
+    static func settingOptions(into index: CoreIndex) {
+        for o in settingOptionsCache ?? [] { index.addSettingOption(o.title, o.subtitle, o.action, keywords: o.keywords) }
+    }
+
+    private static func settingsPaneBundles() -> [(bundle: Bundle, id: String, name: String)] {
         let dir = "/System/Library/ExtensionKit/Extensions"
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return 0 }
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
         var names = Set<String>()
+        var panes: [(bundle: Bundle, id: String, name: String)] = []
         for entry in entries where entry.hasSuffix(".appex") {
             guard let bundle = Bundle(path: dir + "/" + entry), let info = bundle.infoDictionary,
                   let attributes = info["EXAppExtensionAttributes"] as? [String: Any],
                   attributes["EXExtensionPointIdentifier"] as? String == "com.apple.Settings.extension.ui",
                   let id = bundle.bundleIdentifier else { continue }
             let localized = bundle.localizedInfoDictionary
-            let name = (localized?["CFBundleDisplayName"] ?? info["CFBundleDisplayName"] ?? localized?["CFBundleName"] ?? info["CFBundleName"]) as? String ?? entry
+            let name = sidebarName(bundle, attributes)
+                ?? (localized?["CFBundleDisplayName"] ?? info["CFBundleDisplayName"] ?? localized?["CFBundleName"] ?? info["CFBundleName"]) as? String ?? entry
             guard names.insert(name).inserted else { continue }
-            index.add(.setting, name, "System Settings", "x-apple.systempreferences:\(id)", keywords: "settings preferences")
+            panes.append((bundle, id, name))
         }
-        return names.count
+        return panes
+    }
+
+    /// The name System Settings' sidebar shows, when the bundle's own is an identifier ("PowerPreferences" is
+    /// Battery on a Mac with a battery, Energy without).
+    private static func sidebarName(_ bundle: Bundle, _ attributes: [String: Any]) -> String? {
+        let settings = attributes["SettingsExtensionAttributes"] as? [String: Any]
+        let representations = settings?["representations"] as? [[String: Any]] ?? []
+        let battery = !((IOPSCopyPowerSourcesList(IOPSCopyPowerSourcesInfo().takeRetainedValue()).takeRetainedValue() as [CFTypeRef]).isEmpty)
+        let chosen = representations.first { ($0["predicate"] as? String)?.contains("battery == YES") == battery }
+            ?? representations.first
+        guard let key = chosen?["sidebar-name"] as? String else { return nil }
+        let name = bundle.localizedString(forKey: key, value: nil, table: nil)
+        return name == key ? nil : name
+    }
+
+    typealias SettingsEntry = (title: String, anchor: String, keywords: String)
+    typealias SettingOption = (title: String, subtitle: String, action: String, keywords: String)
+
+    /// What System Settings' own search finds inside the panes; nil until loaded. Main thread only.
+    static var settingOptionsCache: [SettingOption]?
+
+    /// About 200 ms of reading plists, so the palette runs it off the main thread once per launch.
+    static func loadSettingOptions() -> [SettingOption] {
+        settingsPaneBundles().flatMap { pane in
+            settingsEntries(bundle: pane.bundle, pane: pane.name).map { e in
+                (e.title, "System Settings › \(pane.name)", "x-apple.systempreferences:\(pane.id)\(e.anchor)", e.keywords)
+            }
+        }
+    }
+
+    /// Two sources, both in the pane's bundle:
+    /// - `<pane>.searchTerms`: the sections System Settings' search lists ("Spelling and prediction"), each under the
+    ///   anchor that deep-links to it (`…extension?Privacy_Accessibility`), with its search words;
+    /// - the strings tables: the option labels themselves ("Show inline predictive text"), kept when they read like a
+    ///   setting (starting with Show, Use, Allow…; English only) and linked to the section sharing a word with them,
+    ///   or to the pane.
+    private static func settingsEntries(bundle: Bundle, pane: String) -> [SettingsEntry] {
+        var entries: [SettingsEntry] = []
+        var titles = Set([pane.lowercased()])
+        var sections: [(anchor: String, words: Set<String>)] = []
+        let paneWords = settingWords(pane)
+        for path in bundle.paths(forResourcesOfType: "searchTerms", inDirectory: nil) {
+            guard let terms = NSDictionary(contentsOfFile: path) as? [String: Any] else { continue }
+            for (key, value) in terms {
+                let anchor = "?" + (key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key)
+                for string in (value as? [String: Any])?["localizableStrings"] as? [[String: Any]] ?? [] {
+                    guard let title = string["title"] as? String, !title.isEmpty else { continue }
+                    let words = string["index"] as? String ?? ""
+                    sections.append((anchor, settingWords(title + " " + words).subtracting(paneWords)))
+                    guard titles.insert(title.lowercased()).inserted else { continue }
+                    entries.append((title, anchor, "\(words) \(pane)"))
+                }
+            }
+        }
+        // A word few sections share says more: "inline" links to Spelling, "predictive text" is in Touch Bar too.
+        var spread: [String: Double] = [:]
+        for section in sections { for word in section.words { spread[word, default: 0] += 1 } }
+        func weight(_ section: (anchor: String, words: Set<String>), _ words: Set<String>) -> Double {
+            section.words.intersection(words).reduce(0) { $0 + 1 / spread[$1, default: 1] }
+        }
+        let tables = (try? FileManager.default.contentsOfDirectory(atPath: bundle.resourcePath ?? ""))?
+            .filter { $0.hasSuffix(".loctable") && !$0.hasPrefix("InfoPlist") && !$0.contains("Shortcut") } ?? []
+        for table in tables.sorted() {
+            guard let all = NSDictionary(contentsOfFile: bundle.resourcePath! + "/" + table) as? [String: Any],
+                  let language = Bundle.preferredLocalizations(from: Array(all.keys)).first,
+                  let strings = all[language] as? [String: Any] else { continue }
+            for case let label as String in strings.values where looksLikeSetting(label) {
+                guard titles.insert(label.lowercased()).inserted else { continue }
+                let words = settingWords(label).subtracting(paneWords)
+                let best = sections.max { weight($0, words) < weight($1, words) }
+                let anchor = best.map { $0.words.isDisjoint(with: words) ? "" : $0.anchor } ?? ""
+                entries.append((label, anchor, pane))
+            }
+        }
+        return entries
+    }
+
+    private static let settingVerbs: Set<String> = [
+        "show", "use", "allow", "automatically", "turn", "enable", "ask", "prefer", "require", "play", "hide", "display",
+        "correct", "capitalize", "add", "click", "tap", "reduce", "increase", "dim", "limit", "start", "prevent", "wake",
+        "put", "share", "open", "keep", "remember", "shake", "swipe", "zoom", "invert", "speak", "announce", "flash", "optimize",
+    ]
+
+    /// Proper words that stay capitalised inside a sentence-case label ("Automatically hide and show the Dock").
+    private static let properWords: Set<String> = [
+        "Mac", "Dock", "Siri", "Bluetooth", "Wi-Fi", "Touch", "ID", "Night", "Shift", "Apple", "Mission", "Control", "Stage",
+        "Manager", "Focus", "FaceTime", "iPhone", "iCloud", "Spotlight", "Finder", "Safari", "AirDrop", "AirPlay", "Handoff",
+    ]
+    /// Strings tables also hold undo names ("Change Dock position"), states and prompts.
+    private static let notSettings = ["Change ", "No ", "Press ", "Select ", "Requires "]
+
+    /// "Show inline predictive text", "Natural scrolling", "Tap to click"; not "Don’t Allow", "Restore Defaults" or
+    /// "%@ is on". English labels only.
+    private static func looksLikeSetting(_ label: String) -> Bool {
+        let words = label.split(separator: " ")
+        guard let first = words.first, first.first?.isUppercase == true, !label.contains("%"),
+              !notSettings.contains(where: label.hasPrefix),
+              label.allSatisfy({ $0.isLetter || $0.isNumber || " ’'-,&".contains($0) }) else { return false }
+        if (3...10).contains(words.count), settingVerbs.contains(first.lowercased()) { return true }
+        // Sentence case, as Apple writes option labels (Title Case is for buttons).
+        return (2...5).contains(words.count)
+            && words.dropFirst().allSatisfy { $0.first?.isLowercase == true || properWords.contains(String($0)) || $0.allSatisfy(\.isUppercase) }
+    }
+
+    /// Lower-cased words of four letters or more, for linking a label to its section.
+    private static func settingWords(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter }.filter { $0.count >= 4 }.map(String.init))
     }
 
     // MARK: Bangs

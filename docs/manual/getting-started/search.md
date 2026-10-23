@@ -12,6 +12,7 @@ summary: What root search finds, how keywords jump into modes, and how to make t
 |---|---|---|
 | An app | `saf` | The app. Running apps show CPU and memory |
 | A System Settings pane | `wifi`, `displays` | That pane |
+| A setting inside a pane | `inline predictive text`, `natural scrolling`, `filevault` | Its pane, scrolled to the section when System Settings has a link for it |
 | A command | `caffeinate`, `lock` | Built-in, system, AI and extension commands |
 | A bang | `!yt lofi` or `lofi yt!` | A site search from about 13,000 offline bangs |
 | A web address | `google.com` | Opens it, ranked first |

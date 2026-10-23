@@ -19,6 +19,8 @@ pub const KIND_URL: u8 = 3;
 pub const KIND_CALC: u8 = 4;
 pub const KIND_WEB: u8 = 5;
 pub const KIND_CONVERT: u8 = 6;
+/// An option inside a System Settings pane ("Show inline predictive text"): below panes, apps and commands.
+pub const KIND_SETTING_OPTION: u8 = 7;
 
 struct Item {
     kind: u8,
@@ -27,6 +29,9 @@ struct Item {
     action: String,
     title_m: matcher::Prepared,
     keywords_m: Option<matcher::Prepared>,
+    /// A setting option's keywords are matched word by word instead: System Settings' search words run to hundreds of
+    /// characters (every keyboard language), and almost any query is a subsequence of them.
+    keyword_words: Vec<String>,
     /// The subtitle in lower case when the title is a symbol with no letters (an emoji): the item's name, ranked by
     /// `name_tier` instead of the title's tiers.
     name: Option<String>,
@@ -78,6 +83,9 @@ fn kind_weight(kind: u8) -> i32 {
     match kind {
         KIND_APP => 20,
         KIND_SETTING => 15,
+        // A full tier down: an exact option title ("Microphone") stays below a command matching mid-title
+        // ("Toggle Microphone Mute").
+        KIND_SETTING_OPTION => -300,
         _ => 0,
     }
 }
@@ -90,7 +98,8 @@ impl Core {
             subtitle: subtitle.to_string(),
             action: action.to_string(),
             title_m: matcher::Prepared::new(title),
-            keywords_m: (!keywords.is_empty()).then(|| matcher::Prepared::new(keywords)),
+            keywords_m: (!keywords.is_empty() && kind != KIND_SETTING_OPTION).then(|| matcher::Prepared::new(keywords)),
+            keyword_words: if kind == KIND_SETTING_OPTION { words_of(&format!("{title} {keywords}")) } else { Vec::new() },
             name: (!title.chars().any(char::is_alphanumeric) && !subtitle.is_empty()).then(|| subtitle.to_lowercase()),
         });
     }
@@ -258,7 +267,10 @@ impl Core {
                 continue;
             }
             let title_score = matcher::score(&q, &item.title_m);
-            let keyword_score = item.keywords_m.as_ref().and_then(|k| matcher::score(&q, k)).map(|s| s - 8);
+            let keyword_score = match &item.keywords_m {
+                Some(k) => matcher::score(&q, k).map(|s| s - 8),
+                None => word_score(&lower, &item.keyword_words),
+            };
             let alias = if alias_target.is_some_and(|a| *a == item.action) { 5000 } else { 0 };
             let Some(base) = title_score.max(keyword_score).or((alias > 0).then_some(0)) else { continue };
             if !self.hidden.is_empty() && self.hidden.contains(&item.action) {
@@ -467,6 +479,30 @@ pub extern "C" fn lc_new() -> *mut Core {
     Box::into_raw(Box::default())
 }
 
+/// Lower-cased words, split on anything that isn't a letter or digit.
+fn words_of(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+    words.sort_unstable();
+    words.dedup();
+    words
+}
+
+/// Every typed word starts one of `words`: about what a fuzzy match of the same letters at word starts scores.
+fn word_score(query: &str, words: &[String]) -> Option<i32> {
+    if words.is_empty() {
+        return None;
+    }
+    let mut letters = 0;
+    for token in query.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()) {
+        let start = words.partition_point(|w| w.as_str() < token);
+        if !words.get(start).is_some_and(|w| w.starts_with(token)) {
+            return None;
+        }
+        letters += token.chars().count() as i32;
+    }
+    (letters > 0).then_some(letters * 16 - 8)
+}
+
 /// # Safety
 /// `core` comes from `lc_new`; strings are NUL-terminated UTF-8.
 #[no_mangle]
@@ -624,6 +660,28 @@ mod tests {
     fn prefix_beats_fuzzy_and_bangs() {
         let hits = core().query("saf", 5);
         assert_eq!(hits[0].title, "Safari");
+    }
+
+    #[test]
+    fn setting_keywords_match_whole_words() {
+        let mut c = Core::default();
+        c.add_item(KIND_SETTING_OPTION, "Allow assistive applications to control the computer", "System Settings › Privacy & Security", "x:acc", "accessibility, assistive, privacy Privacy & Security");
+        c.add_item(KIND_SETTING_OPTION, "Keyboard layouts", "System Settings › Keyboard", "x:kb", "type, typing, Ainu, Akan, Albanian, Amharic, Zulu, Walloon, Kabyle, Bengali Keyboard");
+        assert_eq!(c.query("accessibility privacy", 5)[0].action, "x:acc");
+        assert_eq!(c.query("acc priv", 5)[0].action, "x:acc");
+        // Letters scattered through a long word list are not a match.
+        assert!(c.query("zzwalk be", 5).iter().all(|h| h.kind != KIND_SETTING_OPTION));
+        assert!(c.query("zwkb", 5).iter().all(|h| h.kind != KIND_SETTING_OPTION));
+        // A pane or a command of the same name comes first.
+        c.add_item(KIND_SETTING, "Keyboard", "System Settings", "x:pane", "settings preferences");
+        c.add_item(KIND_SETTING_OPTION, "Mute the sound", "System Settings › Sound", "x:mute", "Sound");
+        c.add_item(100, "Toggle Mute", "System", "sys:mute", "");
+        c.add_item(KIND_SETTING_OPTION, "Microphone", "System Settings › Accessibility", "x:mic", "Accessibility");
+        c.add_item(100, "Toggle Microphone Mute", "System", "sys:micmute", "mic input audio mute");
+        assert_eq!(c.query("keyboard", 5)[0].action, "x:pane");
+        assert_eq!(c.query("mute", 5)[0].action, "sys:mute");
+        assert_eq!(c.query("microphone", 5)[0].action, "sys:micmute");
+        assert_eq!(c.query("inline predictive", 5).len(), 1); // only the web fallback when nothing else matches
     }
 
     #[test]

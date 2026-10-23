@@ -18,7 +18,7 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 | Type | You get |
 |---|---|
-| An app name, a System Settings pane (`wifi`) | The app or pane, with CPU and memory pills for running apps |
+| An app name, a System Settings pane (`wifi`) or an option inside one (`inline predictive text`) | The app or pane, with CPU and memory pills for running apps |
 | `!yt lofi`, `lofi yt!` | A bang search (13k bangs, offline) |
 | `2*(3+4)`, `15% of 80`, `25% off 399`, `399 + 13%` | Calculator and discount cards |
 | `100 usd`, `$20 to eur`, `5 km to mi`, `72 f to c` | Currency (ECB rates, default CAD) and units |

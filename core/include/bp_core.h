@@ -4,7 +4,8 @@
 typedef struct Core Core;
 
 // Result kinds, the first field of each lc_query record:
-//   0 app, 1 setting, 2 bang, 3 url, 4 calculator, 5 web search, 6 unit/currency conversion.
+//   0 app, 1 setting, 2 bang, 3 url, 4 calculator, 5 web search, 6 unit/currency conversion,
+//   7 an option inside a settings pane (keywords matched by whole words, ranked below panes and commands).
 // Records are separated by \x1e, fields (kind, title, subtitle, action) by \x1f.
 // Calculator and conversion actions are "copy:<text>".
 

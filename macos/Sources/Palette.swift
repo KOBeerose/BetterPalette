@@ -256,11 +256,29 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Indexes
 
+    /// The options inside System Settings panes are read in the background, then appended to the root index.
+    private var loadingSettingOptions = false
+
     func reloadIndexes() {
         let s = Settings.shared.data
         let index = CoreIndex()
         loaded["apps"] = Providers.apps(into: index)
-        if s.systemSettings { loaded["settings"] = Providers.settingsPanes(into: index) }
+        if s.systemSettings {
+            loaded["settings"] = Providers.settingsPanes(into: index)
+            Providers.settingOptions(into: index)
+        }
+        if s.systemSettings, Providers.settingOptionsCache == nil, !loadingSettingOptions {
+            loadingSettingOptions = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let options = Providers.loadSettingOptions()
+                DispatchQueue.main.async {
+                    guard Providers.settingOptionsCache == nil else { return } // already in (the self-test sets it)
+                    Providers.settingOptionsCache = options
+                    // Into whichever root index is current (a rebuild in between already has them if it ran after).
+                    if let self, Settings.shared.data.systemSettings { Providers.settingOptions(into: self.root) }
+                }
+            }
+        }
         if s.bangs { loaded["bangs"] = Providers.bangs(into: index) }
         Providers.commands(into: index, settings: s)
         if !Settings.isTestRun { ScriptCommands.installExampleIfEmpty() }

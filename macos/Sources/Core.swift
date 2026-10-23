@@ -34,6 +34,11 @@ final class CoreIndex {
         if !hidden.contains(action) { catalog.append(hit) }
     }
 
+    /// An option inside a System Settings pane: found like a setting, but not listed in Settings → Commands.
+    func addSettingOption(_ title: String, _ subtitle: String, _ action: String, keywords: String) {
+        lc_add_item(core, 7, title, subtitle, action, keywords)
+    }
+
     /// Commands switched off (Settings → Extensions): kept in the index but never returned or listed,
     /// so switching one on or off is instant instead of a ~100 ms index rebuild.
     func setHidden(_ actions: Set<String>) {
@@ -82,7 +87,7 @@ final class CoreIndex {
             let f = record.split(separator: "\u{1f}", omittingEmptySubsequences: false)
             guard f.count == 4, let k = Int(f[0]) else { return nil }
             // Swift-side kinds are stored as their low byte in the core; map them back.
-            let kind = Kind(rawValue: k) ?? Kind.allSwiftKinds.first { UInt8(truncatingIfNeeded: $0.rawValue) == UInt8(k) } ?? .app
+            let kind = k == 7 ? .setting : Kind(rawValue: k) ?? Kind.allSwiftKinds.first { UInt8(truncatingIfNeeded: $0.rawValue) == UInt8(k) } ?? .app
             return Hit(kind: kind, title: String(f[1]), subtitle: String(f[2]), action: String(f[3]))
         }
     }
