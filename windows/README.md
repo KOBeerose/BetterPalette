@@ -118,17 +118,20 @@ What it shares with the Mac:
 - **Commands & Hotkeys**: has the commands list (aliases and hotkeys), script commands and disabled commands. The Keywords page keeps the mode keywords. `ShowPage("Keywords", filter)` from Set Hotkey… still lands on the commands list.
 - **Snippets and Quicklinks**: master-detail, with a list on the left and the selected item's editor on the right, saved as you type. There's no dialog. Snippets has search, pin, duplicate and delete, Insert placeholder, the preview and the formatting.
 - **History**: back, Alt+← / Alt+→ and the mouse's back and forward buttons move between the pages you've seen.
+- **Segmented control** (2026-10-15): Palette → Size is Compact / Comfortable / Large side by side, as the Mac's segmented picker (`SegmentedControl` in `SettingsControls.cs`, drawn as WinUI's Segmented in light and dark). One tab stop, ←/→/Home/End, a list of options to screen readers. `Segmented(name, …)` in `SettingsWindow.Extras.cs` makes another.
+- **A page per extension** (2026-10-15, `SettingsWindow.ExtensionPages.cs`): under "Extensions" in the sidebar, one entry per installed Raycast extension with its icon. The page: "Raycast Extensions › Name" (the crumb goes back), Enable, Preferences, Commands (alias, hotkey, on/off, a command's own preferences under a chevron), What it can do, About (author, installed, source, updates, folder, sign out, uninstall). Raycast Extensions stays the overview: the Store, then a clickable row per extension with a switch for all its commands, then the sandbox, Node and the folder. `betterpalette://settings/extensions/<name>` opens a page.
 
 The window is created when it's opened and released when it's closed. Three things keep that cheap:
 - **Progressive layout**: a long page is laid out one screenful first and the rest just after the first frame (`PagePanel`). General has some 70 rows, each a Fluent template, and laying them all out was most of the old open time.
 - **Lazy AI sections**: they're built when the AI page is first shown, or when a search looks at every card.
+- **Lazy extension pages**: an extension's page is built when it's first shown; the Raycast Extensions overview when it's first shown or searched. The sidebar is virtualized in its groups (only the entries on screen are made), and the icons are decoded off the UI thread after the first frame.
 - **Trim after closing**: `PaletteWindow.TrimAfterSettings` runs a trim, then a few seconds later a second one that also releases the working set. The closed window's pages stop counting as resident. The palette's first frame afterwards is a few milliseconds slower while its own pages fault back in.
 
 `--perf` gates and measures (2026-10-14, while other agents built on the same PC):
 
 | Measure | Gate | Measured |
 |---|---|---|
-| `settingsOpenWarmMs`, the median of three opens after the first, to the first frame | ≤ 300 ms | 234 ms (cold 521; at c4729a7: about 540 warm) |
+| `settingsOpenWarmMs`, the median of three opens after the first, to the first frame | ≤ 300 ms | 234 ms (cold 521; at c4729a7: about 540 warm). 2026-10-15, with 30 extensions installed (`settingsExtensions`; `$env:BP_PERF_EXTENSIONS` changes the number): 289-295 ms, the same as with none (287-313) on a PC busy with other agents' builds; 16 sidebar entries made (`settingsNavItemsMade`) |
 | `hiddenAfterSettingsMB`, after closing it and the palette's next use | ≤ 55 MB | 25 MB (at c4729a7: 83 MB without the release) |
 
 Private bytes (commit) stay around 74 MB after closing Settings.
@@ -138,12 +141,13 @@ Files:
 - `SettingsWindow.Navigation.cs`
 - `SettingsWindow.SnippetEditor.cs`
 - `SettingsWindow.QuicklinkEditor.cs`
-- `SettingsTheme.xaml` (rows, toggle switch, tiles, navigation and list items)
+- `SettingsWindow.Extensions.cs` (the Raycast Extensions overview), `SettingsWindow.ExtensionPages.cs` (an extension's page)
+- `SettingsTheme.xaml` (rows, toggle switch, segmented control, tiles, navigation and list items)
 - `SettingsControls.cs`
 - `SettingsPages.cs`
 - `QuicklinkDialog.cs` (the palette's Create Quicklink)
 
-`--snapshot-settings <dir> light|dark` renders every page.
+`--snapshot-settings <dir> light|dark` renders every page (the test extension installed in its own folder, so `settings-ext-bp-fixture.png` is an extension's page), and each page's rows at full height in `<dir>\whole\`.
 
 ## One settings.json for both OSes
 
@@ -1233,3 +1237,4 @@ The notes from 2026-10-01, before the first run on the PC (2026-10-03); most of 
 93. **Settings window, Windows 11 look with the Mac's structure (2026-10-14; `--selftest` checks the structure, the snippet and quicklink editors and both themes off-screen, `--snapshot-settings` renders each page; the look on the real desktop needs eyes):** open Settings from the tray in light mode, then switch Windows to dark (Settings → Personalization → Colors) with it open. The window follows, Mica shows the wallpaper's tint behind the sidebar, and the caption buttons switch theme too. The sidebar has "Features" above AI, and each page has its coloured tile. Visit General, Snippets, then AI. The title bar's back arrow, Alt+←, and the mouse's back button return to Snippets, then General; Alt+→ goes forward. On General the hotkeys' explanations sit under the group, with each row's label in bold. In Snippets, press New snippet and type a name and some text, then close Settings and reopen it: the snippet is there. Type `sn ` in the palette: it's listed. Delete it from the editor's trash button. Quicklinks behaves the same way. Ctrl+K → Set Hotkey… on an app lands on Commands & Hotkeys with that app filtered.
 94. **Palette themes (2026-10-15; `--selftest` checks contrast for every accent, the swap and the drawn pixels off-screen, `--snapshot <dir> light|dark` renders both; the real desktop needs eyes):** with Windows in dark mode, open the palette: dark, the selected row tinted with your accent and a short accent bar at its left edge. Close it, switch Windows to light (Settings → Personalization → Colors → Choose your app mode), open it again: light at once (no dark frame first), with the acrylic still showing the wallpaper, a light window edge, readable grey subtitles, the row under the pointer a step lighter than the selection, and Ctrl+K a white panel. Type quickly: no lag. Change Windows' accent colour: the next open uses it. BetterPalette Settings → Palette → Theme Dark keeps it dark in light mode; Accent colour Graphite brings back the grey selection with no bar. A "Copied" toast follows the theme too.
 95. **App layouts (2026-10-15; `--selftest` runs a layout on its own helper window only):** with window commands on, put Notepad on the left half and File Explorer on the right half (a third app on a second screen if there is one), then type `Save Current Layout`, ↵, name it "Test", ↵: "Saved “Test”". Close Notepad, move Explorer anywhere, then run "Test": Notepad starts and lands on the left half, Explorer goes back to the right half, both in front, Notepad on top. Run it again with both open: nothing new starts. Settings → Window Management → App layouts lists "Test" with its apps; rename it, then remove it: it's gone from search.
+96. **Settings: the Size control and a page per extension (2026-10-15; `--selftest` checks the control's keys and UI Automation and an extension's page with the test extension, off-screen; `--perf` opens Settings with 30 copies of it; the look and Narrator need eyes and ears):** with at least one extension installed, open Settings → Palette in light mode. Size shows Compact, Comfortable and Large side by side with a small accent bar under the chosen one; Tab to it, then ← and → change the size (the palette follows) and Narrator reads "Size, list" and each option. Switch Windows to dark: it follows. Under "Extensions" at the bottom of the sidebar each installed extension has its icon; click one: the title reads "Raycast Extensions › its name", and clicking "Raycast Extensions" goes back. Untick a command: it leaves root search, and the overview's row says "N of M on". Type an alias for it, close Settings, type the alias in the palette: the command is first.

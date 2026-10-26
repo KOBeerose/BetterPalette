@@ -20,16 +20,17 @@ public partial class SettingsWindow
         bool was = loading;
         loading = true;
         preferTabBox = Switch((d, on) => d.QuicklinkPreferExistingTab = on);
+        PageQuicklinks.Children.Add(new TextBlock { Text = "Opening links" }.Styled("GroupHeader")); // its own group, not part of the list's card
         PageQuicklinks.Children.Add(new SettingsCard
         {
-            Header = "Prefer an open tab", Icon = "", Keywords = "prefer existing tab switch browser window already open quicklink reuse",
+            Header = "Prefer an open tab", Icon = "\uE774", Keywords = "prefer existing tab switch browser window already open quicklink reuse",
             Description = "Opening a web quicklink first looks for a browser window already showing that page (Edge, Chrome, Brave, Vivaldi, Arc or Firefox) and brings it to the front instead of opening a new tab. Only the tab each window shows counts, private windows are never read, and if none matches within a moment the link opens as usual.",
             Content = preferTabBox,
         });
         cryptoBox = Switch((d, on) => d.CryptoPrices = on);
         var crypto = new SettingsCard
         {
-            Header = "Crypto prices in the calculator", Icon = "", Keywords = "crypto bitcoin btc ethereum eth solana prices rates calculator currency convert coingecko",
+            Header = "Crypto prices in the calculator", Icon = "\uE8C7", Keywords = "crypto bitcoin btc ethereum eth solana prices rates calculator currency convert coingecko",
             Description = $"\"0.5 btc to usd\", \"100 eur in eth\": {string.Join(", ", CryptoRates.Coins.Select(c => c.Ticker))}. Prices come from CoinGecko's free public API (api.coingecko.com, no account): BetterPalette asks for these coins' euro prices at most once an hour while this is on, and keeps the last ones for offline use. Off, nothing is asked.",
             Content = cryptoBox,
         };

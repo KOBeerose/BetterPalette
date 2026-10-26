@@ -33,7 +33,10 @@ public partial class SettingsWindow
                 },
             },
         };
-        InsertBefore(PageGeneral, "Files and fallbacks", optionsSearch);
+        // At the end of the Search group ("Files and fallbacks" is inside its own group's panel, so it can't be found as a header).
+        int searchEnd = CardOf(SystemCommandsBox) is { } systemCommands ? PageGeneral.Children.IndexOf(systemCommands) + 1 : 0;
+        if (searchEnd > 0) PageGeneral.Children.Insert(searchEnd, optionsSearch);
+        else InsertBefore(PageGeneral, "Files and fallbacks", optionsSearch);
 
         appFoldersBox = FolderBox(lines => Change(d => d.AppFolders = lines));
         appToggleBox = Switch((d, on) => d.AppHotkeyToggles = on);

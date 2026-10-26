@@ -70,17 +70,19 @@ public partial class SettingsWindow
         return body;
     }
 
-    /// <summary>Check for Updates: off the UI thread, then the card shows what it found.</summary>
-    internal void CheckExtensionUpdates()
+    /// <summary>Check for Updates: off the UI thread, then the card shows what it found. `only`: just these (an extension's
+    /// own page), added to what earlier checks found.</summary>
+    internal void CheckExtensionUpdates(IReadOnlyList<InstalledExtension>? only = null)
     {
         if (checkingUpdates) return;
         if (ExtensionStore.Current == null) { storeUpdates = new() { ["store"] = (ExtensionStore.UpdateState.NotInStore, null, ExtensionStore.Offline) }; FillExtensionsPage(); return; }
-        var installed = ExtensionRegistry.Installed.ToList();
+        var installed = (only ?? ExtensionRegistry.Installed).ToList();
+        var earlier = only != null ? storeUpdates : null;
         checkingUpdates = true;
         FillExtensionsPage();
         Task.Run(() =>
         {
-            var results = new Dictionary<string, (ExtensionStore.UpdateState, StoreExtension?, string?)>();
+            var results = earlier?.Where(x => x.Key != "store").ToDictionary(x => x.Key, x => x.Value) ?? new Dictionary<string, (ExtensionStore.UpdateState, StoreExtension?, string?)>();
             foreach (var ext in installed)
             {
                 try
@@ -94,7 +96,7 @@ public partial class SettingsWindow
             {
                 checkingUpdates = false;
                 storeUpdates = results;
-                if (IsLoaded || PageExtensions != null) FillExtensionsPage();
+                if (IsLoaded || PageExtensions != null) { FillExtensionsPage(); ForgetExtensionPages(); } // an extension's page shows what was found too
             });
         });
     }

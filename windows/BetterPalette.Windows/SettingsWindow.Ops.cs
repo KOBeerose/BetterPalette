@@ -195,7 +195,7 @@ public partial class SettingsWindow
         foreach (var n in new[] { 3, 5, 7, 10, 14, 30, 52 }) scheduleKeep.Items.Add(new ComboBoxItem { Content = n.ToString(System.Globalization.CultureInfo.CurrentCulture), Tag = n });
         scheduleKeep.SelectionChanged += (_, _) => { if (scheduleKeep.SelectedItem is ComboBoxItem item) Change(d => d.ScheduledExport.Keep = (int)item.Tag); };
         scheduleFolder = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }.Styled("Body");
-        scheduleStatus = new TextBlock { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap }.Styled("Caption");
+        scheduleStatus = new TextBlock { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed }.Styled("Caption");
 
         var folderRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         var buttons = HStack(MakeButton("Change…", ChangeExportFolder), MakeButton("Open", () => OpenFolder(ScheduledExport.FolderOf(Settings.Data.ScheduledExport))), MakeButton("Export now", ExportNow));
@@ -234,7 +234,7 @@ public partial class SettingsWindow
         loading = was;
         scheduleFolder.Text = ScheduledExport.FolderOf(s);
         // The status reads the folder (maybe a share): off the UI thread.
-        Task.Run(() => ScheduledExport.Status(s, DateTime.Now)).ContinueWith(t => scheduleStatus.Text = t.Result, TaskScheduler.FromCurrentSynchronizationContext());
+        Task.Run(() => ScheduledExport.Status(s, DateTime.Now)).ContinueWith(t => { scheduleStatus.Text = t.Result; scheduleStatus.Visibility = t.Result.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private void ChangeExportFolder()

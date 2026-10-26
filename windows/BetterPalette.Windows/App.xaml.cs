@@ -125,6 +125,7 @@ public partial class App : Application
         {
             // Every Settings page as a PNG, rendered off-screen (nothing shows, nothing takes the focus).
             string dir = snapshot + 1 < e.Args.Length ? e.Args[snapshot + 1] : "settings-snapshots";
+            Extensions.ExtensionTesting.InstallFixture(); // the test extension, in this run's own folder: an extension's page to draw
             palette.ReloadIndexes(_ =>
             {
                 var w = new SettingsWindow(() => palette.IndexSummary, () => palette.CommandCatalog)
@@ -432,7 +433,7 @@ public partial class App : Application
             case ("run", var action): palette.RunCommand(action); break;
             case ("settings", var page):
                 OpenSettings();
-                settingsWindow?.ShowPage(page switch { "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" => "Keywords", "commands" => "Commands", "snippets" => "Snippets", "windows" => "Windows", "extensions" => "Extensions", "ai" => "Ai", "import" => "Import", "privacy" => "Privacy", "about" => "About", _ => "General" });
+                settingsWindow?.ShowPage(page switch { _ when page.StartsWith("extensions/", StringComparison.Ordinal) => "ext:" + page["extensions/".Length..], "palette" => "Palette", "clipboard" => "Clipboard", "quicklinks" => "Quicklinks", "keywords" => "Keywords", "commands" => "Commands", "snippets" => "Snippets", "windows" => "Windows", "extensions" => "Extensions", "ai" => "Ai", "import" => "Import", "privacy" => "Privacy", "about" => "About", _ => "General" });
                 break;
             default: Hud.Show($"Unknown link: {link}"); break;
         }

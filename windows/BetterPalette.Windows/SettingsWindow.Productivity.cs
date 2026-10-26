@@ -47,7 +47,7 @@ public partial class SettingsWindow
         PageGeneral.Children.Insert(at, grouping);
 
         groupCopiesBox = Switch((d, on) => d.ClipboardGroupCopies = on);
-        PageClipboard.Children.Add(new SettingsCard
+        InsertBefore(PageClipboard, "Privacy", new SettingsCard // in the History group
         {
             Header = "Copies at the same moment are one item", Icon = "", Keywords = "group simultaneous copies burst merge duplicate items clipboard",
             Description = "When an app copies several times within half a second, only the last copy is kept (copied files add up). Off: every copy is its own item.",

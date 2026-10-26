@@ -22,9 +22,9 @@ public partial class SettingsWindow
 
     private void WireNavigation()
     {
-        var view = new ListCollectionView(Pages.ToList());
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavEntry.Group)));
-        Nav.ItemsSource = view;
+        ShowNavItems();
+        // "Raycast Extensions ›" on an extension's page goes back to the overview, as a breadcrumb does.
+        HeaderCrumb.MouseLeftButtonUp += (_, _) => { if (PageHeader.DataContext is NavEntry { Crumb.Length: > 0 }) ShowPage("Extensions"); };
         Nav.SelectionChanged += (_, _) => { if (!navigating && Nav.SelectedItem is NavEntry p) ShowPage(p.Id); };
         BackButton.Click += (_, _) => GoBack();
         PreviewKeyDown += (_, e) =>
@@ -39,6 +39,17 @@ public partial class SettingsWindow
             else if (e.ChangedButton == MouseButton.XButton2) { GoForward(); e.Handled = true; }
         };
         PageHeader.DataContext = Pages[0];
+    }
+
+    /// <summary>The sidebar's entries in their groups (again after an extension comes or goes), the page shown kept selected.</summary>
+    private void ShowNavItems()
+    {
+        var view = new ListCollectionView(Pages.ToList());
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavEntry.Group)));
+        navigating = true;
+        Nav.ItemsSource = view;
+        Nav.SelectedItem = Pages.FirstOrDefault(p => p.Id == currentPage);
+        navigating = false;
     }
 
     internal bool CanGoBack => back.Count > 0;

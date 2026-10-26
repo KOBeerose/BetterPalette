@@ -35,7 +35,9 @@ internal static partial class SelfTestChecks
             {
                 var view = (System.ComponentModel.ICollectionView)w.Nav.ItemsSource;
                 var groups = view.Groups.Cast<CollectionViewGroup>().Select(g => (string)g.Name).ToList();
-                if (string.Join("|", groups) != "|Features") return "sidebar groups " + string.Join("|", groups);
+                // "Extensions" only with one installed (SelfTestChecks.ExtensionPages.cs checks that group).
+                var wanted = Extensions.ExtensionRegistry.Installed.Count > 0 ? "|Features|Extensions" : "|Features";
+                if (string.Join("|", groups) != wanted) return "sidebar groups " + string.Join("|", groups);
                 w.ShowPage("General");
                 w.ShowPage("Snippets");
                 w.ShowPage("Commands");
@@ -148,6 +150,50 @@ internal static partial class SelfTestChecks
                 w.Close();
                 var restore = Settings.Data.Clone();
                 restore.Quicklinks = before;
+                Settings.Update(restore);
+            }
+        });
+
+        Check("settings design: the segmented control (Size): selection, ←/→/Home/End, UI Automation, light and dark", () =>
+        {
+            var before = Settings.Data.PaletteScale;
+            var w = Make();
+            try
+            {
+                // Shown off-screen, never activated: UI Automation sees the options once they're laid out.
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                w.Left = -20000; w.Top = -20000; w.ShowActivated = false; w.ShowInTaskbar = false;
+                w.Show();
+                w.ShowPage("Palette");
+                w.UpdateLayout();
+                var box = w.ScaleBox;
+                if (box is not SegmentedControl || box.Items.Count != 3) return "Size isn't a segmented control of three";
+                if (box.SelectedItem is not SegmentedItem || Math.Abs(double.Parse((string)((SegmentedItem)box.SelectedItem).Tag, System.Globalization.CultureInfo.InvariantCulture) - before) > 0.08) return "selection doesn't show the setting";
+                box.Navigate(System.Windows.Input.Key.Home);
+                if (Settings.Data.PaletteScale != 1.0) return "Home → " + Settings.Data.PaletteScale;
+                box.Navigate(System.Windows.Input.Key.Right);
+                if (Settings.Data.PaletteScale != 1.15) return "→ → " + Settings.Data.PaletteScale;
+                box.Navigate(System.Windows.Input.Key.End);
+                box.Navigate(System.Windows.Input.Key.Right); // already the last: stays
+                if (Settings.Data.PaletteScale != 1.3) return "End → " + Settings.Data.PaletteScale;
+                box.Navigate(System.Windows.Input.Key.Left);
+                if (Settings.Data.PaletteScale != 1.15) return "← → " + Settings.Data.PaletteScale;
+                // A list of selectable options to a screen reader, named after the row.
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(box);
+                if (peer.GetName() != "Size" || peer.GetAutomationControlType() != System.Windows.Automation.Peers.AutomationControlType.List) return $"automation: {peer.GetName()} {peer.GetAutomationControlType()}";
+                var names = peer.GetChildren()?.Select(c => c.GetName()).ToList() ?? new();
+                if (string.Join(",", names) != "Compact,Comfortable,Large") return "items: " + string.Join(",", names);
+                if (peer.GetChildren()![1].GetPattern(System.Windows.Automation.Peers.PatternInterface.SelectionItem) is not System.Windows.Automation.Provider.ISelectionItemProvider { IsSelected: true }) return "the selected item isn't selected to UI Automation";
+                // Its brushes come from the Fluent theme, in light and dark.
+                foreach (var key in new[] { "ControlAltFillColorSecondaryBrush", "ControlElevationBorderBrush", "FocusStrokeColorOuterBrush", "FocusStrokeColorInnerBrush" })
+                    if (w.TryFindResource(key) is not Brush) return "no " + key;
+                return null;
+            }
+            finally
+            {
+                w.Close();
+                var restore = Settings.Data.Clone();
+                restore.PaletteScale = before;
                 Settings.Update(restore);
             }
         });

@@ -31,7 +31,7 @@
       "id": "importing", "group": "app", "title": "Import & Export", "symbol": "square.and.arrow.down.fill", "glyph": "E896", "colors": ["#4DCC73", "#268C4D"],
       "summary": "Bring quicklinks, snippets, aliases and clipboard history over from other apps, or move yours to another computer. Read-only on the source.",
       "keywords": "import export backup json raycast aliases hotkeys wox alfred maccy text replacements migrate windows",
-      "windows": { "summary": "Bring quicklinks and snippets over from other apps on this PC, or move yours to another computer. Read-only on the source.", "keywords": "import export backup json raycast powertoys flow launcher espanso schedule migrate mac" }
+      "windows": { "summary": "Bring quicklinks and snippets over from other apps, or move yours to another PC.", "keywords": "import export backup json raycast powertoys flow launcher espanso schedule migrate mac" }
     },
     {
       "id": "privacy", "group": "app", "title": "Privacy & Permissions", "symbol": "hand.raised.fill", "glyph": "EA18", "colors": ["#4D99FF", "#2666D9"],

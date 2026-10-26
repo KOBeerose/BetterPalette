@@ -120,7 +120,9 @@ The Windows Settings window has the same sidebar, in the same groups and words, 
 - **Rows**: the rows of a section sit in one card. A row's longer explanation is under the section, starting with the row's name in bold.
 - **Snippets and Quicklinks**: each has its list and editor side by side, saved as you type. For Snippets, the expansion options are ordinary sections further down the page.
 - **Extra pages**: Windows has two pages the Mac doesn't. **Palette** holds what the Mac keeps in General's Palette section. **Window Management** covers Switch Windows, Running Applications, window commands, menus and displays.
-- **Not on Windows**: the Calendar page, and a sidebar entry for each installed extension.
+- **Size**: a segmented control (Compact, Comfortable, Large) as on the Mac, on the Palette page; [[←]] and [[→]] move it.
+- **Extensions**: each installed extension has its own page under **Extensions** at the bottom of the sidebar, as on the Mac; see [Raycast Extensions](../extensions/extensions.md#settings-raycast-extensions).
+- **Not on Windows**: the Calendar page.
 
 ## Where settings live
 

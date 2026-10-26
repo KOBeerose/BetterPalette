@@ -364,6 +364,7 @@ internal static class ExtensionChecks
             }
             finally { w.Close(); }
         });
+        SelfTestChecks.ExtensionSettingsPages(Check, palette); // its own page in Settings (SelfTestChecks.ExtensionPages.cs)
 
         // The second milestone: grid tiles, AI, OAuth, menu-bar commands, Explorer's selection, uninstall (it ends by
         // uninstalling the fixture, so it runs last). The third (WindowManagement, runInTerminal, the Store, the file

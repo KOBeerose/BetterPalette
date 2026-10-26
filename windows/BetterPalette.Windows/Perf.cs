@@ -237,6 +237,10 @@ internal static partial class Perf
         // reported), and closed. It's created on open and released on close (App.OpenSettings trims after it:
         // PaletteWindow.TrimAfterSettings), so hidden memory comes back within the gates: measured after closing it, then
         // after the palette's next use (shown and hidden once), which is what Task Manager shows from then on.
+        // With 30 extensions installed (copies of the fixture): each is a sidebar entry with its icon, and a row on the
+        // overview; their own pages are built only when shown, so opening shouldn't grow with them.
+        // $env:BP_PERF_EXTENSIONS: another number of them, to compare (0: none).
+        report["settingsExtensions"] = Extensions.ExtensionTesting.InstallCopies(int.TryParse(Environment.GetEnvironmentVariable("BP_PERF_EXTENSIONS"), out var copies) ? copies : 30);
         var settingsOpen = new List<double>();
         var settingsPhases = new JsonArray();
         WeakReference? released = null;
@@ -257,11 +261,13 @@ internal static partial class Perf
             settingsOpen.Add(Math.Round(sw.Elapsed.TotalMilliseconds, 1));
             // Where a slow open went: building (its parts over 3 ms), showing (layout of the page's first screen), the first frame.
             settingsPhases.Add($"built {built:F0} ({string.Join(", ", parts)}), shown {shown - built:F0}, rendered {sw.Elapsed.TotalMilliseconds - shown:F0}");
+            report["settingsNavItemsMade"] = w.RealizedNavItems();
             released = new WeakReference(w);
             w.Close();
             await Idle(dispatcher);
             await Task.Delay(200);
         }
+        Extensions.ExtensionTesting.RemoveCopies();
         report["settingsOpenColdMs"] = settingsOpen[0];
         report["settingsOpenWarmMs"] = settingsOpen.Skip(1).Order().ElementAt(1);
         report["settingsOpenPhases"] = settingsPhases;

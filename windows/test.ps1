@@ -106,8 +106,10 @@ if (-not $SkipPerf) {
     Check 'hidden after searching <= 50 MB' ($p.hiddenAfterTypingMB -le 50) "($($p.hiddenAfterTypingMB))"
     Check 'hidden after every mode <= 55 MB' ($p.hiddenPrivateWorkingSetMB -le 55) "($($p.hiddenPrivateWorkingSetMB))"
     # Settings: created on open, released on close (ROADMAP 6.34).
-    # Warm is the median of three opens after the first; memory is measured after closing it and the palette's next use.
-    Write-Host ("  Settings opens in {0} ms cold, {1} ms warm · hidden after closing it {2} MB, after the palette's next use {3} MB" -f $p.settingsOpenColdMs, $p.settingsOpenWarmMs, $p.hiddenRightAfterSettingsMB, $p.hiddenAfterSettingsMB)
+    # Warm is the median of three opens after the first, with 30 extensions installed (a sidebar entry each, their pages
+    # built only when shown); memory is measured after closing it and the palette's next use.
+    Write-Host ("  Settings opens in {0} ms cold, {1} ms warm with {4} extensions · hidden after closing it {2} MB, after the palette's next use {3} MB" -f $p.settingsOpenColdMs, $p.settingsOpenWarmMs, $p.hiddenRightAfterSettingsMB, $p.hiddenAfterSettingsMB, $p.settingsExtensions)
+    Check 'Settings opens with 30 extensions installed' ($p.settingsExtensions -eq 30) "($($p.settingsExtensions))"
     Check 'Settings opens <= 300 ms warm' ($p.settingsOpenWarmMs -le 300) "($($p.settingsOpenWarmMs))"
     Check 'hidden after closing Settings <= 55 MB' ($p.hiddenAfterSettingsMB -le 55) "($($p.hiddenAfterSettingsMB))"
 }

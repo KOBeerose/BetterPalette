@@ -86,9 +86,9 @@ public partial class SettingsWindow
         QuicklinkEditor.Children.Add(title);
 
         linkUrl = new TextBox { Text = q.Url };
-        linkKeyword = new TextBox { Text = q.Keyword, Width = 200, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13 };
+        linkKeyword = new TextBox { Text = q.Keyword, Width = 170, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13 };
         linkOpenWith = new TextBox { Text = q.OpenWith ?? "" };
-        linkTags = new TextBox { Text = q.TagsText, Width = 200, ToolTip = "Comma-separated: work, docs" };
+        linkTags = new TextBox { Text = q.TagsText, Width = 170, ToolTip = "Comma-separated: work, docs" };
         linkIcon = new TextBox { Text = q.Icon };
         var file = MakeButton("File…", () => PickTarget(folder: false));
         var folder = MakeButton("Folder…", () => PickTarget(folder: true));

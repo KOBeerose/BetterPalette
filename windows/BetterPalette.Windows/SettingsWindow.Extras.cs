@@ -83,7 +83,17 @@ public partial class SettingsWindow
         return box;
     }
 
-    // ---- Script folders (5.21) -----------------------------------------------------------------------------
+    /// <summary>Two to five short choices side by side, where the Mac has a segmented picker (Size). `name` is what a screen
+    /// reader announces, the row's label.</summary>
+    internal static SegmentedControl Segmented(string name, params (string Tag, string Label)[] items)
+    {
+        var box = new SegmentedControl();
+        System.Windows.Automation.AutomationProperties.SetName(box, name);
+        foreach (var (tag, label) in items) box.Items.Add(new SegmentedItem { Content = label, Tag = tag });
+        return box;
+    }
+
+    // ---- Script folders (5.21)-----------------------------------------------------------------------------
 
     private void BuildScriptFolders()
     {

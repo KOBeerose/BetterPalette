@@ -128,6 +128,8 @@ An extension's page has its icon, name and description on top and, at the top ri
 
 Right-click an extension in the sidebar for Show in Finder and Uninstall. Aliases and hotkeys for every command, extensions' included, are also on **Commands & Hotkeys**.
 
+> **Note:** On Windows the overview is the **Raycast Extensions** page: the Store group (**Browse Store**, **Check for Updates**), then one row per extension (its icon, description, how many commands are on, a switch for all of them; click the row or press [[↵]] on it to open its page), then the sandbox switch, the pinned Node and the folder. An extension's page starts with **Enable** *name* (the Mac's top-right switch), then **Preferences**, **Commands** (**Alias**, **Hotkey**, a checkbox, and a chevron for a command's own preferences), **What it can do** and **About** (**Open** for its folder, **Sign out**, **Uninstall…**). Click **Raycast Extensions** before its name in the page title to go back. **Find a setting** finds an extension by its commands and preferences too.
+
 ![An extension's page](../images/settings/extension-page.jpg)
 
 ## What works

@@ -115,9 +115,11 @@ public sealed class AliasRow
 
 public partial class SettingsWindow : Window
 {
-    /// <summary>The pages in sidebar order, in the Mac's groups, with their titles, subtitles and tiles (shared/settings-pages.json).
-    /// Import and Privacy are built in SettingsWindow.Parity.cs, Commands in SettingsWindow.Navigation.cs.</summary>
-    private static IReadOnlyList<NavEntry> Pages => SettingsPages.Windows;
+    /// <summary>The pages in sidebar order, in the Mac's groups, with their titles, subtitles and tiles (shared/settings-pages.json),
+    /// then one per installed extension under "Extensions" (SettingsWindow.ExtensionPages.cs). Import and Privacy are built in
+    /// SettingsWindow.Parity.cs, Commands in SettingsWindow.Navigation.cs.</summary>
+    private IReadOnlyList<NavEntry> Pages => pages ??= SettingsPages.Windows.Concat(ExtensionNavEntries()).ToList();
+    private List<NavEntry>? pages;
 
     /// <summary>The page shown last, so reopening Settings goes back there (for this run of the app).</summary>
     private static string lastPage = "General";
@@ -206,10 +208,13 @@ public partial class SettingsWindow : Window
     // ---- Pages and search ---------------------------------------------------------------------------
 
     private IEnumerable<StackPanel> PagePanels() =>
-        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageCommands, PageKeywords, PageAi, PageExtensions, PageImport, PagePrivacy, PageAbout };
+        new[] { PageGeneral, PagePalette, PageClipboard, PageQuicklinks, PageSnippets, PageWindows, PageCommands, PageKeywords, PageAi, PageExtensions, PageImport, PagePrivacy, PageAbout }
+            .Concat(extensionPages.Values);
 
+    /// <summary>A page's panel; an extension's is built the first time it's asked for (SettingsWindow.ExtensionPages.cs).</summary>
     private StackPanel PanelFor(string id) => id switch
     {
+        _ when IsExtensionPage(id) => ExtensionPanel(id),
         "Palette" => PagePalette,
         "Clipboard" => PageClipboard,
         "Quicklinks" => PageQuicklinks,
@@ -218,7 +223,7 @@ public partial class SettingsWindow : Window
         "Commands" => PageCommands,
         "Keywords" => PageKeywords,
         "Ai" => PageAi,
-        "Extensions" => PageExtensions,
+        "Extensions" => EnsureExtensionsPage(),
         "Import" => PageImport,
         "Privacy" => PagePrivacy,
         "About" => PageAbout,
@@ -239,6 +244,7 @@ public partial class SettingsWindow : Window
     /// <summary>Shows a page: its panel, its header, its groups; `remember` puts the page left on the back stack.</summary>
     private void ShowPage(string id, bool remember)
     {
+        if (IsExtensionPage(id) && !Pages.Any(p => p.Id == id)) id = "Extensions"; // uninstalled since (back, a link)
         var panel = PanelFor(id);
         if (panel == PageAi) EnsureAiSections();
         var entry = Pages.FirstOrDefault(p => p.Id == id) ?? Pages[0];
@@ -286,7 +292,9 @@ public partial class SettingsWindow : Window
         var output = new List<(NavEntry, SettingsCard)>();
         foreach (var page in Pages)
         {
-            if (PanelFor(page.Id) is { } panel) // null only while the window is being built
+            // An extension's page only once built: its row on Raycast Extensions carries its words until then.
+            var panel = IsExtensionPage(page.Id) ? extensionPages.GetValueOrDefault(page.Id) : PanelFor(page.Id);
+            if (panel != null) // null only while the window is being built
                 foreach (var card in Descendants<SettingsCard>(panel)) output.Add((page, card));
         }
         return output;
@@ -317,6 +325,7 @@ public partial class SettingsWindow : Window
     {
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return AllCards()
+            .Where(c => !IsExtensionPage(c.Page.Id)) // an extension's row on the overview stands for its page, built or not
             .Select(c => (c.Page, c.Card, Score: Score(c.Card, words)))
             .Where(c => c.Score > 0)
             .OrderByDescending(c => c.Score)
@@ -345,6 +354,7 @@ public partial class SettingsWindow : Window
     {
         if (hit == null) return;
         SearchPopup.IsOpen = false;
+        if (hit.Card.IsClickEnabled) { hit.Card.PerformClick(); return; } // an extension's row: its page
         var page = AllCards().FirstOrDefault(c => c.Card == hit.Card).Page;
         if (page != null) ShowPage(page.Id);
         RevealPage();
@@ -435,7 +445,7 @@ public partial class SettingsWindow : Window
                           $"{counts.GetValueOrDefault("emoji"):N0} emoji · {ClipboardHistory.Shared.Count} clipboard items · indexed in {counts.GetValueOrDefault("ms")} ms";
         SettingsFolderCard.Description = Settings.Directory;
         DataFolderCard.Description = Settings.LocalDirectory;
-        ClipboardInfo.Text = $"Stored encrypted in {Path.Combine(Settings.LocalDirectory, "clipboard.db")}.";
+        ClipboardStorageCard.Description = $"Stored encrypted (AES-256-GCM, its key sealed with DPAPI) in {Path.Combine(Settings.LocalDirectory, "clipboard.db")}.";
         loading = false;
     }
 
@@ -450,13 +460,14 @@ public partial class SettingsWindow : Window
         _ => k.ToString(),
     };
 
-    private static void Pick(ComboBox box, string tag) =>
-        box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
+    // A ComboBox or a SegmentedControl: their items (ComboBoxItem, SegmentedItem) are ListBoxItems with the value in Tag.
+    private static void Pick(System.Windows.Controls.Primitives.Selector box, string tag) =>
+        box.SelectedItem = box.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
 
-    private static void PickNearest(ComboBox box, double value) =>
-        box.SelectedItem = box.Items.Cast<ComboBoxItem>().OrderBy(i => Math.Abs(TagNumber(i) - value)).First();
+    private static void PickNearest(System.Windows.Controls.Primitives.Selector box, double value) =>
+        box.SelectedItem = box.Items.Cast<ListBoxItem>().OrderBy(i => Math.Abs(TagNumber(i) - value)).First();
 
-    private static double TagNumber(object item) => double.Parse((string)((ComboBoxItem)item).Tag, System.Globalization.CultureInfo.InvariantCulture);
+    private static double TagNumber(object item) => double.Parse((string)((ListBoxItem)item).Tag, System.Globalization.CultureInfo.InvariantCulture);
 
     private static Quicklink Copy(Quicklink q) => q.Clone(); // every field, the icon and unknown keys included
 
@@ -465,8 +476,8 @@ public partial class SettingsWindow : Window
         ("clipboard", "Clipboard History", "", "\"cb cats\" searches what you copied"),
         ("emoji", "Emoji", "", "\"e heart\" finds ❤️"),
         ("ai", "Ask AI", "", "\"ai what is 2+2\" asks your AI provider"),
-        ("calc-history", "Calculator History", "", "past answers you copied or pasted"),
-        ("fonts", "Search Fonts", "", "every installed font family"),
+        ("calc-history", "Calculator History", "", "Past answers you copied or pasted"),
+        ("fonts", "Search Fonts", "", "Every installed font family"),
         ("logos", "Brand Icons", "\uE91B", "\"logo github\" finds simple-icons logos"),
         ("files", "Search Files", "", "\"f report\" searches file names with Windows Search"),
         ("windows", "Switch Windows", "", "\"win code\" finds your editor's windows"),
@@ -818,6 +829,7 @@ public partial class SettingsWindow : Window
         Directory.CreateDirectory(dir);
         snapshotting = true; // every page laid out whole
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        DecodePicturesNow(); // extension icons, for the theme set after the window was made
         foreach (var page in Pages)
         {
             ShowPage(page.Id);
@@ -834,14 +846,37 @@ public partial class SettingsWindow : Window
             bitmap.Render(visual);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant()}.png"));
+            using var file = File.Create(Path.Combine(dir, $"settings-{page.Id.ToLowerInvariant().Replace(':', '-')}.png"));
             encoder.Save(file);
             if (page.Id == "Ai") SnapshotAiSections(dir); // the sections below the fold, at full height
             SnapshotExtras(dir, page.Id); // the script cards, below the fold too
+            SnapshotWhole(Path.Combine(dir, "whole"), page.Id);
         }
         SnapshotPhase5(dir);
         SnapshotRun(dir);
         SnapshotRootOptions(dir);
         SnapshotCli(dir); // SettingsWindow.AiCli.cs
+    }
+
+    /// <summary>dir\settings-<page>.png: the page's rows at their full height, below the fold too (no header).</summary>
+    private void SnapshotWhole(string dir, string id)
+    {
+        var panel = PanelFor(id);
+        double w = panel.ActualWidth, h = panel.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        Directory.CreateDirectory(dir);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var bitmap = new RenderTargetBitmap((int)(w * dpi.DpiScaleX), (int)(h * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Background, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new VisualBrush(panel), null, new Rect(0, 0, w, h));
+        }
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(dir, $"settings-{id.ToLowerInvariant().Replace(':', '-')}.png"));
+        encoder.Save(file);
     }
 }

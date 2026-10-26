@@ -69,6 +69,55 @@ internal static partial class ExtensionTesting
         return ExtensionRegistry.Installed.FirstOrDefault(e => e.Name == name);
     }
 
+    /// <summary>--perf: `count` copies of the fixture under other names (bp-perf-01, "Perf Extension 01"…), as on a PC with
+    /// many extensions, so opening Settings is measured with a long "Extensions" sidebar. RemoveCopies takes them away.</summary>
+    public static int InstallCopies(int count)
+    {
+        if (!Settings.IsTestRun || FixturesDirectory() is not { } fixtures) return 0;
+        var source = Path.Combine(fixtures, "extensions", "bp-fixture");
+        JsonObject lockJson;
+        try { lockJson = JsonNode.Parse(File.ReadAllText(ExtensionRegistry.LockFile)) as JsonObject ?? new(); }
+        catch (Exception e) when (e is IOException or JsonException) { lockJson = new(); }
+        if (lockJson["extensions"] is not JsonObject all) lockJson["extensions"] = all = new JsonObject();
+        for (int i = 1; i <= count; i++)
+        {
+            var name = $"bp-perf-{i:00}";
+            var dest = Path.Combine(ExtensionRegistry.InstallDirectory, name);
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(dest, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, overwrite: true);
+            }
+            var manifest = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(dest, "package.json")))!;
+            manifest["name"] = name;
+            manifest["title"] = $"Perf Extension {i:00}";
+            File.WriteAllText(Path.Combine(dest, "package.json"), manifest.ToJsonString());
+            all[name] = new JsonObject { ["title"] = manifest["title"]!.ToString(), ["source"] = new JsonObject { ["commit"] = "fixture" }, ["capabilities"] = new JsonArray("network") };
+        }
+        Directory.CreateDirectory(ExtensionRegistry.InstallDirectory);
+        File.WriteAllText(ExtensionRegistry.LockFile, lockJson.ToJsonString());
+        ExtensionRegistry.Reload();
+        return ExtensionRegistry.Installed.Count(e => e.Name.StartsWith("bp-perf-", StringComparison.Ordinal));
+    }
+
+    public static void RemoveCopies()
+    {
+        // Only their folders and lock entries: they never ran, so there's no sandbox profile, secret or setting to undo.
+        if (!Settings.IsTestRun || !Directory.Exists(ExtensionRegistry.InstallDirectory)) return;
+        foreach (var dir in Directory.EnumerateDirectories(ExtensionRegistry.InstallDirectory, "bp-perf-*").ToList()) Directory.Delete(dir, recursive: true);
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(ExtensionRegistry.LockFile)) is JsonObject lockJson && lockJson["extensions"] is JsonObject all)
+            {
+                foreach (var name in all.Select(x => x.Key).Where(k => k.StartsWith("bp-perf-", StringComparison.Ordinal)).ToList()) all.Remove(name);
+                File.WriteAllText(ExtensionRegistry.LockFile, lockJson.ToJsonString());
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException) { }
+        ExtensionRegistry.Reload();
+    }
+
     /// <summary>Runs the dispatcher until `until` holds or the time is up (the host's callbacks arrive through it).</summary>
     public static bool Pump(Func<bool> until, int timeoutMs)
     {

@@ -4,7 +4,8 @@
 //   betterpalette://search?q=100%20usd       show it with a query
 //   betterpalette://mode/clipboard           open a mode (clipboard, emoji, logos, files, ai, fonts, shortcuts…)
 //   betterpalette://run?action=sys:lock      run any command by its action id (Settings → Keywords & Aliases)
-//   betterpalette://settings[/page]          open Settings (general, palette, clipboard, quicklinks, keywords, ai, about)
+//   betterpalette://settings[/page]          open Settings (general, palette, clipboard, quicklinks, keywords, ai, about,
+//                                            extensions, or extensions/<name> for an installed extension's own page)
 // The scheme is registered for this user (HKCU\Software\Classes\betterpalette) at launch, pointing at this exe.
 // A link starts a second copy, which hands it to the running one (WM_COPYDATA) and quits.
 

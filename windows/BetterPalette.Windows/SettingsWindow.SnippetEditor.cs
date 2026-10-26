@@ -134,15 +134,15 @@ public partial class SettingsWindow
         SnippetEditor.Children.Add(snippetSummary);
 
         // Details: keyword and tags, each with its one-line hint (the Mac's FieldRow).
-        snippetKeyword = new TextBox { Text = s.Keyword, Width = 200, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13 };
-        snippetTags = new TextBox { Text = string.Join(", ", s.Tags), Width = 200, ToolTip = "Comma-separated: email, work" };
+        snippetKeyword = new TextBox { Text = s.Keyword, Width = 170, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13 };
+        snippetTags = new TextBox { Text = string.Join(", ", s.Tags), Width = 170, ToolTip = "Comma-separated: email, work" };
         SnippetEditor.Children.Add(new TextBlock { Text = "Details", Margin = new Thickness(1, 20, 0, 8) }.Styled("GroupHeader"));
         var details = new StackPanel
         {
             Children =
             {
-                new SettingsCard { Header = "Keyword", Description = "Typed anywhere, it's replaced by the text.", Content = snippetKeyword },
-                new SettingsCard { Header = "Tags", Description = "Filter Search Snippets with #tag.", Content = snippetTags },
+                new SettingsCard { Header = "Keyword", Description = "Expands wherever you type it.", Content = snippetKeyword },
+                new SettingsCard { Header = "Tags", Description = "#tag finds it in Search Snippets.", Content = snippetTags },
             },
         };
         SettingsGroups.Apply(details);
