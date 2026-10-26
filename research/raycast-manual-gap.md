@@ -148,7 +148,7 @@ _2026-10-11 (Windows column updated again after the second round of Phase 6 trac
 | Open at login | — | ✅ | ✅ | Mac `SMAppService`; Win HKCU `Run` |
 | Show in menu bar | — | ✅ | ✅ | `showMenuBarIcon` (Win: the tray icon) |
 | Replace Spotlight (⌘Space) | One-click assignment | 🟡 | 🟡 | Mac: ⌘Space can be picked; Spotlight's shortcut is turned off by hand. Win: hotkey presets in the tour; Windows Search's keys can't be taken |
-| Follow system appearance / light and dark themes | Toggle | 🟡 | 🟡 | Mac: the palette follows the system, Settings is always dark. Win: Settings follows Windows (Fluent), the palette is always dark. No override |
+| Follow system appearance / light and dark themes | Toggle | 🟡 | ✅ | Mac: the palette follows the system, Settings is always dark. Win: Settings follows Windows (Fluent), the palette is always dark. No override. Win 2026-10-26: the palette follows Windows' light or dark mode, or is set to Light or Dark (`PaletteTheme.cs`, `windowsPaletteTheme`). |
 | Interface size | Default, Large, Larger | ✅ | ✅ | Compact, Comfortable, Large (`paletteScale`, ROADMAP 2b.5) |
 | Show on: mouse screen, active window or primary screen | — | 🟡 | 🟡 | Mouse or active window (`showOnActiveScreen`); no primary-screen option |
 | Customize root search sources | Files and Contacts toggles | 🟡 | ✅ | Toggles for bangs, settings panes, system and window commands, CPU pills, root files and recent files on both. Mac: contacts aren't a root source. Win: contacts ⛔ |
@@ -432,7 +432,7 @@ The command lists are identical on both shells (`Providers.swift` `windowCommand
 | Gaps and edge spacing | — | ✅ | ✅ | `windowGap` |
 | Cycling halves on repeat | — | ✅ | ✅ | ½ → ⅓ → ⅔ |
 | Respect Stage Manager | — | ❌ | ⛔ | Low. Win: no Stage Manager |
-| Multi-app layouts (up to 8 apps, other windows minimized or closed, save the current layout) | — | ❌ | ❌ | Low |
+| Multi-app layouts (up to 8 apps, other windows minimized or closed, save the current layout) | — | ❌ | 🟡 | Low. Win 2026-10-26: Save Current Layout… and a command per layout: launches what isn't running and places each window (`WindowLayouts.cs`, `windowsWindowLayouts`); other windows aren't minimized. |
 | Window-management deeplinks | — | 🟡 | 🟡 | `betterpalette://run?action=window:left` through generic run links |
 
 ## 21. Navigation (menu items and windows)
@@ -525,7 +525,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Theme Studio, Switch Theme, separate light and dark themes, share by URL | — | ❌ | ❌ | SCOPE §11: "themes ❌ Low"; not a won't-do |
+| Theme Studio, Switch Theme, separate light and dark themes, share by URL | — | ❌ | 🟡 | SCOPE §11: "themes ❌ Low"; not a won't-do. Win 2026-10-26: light, dark or follow Windows, and an accent (Windows' or one of eight); no theme editor or sharing. |
 
 ## 28. Auto Quit
 
@@ -747,7 +747,7 @@ Counted from the Mac and Windows columns above, 473 rows each (three added on 20
 | | ✅ | 🟡 | ❌ | ⛔ |
 |---|---|---|---|---|
 | **Mac** | 229 | 104 | 99 | 41 |
-| **Windows** | 302 | 86 | 29 | 56 |
+| **Windows** | 303 | 87 | 27 | 56 |
 | 2026-10-11 evening Windows | 291 | 87 | 36 | 56 |
 | 2026-10-11 morning Windows | 249 | 102 | 63 | 56 |
 | 2026-10-07 Mac | 176 | 107 | 147 | 40 |
@@ -788,8 +788,8 @@ Ranked for daily use and for a rollout to about 4,000 people. Won't-dos are excl
 | 20 | **Scheduled exports** with auto-delete | Mac | Windows since 2026-10-11 (§5) | S |
 | 21 | **Managed settings extras**: an AI memory key, an org-supplied provider list and key | Mac | Admins asked for by Raycast Enterprise's page; Windows since 2026-10-11 (§45) | S |
 | 22 | **Agents extras**: a per-tool MCP scope, switch agent mid-chat, reasoning effort, built-in agents | Mac | ROADMAP 2.12 promised per-tool scope (§37) | M |
-| 23 | **Window-management extras**: fourths, sixths, maximize height or width, move keeping size (Mac; Windows since 2026-10-15), multi-app layouts (both) | Mac; Both | Only for colleagues without BetterModifiers (§20) | M |
-| 24 | **Themes, crypto rates, airplane mode, Night Light (both); Bluetooth and Wi-Fi toggles (Mac)**; Windows has a game launcher, Hibernate and a volume mixer since 2026-10-11 | Both / Mac | Low value at work, or a new network source (§18, §25, §27, §29) | M |
+| 23 | **Window-management extras**: fourths, sixths, maximize height or width, move keeping size, multi-app layouts (Mac; Windows since 2026-10-15 and 2026-10-26) | Mac | Only for colleagues without BetterModifiers (§20) | M |
+| 24 | **Airplane mode, Night Light (both); themes, crypto rates, Bluetooth and Wi-Fi toggles (Mac)**; Windows has themes, crypto rates, a game launcher, Hibernate and a volume mixer since 2026-10-11 to 2026-10-26 | Both / Mac | Low value at work, or a new network source (§18, §25, §27, §29) | M |
 
 Gone from the 2026-10-07 list: the Run command (✅ on Windows, ⛔ on the Mac).
 
