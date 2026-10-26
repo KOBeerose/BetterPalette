@@ -207,6 +207,7 @@ public partial class PaletteWindow : Window
     public PaletteWindow()
     {
         InitializeComponent();
+        ApplyTheme(force: true); // the XAML's colours (PaletteWindow.Theme.cs)
         root = new CoreIndex();
         recents = ReadJson<List<RecentItem>>(RecentsFile) ?? new();
         recentEmoji = ReadJson<List<string>>(RecentEmojiFile) ?? recentEmoji;
@@ -248,6 +249,7 @@ public partial class PaletteWindow : Window
         // Cloak before the first show, so creating the window never flashes it.
         cloakWorks = Dwm.Cloak(hwnd, true);
         ApplyBackdrop(Settings.Data.Translucency);
+        HookThemeChanges();
         icons = new IconLoader(Dispatcher, IconPixels());
     }
 
@@ -260,14 +262,15 @@ public partial class PaletteWindow : Window
 
     public void ApplyBackdrop(bool translucent)
     {
-        if (hwnd == IntPtr.Zero) return;
-        bool on = Dwm.Apply(hwnd, translucent ? Dwm.Backdrop.Acrylic : Dwm.Backdrop.None);
+        var theme = PaletteTheme.Current;
+        if (hwnd == IntPtr.Zero) { Root.Background = theme.Background; return; } // no window yet (the self-test): solid
+        bool on = Dwm.Apply(hwnd, translucent ? Dwm.Backdrop.Acrylic : Dwm.Backdrop.None, dark: !theme.IsLight, border: theme.BorderColorRef);
         if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
         {
-            target.BackgroundColor = on ? Colors.Transparent : Color.FromRgb(0x1C, 0x1C, 0x1E);
+            target.BackgroundColor = on ? Colors.Transparent : theme.Window;
         }
-        // With acrylic behind, a tint of about 86% (ROADMAP 1.11) keeps text legible on any background; without it, solid dark.
-        Root.Background = new SolidColorBrush(on ? Color.FromArgb(0xDB, 0x1C, 0x1C, 0x1E) : Color.FromRgb(0x1C, 0x1C, 0x1E));
+        // With acrylic behind, a tint of about 86% (92% light; ROADMAP 1.11) keeps text legible on any background; without it, solid.
+        Root.Background = on ? theme.TintBrush : theme.Background;
     }
 
     /// <summary>paletteScale: 1.0 Compact (Raycast's metrics), 1.15 Comfortable, 1.3 Large. The XAML is laid
@@ -1072,12 +1075,10 @@ public partial class PaletteWindow : Window
         UpdateFilterBar();
     }
 
-    private static readonly Brush SegmentSelected = Frozen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush SegmentHover = Frozen(new SolidColorBrush(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush SegmentText = Frozen(new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)));
-    private static readonly Brush SegmentDim = Frozen(new SolidColorBrush(Color.FromRgb(0x8E, 0x8E, 0x93)));
-
-    private static Brush Frozen(Brush b) { b.Freeze(); return b; }
+    private static Brush SegmentSelected => PaletteTheme.Current.SegmentSelected;
+    private static Brush SegmentHover => PaletteTheme.Current.SegmentHover;
+    private static Brush SegmentText => PaletteTheme.Current.Text;
+    private static Brush SegmentDim => PaletteTheme.Current.Secondary;
 
     private void UpdateFilterBar()
     {
@@ -1196,7 +1197,7 @@ public partial class PaletteWindow : Window
     private static ImageSource Swatch(Color color, double size)
     {
         var rect = new Rect(size * 0.07, size * 0.07, size * 0.86, size * 0.86);
-        var drawing = new GeometryDrawing(new SolidColorBrush(color), new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), Math.Max(1, size / 22)),
+        var drawing = new GeometryDrawing(new SolidColorBrush(color), new Pen(PaletteTheme.Current.SwatchBorder.Brush, Math.Max(1, size / 22)),
             new RectangleGeometry(rect, size * 0.23, size * 0.23));
         var image = new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, size, size))), drawing } });
         image.Freeze();
@@ -1635,8 +1636,10 @@ public partial class PaletteWindow : Window
             }
             return;
         }
+        if (action == WindowLayouts.SaveAction) { RecordChoice(action); SaveCurrentLayout(); return; } // asks for a name (PaletteWindow.Layouts.cs)
         RecordChoice(action);
         HidePalette();
+        if (action.StartsWith(WindowLayouts.Prefix, StringComparison.Ordinal)) { WindowLayouts.Run(action, Dispatcher); return; }
         if (action.StartsWith("sys:", StringComparison.Ordinal))
         {
             if (SystemCommands.Run(action[4..], previousForeground) is { } message) Hud.Show(message);
@@ -1797,12 +1800,12 @@ public partial class PaletteWindow : Window
         ActionFilterText.Inlines.Clear();
         if (actionFilter.Length == 0)
         {
-            ActionFilterText.Inlines.Add(new Run("Search for actions…") { Foreground = (Brush)FindResource("Tertiary") });
+            ActionFilterText.Inlines.Add(new Run("Search for actions…") { Foreground = PaletteTheme.Current.Tertiary });
         }
         else
         {
             ActionFilterText.Inlines.Add(new Run(actionFilter));
-            if (shown.Count == 0) ActionFilterText.Inlines.Add(new Run("   no matching actions") { Foreground = (Brush)FindResource("Tertiary"), FontSize = 12 });
+            if (shown.Count == 0) ActionFilterText.Inlines.Add(new Run("   no matching actions") { Foreground = PaletteTheme.Current.Tertiary, FontSize = 12 });
         }
     }
 

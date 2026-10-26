@@ -111,7 +111,7 @@ public partial class PaletteWindow
         if (i < 0 || i >= fontShown.Count) return;
         var entry = fontShown[i];
         var family = FontCatalog.Family(entry);
-        var secondary = (Brush)FindResource("Secondary");
+        var secondary = PaletteTheme.Current.Secondary;
         FontPreviewPanel.Children.Add(new TextBlock { Text = entry.Name, FontFamily = family, FontSize = 26, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) });
         foreach (var (style, weight, slant, stretch) in FontCatalog.Styles(entry))
         {
@@ -204,7 +204,7 @@ public partial class PaletteWindow
         if (aiView is not (AiView.Chat or AiView.Edit or AiView.Find)) { RenderAiView(); return; } // the translator draws here; the lists don't
         var inlines = ChatText.Inlines;
         inlines.Clear();
-        var secondary = (Brush)FindResource("Secondary");
+        var secondary = PaletteTheme.Current.Secondary;
         if (chat.Messages.Count == 0)
         {
             var provider = Settings.Data.AiProvider;
@@ -234,7 +234,7 @@ public partial class PaletteWindow
         if (chat.PendingApproval is { } ask)
         {
             // The Mac's approval prompt: what would run, its arguments, and the keys.
-            inlines.Add(new Run($"Allow {ask.Title}?") { FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A)) });
+            inlines.Add(new Run($"Allow {ask.Title}?") { FontWeight = FontWeights.SemiBold, Foreground = PaletteTheme.Current.Warning });
             inlines.Add(new LineBreak());
             inlines.Add(new Run(ask.Detail) { FontFamily = CodeFont, FontSize = 11.5, Foreground = secondary });
             inlines.Add(new LineBreak());

@@ -450,6 +450,8 @@ internal static partial class SelfTestChecks
         ProductivityChecks(Check, palette); // thousands separators, clipboard, files, emoji, Auto Quit, scripts, quicklinks (SelfTestChecks.Productivity.cs)
         MouseChecks(Check, palette); // hover, clicks, Ctrl+K as a menu, the footer's buttons, chips (SelfTestChecks.Mouse.cs)
         FeatureChecks(Check, palette); // prefer an open tab, Record Hotkey… (SelfTestChecks.Features.cs)
+        ThemeChecks(Check, palette); // light and dark, accents, contrast, swaps (SelfTestChecks.Themes.cs)
+        LayoutChecks(Check, palette); // multi-app window layouts: geometry, matching, a real run on a helper window (SelfTestChecks.Layouts.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);
         // Raycast extensions (last: it installs the fixture extension and rebuilds the root index).
@@ -946,7 +948,7 @@ internal static partial class SelfTestChecks
             Providers.Commands(on, new SettingsData { WindowCommands = true, CustomLayouts = { new WindowLayout { Name = "Left 60%", Width = 0.6 } } });
             on.FinishLoading();
             int count = on.Catalog.Count(h => h.Kind == Core.Kind.Window);
-            if (count != WindowCommands.All.Length + 1) return $"{count} window commands";
+            if (count != WindowCommands.All.Length + 2) return $"{count} window commands"; // + the custom layout, Save Current Layout… (WindowLayouts.cs)
             if (on.Query("left half").FirstOrDefault()?.Action != "window:left") return "\"left half\" → " + on.Query("left half").FirstOrDefault()?.Action;
             var off = new Core.CoreIndex();
             Providers.Commands(off, new SettingsData());

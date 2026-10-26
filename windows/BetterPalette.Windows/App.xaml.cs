@@ -88,6 +88,15 @@ public partial class App : Application
             // --snapshot <dir> [names,…]: the palette's states as PNGs, from the cloaked window.
             string dir = paletteSnapshot + 1 < e.Args.Length ? e.Args[paletteSnapshot + 1] : "snapshots";
             string? only = paletteSnapshot + 2 < e.Args.Length && !e.Args[paletteSnapshot + 2].StartsWith("--", StringComparison.Ordinal) ? e.Args[paletteSnapshot + 2] : null;
+            // --snapshot <dir> [names,…] light|dark: the palette in that theme (PaletteTheme.cs) instead of the test run's dark.
+            if (only is "light" or "dark") only = null;
+            foreach (var theme in new[] { "light", "dark" }.Where(e.Args.Contains))
+            {
+                var next = Settings.Data.Clone();
+                next.Theme = theme;
+                Settings.Update(next);
+                palette.ApplyTheme();
+            }
             palette.Prewarm();
             palette.ReloadIndexes(_ => Dispatcher.InvokeAsync(async () =>
             {
@@ -202,6 +211,7 @@ public partial class App : Application
         if (now.ShowTrayIcon != old.ShowTrayIcon) UpdateTray();
         if (now.DefaultCurrency != old.DefaultCurrency) palette.SetDefaultCurrency(now.DefaultCurrency);
         if (now.Translucency != old.Translucency) palette.ApplyBackdrop(now.Translucency);
+        if (now.Theme != old.Theme || now.Accent != old.Accent) palette.ApplyTheme(); // swapped now, while hidden (PaletteWindow.Theme.cs)
         if (Math.Abs(now.PaletteScale - old.PaletteScale) > 0.001) palette.ApplyScale();
         if (now.ClipboardHistory != old.ClipboardHistory)
         {
@@ -220,6 +230,7 @@ public partial class App : Application
         if (now.Bangs != old.Bangs || now.SystemSettings != old.SystemSettings || now.SystemCommands != old.SystemCommands
             || now.ClipboardHistory != old.ClipboardHistory || JsonSerializer.Serialize(now.Quicklinks) != JsonSerializer.Serialize(old.Quicklinks)
             || now.WindowCommands != old.WindowCommands || JsonSerializer.Serialize(now.CustomLayouts) != JsonSerializer.Serialize(old.CustomLayouts)
+            || JsonSerializer.Serialize(now.WindowLayouts) != JsonSerializer.Serialize(old.WindowLayouts)
             || SettingsData.AiIndexChanged(old, now) || JsonSerializer.Serialize(now.RunCommands) != JsonSerializer.Serialize(old.RunCommands))
         {
             palette.ReloadIndexes();

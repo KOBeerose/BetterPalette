@@ -6,7 +6,7 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
         WindowStartupLocation="Manual" Left="-10000" Top="-10000"
         Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#F2F2F2"
+        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Text}"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
 
     <!-- No caption, no resize border; the DWM frame extends over the whole client area so the
@@ -22,19 +22,17 @@
     </WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <SolidColorBrush x:Key="Secondary" Color="#8E8E93" />
-        <SolidColorBrush x:Key="Tertiary" Color="#6C6C70" />
-        <SolidColorBrush x:Key="Hairline" Color="#26FFFFFF" />
-        <SolidColorBrush x:Key="Selection" Color="#1AFFFFFF" />
-        <SolidColorBrush x:Key="Label80" Color="#CCF2F2F2" />
+        <!-- Every colour is a DynamicResource from the current theme's dictionary (PaletteTheme.cs), merged in by
+             PaletteWindow.ApplyTheme: Text, Secondary, Tertiary, Hairline, Selection, Indicator, CapFill… Nothing here may
+             define one of those keys (a local key wins over a merged dictionary). -->
 
         <!-- A keycap or pill: rounded, hairline, text centred (drawCap in macos/Sources/Views.swift). -->
         <Style x:Key="Cap" TargetType="Border">
             <Setter Property="Height" Value="18" />
             <Setter Property="MinWidth" Value="18" />
             <Setter Property="CornerRadius" Value="4.5" />
-            <Setter Property="Background" Value="#12FFFFFF" />
-            <Setter Property="BorderBrush" Value="#29FFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource CapFill}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CapBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="5,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -42,7 +40,7 @@
         <Style x:Key="CapText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Foreground" Value="#D9F2F2F2" />
+            <Setter Property="Foreground" Value="{DynamicResource CapInk}" />
             <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
@@ -58,8 +56,8 @@
         <Style x:Key="Pill" TargetType="Border">
             <Setter Property="Height" Value="28" />
             <Setter Property="CornerRadius" Value="10.8" />
-            <Setter Property="Background" Value="#0FFFFFFF" />
-            <Setter Property="BorderBrush" Value="#1AFFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource PillFill}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PillBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="11,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -76,7 +74,7 @@
             <Setter Property="Cursor" Value="Hand" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#14FFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource HintHover}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -88,13 +86,13 @@
                         <Condition Property="IsMouseOver" Value="True" />
                         <Condition Property="Tag" Value="tab" />
                     </MultiTrigger.Conditions>
-                    <Setter Property="Background" Value="#1FFFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource LeftPillHover}" />
                 </MultiTrigger>
             </Style.Triggers>
         </Style>
 
         <Style x:Key="ActionContainer" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#F2F2F2" />
+            <Setter Property="Foreground" Value="{DynamicResource Text}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
@@ -103,14 +101,20 @@
                         <!-- A section's header (PaletteAction.Section, ActionSections.cs) sits above its first action, outside the highlight. -->
                         <StackPanel>
                             <TextBlock Text="{Binding Section, Mode=OneTime}" Visibility="{Binding SectionVisibility, Mode=OneTime}" FontSize="11.5" FontWeight="Medium"
-                                       Foreground="#8C8C8C" Margin="16,8,0,4" IsHitTestVisible="False" />
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="5,0" Padding="11,0,9,0" Height="34">
-                                <ContentPresenter VerticalAlignment="Center" />
-                            </Border>
+                                       Foreground="{DynamicResource SectionText}" Margin="16,8,0,4" IsHitTestVisible="False" />
+                            <Grid>
+                                <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="5,0" Padding="11,0,9,0" Height="34">
+                                    <ContentPresenter VerticalAlignment="Center" />
+                                </Border>
+                                <!-- The accent's mark, as on the results list's selected row (Transparent for Graphite). -->
+                                <Border x:Name="Mark" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Margin="7,0,0,0"
+                                        Background="{DynamicResource Indicator}" Visibility="Collapsed" />
+                            </Grid>
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Selection}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Selection}" />
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -121,7 +125,7 @@
         <!-- Foreground is set here and on the containers: the theme's ListBox style would otherwise
              give rows SystemColors.ControlTextBrush (black on the dark palette). -->
         <Style x:Key="BareList" TargetType="ListBox">
-            <Setter Property="Foreground" Value="#F2F2F2" />
+            <Setter Property="Foreground" Value="{DynamicResource Text}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Focusable" Value="False" />
@@ -158,28 +162,28 @@
                         CornerRadius="6" Padding="8,2" Margin="0,0,10,0" Cursor="Hand">
                     <Border.Style>
                         <Style TargetType="Border">
-                            <Setter Property="Background" Value="#1AFFFFFF" />
+                            <Setter Property="Background" Value="{DynamicResource ChipFill}" />
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#2EFFFFFF" />
+                                    <Setter Property="Background" Value="{DynamicResource ChipHover}" />
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <TextBlock x:Name="ModeChipText" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" />
+                    <TextBlock x:Name="ModeChipText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" />
                 </Border>
                 <!-- "Ask AI ⇥" while typing in root with a provider set (Raycast's "Quick AI ⇥"); Tab (or a click) sends the query. -->
                 <Border x:Name="AskHint" DockPanel.Dock="Right" Style="{StaticResource HintButton}" Margin="4,0,0,0" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Ask AI" FontSize="12" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,3,0" />
+                        <TextBlock Text="Ask AI" FontSize="12" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,3,0" />
                         <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="Tab" Style="{StaticResource CapText}" /></Border>
                     </StackPanel>
                 </Border>
                 <Grid VerticalAlignment="Center">
-                    <TextBlock x:Name="Placeholder" FontSize="19" Foreground="#636366" IsHitTestVisible="False" Margin="2,0,0,0"
+                    <TextBlock x:Name="Placeholder" FontSize="19" Foreground="{DynamicResource Placeholder}" IsHitTestVisible="False" Margin="2,0,0,0"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBox x:Name="SearchBox" FontSize="19" Background="Transparent" BorderThickness="0" Foreground="#F2F2F2"
-                             CaretBrush="#F2F2F2" SelectionBrush="#5A8FD8" Padding="0" AcceptsReturn="False" AcceptsTab="False"
+                    <TextBox x:Name="SearchBox" FontSize="19" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}"
+                             CaretBrush="{DynamicResource Text}" SelectionBrush="{DynamicResource TextSelection}" Padding="0" AcceptsReturn="False" AcceptsTab="False"
                              FocusVisualStyle="{x:Null}" />
                 </Grid>
             </DockPanel>
@@ -193,11 +197,11 @@
                 <DockPanel Grid.Column="0">
                     <!-- Clipboard type filter: clickable segments, Tab / Ctrl+T cycle them. -->
                     <StackPanel x:Name="ClipFilterBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,2,8,2" Visibility="Collapsed">
-                        <Border Height="26" CornerRadius="7" Background="#0DFFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" Padding="2">
+                        <Border Height="26" CornerRadius="7" Background="{DynamicResource BarFill}" BorderBrush="{DynamicResource BarBorder}" BorderThickness="1" Padding="2">
                             <StackPanel x:Name="ClipFilterSegments" Orientation="Horizontal" />
                         </Border>
                         <Border x:Name="ClipFilterTab" Style="{StaticResource Cap}" Margin="8,0,0,0" Cursor="Hand">
-                            <TextBlock Text="Tab" Style="{StaticResource CapText}" Foreground="{StaticResource Tertiary}" FontSize="10.5" />
+                            <TextBlock Text="Tab" Style="{StaticResource CapText}" Foreground="{DynamicResource Tertiary}" FontSize="10.5" />
                         </Border>
                     </StackPanel>
                     <!-- Custom-drawn (ResultsList.cs): no per-row elements. -->
@@ -207,7 +211,7 @@
                 <!-- Ask AI: the conversation, newest at the bottom (scrolls with ↑↓ / PgUp PgDn while you type). -->
                 <ScrollViewer x:Name="ChatScroll" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="18,4,18,4" Focusable="False"
                               VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-                    <TextBlock x:Name="ChatText" TextWrapping="Wrap" FontSize="13.5" LineHeight="20" Foreground="#F2F2F2" />
+                    <TextBlock x:Name="ChatText" TextWrapping="Wrap" FontSize="13.5" LineHeight="20" Foreground="{DynamicResource Text}" />
                 </ScrollViewer>
 
                 <!-- Detail pane (clipboard): a framed preview, then the "Information" table. -->
@@ -216,11 +220,11 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Rectangle Grid.RowSpan="2" Width="1" HorizontalAlignment="Left" Fill="{StaticResource Hairline}" />
-                    <Border x:Name="PreviewFrame" Grid.Row="0" Margin="12,12,12,8" CornerRadius="10" Background="#09FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1">
+                    <Rectangle Grid.RowSpan="2" Width="1" HorizontalAlignment="Left" Fill="{DynamicResource Hairline}" />
+                    <Border x:Name="PreviewFrame" Grid.Row="0" Margin="12,12,12,8" CornerRadius="10" Background="{DynamicResource PreviewFill}" BorderBrush="{DynamicResource PreviewBorder}" BorderThickness="1">
                         <Grid>
                             <TextBox x:Name="DetailText" Margin="6,6,4,4" IsReadOnly="True" Background="Transparent" BorderThickness="0"
-                                     Foreground="#E5E5EA" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap"
+                                     Foreground="{DynamicResource DetailText}" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Hidden" Focusable="False" IsTabStop="False" />
                             <Image x:Name="DetailImage" Margin="10" Stretch="Uniform" StretchDirection="DownOnly"
                                    RenderOptions.BitmapScalingMode="HighQuality" />
@@ -232,7 +236,7 @@
                         <StackPanel x:Name="FontPreviewPanel" />
                     </ScrollViewer>
                     <StackPanel x:Name="InfoPanel" Grid.Row="1" Margin="14,0,14,6">
-                        <TextBlock Text="Information" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Secondary}" Margin="0,7,0,5" />
+                        <TextBlock Text="Information" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}" Margin="0,7,0,5" />
                         <ItemsControl x:Name="InfoRows" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:InfoRow}">
@@ -241,17 +245,17 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Rectangle Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Fill="#14FFFFFF" />
-                                        <TextBlock Text="{Binding Label, Mode=OneTime}" FontSize="12" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" />
+                                        <Rectangle Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Fill="{DynamicResource InfoRule}" />
+                                        <TextBlock Text="{Binding Label, Mode=OneTime}" FontSize="12" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" />
                                         <!-- A click copies the value, or opens it when it's a link (PaletteWindow.Mouse.cs). -->
                                         <TextBlock Grid.Column="1" Text="{Binding Value, Mode=OneTime}" Tag="value" FontSize="12" Margin="12,0,0,0" Cursor="Hand"
                                                    HorizontalAlignment="Right" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="#F2F2F2" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource Text}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsLink, Mode=OneTime}" Value="True">
-                                                            <Setter Property="Foreground" Value="#6CB4FF" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource Link}" />
                                                         </DataTrigger>
                                                         <Trigger Property="IsMouseOver" Value="True">
                                                             <Setter Property="TextDecorations" Value="Underline" />
@@ -271,11 +275,11 @@
                      "Search for actions…" at the bottom (type to filter). The list behind isn't dimmed. -->
                 <Border x:Name="ActionPanel" Grid.ColumnSpan="2" Visibility="Collapsed" Width="350"
                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,4"
-                        Background="#FA212121" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="12">
+                        Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="12">
                     <DockPanel>
-                        <TextBlock x:Name="ActionTitle" DockPanel.Dock="Top" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Secondary}"
+                        <TextBlock x:Name="ActionTitle" DockPanel.Dock="Top" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Secondary}"
                                    Margin="14,9,14,0" Height="21" TextTrimming="CharacterEllipsis" />
-                        <Border DockPanel.Dock="Bottom" Height="42" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0">
+                        <Border DockPanel.Dock="Bottom" Height="42" BorderBrush="{DynamicResource Hairline}" BorderThickness="0,1,0,0">
                             <TextBlock x:Name="ActionFilterText" Margin="16,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                         </Border>
                         <ListBox x:Name="ActionList" Style="{StaticResource BareList}" ItemContainerStyle="{StaticResource ActionContainer}">
@@ -290,7 +294,7 @@
                                                 <Style TargetType="TextBlock">
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding Destructive, Mode=OneTime}" Value="True">
-                                                            <Setter Property="Foreground" Value="#FF6B63" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource Destructive}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -314,16 +318,16 @@
                         <StackPanel x:Name="FooterPrimary" Orientation="Horizontal">
                             <Border x:Name="FooterPrimaryButton" Style="{StaticResource HintButton}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock x:Name="FooterPrimaryText" FontSize="12" FontWeight="Medium" Foreground="{StaticResource Label80}" VerticalAlignment="Center"
+                                    <TextBlock x:Name="FooterPrimaryText" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Label80}" VerticalAlignment="Center"
                                                Margin="0,0,3,0" MaxWidth="260" TextTrimming="CharacterEllipsis" />
                                     <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="↵" Style="{StaticResource CapText}" /></Border>
                                 </StackPanel>
                             </Border>
-                            <Rectangle Width="1" Height="14" Margin="4,0" Fill="{StaticResource Hairline}" VerticalAlignment="Center" />
+                            <Rectangle Width="1" Height="14" Margin="4,0" Fill="{DynamicResource Hairline}" VerticalAlignment="Center" />
                         </StackPanel>
                         <Border x:Name="FooterActionsButton" Style="{StaticResource HintButton}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Actions" FontSize="12" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                <TextBlock Text="Actions" FontSize="12" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,3,0" />
                                 <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="Ctrl" Style="{StaticResource CapText}" /></Border>
                                 <Border Style="{StaticResource Cap}" Margin="3,0,0,0"><TextBlock Text="K" Style="{StaticResource CapText}" /></Border>
                             </StackPanel>
@@ -332,10 +336,10 @@
                 </Border>
                 <Grid>
                     <Border x:Name="FooterLeftPill" Style="{StaticResource LeftPill}" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed">
-                        <TextBlock x:Name="FooterLeftPillText" FontSize="12" Foreground="#BFF2F2F2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="FooterLeftPillText" FontSize="12" Foreground="{DynamicResource FooterPillText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </Border>
                     <TextBlock x:Name="FooterLeftText" Margin="16,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" FontSize="12"
-                               Foreground="{StaticResource Secondary}" TextTrimming="CharacterEllipsis" />
+                               Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis" />
                 </Grid>
             </DockPanel>
         </Grid>

@@ -271,6 +271,10 @@ internal static class Providers
         {
             foreach (var c in WindowCommands.All) index.Add(Kind.Window, c.Title, "Window", "window:" + c.Id, c.Keywords);
             foreach (var l in settings.CustomLayouts.Where(l => !string.IsNullOrWhiteSpace(l.Name))) index.Add(Kind.Window, l.Name, "Window · custom", l.Action, "window layout custom");
+            // Multi-app layouts (WindowLayouts.cs): each one, and the command that records a new one.
+            index.Add(Kind.Window, "Save Current Layout…", "Window · layouts", WindowLayouts.SaveAction, "window layout save record arrange workspace apps windows");
+            foreach (var l in settings.WindowLayouts.Where(l => !string.IsNullOrWhiteSpace(l.Name) && l.Windows.Count > 0))
+                index.Add(Kind.Window, l.Name, $"Window layout · {WindowLayouts.Summary(l)}", l.Action, "window layout arrange workspace apps " + string.Join(' ', l.Windows.Select(w => w.Name)));
         }
         // Every quicklink is a root entry (folders and deep links don't need a keyword); tags are
         // searchable as "#work" and "work", as on the Mac (macos/Sources/Providers.swift).

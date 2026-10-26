@@ -19,8 +19,8 @@ namespace BetterPalette;
 public sealed partial class ResultsList
 {
     // A row: a fill lighter than the selection's 0x1A. A tile: a faint ring (a fill would tint its picture).
-    private static readonly Brush HoverFill = Frozen(Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF));
-    private static readonly Pen HoverRing = FrozenPen(Color.FromArgb(0x47, 0xFF, 0xFF, 0xFF));
+    private static Brush HoverFill => Theme.Hover;
+    private static Pen HoverRing => Theme.HoverRing;
 
     private readonly DrawingVisual hoverLayer = new();
     private int hovered = -1;

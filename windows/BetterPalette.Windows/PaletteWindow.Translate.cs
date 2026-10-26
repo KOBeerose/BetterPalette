@@ -108,7 +108,7 @@ public partial class PaletteWindow
     {
         var inlines = ChatText.Inlines;
         inlines.Clear();
-        var secondary = (Brush)FindResource("Secondary");
+        var secondary = PaletteTheme.Current.Secondary;
         var language = Translator.LanguageName(translateTarget);
         if (TranslateRequest is not { } r)
         {

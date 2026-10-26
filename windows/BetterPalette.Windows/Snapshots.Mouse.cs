@@ -44,7 +44,7 @@ internal static partial class Snapshots
                 if (at is { } p) list.HoverAt(p);
             }
             var actions = palette.TestFooterActionsButton;
-            if (name == "hover") actions.Background = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+            if (name == "hover") actions.Background = PaletteTheme.Current.HintHover;
             await dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Save(palette, Path.Combine(dir, $"palette-{name}.png"));
             actions.ClearValue(System.Windows.Controls.Border.BackgroundProperty);

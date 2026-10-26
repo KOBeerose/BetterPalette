@@ -1,5 +1,5 @@
 // Extension images for the palette's rows (a port of ExtIcons in macos/Sources/Extensions/ExtensionView.swift):
-// files in the extension's assets folder (Raycast's name@dark.png variant first: the palette is dark), absolute paths,
+// files in the extension's assets folder (Raycast's name@dark.png variant first on the dark theme), absolute paths,
 // data: URIs, http(s) URLs (fetched lazily, only for rows actually drawn, cached on disk, never for the private
 // domains in settings.json's privateDomains, never in test runs), file icons, emoji or text used as an image, colour
 // tiles ({color}) and Raycast's built-in Icon names, drawn as Segoe Fluent Icons glyphs. SVG goes through SvgLite.
@@ -57,7 +57,7 @@ internal static class ExtensionIcons
     }
 
     internal static string ColorString(JsonNode color) =>
-        color is JsonObject o ? (o["dark"] ?? o["raw"] ?? o["light"])?.ToString() ?? "" : color.ToString();
+        color is JsonObject o ? (PaletteTheme.Current.IsLight ? o["light"] ?? o["raw"] ?? o["dark"] : o["dark"] ?? o["raw"] ?? o["light"])?.ToString() ?? "" : color.ToString();
 
     internal static (string Light, string Dark)? Sources(JsonNode? any)
     {
@@ -76,8 +76,9 @@ internal static class ExtensionIcons
 
     private static Plan Resolve(string light, string dark, InstalledExtension ext, int px, Dispatcher ui)
     {
-        // The palette is always dark: Raycast's "dark" source is the one for a dark background.
-        var src = dark.Length > 0 ? dark : light;
+        // Raycast's "dark" source is the one for a dark background: the palette's theme picks (PaletteTheme.cs).
+        bool lightTheme = PaletteTheme.Current.IsLight;
+        var src = lightTheme ? (light.Length > 0 ? light : dark) : (dark.Length > 0 ? dark : light);
         if (src.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || src.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return new Plan("", false, null, row => Remote(src, px, ui, row));
         if (src.StartsWith("data:", StringComparison.Ordinal))
@@ -88,7 +89,7 @@ internal static class ExtensionIcons
         if (absolute || ImageExtensions.Contains(extension))
         {
             var file = absolute ? path : Path.Combine(ext.Assets, path);
-            if (!absolute && light == dark)
+            if (!absolute && light == dark && !lightTheme)
             {
                 // Raycast's convention: icon@dark.png next to icon.png.
                 var alt = Path.Combine(ext.Assets, Path.ChangeExtension(path, null) + "@dark" + extension);
@@ -105,7 +106,7 @@ internal static class ExtensionIcons
 
     private static void Load(string key, Func<byte[]?> bytes, int px, Dispatcher ui, Row row)
     {
-        var cacheKey = key + "@" + px;
+        var cacheKey = key + "@" + px + (PaletteTheme.Current.IsLight ? "L" : ""); // an SVG's currentColor follows the theme
         if (Cache.TryGetValue(cacheKey, out var hit)) { if (hit != null) row.Icon = hit; return; }
         if (Cache.Count > 800) Cache.Clear(); // row icons are small, but a long session shouldn't keep every one it ever drew
         Task.Run(() =>
@@ -222,7 +223,7 @@ internal static class ExtensionIcons
     public static ImageSource Swatch(Color color, double size = 22)
     {
         var rect = new Rect(size * 0.07, size * 0.07, size * 0.86, size * 0.86);
-        var drawing = new GeometryDrawing(new SolidColorBrush(color), new Pen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 1), new RectangleGeometry(rect, size * 0.23, size * 0.23));
+        var drawing = new GeometryDrawing(new SolidColorBrush(color), new Pen(PaletteTheme.Current.SwatchBorder.Brush, 1), new RectangleGeometry(rect, size * 0.23, size * 0.23));
         var image = new DrawingImage(new DrawingGroup { Children = { new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, size, size))), drawing } });
         image.Freeze();
         return image;

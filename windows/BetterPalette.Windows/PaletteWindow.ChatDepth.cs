@@ -25,15 +25,8 @@ public partial class PaletteWindow
     private int findIndex;
     private readonly List<Run> findRuns = new();
 
-    private static readonly Brush FindMatch = Frozen(Color.FromArgb(0x70, 0xFF, 0xD6, 0x0A));
-    private static readonly Brush FindCurrent = Frozen(Color.FromRgb(0xFF, 0x9F, 0x0A));
-
-    private static Brush Frozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
+    private static Brush FindMatch => PaletteTheme.Current.FindMatch;
+    private static Brush FindCurrent => PaletteTheme.Current.FindCurrent;
 
     private string DepthChip(AiView view) => view switch
     {

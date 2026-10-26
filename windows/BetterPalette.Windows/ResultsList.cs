@@ -19,17 +19,19 @@ public sealed partial class ResultsList : FrameworkElement
     private const double RowHeight = 38, CardHeight = 104, SectionHeight = 24, Gap = 1, Inset = 4;
     private const double PadLeft = 11, PadRight = 8, IconColumn = 33, IconSize = 22, AccessoryMax = 200;
 
-    private static readonly Brush Text = Frozen(Color.FromRgb(0xF2, 0xF2, 0xF2));
-    private static readonly Brush Secondary = Frozen(Color.FromRgb(0x8E, 0x8E, 0x93));
-    private static readonly Brush GlyphBrush = Frozen(Color.FromRgb(0xD1, 0xD1, 0xD6));
-    private static readonly Brush Selection = Frozen(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush CapFill = Frozen(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
-    private static readonly Pen CapBorder = FrozenPen(Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush CapText = Frozen(Color.FromArgb(0xD9, 0xF2, 0xF2, 0xF2));
-    private static readonly Brush Hairline = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
-    // The arrow disc between a card's halves: a step lighter than the card under it, selected or not.
-    private static readonly Brush Disc = Frozen(Color.FromRgb(0x30, 0x30, 0x32));
-    private static readonly Brush DiscSelected = Frozen(Color.FromRgb(0x4A, 0x4A, 0x4D));
+    // The colours are the current theme's frozen brushes (PaletteTheme.cs): a field read each, nothing looked up.
+    private static PaletteTheme Theme => PaletteTheme.Current;
+    private static Brush Text => Theme.Text;
+    private static Brush Secondary => Theme.Secondary;
+    private static Brush GlyphBrush => Theme.Glyph;
+    private static Brush Selection => Theme.Selection;
+    private static Brush CapFill => Theme.CapFill;
+    private static Pen CapBorder => Theme.CapBorderPen;
+    private static Brush CapText => Theme.CapText;
+    private static Brush Hairline => Theme.Hairline;
+    // The arrow disc between a card's halves: a step off the card under it, selected or not.
+    private static Brush Disc => Theme.Disc;
+    private static Brush DiscSelected => Theme.DiscSelected;
 
     private static readonly Typeface Regular = new(Row.TextFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Typeface Medium = new(Row.TextFont, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal);
@@ -291,16 +293,22 @@ public sealed partial class ResultsList : FrameworkElement
             y += Gap;
             var box = new Rect(Inset, y, Math.Max(0, width - 2 * Inset), BodyHeight(i));
             bool isSelected = i == selected;
-            if (isSelected) dc.DrawRoundedRectangle(Selection, null, box, 8, 8);
+            if (isSelected)
+            {
+                dc.DrawRoundedRectangle(Selection, null, box, 8, 8);
+                // The accent's mark at the left edge (WinUI's selection pill): 3 × 16, a little taller on a card.
+                double mark = row.Card is null ? 16 : 24;
+                if (Theme.Indicator is { } accent) dc.DrawRoundedRectangle(accent, null, new Rect(box.X + 2, box.Y + (box.Height - mark) / 2, 3, mark), 1.5, 1.5);
+            }
             row.RequestIcon(); // first time it's drawn: load its icon (only on-screen rows ever ask)
             if (row.Card is { } card) DrawCard(dc, card, box, isSelected, dip);
             else DrawRow(dc, row, box, dip);
         }
     }
 
-    private static readonly Brush TileFill = Frozen(Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush TileSelected = Frozen(Color.FromArgb(0x17, 0xFF, 0xFF, 0xFF));
-    private static readonly Pen TileRing = FrozenPen(Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF), 1.5);
+    private static Brush TileFill => Theme.TileFill;
+    private static Brush TileSelected => Theme.TileSelected;
+    private static Pen TileRing => Theme.TileRing; // the focus: the accent
 
     /// <summary>Tiles with the icon (or glyph) centred at 42% of the tile, headers above their rows, the selected
     /// tile filled a little more and ringed (GlyphGrid.draw on the Mac).</summary>
@@ -374,13 +382,13 @@ public sealed partial class ResultsList : FrameworkElement
         double titleWidth = right - 12 - titleX;
         if (titleWidth <= 4) return;
         var cache = row.DrawCache;
-        if (cache == null || Math.Abs(cache.Width - titleWidth) > 0.5 || cache.Dip != dip)
+        if (cache == null || Math.Abs(cache.Width - titleWidth) > 0.5 || cache.Dip != dip || cache.Theme != Theme)
         {
             var text = Format(row.Title + row.SubtitleSpaced, FaceFor(row.TitleFont), 14, Text, dip, titleWidth);
             if (row.Subtitle.Length > 0) text.SetForegroundBrush(Secondary, row.Title.Length, row.SubtitleSpaced.Length);
             if (!ReferenceEquals(row.TitleFont, Row.TextFont) && row.Subtitle.Length > 0)
                 text.SetFontFamily(Row.TextFont, row.Title.Length, row.SubtitleSpaced.Length);
-            row.DrawCache = cache = new RowDrawCache(text, titleWidth, dip);
+            row.DrawCache = cache = new RowDrawCache(text, titleWidth, dip, Theme);
         }
         dc.DrawText(cache.Title, new Point(titleX, midY - cache.Title.Height / 2 - 0.5));
     }
@@ -479,20 +487,38 @@ public sealed partial class ResultsList : FrameworkElement
         return face;
     }
 
-    private static Brush Frozen(Color c)
+    /// <summary>The theme changed (PaletteWindow.ApplyTheme, normally while hidden): the text laid out in the old colours
+    /// goes and the list is drawn again in the new ones. Rows not on screen notice by themselves (RowDrawCache.Theme).
+    /// The shared text (accessories, headers, glyphs, keycaps) is laid out again in the new colours at idle, a few
+    /// milliseconds at a time, so the keystrokes after a switch find it ready.</summary>
+    public void ThemeChanged(PaletteTheme old)
     {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
-
-    private static Pen FrozenPen(Color c, double thickness = 1)
-    {
-        var p = new Pen(Frozen(c), thickness);
-        p.Freeze();
-        return p;
+        var again = Shared.Keys.ToList();
+        Shared.Clear();
+        foreach (var r in items) r.DrawCache = null;
+        Redraw();
+        if (hovered >= 0) DrawHover();
+        var now = Theme;
+        if (again.Count == 0 || ReferenceEquals(old, now)) return;
+        var map = new Dictionary<Brush, Brush>
+        {
+            [old.Text] = now.Text, [old.Secondary] = now.Secondary, [old.Glyph] = now.Glyph, [old.CapText] = now.CapText, [old.TileTitle] = now.TileTitle,
+        };
+        int next = 0;
+        void Step()
+        {
+            if (!ReferenceEquals(Theme, now)) return; // switched again meanwhile
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (; next < again.Count && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < 4; next++)
+            {
+                var (text, face, size, brush, dip, width) = again[next];
+                if (map.TryGetValue(brush, out var mapped)) Cached(text, face, size, mapped, dip, width);
+            }
+            if (next < again.Count) Dispatcher.BeginInvoke(Step, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+        Dispatcher.BeginInvoke(Step, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 }
 
-/// <summary>A row's laid-out title line, kept until the list's width or DPI changes.</summary>
-public sealed record RowDrawCache(FormattedText Title, double Width, double Dip);
+/// <summary>A row's laid-out title line, kept until the list's width, DPI or theme changes.</summary>
+public sealed record RowDrawCache(FormattedText Title, double Width, double Dip, PaletteTheme Theme);

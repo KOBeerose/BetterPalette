@@ -143,6 +143,8 @@ All in **Settings → General → Palette**:
 | Setting | What it does |
 |---|---|
 | Size | Compact (Raycast's measurements), Comfortable (the default, 15% larger) or Large (30% larger). Text, rows, icons, the footer and ⌘K all scale |
+| Theme (Windows) | Light or dark as Windows' apps are (the default), or always Light or always Dark. See [Light, dark and the accent colour](../reference/windows.md#light-dark-and-the-accent-colour) |
+| Accent colour (Windows) | Windows' accent (the default), a preset, or Graphite: the selected row's mark, the selected tile's ring and links |
 | Show the date and time on the empty search | The clock in the search bar's corner |
 | Close when clicking outside it | Off keeps the palette open until you press Esc |
 | Esc closes it at once | Esc closes straight away and keeps your text and mode for next time |

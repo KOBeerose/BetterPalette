@@ -14,9 +14,9 @@ public partial class PaletteWindow
     private string aiCommandSelection = "";
     private (string Before, string After, List<WordDiff.Part>? Parts)? diffCache;
 
-    private static readonly Brush DiffRemoved = Frozen(Color.FromRgb(0xFF, 0x7B, 0x72));
-    private static readonly Brush DiffAdded = Frozen(Color.FromRgb(0x7E, 0xE7, 0x87));
-    private static readonly Brush DiffAddedBack = Frozen(Color.FromArgb(0x30, 0x2E, 0xA0, 0x43));
+    private static Brush DiffRemoved => PaletteTheme.Current.DiffRemoved;
+    private static Brush DiffAdded => PaletteTheme.Current.DiffAdded;
+    private static Brush DiffAddedBack => PaletteTheme.Current.DiffAddedBack;
 
     /// <summary>For the self-test: what Quick Fix would paste, instead of pasting it.</summary>
     internal static Action<string>? TestQuickFixPaste { get; set; }

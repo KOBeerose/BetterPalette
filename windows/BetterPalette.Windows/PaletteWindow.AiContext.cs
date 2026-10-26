@@ -40,10 +40,10 @@ public partial class PaletteWindow
         foreach (var c in chat.Chips.ToList()) inlines.Add(Chip(c.Display, () => { chat.Chips.Remove(c); RenderChat(); }));
     }
 
-    private static readonly Brush ChipFill = Frozen(new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush ChipHover = Frozen(new SolidColorBrush(Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush ChipBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush CloseHover = Frozen(new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)));
+    private static Brush ChipFill => PaletteTheme.Current.AiChipFill;
+    private static Brush ChipHover => PaletteTheme.Current.AiChipHover;
+    private static Brush ChipBorder => PaletteTheme.Current.AiChipBorder;
+    private static Brush CloseHover => PaletteTheme.Current.AiCloseHover;
 
     /// <summary>A chip, lit under the pointer, with a × that takes it off (as Ctrl+K → Remove … does).</summary>
     private static InlineUIContainer Chip(string text, Action remove)

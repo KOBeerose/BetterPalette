@@ -172,6 +172,15 @@ public partial class PaletteWindow
         quickLookText!.Text = "";
     }
 
+    /// <summary>The theme changed (PaletteWindow.Theme.cs): built again, in the new colours, the next time it opens.</summary>
+    private void QuickLookThemeChanged()
+    {
+        if (quickLook == null) return;
+        CloseQuickLook();
+        ContentArea.Children.Remove(quickLook);
+        quickLook = null;
+    }
+
     private void ShowQuickLook()
     {
         int g = ++quickLookGeneration;
@@ -249,15 +258,15 @@ public partial class PaletteWindow
 
     private void BuildQuickLook()
     {
-        var secondary = (Brush)FindResource("Secondary");
-        quickLookTitle = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var secondary = PaletteTheme.Current.Secondary;
+        quickLookTitle = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = PaletteTheme.Current.Text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var hint = new TextBlock { Text = "Ctrl+Y or Esc closes", FontSize = 11.5, Foreground = secondary, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(hint, Dock.Right);
         var top = new DockPanel { Margin = new Thickness(16, 10, 14, 6), Children = { hint, quickLookTitle } };
         quickLookInfo = new TextBlock { FontSize = 12, Foreground = secondary, Margin = new Thickness(16, 4, 14, 10), TextTrimming = TextTrimming.CharacterEllipsis };
         quickLookText = new TextBox
         {
-            IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xE5, 0xEA)),
+            IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = PaletteTheme.Current.DetailText,
             FontFamily = MonoFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Focusable = false, IsTabStop = false, Margin = new Thickness(10, 0, 8, 0),
         };
@@ -265,7 +274,7 @@ public partial class PaletteWindow
         RenderOptions.SetBitmapScalingMode(quickLookImage, BitmapScalingMode.HighQuality);
         var body = new Border
         {
-            Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(0x09, 0xFF, 0xFF, 0xFF)),
+            Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Background = PaletteTheme.Current.PreviewFill,
             Child = new Grid { Children = { quickLookImage, quickLookText } },
         };
         DockPanel.SetDock(top, Dock.Top);
@@ -273,7 +282,7 @@ public partial class PaletteWindow
         quickLook = new Border
         {
             Margin = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
+            Background = PaletteTheme.Current.Background, BorderBrush = PaletteTheme.Current.PanelBorder,
             Child = new DockPanel { Children = { top, quickLookInfo, body } },
             Visibility = Visibility.Collapsed,
         };

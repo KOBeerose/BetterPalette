@@ -37,15 +37,16 @@ internal static class Dwm
 
     private static int Set(IntPtr hwnd, int attr, int value) => DwmSetWindowAttribute(hwnd, attr, ref value, sizeof(int));
 
-    /// <summary>Dark frame, rounded corners and, where available, an acrylic backdrop behind the client area.
-    /// Returns true when the backdrop is active (the window then keeps a translucent background).</summary>
-    public static bool Apply(IntPtr hwnd, Backdrop backdrop)
+    /// <summary>A dark (or light: the palette's light theme) frame, rounded corners and, where available, an acrylic
+    /// backdrop behind the client area, tinted dark or light by the same flag. Returns true when the backdrop is active
+    /// (the window then keeps a translucent background).</summary>
+    public static bool Apply(IntPtr hwnd, Backdrop backdrop, bool dark = true, int border = 0x00303030)
     {
-        Set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+        Set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1 : 0);
         if (SupportsCorners)
         {
             Set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, 2); // DWMWCP_ROUND
-            Set(hwnd, DWMWA_BORDER_COLOR, unchecked((int)0x00303030)); // COLORREF 0x00BBGGRR: a quiet grey edge
+            Set(hwnd, DWMWA_BORDER_COLOR, border); // COLORREF 0x00BBGGRR: a quiet grey edge
         }
         if (!SupportsBackdrop || backdrop == Backdrop.None) return false;
         var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };

@@ -16,7 +16,8 @@ namespace BetterPalette.Extensions;
 
 internal static partial class SvgLite
 {
-    private static readonly Color CurrentColor = Color.FromRgb(0xF2, 0xF2, 0xF2);
+    /// <summary>The palette's text colour (light on the dark theme, dark on the light one): icons follow the theme.</summary>
+    private static Color CurrentColor => PaletteTheme.Current.IconInk;
 
     private sealed record Style(Brush? Fill, Brush? Stroke, double StrokeWidth, double Opacity, FillRule Rule);
 

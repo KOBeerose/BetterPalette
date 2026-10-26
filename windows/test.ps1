@@ -60,7 +60,10 @@ Check 'time zones (ICU)' ($null -ne $t.timeZones.'Asia/Tokyo')
 $a = $t.answers
 Check 'colour #ff8800' ($a.'#ff8800' -like '#FF8800 `[HEX`]*')
 Check 'colour hsl' ($a.'hsl(32, 100%, 50%)' -like '#FF8800 `[HEX`]*')
-Check '3pm paris in tokyo' ($a.'3pm paris in tokyo' -like '10:00 PM `[3:00 PM Paris = 10:00 PM Tokyo*card*')
+# Tokyo has no summer time and Paris does, so the answer is 10:00 PM or 11:00 PM depending on today's date.
+$paris = [TimeZoneInfo]::FindSystemTimeZoneById('Romance Standard Time'); $tokyo = [TimeZoneInfo]::FindSystemTimeZoneById('Tokyo Standard Time')
+$inTokyo = [TimeZoneInfo]::ConvertTime([DateTime]::SpecifyKind((Get-Date).Date.AddHours(15), 'Unspecified'), $paris, $tokyo).ToString('h:mm tt', [Globalization.CultureInfo]::InvariantCulture)
+Check '3pm paris in tokyo' ($a.'3pm paris in tokyo' -like "$inTokyo ``[3:00 PM Paris = $inTokyo Tokyo*card*")
 Check 'days until' ($a.'days until 25 dec' -like '* card *')
 Check 'discount' ($a.'25% off 399' -like '299.25 *')
 Check 'calc card' ($a.'2*(3+4)' -like '14 `[= 2*(3+4)`] card*')
@@ -88,6 +91,10 @@ if (-not $SkipPerf) {
     # Hotkey to first frame: on screen once uncloaked. Taking the focus afterwards depends on the app in front.
     Check 'hotkey to first frame p95 <= 30 ms' ($p.showVisible.p95 -le 30) "($($p.showVisible.p95))"
     Check 'keystroke work p95 <= 16 ms' ($p.'keystroke:work'.p95 -le 16) "($($p.'keystroke:work'.p95))"
+    # A theme switched while hidden leaves nothing for the keystrokes after it (PaletteTheme.cs).
+    Write-Host ("  theme switch while hidden {0} ms · keystrokes after it p95 {1} ms (after a hidden pause without one {2}) · hidden after it {3} MB" -f $p.themeSwitchHiddenMs, $p.'keystroke:afterThemeSwitch'.p95, $p.'keystroke:afterHiddenPause'.p95, $p.hiddenAfterThemeSwitchMB)
+    Check 'keystrokes after a theme switch p95 <= 16 ms' ($p.'keystroke:afterThemeSwitch'.p95 -le 16) "($($p.'keystroke:afterThemeSwitch'.p95))"
+    Check 'hidden after a theme switch <= 55 MB' ($p.hiddenAfterThemeSwitchMB -le 55) "($($p.hiddenAfterThemeSwitchMB))"
     foreach ($m in $p.modeOpen.PSObject.Properties) { Check "open $($m.Name) <= 40 ms" ($m.Value -le 40) "($($m.Value))" }
     # After a pause in typing: root file search answers and the list is redrawn (the longest UI-thread operation then).
     Write-Host ("  after a pause in typing p95 {0} ms · GCs while typing: {1}" -f $p.'keystroke:late'.p95, $p.'keystroke:gc')

@@ -55,7 +55,10 @@ internal static partial class Snapshots
         await RunRun(palette, dispatcher, dir, only); // Run rows, the Run mode, Ctrl+K on a history line: Snapshots.Run.cs
         await RunRootOptions(palette, dispatcher, dir, only); // compact mode: Snapshots.RootOptions.cs
         await RunMouse(palette, dispatcher, dir, only); // a hovered row and tile, the footer's lit hint, chips' ×: Snapshots.Mouse.cs
+        await RunThemes(palette, dispatcher, dir, only); // Search Snippets, for the light and dark themes: Snapshots.Themes.cs
     }
+
+    private static Brush Desktop => new SolidColorBrush(PaletteTheme.Current.IsLight ? Color.FromRgb(0xD3, 0xD8, 0xE0) : Color.FromRgb(0x2B, 0x2D, 0x33));
 
     private static void Save(PaletteWindow palette, string file)
     {
@@ -67,8 +70,8 @@ internal static partial class Snapshots
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
-            // What the acrylic would show behind the tint: a dark desktop.
-            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2B, 0x2D, 0x33)), null, new Rect(0, 0, w, h));
+            // What the acrylic would show behind the tint: a dark desktop, or a light one under the light theme.
+            dc.DrawRectangle(Desktop, null, new Rect(0, 0, w, h));
             dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
         }
         bitmap.Render(visual);

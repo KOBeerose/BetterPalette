@@ -19,19 +19,13 @@ namespace BetterPalette.Extensions;
 
 internal static partial class ExtensionMarkdown
 {
-    private static readonly Brush Text = Frozen(Color.FromRgb(0xF2, 0xF2, 0xF2));
-    private static readonly Brush Secondary = Frozen(Color.FromRgb(0x8E, 0x8E, 0x93));
-    private static readonly Brush CodeBack = Frozen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush LinkBrush = Frozen(Color.FromRgb(0x6C, 0xA8, 0xFF));
-    private static readonly Brush Rule = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+    // The palette's theme (PaletteTheme.cs): the document is built when it's shown, in the colours of the moment.
+    private static Brush Text => PaletteTheme.Current.Text;
+    private static Brush Secondary => PaletteTheme.Current.Secondary;
+    private static Brush CodeBack => PaletteTheme.Current.CodeBack;
+    private static Brush LinkBrush => PaletteTheme.Current.Link;
+    private static Brush Rule => PaletteTheme.Current.Hairline;
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
-
-    private static Brush Frozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
 
     /// <summary>The document for a Detail (or an item's detail). `open` opens a link; images load asynchronously.</summary>
     public static FlowDocument Render(string? markdown, IReadOnlyList<ExtMetaEntry> metadata, InstalledExtension ext, Dispatcher ui, Action<string> open)

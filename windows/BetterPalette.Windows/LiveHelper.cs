@@ -2,8 +2,9 @@
 // --verify-live (LiveChecks.cs) to read and run menu items in for real, in another process, without touching anyone
 // else's app. "classic" puts a Win32 menu (CreateMenu/SetMenu) on the window: the path MenuItems reads from the menu
 // handle and runs with WM_COMMAND. "wpf" is a WPF Menu: the UI Automation path. Edit › Ping appends "ping" to the
-// marker file, which is how the check knows the item really ran. The window never takes the focus, and the process
-// ends by itself after two minutes if nobody closes it.
+// marker file, which is how the check knows the item really ran. "window" is a plain app window with no menu, for the
+// app layouts' self-test (SelfTestChecks.Layouts.cs) to launch and place. The window never takes the focus, and the
+// process ends by itself after two minutes if nobody closes it.
 
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -28,10 +29,12 @@ internal static class LiveHelper
         string kind = args[at + 1], marker = args[at + 2];
         void Note(string line) { try { File.AppendAllText(marker, line + "\n"); } catch (IOException) { } }
 
+        // "window": a plain app window (in the taskbar and Alt+Tab, resizable) for the layouts' self-test to launch and place.
+        bool plain = kind == "window";
         var window = new Window
         {
-            Title = $"BetterPalette live check ({kind} menu)", Width = 420, Height = 180, ShowActivated = false, ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = 60, Top = 60, ResizeMode = ResizeMode.NoResize,
+            Title = plain ? "BetterPalette layout check" : $"BetterPalette live check ({kind} menu)", Width = 420, Height = 180, ShowActivated = false, ShowInTaskbar = plain,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = 60, Top = 60, ResizeMode = plain ? ResizeMode.CanResize : ResizeMode.NoResize,
         };
         var text = new TextBlock { Text = "A window BetterPalette --verify-live reads menus from. It closes by itself.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) };
         if (kind == "wpf")
@@ -56,6 +59,10 @@ internal static class LiveHelper
             dock.Children.Add(menu);
             dock.Children.Add(text);
             window.Content = dock;
+        }
+        else if (plain)
+        {
+            window.Content = text;
         }
         else
         {

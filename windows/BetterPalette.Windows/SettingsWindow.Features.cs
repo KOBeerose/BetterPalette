@@ -35,6 +35,8 @@ public partial class SettingsWindow
         };
         int at = CardOf(CurrencyBox) is { } currency ? PageGeneral.Children.IndexOf(currency) + 1 : PageGeneral.Children.Count;
         PageGeneral.Children.Insert(at, crypto);
+        BuildThemeCards(); // Palette → Appearance: theme and accent (SettingsWindow.Themes.cs)
+        BuildLayoutCard(); // Window commands → App layouts (SettingsWindow.Layouts.cs)
         RefreshFeatureCards();
         Settings.Changed += OnSettingsChangedFeatures;
         Closed += (_, _) => Settings.Changed -= OnSettingsChangedFeatures;
@@ -154,6 +156,8 @@ public partial class SettingsWindow
         loading = true;
         preferTabBox.IsChecked = Settings.Data.QuicklinkPreferExistingTab;
         cryptoBox!.IsChecked = Settings.Data.CryptoPrices;
+        RefreshThemeCards();
+        ShowAppLayouts();
         loading = was;
     }
 }

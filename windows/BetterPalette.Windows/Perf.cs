@@ -190,6 +190,49 @@ internal static partial class Perf
         report["threads"] = Process.GetCurrentProcess().Threads.Count;
         report["renderMode"] = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || RenderCapability.Tier >> 16 == 0 ? "software" : "hardware";
 
+        // The theme switched while hidden (PaletteTheme.cs), after the memory figures above: the swap's own cost (cloaked,
+        // never on screen), then the same keystrokes after a hidden pause without a switch (the control) and with one,
+        // which must cost what the control does: nothing is left over for them. Then hidden memory once it's back.
+        void UseTheme(string theme)
+        {
+            var next = Settings.Data.Clone();
+            next.Theme = theme;
+            Settings.Update(next);
+            palette.ApplyTheme();
+        }
+        async Task<JsonObject> TypeAfterPause()
+        {
+            await Task.Delay(1500); // hidden: after a switch, the warm-up lays out the list's reused text in the new colours meanwhile
+            palette.ShowPalette(Mode.Root);
+            await Idle(dispatcher);
+            var times = new List<double>();
+            foreach (var query in new[] { "notepad", "bluetooth", "2*(3+4)", "display settings" })
+            {
+                palette.SearchBox.Text = "";
+                await Idle(dispatcher);
+                for (int n = 1; n <= query.Length; n++)
+                {
+                    var sw = Stopwatch.StartNew();
+                    palette.SearchBox.Text = query[..n];
+                    palette.SearchBox.CaretIndex = n;
+                    palette.UpdateLayout();
+                    await Idle(dispatcher);
+                    times.Add(sw.Elapsed.TotalMilliseconds);
+                }
+            }
+            palette.SearchBox.Text = "";
+            palette.HidePalette();
+            return Stats(times);
+        }
+        report["keystroke:afterHiddenPause"] = await TypeAfterPause();
+        var themeWatch = Stopwatch.StartNew();
+        UseTheme("light");
+        report["themeSwitchHiddenMs"] = Math.Round(themeWatch.Elapsed.TotalMilliseconds, 2);
+        report["keystroke:afterThemeSwitch"] = await TypeAfterPause();
+        UseTheme("system");
+        await Task.Delay(4000);
+        report["hiddenAfterThemeSwitchMB"] = Math.Round(Memory.PrivateWorkingSet() / 1048576.0, 1);
+
         // Settings (ROADMAP 6.34): opened off-screen until its first frame, once cold and three times warm (the median is
         // reported), and closed. It's created on open and released on close (App.OpenSettings trims after it:
         // PaletteWindow.TrimAfterSettings), so hidden memory comes back within the gates: measured after closing it, then
@@ -234,6 +277,7 @@ internal static partial class Perf
         report["privateBytesAfterSettingsMB"] = Math.Round(Memory.PrivateBytes() / 1048576.0, 1);
         report["gcHeapAfterSettingsMB"] = Math.Round(GC.GetGCMemoryInfo().HeapSizeBytes / 1048576.0, 1);
         report["settingsReleased"] = released?.IsAlive == false; // nothing keeps the closed window alive
+
         File.WriteAllText(output, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
         async Task Late(string text)

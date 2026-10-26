@@ -135,6 +135,14 @@ These arrived on Windows on 2026-10-07 and aren't on the Mac yet:
 - More folders: Settings → Commands & Hotkeys → More script folders.
 - New, changed and deleted scripts show up on their own, within a second.
 
+## Light, dark and the accent colour
+
+The palette follows Windows' app mode (Settings → Personalization → Colours → "Choose your app mode"): light when your apps are light, dark when they're dark. To keep it one way, pick **Light** or **Dark** in BetterPalette's Settings → Palette → **Theme**. It changes while the palette is closed, so the next time it opens it's already in the new colours, and typing is as fast as before.
+
+**Accent colour** (Settings → Palette) colours the selected row's mark (a short bar at its left edge) and its tint, the selected tile's ring in grids, the text selection in the search field and links. It's **Windows' accent** by default, and changes when you change it in Windows. You can also pick Blue, Purple, Pink, Red, Orange, Green or Teal, or **Graphite** for the grey look without a mark.
+
+The light theme is drawn for a light background, not inverted. Text, secondary text, links and red or orange words stay readable on the background and on the selected row, whatever the accent. The pointer's highlight is a step lighter than the selection, and Ctrl+K is a white panel. Toasts ("Copied") follow the same theme. The Mac's palette follows the system's appearance too, but has no Theme or Accent colour setting yet.
+
 ## Diagnostics
 
 When something doesn't work on your PC, the **Diagnostics** command (or Settings → About → **Save diagnostics…**) saves a `.zip` where you choose, to look at or to hand to whoever helps you. Nothing is sent anywhere. In it:

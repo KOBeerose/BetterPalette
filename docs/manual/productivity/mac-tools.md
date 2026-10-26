@@ -45,6 +45,18 @@ On Windows there are also the four **fourths** (First, Second, Third and Last Fo
 - **Restore** puts the window back where it was before the first window command. If you move it yourself in between, that new spot is the one remembered.
 - **Gaps:** **Settings → General → Window layouts → Gap between windows** leaves that many points between tiled windows and around the screen's edge (0 to 40).
 
+**App layouts** (Windows only so far) put several apps in their places with one command: an editor on the left two thirds, a browser on the right third, a chat app on the second screen.
+
+1. Arrange the windows the way you want them.
+2. Run **Save Current Layout…** and type a name ("Deep Work"). It records the windows on this desktop that aren't minimized, front to back, each as a share of its screen.
+3. Later, type the layout's name and press [[↵]]. Each app's window goes back to its place, and an app that isn't running is started and placed when its window appears. The windows come to the front, the first one you saved on top.
+
+- An app with several windows: the one with the same title as when you saved comes first, then the front one.
+- A screen that's gone puts its windows on the first screen.
+- **Settings → Window Management → App layouts** lists them, with their apps. You can rename or remove one there, or save the current windows as a new one. Saving again under a name you already used replaces that layout.
+
+Like the other window commands, layouts are listed only while window commands are on.
+
 Give the ones you use hotkeys in **Settings → Commands & Hotkeys**.
 
 ## System commands

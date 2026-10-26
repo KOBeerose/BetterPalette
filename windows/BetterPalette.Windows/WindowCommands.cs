@@ -74,6 +74,7 @@ internal static class WindowCommands
     /// <summary>Segoe Fluent Icons: displays, restore and fullscreen get their own; every layout shares one.</summary>
     public static string Glyph(string id) => id switch
     {
+        _ when id == "save-layout" || id.StartsWith("layout:", StringComparison.Ordinal) => "", // multi-app layouts (WindowLayouts.cs)
         "nextdisplay" or "prevdisplay" => "",
         "restore" => "",
         "fullscreen" => "",
@@ -285,7 +286,7 @@ internal static class WindowCommands
         return Frame.From(info.rcWork);
     }
 
-    private static List<Frame> WorkAreas()
+    internal static List<Frame> WorkAreas()
     {
         var output = new List<Frame>();
         Win32.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr _, ref Win32.RECT _, IntPtr _) => { output.Add(WorkArea(m)); return true; }, IntPtr.Zero);

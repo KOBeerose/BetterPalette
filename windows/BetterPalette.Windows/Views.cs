@@ -231,14 +231,13 @@ internal static class Hud
         if (Settings.IsTestRun) return; // --selftest is headless: nothing appears on screen
         if (window == null)
         {
-            label = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)), FontSize = 13, FontWeight = FontWeights.Medium, Margin = new Thickness(18, 8, 18, 9) };
+            label = new TextBlock { FontSize = 13, FontWeight = FontWeights.Medium, Margin = new Thickness(18, 8, 18, 9) };
             window = new Window
             {
                 WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false,
                 Topmost = true, ShowActivated = false, SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                 Focusable = false, IsHitTestVisible = false,
-                Content = new Border { Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x26, 0x26, 0x28)), CornerRadius = new CornerRadius(17), Child = label,
-                                       BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1) },
+                Content = new Border { CornerRadius = new CornerRadius(17), Child = label, BorderThickness = new Thickness(1) },
             };
             window.SourceInitialized += (_, _) =>
             {
@@ -248,7 +247,12 @@ internal static class Hud
             };
         }
         label!.Text = text;
-        var content = (FrameworkElement)window.Content;
+        // In the palette's theme (PaletteTheme.cs): three frozen brushes, set each time it shows.
+        var theme = PaletteTheme.Current;
+        var content = (Border)window.Content;
+        label.Foreground = theme.Text;
+        content.Background = theme.HudFill;
+        content.BorderBrush = theme.HudBorder;
         content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var area = SystemParameters.WorkArea; // primary monitor, in DIPs
         window.Left = area.Left + (area.Width - content.DesiredSize.Width) / 2;

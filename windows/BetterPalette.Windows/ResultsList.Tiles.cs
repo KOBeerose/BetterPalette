@@ -22,7 +22,7 @@ public sealed partial class ResultsList
 
     private const double TilePad = 12, TileGap = 10, TileHeader = 26, TileTitleHeight = 18, TileSubtitleHeight = 15, TileRadius = 10;
     private static readonly Tile DefaultTile = new(5);
-    private static readonly Brush TileTitle = Frozen(Color.FromArgb(0xD9, 0xF2, 0xF2, 0xF2));
+    private static Brush TileTitle => Theme.TileTitle;
 
     private IReadOnlyList<Tile>? tiles;
     private double[] tileWidths = Array.Empty<double>(), tileHeights = Array.Empty<double>(), tileText = Array.Empty<double>();

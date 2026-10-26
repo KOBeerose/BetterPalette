@@ -88,11 +88,13 @@ internal static partial class LogoCatalog
         return geometry;
     }
 
-    /// <summary>The brand colour, or a light grey when it's too dark to read on the dark palette (black logos).</summary>
-    public static Color DisplayColor(string hex)
+    /// <summary>The brand colour, or a light grey when it's too dark to read on the dark palette (black logos), a dark grey
+    /// when it's too light for the light one (white logos). `light`: the palette's theme by default (PaletteTheme.cs).</summary>
+    public static Color DisplayColor(string hex, bool? light = null)
     {
         var c = Parse(hex);
         double luminance = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+        if (light ?? PaletteTheme.Current.IsLight) return luminance > 0.85 ? Color.FromRgb(0x3A, 0x3A, 0x3C) : c;
         return luminance < 0.22 ? Color.FromRgb(0xE5, 0xE5, 0xEA) : c;
     }
 
