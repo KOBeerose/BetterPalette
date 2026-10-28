@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#09090b" />
+  <title>BetterPalette · One hotkey, everything else</title>
+  <meta name="description" content="A native, private keyboard launcher for macOS and Windows. Apps, answers, your clipboard, snippets, AI and Raycast extensions, a few keystrokes away." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="BetterPalette · One hotkey, everything else" />
+  <meta property="og:description" content="A native, private keyboard launcher for macOS and Windows." />
+  <meta property="og:image" content="/assets/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="/assets/favicon.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <script>(function(){var d=document.documentElement,p;try{p=localStorage.getItem('bp-platform')}catch(e){}
+  if(p!=='mac'&&p!=='windows')p=/Mac|iPhone|iPad|iPod/i.test(navigator.platform||navigator.userAgent)?'mac':'windows';
+  d.setAttribute('data-platform',p);})();</script>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="/" aria-label="BetterPalette home"><img src="/assets/icon-256.png" width="28" height="28" alt="" /><span>BetterPalette</span></a>
+  <nav class="topnav" aria-label="Sections">
+    <a href="#answers">Answers</a>
+    <a href="#tools">Tools</a>
+    <a href="#ai">AI</a>
+    <a href="#extensions">Extensions</a>
+    <a href="#privacy">Privacy</a>
+  </nav>
+  <a class="btn small" href="/manual/">Manual<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>
+</header>
+
+<main>
+
+<!-- ================================================================ hero -->
+<section class="hero">
+  <div class="glow" aria-hidden="true"></div>
+  <p class="eyebrow"><span class="os-mac">For macOS</span><span class="os-win">For Windows</span> and <span class="os-mac">Windows</span><span class="os-win">macOS</span> · v0.9</p>
+  <h1>One hotkey.<br /><span class="spectrum">Everything else.</span></h1>
+  <p class="lede">A native, private keyboard launcher. Apps, answers, your clipboard, snippets, AI and Raycast extensions, a few keystrokes away.</p>
+
+  <div class="stage">
+    <p class="try-hint" id="try-hint"><span class="dot"></span><span class="desk">This palette is live. Click it and type, or press <span class="keys"><span class="os-mac"><kbd>⌘</kbd><kbd>K</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>K</kbd></span></span></span><span class="touch">This palette is live. Tap it and type.</span></p>
+
+    <!-- The palette, drawn like the app's: search bar, sections of rows,
+         answer cards, and the two pills at the bottom. main.js fills it. -->
+    <div class="palette" id="palette">
+      <div class="p-bar">
+        <span class="p-mode" id="p-mode" hidden></span>
+        <input class="p-input" id="p-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+               aria-label="Search, calculate, ask anything" aria-controls="p-list" aria-autocomplete="list"
+               placeholder="Search, calculate, ask anything…" />
+        <span class="p-aside" id="p-aside"></span>
+      </div>
+      <div class="p-body" id="p-list" role="listbox" aria-label="Results"></div>
+      <div class="p-foot">
+        <span class="p-hint" id="p-hint"></span>
+        <span class="p-pill"><span class="p-primary" id="p-primary">Open</span><kbd class="k">↵</kbd><i></i><span class="p-dim">Actions</span><span class="os-mac"><kbd class="k">⌘</kbd><kbd class="k">K</kbd></span><span class="os-win"><kbd class="k">Ctrl</kbd><kbd class="k">K</kbd></span></span>
+      </div>
+      <div class="p-actions" id="p-actions" hidden></div>
+      <div class="p-toast" id="p-toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="chips" id="chips" aria-label="Things to try">
+      <button type="button" data-q="vsc">vsc</button>
+      <button type="button" data-q="2*(3+4)^2">2*(3+4)^2</button>
+      <button type="button" data-q="100 usd">100 usd</button>
+      <button type="button" data-q="5 km to mi">5 km to mi</button>
+      <button type="button" data-q="time in tokyo">time in tokyo</button>
+      <button type="button" data-q="#ff8800">#ff8800</button>
+      <button type="button" data-q="!yt lofi">!yt lofi</button>
+      <button type="button" data-q="days until 25 dec">days until 25 dec</button>
+      <button type="button" data-q="e party">e party</button>
+      <button type="button" data-q="cb ">cb</button>
+    </div>
+  </div>
+
+  <div class="hero-cta">
+    <a class="btn" href="/manual/">Read the manual</a>
+    <a class="link" href="#answers">See what it does</a>
+  </div>
+</section>
+
+<!-- ============================================================= answers -->
+<section class="section" id="answers">
+  <div class="head">
+    <h2>Answers before you finish typing</h2>
+    <p>Type a sum, an amount, a date or a colour into the search. The answer is the first thing you see, ready to copy with <span class="keys"><kbd>↵</kbd></span>. Click one to try it above.</p>
+  </div>
+  <div class="cards" id="answer-cards">
+    <button type="button" class="acard" data-q="15% of 80"><span class="q">15% of 80</span><span class="a">12</span><span class="t">Percentages</span></button>
+    <button type="button" class="acard" data-q="25% off 399"><span class="q">25% off 399</span><span class="a">299.25</span><span class="t">Discounts</span></button>
+    <button type="button" class="acard" data-q="$20 to eur"><span class="q">$20 to eur</span><span class="a">17.16 EUR</span><span class="t">Currency · ECB rates</span></button>
+    <button type="button" class="acard" data-q="72 f to c"><span class="q">72 f to c</span><span class="a">22.22 °C</span><span class="t">Units</span></button>
+    <button type="button" class="acard" data-q="3pm paris in tokyo"><span class="q">3pm paris in tokyo</span><span class="a" data-live="paris-tokyo">22:00</span><span class="t">Time zones</span></button>
+    <button type="button" class="acard" data-q="in 45 days"><span class="q">in 45 days</span><span class="a" data-live="in45">—</span><span class="t">Date maths</span></button>
+    <button type="button" class="acard" data-q="hsl(262, 83%, 66%)"><span class="q">hsl(262, 83%, 66%)</span><span class="a"><i class="sw" style="background:#9560f0"></i>#9560F0</span><span class="t">Colours</span></button>
+    <button type="button" class="acard" data-q="hello in french"><span class="q">hello in french</span><span class="a">Bonjour</span><span class="t">Translation</span></button>
+  </div>
+  <p class="more"><a href="/manual/calculator.html">Everything the calculator understands →</a></p>
+</section>
+
+<!-- =============================================================== tools -->
+<section class="section" id="tools">
+  <div class="head">
+    <h2>Everything you reach for, one keyword away</h2>
+    <p>Type a keyword and a space to jump into a mode. Each one is a full tool, not a shortcut to another app.</p>
+  </div>
+  <div class="bento">
+    <a class="tile wide" href="/manual/clipboard-history.html">
+      <div class="tile-copy">
+        <span class="kw">cb</span>
+        <h3>Clipboard history</h3>
+        <p>Everything you copy, searchable and ready to paste again. Encrypted on disk, with the text in images searchable too. Password managers are left out.</p>
+      </div>
+      <div class="shot"><img src="/manual/images/clipboard-history/history.png" width="874" height="552" alt="Clipboard History, with an image and its details" loading="lazy" decoding="async" /></div>
+    </a>
+    <a class="tile" href="/manual/snippets.html">
+      <span class="kw">sn</span>
+      <h3>Snippets</h3>
+      <p>Saved once, pasted from the palette or expanded as you type, with dates, the clipboard and fill-in fields.</p>
+      <div class="expand" aria-hidden="true"><span class="ex-text" id="ex-text"></span><span class="ex-caret"></span></div>
+    </a>
+    <a class="tile" href="/manual/search.html">
+      <span class="kw">!</span>
+      <h3>13,000 bangs, offline</h3>
+      <p><code>!yt lofi</code> or <code>lofi yt!</code> searches YouTube. Quicklinks give your own sites, deep links and folders a keyword.</p>
+      <div class="bangs" aria-hidden="true"><span>!gh</span><span>!w</span><span>!maps</span><span>!npm</span><span>!mdn</span><span>!a</span><span>!imdb</span><span>!r</span></div>
+    </a>
+    <a class="tile" href="/manual/emoji-and-icons.html">
+      <span class="kw">e</span>
+      <h3>Emoji and brand icons</h3>
+      <p>A colour grid of every emoji. Brand logos copy as SVG or PNG, offline.</p>
+      <div class="shot crop"><img src="/manual/images/emoji-and-icons/emoji-grid.png" width="874" height="552" alt="The emoji grid" loading="lazy" decoding="async" /></div>
+    </a>
+    <a class="tile" href="/manual/files.html">
+      <span class="kw">f</span>
+      <h3>Files and paths</h3>
+      <p>Find files by name or by what's inside them. Type <code>~/</code> and walk the folders with <span class="keys"><span class="os-mac"><kbd>⇥</kbd></span><span class="os-win"><kbd>Tab</kbd></span></span>.</p>
+      <div class="shot crop"><img src="/manual/images/files/browse.png" width="874" height="552" alt="Browsing a folder from the palette" loading="lazy" decoding="async" /></div>
+    </a>
+    <a class="tile" href="/manual/screen-tools.html">
+      <span class="kw">ocr</span>
+      <h3>Screen tools</h3>
+      <p>Copy the text out of anything on screen, read QR codes, find a screenshot by what's in it, pick a colour.</p>
+      <ul class="mini"><li>Copy Text from Screen</li><li>Scan QR Code</li><li>Search Screenshots</li><li>Pick Color</li></ul>
+    </a>
+    <a class="tile wide alt" href="/manual/mac-tools.html">
+      <div class="tile-copy">
+        <span class="kw">win</span>
+        <h3>Windows, apps and the system</h3>
+        <p>The small jobs you'd otherwise open an app for. Switch to any window of any app, tile the front one, keep the computer awake, quit everything, uninstall an app with its leftovers, change the resolution.</p>
+      </div>
+      <div class="cmdlist" aria-hidden="true">
+        <span><b>Switch Windows</b><em>every window of every app</em></span>
+        <span><b>Left Half</b><em>Window</em></span>
+        <span><b>Caffeinate</b><em>keep awake</em></span>
+        <span><b>Quit All Except Frontmost</b><em>Command</em></span>
+        <span><b>Uninstall…</b><em>with its leftovers</em></span>
+        <span><b>Change Display Resolution</b><em>Command</em></span>
+      </div>
+    </a>
+  </div>
+</section>
+
+<!-- ================================================================ keys -->
+<section class="section keyboard" id="keys">
+  <div class="head">
+    <h2>Never reach for the mouse</h2>
+    <p>Every result has a main action and more behind <span class="keys"><span class="os-mac"><kbd>⌘</kbd><kbd>K</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>K</kbd></span></span>. Press any of these keys now and watch it light up.</p>
+  </div>
+  <div class="keygrid" id="keygrid">
+    <div class="krow" data-k="Enter"><span class="keys"><span class="os-mac"><kbd>↵</kbd></span><span class="os-win"><kbd>Enter</kbd></span></span><b>Open</b><em>The main action</em></div>
+    <div class="krow" data-k="Mod+Enter"><span class="keys"><span class="os-mac"><kbd>⌘</kbd><kbd>↵</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>Enter</kbd></span></span><b>Second action</b><em>Show in Finder, copy the answer</em></div>
+    <div class="krow" data-k="Shift+Enter"><span class="keys"><span class="os-mac"><kbd>⇧</kbd><kbd>↵</kbd></span><span class="os-win"><kbd>Shift</kbd><kbd>Enter</kbd></span></span><b>Third action</b><em>Paste into the app you were in</em></div>
+    <div class="krow" data-k="Mod+k"><span class="keys"><span class="os-mac"><kbd>⌘</kbd><kbd>K</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>K</kbd></span></span><b>All actions</b><em>Pin, alias, hotkey, favourites</em></div>
+    <div class="krow" data-k="Tab"><span class="keys"><span class="os-mac"><kbd>⇥</kbd></span><span class="os-win"><kbd>Tab</kbd></span></span><b>Ask AI, or step in</b><em>Into a mode or a folder</em></div>
+    <div class="krow" data-k="Mod"><span class="keys"><span class="os-mac"><kbd>Hold ⌘</kbd></span><span class="os-win"><kbd>Hold Ctrl</kbd></span></span><b>Number keys</b><em><span class="os-mac">⌘1–9</span><span class="os-win">Ctrl+1–9</span> runs a visible row</em></div>
+    <div class="krow" data-k="Alt+Arrow"><span class="keys"><span class="os-mac"><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd></span><span class="os-win"><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd></span></span><b>Sections</b><em>Jump to the next group</em></div>
+    <div class="krow" data-k="Escape"><span class="keys"><kbd>Esc</kbd></span><b>Back out</b><em>Clears, leaves the mode, closes</em></div>
+  </div>
+  <p class="more">Aliases, a hotkey for any command, pins and favourites put the things you use most first. <a href="/manual/keyboard-shortcuts.html">Every key →</a></p>
+</section>
+
+<!-- ================================================================== ai -->
+<section class="section split" id="ai">
+  <div class="copy">
+    <h2>AI, with the provider you choose</h2>
+    <p>Ask a question from any search with <span class="keys"><span class="os-mac"><kbd>⇥</kbd></span><span class="os-win"><kbd>Tab</kbd></span></span>. Rewrite selected text in any app. AI is off until you pick a provider, and everything goes to that provider and nowhere else.</p>
+    <div class="providers">
+      <span><b>Apple Intelligence</b>on-device</span>
+      <span><b>Ollama</b>local</span>
+      <span><b>OpenAI-compatible</b>LM Studio too</span>
+      <span><b>Anthropic</b>your key</span>
+    </div>
+    <ul class="points">
+      <li><strong>Commands on selected text.</strong> Fix spelling, make it shorter, translate. Each is a command with its own alias and hotkey.</li>
+      <li><strong>Agents and skills.</strong> Standing instructions, a model of their own, and <code>SKILL.md</code> folders loaded only when needed.</li>
+      <li><strong>MCP tools.</strong> Local and remote servers, or the ones from Claude Desktop. Every call asks first.</li>
+      <li><strong>Screen awareness.</strong> Ask about an area, the front window or the whole screen.</li>
+    </ul>
+    <p class="more"><a href="/manual/ai.html">AI in the manual →</a></p>
+  </div>
+  <figure class="mock" aria-hidden="true">
+    <div class="palette static">
+      <div class="p-bar"><span class="p-mode on">Ask AI</span><span class="p-static">what's on my calendar after 3?</span></div>
+      <div class="chat">
+        <p class="you">what's on my calendar after 3?</p>
+        <div class="tool"><span class="tool-ic"><svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/></svg></span><div><b>calendar · list_events</b><em>{ "after": "15:00", "day": "today" }</em></div></div>
+        <div class="ask">
+          <span>Allow this tool call?</span>
+          <span class="keys"><kbd>↵</kbd> Allow</span>
+          <span class="keys"><span class="os-mac"><kbd>⌘</kbd><kbd>↵</kbd></span><span class="os-win"><kbd>Ctrl</kbd><kbd>Enter</kbd></span> Always</span>
+          <span class="keys"><kbd>Esc</kbd> Deny</span>
+        </div>
+        <p class="ai"><span class="typing" id="ai-typing"></span></p>
+      </div>
+      <div class="p-foot"><span class="p-hint"><i class="live"></i>Anthropic</span><span class="p-pill"><span class="p-primary">Copy Answer</span><span class="os-mac"><kbd class="k">⌘</kbd><kbd class="k">↵</kbd></span><span class="os-win"><kbd class="k">Ctrl</kbd><kbd class="k">Enter</kbd></span></span></div>
+    </div>
+  </figure>
+</section>
+
+<!-- ========================================================== extensions -->
+<section class="section split rev" id="extensions">
+  <div class="copy">
+    <h2>Raycast extensions, built from source</h2>
+    <p>Many of Raycast's open-source extensions run in BetterPalette. Each one is built from its source at a pinned commit, never from a prebuilt bundle, and runs in a sandbox of its own that can't read your secrets or another extension's data.</p>
+    <ul class="points">
+      <li><strong>Lists, grids, details and forms,</strong> drawn by the palette itself.</li>
+      <li><strong>Preferences, sign-ins and menu-bar commands</strong>, kept owner-only and never backed up.</li>
+      <li><strong>Script commands</strong>: any shell or Python script becomes a command with a few comment lines, in Raycast's format.</li>
+    </ul>
+    <p class="more"><a href="/manual/extensions.html">Extensions in the manual →</a></p>
+  </div>
+  <div class="extcloud" aria-label="Extensions checked in BetterPalette">
+    <span>svgl</span><span>Hacker News</span><span>Color Picker</span><span>Wikipedia</span><span>Weather</span><span>tldr</span><span>Cheatsheets</span><span>World Clock</span><span>Emoji Kitchen</span><span>Notion</span><span>JSON Format</span><span>Change Case</span><span>Unicode Symbols</span><span>Kaomoji Search</span><span>Timezone Converter</span><span>HTTP Status Codes</span><span>Google Search</span><span>Lorem Ipsum</span><span>My IP</span><span>Word Count</span><span>Currency Exchange</span>
+  </div>
+</section>
+
+<!-- ================================================================ fast -->
+<section class="section fast" id="fast">
+  <div class="head">
+    <h2>Fast enough to feel like it was already open</h2>
+    <p>A Rust search core under a native shell: AppKit on the Mac, WPF on Windows. The results list is drawn in one view, not a view per row. Measured on the prototype, against budgets the app is still held to.</p>
+  </div>
+  <div class="stats">
+    <div><b>10.5<small>ms</small></b><span>hotkey to first frame, median</span></div>
+    <div><b>0.18<small>ms</small></b><span>to rank 13,295 items, median</span></div>
+    <div><b>38.8<small>MB</small></b><span>of memory while hidden</span></div>
+    <div><b>1.5<small>MB</small></b><span>app bundle</span></div>
+  </div>
+</section>
+
+<!-- ============================================================= privacy -->
+<section class="section privacy" id="privacy">
+  <div class="head">
+    <h2>Private by default</h2>
+    <p>A launcher sees everything you type and copy. This one keeps it.</p>
+  </div>
+  <div class="facts">
+    <div><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 7.8 8 9 4.6-1.2 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><b>No telemetry, no updater, no account.</b><span>There's no code for any of them.</span></div>
+    <div><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><b>The clipboard is encrypted.</b><span>AES-GCM on disk, with the key kept out of settings backups.</span></div>
+    <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg><b>Password managers are left out.</b><span>Concealed copies, 1Password, Bitwarden and Keychain Access are never recorded.</span></div>
+    <div><svg viewBox="0 0 24 24"><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/><circle cx="12" cy="12" r="8.5"/></svg><b>One request of its own.</b><span>The daily ECB exchange-rate file. Favicons come only from the site itself.</span></div>
+  </div>
+  <p class="more">This site has no cookies, no analytics and loads nothing from anywhere else. <a href="/manual/privacy.html">Privacy &amp; Security →</a></p>
+</section>
+
+<!-- =========================================================== platforms -->
+<section class="section platforms" id="platforms">
+  <div class="head">
+    <h2>A Mac app and a Windows app</h2>
+    <p>One Rust core, so ranking, frecency, aliases, bangs and the calculator behave the same on both. Each shell is native to its system.</p>
+  </div>
+  <div class="plats">
+    <div class="plat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8c-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2-1.1 2.8-2.3.9-1.3 1.2-2.6 1.3-2.6-.1 0-2.5-1-2.5-3.7zM14.1 5.8c.6-.8 1.1-1.9.9-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg>
+      <h3>macOS</h3>
+      <p>AppKit, with Apple Intelligence, Spotlight, Quick Look, menu items of the front app and the menu bar.</p>
+      <span class="keys"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd></span>
+    </div>
+    <div class="plat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 11 4.4v7.1H3zM12 4.2 21 3v8.5h-9zM3 12.5h8v7.1L3 18.5zM12 12.5h9V21l-9-1.2z"/></svg>
+      <h3>Windows</h3>
+      <p>WPF on .NET 10 with no packages: acrylic behind the palette, Mica and Fluent in Settings, Windows Search for files.</p>
+      <span class="keys"><kbd>Ctrl</kbd><kbd>Space</kbd></span>
+    </div>
+  </div>
+  <p class="more">BetterPalette is a personal project. There's no download: it's built from source, and <a href="/manual/getting-started.html">Getting Started</a> shows how.</p>
+</section>
+
+<!-- ============================================================== manual -->
+<section class="section manual" id="manual">
+  <div class="manual-in">
+    <div class="head">
+      <h2>The manual</h2>
+      <p>One short page per feature: what it is, how to open it, its keys, its settings, and a few tips. It has its own search, too.</p>
+    </div>
+    <div class="mgrid">
+      <a href="/manual/launcher.html"><b>Launcher Basics</b><span>Sections, answer cards, the action panel</span></a>
+      <a href="/manual/search.html"><b>Search &amp; Keywords</b><span>Mode keywords, aliases, hotkeys, pins</span></a>
+      <a href="/manual/calculator.html"><b>Calculator &amp; Answers</b><span>Maths, currency, units, dates, colours</span></a>
+      <a href="/manual/clipboard-history.html"><b>Clipboard History</b><span>Filters, OCR, paste-to-app</span></a>
+      <a href="/manual/snippets.html"><b>Snippets</b><span>Placeholders and expansion</span></a>
+      <a href="/manual/ai.html"><b>AI</b><span>Providers, agents, skills, MCP</span></a>
+      <a href="/manual/extensions.html"><b>Raycast Extensions</b><span>Built from source, sandboxed</span></a>
+      <a href="/manual/settings.html"><b>Settings Tour</b><span>Where every switch lives</span></a>
+    </div>
+    <div class="hero-cta"><a class="btn" href="/manual/">Open the manual</a></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/assets/icon-256.png" width="20" height="20" alt="" />BetterPalette</span>
+  <a href="/manual/">Manual</a>
+  <a href="/manual/keyboard-shortcuts.html">Shortcuts</a>
+  <a href="/manual/privacy.html">Privacy</a>
+  <span class="seg" role="group" aria-label="Keys for"><button type="button" data-set-platform="mac">macOS keys</button><button type="button" data-set-platform="windows">Windows keys</button></span>
+</footer>
+
+<script src="/main.js" defer></script>
+</body>
+</html>

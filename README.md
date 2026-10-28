@@ -8,6 +8,8 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 **Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md), one folder per sidebar section, with screenshots in `docs/manual/images/<page>/` and the site's CSS and JS in `docs/theme/`. Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html` (no server needed).
 
+**Website:** a landing page in `site/landing/` (with a live, typeable palette) plus the manual under `/manual/`. `bash scripts/build-site.sh` builds both into `site/dist/`; `bash scripts/deploy-site.sh` deploys them to Cloudflare (`bash scripts/deploy-site.sh login` once per machine). Static files only, no cookies or analytics, and a CSP that keeps every request on the site's own origin.
+
 ## Using it
 
 **Opening it:** ⌃⌥Space opens the palette (or double-tap a modifier: Settings → General; any hotkey can also be a double-tap like ⌘ ⌘, a lone right-hand tap like Right⌘, or a left/right chord like Right⌥ Space, and Settings flags hotkeys that clash). ⌃⌥V opens clipboard history; pressing the palette hotkey twice does too. Settings: ⌘, or the menu-bar icon. The menu bar also has the next meeting, recent copies and Caffeinate.

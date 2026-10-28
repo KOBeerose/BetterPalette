@@ -1,0 +1,8 @@
+{
+  "name": "betterpalette-site",
+  "private": true,
+  "description": "Deploys site/dist to Cloudflare. See scripts/deploy-site.sh.",
+  "devDependencies": {
+    "wrangler": "4.147.0"
+  }
+}
