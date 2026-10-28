@@ -8,7 +8,9 @@ INSTALL=1 bash scripts/build-macos.sh   # build, sign (KobeTools Dev), install t
 
 **Manual:** the user manual's source is in [docs/manual/](docs/manual/index.md), one folder per sidebar section, with screenshots in `docs/manual/images/<page>/` and the site's CSS and JS in `docs/theme/`. Build it with `bash scripts/build-docs.sh`, then open `docs/site/index.html` (no server needed).
 
-**Website:** a landing page in `site/landing/` (with a live, typeable palette) plus the manual under `/manual/`. `bash scripts/build-site.sh` builds both into `site/dist/`; `bash scripts/deploy-site.sh` deploys them to Cloudflare (`bash scripts/deploy-site.sh login` once per machine). Static files only, no cookies or analytics, and a CSP that keeps every request on the site's own origin.
+**Install a build:** `curl -fsSL https://betterpalette.kobeerose.workers.dev/install.sh | bash` on a Mac, `irm https://betterpalette.kobeerose.workers.dev/install.ps1 | iex` in PowerShell on Windows. **Releasing one:** bump `VERSION` (both apps read it), then `powershell -File windowselease.ps1` on the PC or `bash scripts/release-macos.sh` on the Mac, then `bash scripts/publish-release.sh windows|mac`, which uploads the zip and its manifest to the site's R2 bucket (no site deploy needed). A published version is never replaced.
+
+**Website:** a landing page in `site/landing/` (with a live, typeable palette) plus the manual under `/manual/`. `bash scripts/build-site.sh` builds both into `site/dist/`; `bash scripts/deploy-site.sh` deploys them to Cloudflare (`bash scripts/deploy-site.sh login` once per machine), with a small Worker (`site/src/index.js`) that streams the builds from R2 and serves the install scripts (`site/landing/install.ps1`, `install.sh`). No cookies or analytics, and a CSP that keeps every request on the site's own origin.
 
 ## Using it
 

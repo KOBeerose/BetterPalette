@@ -23,7 +23,8 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <AssemblyName>BetterPalette</AssemblyName>
     <RootNamespace>BetterPalette</RootNamespace>
-    <Version>0.1.0</Version>
+    <!-- One version for both apps: the repo's VERSION file, as scripts/build-macos.sh reads it. -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\VERSION').Trim())</Version>
     <Product>BetterPalette</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\BetterPalette.ico</ApplicationIcon>

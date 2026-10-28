@@ -1167,3 +1167,18 @@
     els.forEach((el) => { el.classList.add("reveal"); io.observe(el); });
   }
 })();
+
+// Download: copy the install commands, and say which version each download is (from the site's own manifests).
+document.querySelectorAll(".cmd .copy").forEach((b) => {
+  b.addEventListener("click", () => {
+    const text = document.getElementById(b.dataset.copy).textContent;
+    const done = () => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1400); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {});
+  });
+});
+document.querySelectorAll(".dlver").forEach((el) => {
+  fetch(el.dataset.manifest, { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((m) => { el.textContent = m ? `Version ${m.version}, ${Math.round(m.size / 1048576)} MB.` : "Not published yet."; })
+    .catch(() => {});
+});

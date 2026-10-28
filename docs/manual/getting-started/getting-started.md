@@ -6,7 +6,33 @@ summary: Build the app from source, walk through the welcome tour, and pick the 
 
 # Getting Started
 
-## What you need
+## Install it
+
+One command downloads the current build, checks it against the checksum the site publishes, installs it and opens it. Run it again later to update; your settings stay.
+
+::: mac
+In Terminal (Apple silicon, macOS 14 or later):
+
+```bash
+curl -fsSL https://betterpalette.kobeerose.workers.dev/install.sh | bash
+```
+
+It puts BetterPalette.app in `~/Applications`.
+:::
+
+::: windows
+In PowerShell (Windows 10 or 11, 64-bit):
+
+```powershell
+irm https://betterpalette.kobeerose.workers.dev/install.ps1 | iex
+```
+
+It installs the .NET 10 Desktop Runtime with winget if the PC doesn't have it, puts BetterPalette in `%LOCALAPPDATA%\Programs\BetterPalette` with a Start menu shortcut, and starts it. To remove it: `$env:BP_UNINSTALL = 1; irm https://betterpalette.kobeerose.workers.dev/install.ps1 | iex` (your settings in `%LOCALAPPDATA%\BetterPalette` stay).
+:::
+
+The zips are also on the [site](https://betterpalette.kobeerose.workers.dev/#download), at `/download` (Windows) and `/download/mac`. The rest of this page is about building it yourself.
+
+## What you need to build it
 
 - A Mac with Apple silicon, on macOS 14 or later. Builds are arm64 only for now.
 - The Xcode Command Line Tools (for `swiftc`) and Rust (`cargo`).
@@ -29,7 +55,7 @@ INSTALL=1 bash scripts/build-macos.sh
 .\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
 ```
 
-> **Warning:** The Windows build has only been compiled, never run. The rest of this page describes the Mac app. See [Windows](../reference/windows.md) for what the Windows version covers and its test checklist.
+See [Windows](../reference/windows.md) for what the Windows version covers and its test checklist.
 :::
 
 This builds the Rust core and the app, signs it, copies it to `~/Applications/BetterPalette.app` and launches it. The build signs with your "KobeTools Dev" identity when the Keychain has one, and ad hoc otherwise.
@@ -42,7 +68,7 @@ Other ways to run the build script:
 | `BUILD_DIR=$PWD/build-mine bash scripts/build-macos.sh` | Builds into a scratch folder, so parallel builds don't collide |
 | `bash scripts/test.sh` | Runs the full release checks (core tests, build, self-test, sandbox, snapshots, memory) |
 
-There is no updater. To update, pull the repo and run the install command again.
+There is no updater. To update, run the install command again (or pull the repo and rebuild).
 
 > **Note:** Only one copy runs at a time. Launching the app again (from Finder, `open` or the login item) just shows the running one.
 

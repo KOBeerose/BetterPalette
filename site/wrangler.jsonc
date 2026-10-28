@@ -1,15 +1,21 @@
 {
-  // The public site: the landing page and the manual, as static files with no
-  // Worker code. Built into ./dist by scripts/build-site.sh; deployed by
-  // scripts/deploy-site.sh to betterpalette.<subdomain>.workers.dev.
+  // The public site: the landing page and the manual as static files, plus a Worker (src/index.js) that
+  // streams the builds out of R2 and serves the install scripts as text. Built into ./dist by
+  // scripts/build-site.sh; deployed by scripts/deploy-site.sh to betterpalette.<subdomain>.workers.dev.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "betterpalette",
+  "main": "src/index.js",
   "compatibility_date": "2026-09-25",
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "html_handling": "auto-trailing-slash"
-  }
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/download", "/download/*", "/install.ps1", "/install.sh"]
+  },
+  "r2_buckets": [
+    { "binding": "DOWNLOADS", "bucket_name": "betterpalette-downloads" }
+  ]
 }

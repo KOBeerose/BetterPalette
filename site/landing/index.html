@@ -30,6 +30,7 @@
     <a href="#ai">AI</a>
     <a href="#extensions">Extensions</a>
     <a href="#privacy">Privacy</a>
+    <a href="#download">Download</a>
   </nav>
   <a class="btn small" href="/manual/">Manual<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>
 </header>
@@ -80,8 +81,8 @@
   </div>
 
   <div class="hero-cta">
-    <a class="btn" href="/manual/">Read the manual</a>
-    <a class="link" href="#answers">See what it does</a>
+    <a class="btn" href="#download"><span class="os-mac">Download for Mac</span><span class="os-win">Download for Windows</span></a>
+    <a class="link" href="/manual/">Read the manual</a>
   </div>
 </section>
 
@@ -290,7 +291,29 @@
       <span class="keys"><kbd>Ctrl</kbd><kbd>Space</kbd></span>
     </div>
   </div>
-  <p class="more">BetterPalette is a personal project. There's no download: it's built from source, and <a href="/manual/getting-started.html">Getting Started</a> shows how.</p>
+</section>
+
+<!-- ============================================================ download -->
+<section class="section download" id="download">
+  <div class="head">
+    <h2>Download</h2>
+    <p>One command installs it, or updates it when you run it again. It checks the download against its published checksum first. Your settings stay where they are.</p>
+  </div>
+  <div class="plats">
+    <div class="plat">
+      <h3>Windows 10 and 11</h3>
+      <p>In PowerShell. It also installs the .NET 10 Desktop Runtime if this PC doesn't have it.</p>
+      <div class="cmd"><code id="cmd-win">irm https://betterpalette.kobeerose.workers.dev/install.ps1 | iex</code><button type="button" class="copy" data-copy="cmd-win">Copy</button></div>
+      <p class="alt"><a href="/download">Download the zip</a> instead, and unzip it anywhere. <span class="dlver" data-manifest="/download/latest.json"></span></p>
+    </div>
+    <div class="plat">
+      <h3>macOS 14 or later, Apple silicon</h3>
+      <p>In Terminal. It puts BetterPalette in your Applications folder and opens it.</p>
+      <div class="cmd"><code id="cmd-mac">curl -fsSL https://betterpalette.kobeerose.workers.dev/install.sh | bash</code><button type="button" class="copy" data-copy="cmd-mac">Copy</button></div>
+      <p class="alt"><a href="/download/mac">Download the zip</a> instead. <span class="dlver" data-manifest="/download/mac/latest.json"></span></p>
+    </div>
+  </div>
+  <p class="more">BetterPalette is a personal project. There's no updater and no telemetry: you update by running the command again. It's also built from source, and <a href="/manual/getting-started.html">Getting Started</a> shows how.</p>
 </section>
 
 <!-- ============================================================== manual -->

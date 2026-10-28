@@ -349,3 +349,16 @@ html[data-platform="mac"] .seg [data-set-platform="mac"], html[data-platform="wi
 /* reveal on scroll */
 .reveal { opacity: 0; transform: translateY(18px); transition: opacity 600ms ease, transform 600ms ease; }
 .reveal.in { opacity: 1; transform: none; }
+
+/* Download */
+.download .plat { min-width: 0; }
+.download .plat h3 { margin-top: 0; }
+.cmd { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); min-width: 0; }
+.cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font-size: 13.5px; line-height: 1.6; }
+.cmd .copy { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.cmd .copy:hover { border-color: var(--text); }
+.cmd .copy:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.download .alt { margin: 14px 0 0; font-size: 14px; }
+.download .alt a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.download .alt a:hover { border-color: var(--text); }
+.dlver { color: var(--dim); }

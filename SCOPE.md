@@ -25,7 +25,7 @@ _2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spi
    - Offline DuckDuckGo+Kagi bangs (your ReBang database), including in the no-match fallback.
    - SVG brand logos.
    - Favicons that never leak private domains.
-   - No telemetry and no updater, built from source.
+   - No telemetry and no updater: built from source, or installed from the site's checked download (2026-10-28), updated by running the install command again.
    - One config file giving identical shortcuts on Mac and Windows.
    - Native feel on both OSes.
 6. **Effort, in full-time person-weeks** (agents speed up UI code, not testing or fidelity work):
@@ -146,7 +146,7 @@ Full scoring of all six options is in `research/architecture.md` §2; per-OS API
   - ≤ 250 crates, checked with `cargo deny` and `cargo vet`.
   - The Swift shell uses no third-party packages.
   - The node-host is vendored and pinned, and installs run with `--ignore-scripts`.
-  - No updater at all: you build from source, as with your other tools.
+  - No updater at all: you build from source, as with your other tools, or (since 2026-10-28) re-run the site's install command, which checks the download's sha256. Nothing in the app checks for or fetches updates.
 - **Privacy defaults:**
   - No telemetry code.
   - Favicons fetched only from the site's own origin (CmdPal's pattern), with your private-domain list (`lyft`, `!lyft.com`) blocking fetches entirely.

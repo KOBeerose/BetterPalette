@@ -12,3 +12,6 @@ build-*/
 # agent worktrees and local tool config; settings.json holds the shared hooks
 .claude/*
 !.claude/settings.json
+
+# Builds made by windows/release.ps1 and scripts/release-macos.sh (uploaded by scripts/publish-release.sh)
+release/
