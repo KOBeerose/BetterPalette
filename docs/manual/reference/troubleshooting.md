@@ -42,7 +42,7 @@ It needs **Accessibility**. The list then shows the menus of the app that was in
 
 ### No bangs, or no brand icons
 
-Both are bundled at build time. The build prints "no bang DB found" or "no simple-icons" when it can't find them; see [Getting Started](../getting-started/getting-started.md#what-you-need).
+Both are bundled at build time. The build prints "no bang DB found" or "no simple-icons" when it can't find them; see [Getting Started](../getting-started/getting-started.md#what-you-need-to-build-it).
 
 ### Currency shows an old date
 
