@@ -70,6 +70,7 @@ extension Palette {
         out["footer_click_opens_actions"] = actionsOpenForTests
         closeActions()
         out["action_panel_mouse"] = actionPanelMouseTest()
+        out["mouse_hover"] = mouseHoverTest()
         out["tab_root"] = tabTest()
         out["keep_query"] = keepQueryTest()
         out["edit_menu_paste"] = EditMenu.pasteItemForTests?.action.map(NSStringFromSelector) ?? "-"

@@ -80,6 +80,8 @@ checks = [
     ("Settings and the other windows have an Edit menu: ⌘V pastes (%s)" % d.get("edit_menu_paste"), d.get("edit_menu_paste") == "paste:"),
     ("action panel with the mouse: hover selects, a click runs that row, a click outside closes it (%s)" % d.get("action_panel_mouse"),
      d.get("action_panel_mouse") == "hover=3 clicked=2 outside_closed=true list_untouched=true"),
+    ("the palette with the mouse: row and tile lit under the pointer (a still pointer ignored, two rows redrawn, keys clear it), the mode chip goes back without closing, the footer pill and Ask AI press ⇥, a detail value and a code block copy (%s)" % d.get("mouse_hover"),
+     d.get("mouse_hover") == "row=1 still=1 moved=2 redraws=3 key_cleared=true | tile=1 key_cleared=true | chip=root esc_closes=root | pill=text root_pill=false | ask_ai=ai | value_copied=true shows_copied=true | code_copy=date shows_copied=true"),
     ("script command indexed + runs with argument", d["script_command"]["indexed"].startswith("BP Selftest Script") and d["script_command"]["output"] == "true compact args=1 start | hi there"),
     ("MCP: tool call asked once, ran, answer used it", d["mcp_tool_loop"] == "1 approval(s):   🔧 mock · add ✓  The sum is 5"),
     ("translation: parse + on-device or AI fallback (%s)" % d["translation"], d["translation_parse"] == "good morning|fr" and d["translation"] not in ("pending", "") and not d["translation"].startswith("⚠️")),

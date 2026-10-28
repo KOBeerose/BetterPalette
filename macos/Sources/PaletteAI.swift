@@ -292,7 +292,12 @@ extension Palette {
                         out.append(markdown(segment.text.trimmingCharacters(in: CharacterSet(charactersIn: "\n"))))
                     } else if !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         n += 1
-                        out.append(NSAttributedString(string: "code \(n)" + (segment.language.isEmpty ? "" : " · " + segment.language) + "\n", attributes: secondary))
+                        out.append(NSAttributedString(string: "code \(n)" + (segment.language.isEmpty ? "" : " · " + segment.language) + "  ", attributes: secondary))
+                        // "Copy": a link the detail pane copies instead of opening (DetailView.copyLinkPrefix); no view per block.
+                        var copy = secondary
+                        copy[.link] = DetailView.copyLinkPrefix + segment.text
+                        out.append(NSAttributedString(string: "Copy", attributes: copy))
+                        out.append(NSAttributedString(string: "\n", attributes: secondary))
                         out.append(NSAttributedString(string: segment.text, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor,
                                                                                          .backgroundColor: NSColor.labelColor.withAlphaComponent(0.06), .paragraphStyle: code]))
                     } else { continue }

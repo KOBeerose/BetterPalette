@@ -122,14 +122,16 @@ Everything in the palette works with the mouse as well as the keys, in every mod
 
 In the action panel, the action under the pointer is selected, as in a menu. A click runs it, and so does pressing on one action, moving to another and letting go there. After a right-click opens the panel, letting go of the button on an action runs it, like a context menu. A click anywhere outside the panel closes it and does nothing else.
 
-On Windows:
+Clicking the mode's name never closes the palette: with **Esc closes it at once** on, it goes back to root search.
 
 - The row or tile under the pointer is lit, a step lighter than the selection. The highlight goes away when you type, press a key or scroll, and comes back when you move the mouse.
-- Where [[⇥]] switches a filter (the clipboard's type, snippet tags, AI chat history, the translator's language, an extension's dropdown), the left footer pill is a button that does the same. So is the [[⇥]] key next to the clipboard's filter bar.
+- Where [[⇥]] switches a filter (the clipboard's type, snippet tags, the translator's language, an extension's dropdown, and on Windows AI chat history), the left footer pill is a button that does the same. So is the [[⇥]] key next to the clipboard's filter bar, whose segments light up under the pointer.
 - **Ask AI** [[⇥]] in the search bar is clickable.
-- Each context chip in an AI chat has a **×** that removes it.
-- A click on a value in a preview's **Information** list copies it, and opens it if it's a link.
+- A click on a value in a preview's **Information** list copies it, and the value reads "Copied" for a moment. On Windows it opens it instead if it's a link.
 - Each code block in an AI answer has a **Copy** link.
+- On Windows, each context chip in an AI chat has a **×** that removes it.
+
+The pointer turns into a hand only over what a click acts on: buttons, the mode's name, the filter's segments and the Information values. Over rows it stays an arrow, as in any list.
 
 ## Drag and drop
 
