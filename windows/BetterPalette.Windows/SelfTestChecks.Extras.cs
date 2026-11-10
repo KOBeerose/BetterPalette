@@ -7,7 +7,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BetterPalette.Core;
+using BetterPalette.Native;
 
 namespace BetterPalette;
 
@@ -37,6 +40,32 @@ internal static class ExtrasChecks
 
     private const string Html = "Version:0.9\r\nStartHTML:00000097\r\nEndHTML:00000170\r\n<html><body><!--StartFragment--><b>Bonjour é RICHSECRET</b><!--EndFragment--></body></html>";
     private const string Rtf = @"{\rtf1\ansi{\b Bonjour RICHSECRET}}";
+
+    /// <summary>A data object's formats as the clipboard would hand them to NativeClipboard: presence, and bytes (text as UTF-8).</summary>
+    private static (Func<uint, bool> Has, Func<uint, byte[]?> Bytes) Formats(DataObject data)
+    {
+        static string Name(uint format) => DataFormats.GetDataFormat((int)format).Name;
+        return (f => data.GetDataPresent(Name(f), false), f => data.GetData(Name(f), false) switch
+        {
+            string s => Encoding.UTF8.GetBytes(s),
+            MemoryStream m => m.ToArray(),
+            _ => null,
+        });
+    }
+
+    /// <summary>RichClip.Read as the clipboard history runs it, on a data object built in memory.</summary>
+    internal static RichClip? ReadRich(DataObject data)
+    {
+        var (has, bytes) = Formats(data);
+        return RichClip.Read(has, bytes);
+    }
+
+    /// <summary>Whether clipboard histories (this one included) would skip `data`.</summary>
+    internal static bool Excluded(DataObject data)
+    {
+        var (has, bytes) = Formats(data);
+        return NativeClipboard.Excludes(has, bytes);
+    }
 
     private static void Clipboard(Action<string, Func<string?>> Check, PaletteWindow palette)
     {
@@ -94,27 +123,76 @@ internal static class ExtrasChecks
                 mark?.Invoke(d);
                 return d;
             }
-            if (RichClip.Read(Copy()) is not { Html: Html, Rtf: Rtf }) return "an ordinary copy's formats aren't read";
-            if (RichClip.Read(Copy(ClipboardHistory.MarkTransient)) != null) return "read from a copy marked as a password manager marks it";
-            if (RichClip.Read(Copy(d => d.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4])))) != null) return "read despite ExcludeClipboardContentFromMonitorProcessing";
-            if (RichClip.Read(Copy(d => d.SetData("Clipboard Viewer Ignore", new MemoryStream(new byte[1])))) != null) return "read despite Clipboard Viewer Ignore";
-            if (RichClip.Read(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4])))) != null) return "read despite CanIncludeInClipboardHistory = 0";
-            if (RichClip.Read(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[2])))) != null) return "read despite an unreadable CanIncludeInClipboardHistory";
-            if (RichClip.Read(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(BitConverter.GetBytes(1u))))) == null) return "CanIncludeInClipboardHistory = 1 should be recorded";
-            if (RichClip.Read(null) != null) return "null data";
+            if (ReadRich(Copy()) is not { Html: Html, Rtf: Rtf }) return "an ordinary copy's formats aren't read";
+            if (ReadRich(Copy(ClipboardHistory.MarkTransient)) != null) return "read from a copy marked as a password manager marks it";
+            if (ReadRich(Copy(d => d.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4])))) != null) return "read despite ExcludeClipboardContentFromMonitorProcessing";
+            if (ReadRich(Copy(d => d.SetData("Clipboard Viewer Ignore", new MemoryStream(new byte[1])))) != null) return "read despite Clipboard Viewer Ignore";
+            if (ReadRich(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4])))) != null) return "read despite CanIncludeInClipboardHistory = 0";
+            if (ReadRich(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[2])))) != null) return "read despite an unreadable CanIncludeInClipboardHistory";
+            if (ReadRich(Copy(d => d.SetData("CanIncludeInClipboardHistory", new MemoryStream(BitConverter.GetBytes(1u))))) == null) return "CanIncludeInClipboardHistory = 1 should be recorded";
+            if (ReadRich(new DataObject()) != null) return "no formats";
+            // As the clipboard hands them over: UTF-8, ending in a null and whatever the allocation rounded up to.
+            if (RichClip.Read(_ => false, f => f == NativeClipboard.Html ? [.. Encoding.UTF8.GetBytes(Html), 0, 0, 7] : null) is not { Html: Html, Rtf: null }) return "raw CF_HTML bytes misread";
             // Size: each format and both together stay under 1 MB; the text itself is not this code's business.
             var big = new string('x', RichClip.MaxBytes + 1);
             var d1 = new DataObject();
             d1.SetData(DataFormats.Html, big);
             d1.SetData(DataFormats.Rtf, Rtf);
-            if (RichClip.Read(d1) is not { Html: null, Rtf: Rtf }) return "oversized html kept";
+            if (ReadRich(d1) is not { Html: null, Rtf: Rtf }) return "oversized html kept";
             var d2 = new DataObject();
             d2.SetData(DataFormats.Html, new string('h', 700_000));
             d2.SetData(DataFormats.Rtf, new string('r', 700_000));
-            if (RichClip.Read(d2) is not { Html.Length: 700_000, Rtf: null }) return "html + rtf over 1 MB kept together";
+            if (ReadRich(d2) is not { Html.Length: 700_000, Rtf: null }) return "html + rtf over 1 MB kept together";
             var d3 = new DataObject();
             d3.SetData(DataFormats.Html, big);
-            if (RichClip.Read(d3) != null) return "only oversized data should be nothing";
+            if (ReadRich(d3) != null) return "only oversized data should be nothing";
+            return null;
+        });
+
+        Check("clipboard native reads: CF_HDROP and CF_DIB parsed without WPF's Clipboard", () =>
+        {
+            // CF_HDROP: DROPFILES {pFiles = 20, pt, fNC, fWide = 1}, then null-terminated names and an empty one.
+            static byte[] Drop(bool wide, params string[] names)
+            {
+                var list = (wide ? Encoding.Unicode : Encoding.ASCII).GetBytes(string.Concat(names.Select(n => n + "\0")) + "\0");
+                var drop = new byte[20 + list.Length + 6]; // the allocation may be larger than what's in it
+                BitConverter.GetBytes(20).CopyTo(drop, 0);
+                BitConverter.GetBytes(wide ? 1 : 0).CopyTo(drop, 16);
+                list.CopyTo(drop, 20);
+                return drop;
+            }
+            if (string.Join("|", NativeClipboard.ParseDrop(Drop(true, @"C:\a b\é.txt", @"D:\x"))) != @"C:\a b\é.txt|D:\x") return "wide file list";
+            if (string.Join("|", NativeClipboard.ParseDrop(Drop(false, @"C:\old.txt"))) != @"C:\old.txt") return "ANSI file list";
+            if (NativeClipboard.ParseDrop(new byte[12]).Count != 0 || NativeClipboard.ParseDrop(BitConverter.GetBytes(999).Concat(new byte[20]).ToArray()).Count != 0) return "a malformed CF_HDROP gave files";
+
+            // CF_DIB: a .bmp without its 14-byte file header, as WPF's own encoder writes one (24-bit, bottom-up).
+            var pixels = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgr32, null, new byte[] { 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0 }, 8);
+            var encoder = new BmpBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(pixels));
+            using var bmp = new MemoryStream();
+            encoder.Save(bmp);
+            var image = NativeClipboard.DecodeDib(bmp.ToArray()[14..]);
+            if (image is not { PixelWidth: 2, PixelHeight: 2 }) return "BMP-encoded DIB not decoded";
+            var top = new byte[8];
+            new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0).CopyPixels(new Int32Rect(0, 0, 2, 1), top, 8, 0);
+            if (top[2] != 255 || top[0] != 0 || top[5] != 255) return "DIB rows upside down or colours swapped";
+            // 32-bit BI_BITFIELDS with a plain header: the three masks sit between header and pixels.
+            var fields = new byte[40 + 12 + 4];
+            BitConverter.GetBytes(40).CopyTo(fields, 0);
+            BitConverter.GetBytes(1).CopyTo(fields, 4);
+            BitConverter.GetBytes(1).CopyTo(fields, 8);
+            BitConverter.GetBytes((ushort)1).CopyTo(fields, 12);
+            BitConverter.GetBytes((ushort)32).CopyTo(fields, 14);
+            BitConverter.GetBytes(3).CopyTo(fields, 16);
+            BitConverter.GetBytes(0x00FF0000u).CopyTo(fields, 40);
+            BitConverter.GetBytes(0x0000FF00u).CopyTo(fields, 44);
+            BitConverter.GetBytes(0x000000FFu).CopyTo(fields, 48);
+            new byte[] { 255, 0, 0, 0 }.CopyTo(fields, 52); // blue
+            var one = new byte[4];
+            if (NativeClipboard.DecodeDib(fields) is not { } blue) return "BI_BITFIELDS DIB not decoded";
+            new FormatConvertedBitmap(blue, PixelFormats.Bgr32, null, 0).CopyPixels(one, 4, 0);
+            if (one[0] != 255 || one[2] != 0) return "BI_BITFIELDS masks misplaced";
+            if (NativeClipboard.DecodeDib(new byte[39]) != null || NativeClipboard.DecodeDib(fields[..52]) != null) return "a truncated DIB decoded";
             return null;
         });
 

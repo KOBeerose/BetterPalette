@@ -120,12 +120,11 @@ internal static class SelectionReader
                 {
                     if (copied)
                     {
-                        try
+                        using (var clipboard = NativeClipboard.Open())
                         {
-                            if (Clipboard.ContainsFileDropList()) files = Clipboard.GetFileDropList().Cast<string>().ToList();
+                            files = clipboard?.Files() ?? files;
+                            if (files.Count == 0) text = clipboard?.Text() ?? "";
                         }
-                        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException) { }
-                        if (files.Count == 0) text = ClipboardHistory.ReadText();
                         previous.Restore();
                     }
                 }

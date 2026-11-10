@@ -129,10 +129,7 @@ internal static class SnippetDialog
         UpdateRich();
         fromClipboard.Click += (_, _) =>
         {
-            RichClip? found = null;
-            try { found = RichClip.Read(Clipboard.GetDataObject()); }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException) { }
-            var plain = ClipboardHistory.ReadText().ReplaceLineEndings("\n");
+            var (found, plain) = ClipboardHistory.ReadFormatted();
             if (found == null || plain.Trim().Length == 0) { richStatus.Text = "The clipboard has no formatted text: copy some first."; return; }
             rich = found;
             richText = plain;

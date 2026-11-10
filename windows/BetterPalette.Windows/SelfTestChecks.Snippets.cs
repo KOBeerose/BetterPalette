@@ -76,7 +76,7 @@ internal static partial class SelfTestChecks
                 if (r.Text != "Hello world" || rich == null || rich.Rtf != Rtf) return "rich paste";
                 var data = SnippetPaste.DataFor(r.Text, rich, transient: true);
                 if (!data.GetDataPresent(DataFormats.Html) || !data.GetDataPresent(DataFormats.Rtf) || data.GetData(DataFormats.UnicodeText) as string != "Hello world") return "data object formats";
-                if (!RichClip.IsExcluded(data)) return "an expansion's paste must stay out of clipboard histories";
+                if (!ExtrasChecks.Excluded(data)) return "an expansion's paste must stay out of clipboard histories";
                 if (palette.TestInsertRich(s, plain: true).Rich != null) return "Paste as Plain Text kept formatting";
                 var actions = palette.TestSnippetActions(s);
                 if (string.Join(", ", actions.Take(3)) != "Paste Snippet [↵], Copy Snippet [Ctrl+↵], Paste as Plain Text [Shift+↵]") return "actions: " + string.Join(", ", actions);

@@ -6,8 +6,8 @@
 // for items that have rich data and at most 1 MB of it. Nothing rich is held in memory: an item only carries which
 // formats it has (ClipItem.Rich), and the file is opened when the item is pasted or copied back.
 //
-// Privacy: rich formats are read only after the same checks as the text (ClipboardHistory.RecordChange), and again
-// here on the data object itself: a copy marked ExcludeClipboardContentFromMonitorProcessing, "Clipboard Viewer
+// Privacy: rich formats are read only after the same checks as the text (ClipboardHistory.Capture), and again
+// here, natively like the text (Native/NativeClipboard.cs): a copy marked ExcludeClipboardContentFromMonitorProcessing, "Clipboard Viewer
 // Ignore" or CanIncludeInClipboardHistory = 0 (password managers) yields nothing.
 
 using System.Text;
@@ -15,6 +15,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
+using BetterPalette.Native;
 
 namespace BetterPalette;
 
@@ -29,30 +30,15 @@ internal sealed record RichClip(string? Html, string? Rtf)
 
     public static string Label(int flags) => string.Join(", ", new[] { (flags & HasHtml) != 0 ? "HTML" : null, (flags & HasRtf) != 0 ? "RTF" : null }.Where(f => f != null));
 
-    /// <summary>Whether this copy asks clipboard managers to leave it alone (what password managers set).</summary>
-    public static bool IsExcluded(IDataObject data)
-    {
-        try
-        {
-            if (data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing", false) || data.GetDataPresent("Clipboard Viewer Ignore", false)) return true;
-            if (!data.GetDataPresent("CanIncludeInClipboardHistory", false)) return false;
-            // A DWORD: 0 means no. Anything that can't be read as a non-zero value counts as no.
-            var bytes = data.GetData("CanIncludeInClipboardHistory", false) switch
-            {
-                MemoryStream stream => stream.ToArray(),
-                byte[] raw => raw,
-                _ => null,
-            };
-            return bytes == null || bytes.Length < 4 || BitConverter.ToUInt32(bytes, 0) == 0;
-        }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException or InvalidOperationException) { return true; }
-    }
+    /// <summary>The rich formats on the open clipboard, or null: none, excluded, or too large.</summary>
+    public static RichClip? Read(NativeClipboard clipboard) => Read(NativeClipboard.Has, clipboard.Bytes);
 
-    /// <summary>The rich formats on `data`, or null: none, excluded, or too large. UI thread when `data` is the clipboard.</summary>
-    public static RichClip? Read(IDataObject? data)
+    /// <summary>The rich formats of a copy: `has` tells which formats it has, `bytes` reads one (the clipboard, or the
+    /// self-test's data objects). Null: none, excluded, or too large.</summary>
+    internal static RichClip? Read(Func<uint, bool> has, Func<uint, byte[]?> bytes)
     {
-        if (data == null || IsExcluded(data)) return null;
-        string? html = Text(data, DataFormats.Html), rtf = Text(data, DataFormats.Rtf);
+        if (NativeClipboard.Excludes(has, bytes)) return null;
+        string? html = Text(bytes(NativeClipboard.Html)), rtf = Text(bytes(NativeClipboard.Rtf));
         static int Size(string? s) => s == null ? 0 : Encoding.UTF8.GetByteCount(s);
         if (Size(html) > MaxBytes) html = null;
         if (Size(rtf) > MaxBytes) rtf = null;
@@ -60,21 +46,7 @@ internal sealed record RichClip(string? Html, string? Rtf)
         return html == null && rtf == null ? null : new RichClip(html, rtf);
     }
 
-    private static string? Text(IDataObject data, string format)
-    {
-        try
-        {
-            if (!data.GetDataPresent(format, false)) return null;
-            var text = data.GetData(format, false) switch
-            {
-                string s => s,
-                MemoryStream stream => Encoding.UTF8.GetString(stream.ToArray()).TrimEnd('\0'),
-                _ => null,
-            };
-            return string.IsNullOrWhiteSpace(text) ? null : text;
-        }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException or InvalidOperationException or OutOfMemoryException) { return null; }
-    }
+    private static string? Text(byte[]? bytes) => bytes == null || NativeClipboard.DecodeUtf8(bytes) is not { } s || string.IsNullOrWhiteSpace(s) ? null : s;
 
     /// <summary>Puts the formats back next to the text already on `data`.</summary>
     public void AddTo(DataObject data)

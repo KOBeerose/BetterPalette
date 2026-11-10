@@ -83,10 +83,6 @@ internal sealed partial class ClipboardHistory
     private DispatcherTimer? pruneTimer;
     public event Action? Changed;
 
-    private static readonly uint FormatExclude = Win32.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
-    private static readonly uint FormatCanInclude = Win32.RegisterClipboardFormat("CanIncludeInClipboardHistory");
-    private static readonly uint FormatViewerIgnore = Win32.RegisterClipboardFormat("Clipboard Viewer Ignore");
-
     public bool IsRunning => running;
     public int Count => items.Count;
 
@@ -391,8 +387,7 @@ internal sealed partial class ClipboardHistory
     private void RecordChange(uint seq)
     {
         if (!running) return;
-        if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return;
-        if (Win32.IsClipboardFormatAvailable(FormatCanInclude) && ReadDword(FormatCanInclude) == 0) return;
+        if (NativeClipboard.Has(NativeClipboard.Exclude) || NativeClipboard.Has(NativeClipboard.ViewerIgnore)) return;
         var app = SourceApp();
         if (Settings.Data.IgnoresClipboardFrom(app) || ManagedPolicy.Current.IgnoresClipboard(app)) return;
         // Read after the owner has finished (some apps write formats in several steps).
@@ -401,63 +396,71 @@ internal sealed partial class ClipboardHistory
 
     private void Capture(string app, uint seq, int attempt)
     {
-        if (Win32.GetClipboardSequenceNumber() != seq) return; // replaced meanwhile; that change has its own event
-        try
+        List<string> files;
+        string? text = null;
+        RichClip? rich = null;
+        byte[]? png = null, dib = null;
+        // Read natively, then close before storing: WPF's Clipboard.Get* lets a badly behaved app crash this process
+        // (Native/NativeClipboard.cs).
+        using (var clipboard = NativeClipboard.Open())
         {
-            if (Clipboard.ContainsFileDropList())
+            if (clipboard == null)
             {
-                var files = Clipboard.GetFileDropList().Cast<string>().ToList();
-                if (files.Count > 0) Insert(ClipKind.File, string.Join("\n", files), null, app);
+                // Someone else has it open. Try again shortly.
+                if (attempt < 4) Later(attempt, () => Capture(app, seq, attempt + 1));
+                return;
             }
-            else if (Clipboard.ContainsText(TextDataFormat.UnicodeText))
-            {
-                // Text wins over a bitmap: Excel, Word and browsers put a picture of copied text next to it.
-                var text = Clipboard.GetText(TextDataFormat.UnicodeText);
-                if (!string.IsNullOrWhiteSpace(text) && text.Length <= MaxTextChars) Insert(Classify(text), text, null, app, rich: RichClip.Read(Clipboard.GetDataObject()));
-            }
-            else if ((Clipboard.ContainsImage() || Clipboard.ContainsData("PNG")) && DateTime.UtcNow >= skipImagesUntil)
-            {
-                var png = ReadPng(out int w, out int h);
-                if (png != null && png.Length <= MaxImageBytes) Insert(ClipKind.Image, $"Image {w}×{h}", png, app, w, h);
-            }
+            // Replaced meanwhile (that change has its own event), or a password manager's copy.
+            if (Win32.GetClipboardSequenceNumber() != seq || clipboard.IsExcluded()) return;
+            files = clipboard.Files();
+            // Text wins over a bitmap: Excel, Word and browsers put a picture of copied text next to it.
+            if (files.Count == 0) text = clipboard.Text();
+            if (Keeps(text)) rich = RichClip.Read(clipboard);
+            else if (files.Count == 0 && text == null && DateTime.UtcNow >= skipImagesUntil) (png, dib) = clipboard.Image();
         }
-        catch (Exception e) when (e is COMException or ExternalException or InvalidOperationException)
-        {
-            // CLIPBRD_E_CANT_OPEN: someone else has it open. Try again shortly.
-            if (attempt < 4)
-            {
-                var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher!) { Interval = TimeSpan.FromMilliseconds(60 * (attempt + 1)) };
-                timer.Tick += (_, _) => { timer.Stop(); Capture(app, seq, attempt + 1); };
-                timer.Start();
-            }
-        }
+        if (files.Count > 0) Insert(ClipKind.File, string.Join("\n", files), null, app);
+        else if (Keeps(text)) Insert(Classify(text!), text!, null, app, rich: rich);
+        else if (ToPng(png, dib, out int w, out int h) is { Length: <= MaxImageBytes } image) Insert(ClipKind.Image, $"Image {w}×{h}", image, app, w, h);
+
+        static bool Keeps(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= MaxTextChars;
     }
 
-    /// <summary>The image on the clipboard now, as PNG bytes, or null ("Copy Text from Clipboard Image"). UI thread (the clipboard is STA).</summary>
+    /// <summary>`retry` a little later on the UI thread, waiting longer each attempt (another app had the clipboard open).</summary>
+    private void Later(int attempt, Action retry)
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher!) { Interval = TimeSpan.FromMilliseconds(60 * (attempt + 1)) };
+        timer.Tick += (_, _) => { timer.Stop(); retry(); };
+        timer.Start();
+    }
+
+    /// <summary>The image on the clipboard now, as PNG bytes, or null ("Copy Text from Clipboard Image").</summary>
     public static byte[]? ReadClipboardImage()
     {
-        try { return ReadPng(out _, out _); }
-        catch (Exception e) when (e is COMException or ExternalException or InvalidOperationException or NotSupportedException or FileFormatException or ArgumentException) { return null; }
+        byte[]? png, dib;
+        using (var clipboard = NativeClipboard.Open())
+        {
+            if (clipboard == null) return null;
+            (png, dib) = clipboard.Image();
+        }
+        return ToPng(png, dib, out _, out _);
     }
 
-    private static byte[]? ReadPng(out int width, out int height)
+    /// <summary>A copied image as PNG bytes: the "PNG" format as it came, once it decodes, or else the DIB encoded.</summary>
+    private static byte[]? ToPng(byte[]? png, byte[]? dib, out int width, out int height)
     {
         width = height = 0;
-        // Browsers and Office put a "PNG" format with real alpha; prefer it over the DIB.
-        if (Clipboard.GetData("PNG") is MemoryStream ms)
+        if (png != null)
         {
-            var bytes = ms.ToArray();
             try
             {
-                var frame = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+                var frame = BitmapDecoder.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
                 width = frame.PixelWidth;
                 height = frame.PixelHeight;
-                return bytes;
+                return png;
             }
-            catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException) { }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or COMException) { }
         }
-        var image = Clipboard.GetImage();
-        if (image == null) return null;
+        if (dib == null || NativeClipboard.DecodeDib(dib) is not { } image) return null;
         width = image.PixelWidth;
         height = image.PixelHeight;
         var encoder = new PngBitmapEncoder();
@@ -465,25 +468,6 @@ internal sealed partial class ClipboardHistory
         using var output = new MemoryStream();
         encoder.Save(output);
         return output.ToArray();
-    }
-
-    private static uint? ReadDword(uint format)
-    {
-        for (int i = 0; i < 3; i++)
-        {
-            if (!Win32.OpenClipboard(IntPtr.Zero)) { Thread.Sleep(10); continue; }
-            try
-            {
-                var h = Win32.GetClipboardData(format);
-                if (h == IntPtr.Zero) return null;
-                var p = Win32.GlobalLock(h);
-                if (p == IntPtr.Zero) return null;
-                try { return Win32.GlobalSize(h).ToUInt64() >= 4 ? (uint)Marshal.ReadInt32(p) : null; }
-                finally { Win32.GlobalUnlock(h); }
-            }
-            finally { Win32.CloseClipboard(); }
-        }
-        return null;
     }
 
     /// <summary>The process that owns the clipboard (the copier), or the foreground app.</summary>
@@ -787,28 +771,28 @@ internal sealed partial class ClipboardHistory
     private void TakeAwaitedImage(uint seq, int attempt)
     {
         if (imageWaiter is not { } got || Win32.GetClipboardSequenceNumber() != seq) return;
-        if (Win32.IsClipboardFormatAvailable(FormatExclude) || Win32.IsClipboardFormatAvailable(FormatViewerIgnore)) return; // never read those
-        try
+        if (NativeClipboard.Has(NativeClipboard.Exclude) || NativeClipboard.Has(NativeClipboard.ViewerIgnore)) return; // never read those
+        if (!NativeClipboard.Has(NativeClipboard.Png) && !NativeClipboard.Has(NativeClipboard.CF_DIB))
         {
-            if (!Clipboard.ContainsImage() && !Clipboard.ContainsData("PNG"))
+            // Something else was copied meanwhile: record it as usual (same privacy checks), and keep waiting.
+            RecordChange(seq);
+            return;
+        }
+        byte[]? png, dib;
+        using (var clipboard = NativeClipboard.Open())
+        {
+            if (clipboard == null)
             {
-                // Something else was copied meanwhile: record it as usual (same privacy checks), and keep waiting.
-                RecordChange(seq);
+                if (attempt < 4) Later(attempt, () => TakeAwaitedImage(seq, attempt + 1));
                 return;
             }
-            var png = ReadPng(out _, out _);
-            if (png == null) return;
-            CancelImageWait();
-            skipImagesUntil = DateTime.UtcNow.AddSeconds(2);
-            got(png);
+            if (Win32.GetClipboardSequenceNumber() != seq) return;
+            (png, dib) = clipboard.Image();
         }
-        catch (Exception e) when (e is COMException or ExternalException or InvalidOperationException)
-        {
-            if (attempt >= 4) return;
-            var retry = new DispatcherTimer(DispatcherPriority.Background, dispatcher!) { Interval = TimeSpan.FromMilliseconds(60 * (attempt + 1)) };
-            retry.Tick += (_, _) => { retry.Stop(); TakeAwaitedImage(seq, attempt + 1); };
-            retry.Start();
-        }
+        if (ToPng(png, dib, out _, out _) is not { } image) return;
+        CancelImageWait();
+        skipImagesUntil = DateTime.UtcNow.AddSeconds(2);
+        got(image);
     }
 
     /// <summary>A snippet expansion on its way into an app: not recorded here, and marked so that Windows' clipboard
@@ -829,15 +813,18 @@ internal sealed partial class ClipboardHistory
         data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
     }
 
-    /// <summary>The clipboard's text, or "" ({clipboard}). UI thread (the clipboard is STA).</summary>
+    /// <summary>The clipboard's text, or "" ({clipboard}).</summary>
     public static string ReadText()
     {
-        for (int i = 0; i < 3; i++)
-        {
-            try { return Clipboard.ContainsText(TextDataFormat.UnicodeText) ? Clipboard.GetText(TextDataFormat.UnicodeText) : ""; }
-            catch (Exception e) when (e is COMException or ExternalException) { Thread.Sleep(20); }
-        }
-        return "";
+        using var clipboard = NativeClipboard.Open();
+        return clipboard?.Text() ?? "";
+    }
+
+    /// <summary>The clipboard's formatting and its plain text with \n line endings, in one read (a snippet "from the clipboard").</summary>
+    public static (RichClip? Rich, string Plain) ReadFormatted()
+    {
+        using var clipboard = NativeClipboard.Open();
+        return clipboard == null ? (null, "") : (RichClip.Read(clipboard), (clipboard.Text() ?? "").ReplaceLineEndings("\n"));
     }
 
     /// <summary>Puts `data` on the clipboard; `own`: this change isn't recorded.</summary>
@@ -883,30 +870,30 @@ internal sealed class ClipboardSnapshot
 
     public static ClipboardSnapshot Take()
     {
-        try
+        // Read natively, as the history does (Native/NativeClipboard.cs); the copy is a data object of our own.
+        using var clipboard = NativeClipboard.Open();
+        if (clipboard == null) return new(null, false); // couldn't read it: leave whatever is there afterwards rather than wipe it
+        var copy = new DataObject();
+        bool any = false;
+        void Keep(string format, object? value)
         {
-            if (Clipboard.GetDataObject() is not { } source) return new(null, true);
-            var formats = source.GetFormats(autoConvert: false);
-            bool textOrFiles = formats.Contains(DataFormats.UnicodeText) || formats.Contains(DataFormats.FileDrop);
-            var copy = new DataObject();
-            bool any = false;
-            foreach (var f in formats)
-            {
-                bool wanted = f == DataFormats.UnicodeText || f == DataFormats.Rtf || f == DataFormats.Html || f == DataFormats.FileDrop || f == "Preferred DropEffect"
-                              || (!textOrFiles && (f == "PNG" || f == DataFormats.Bitmap));
-                if (!wanted) continue;
-                try
-                {
-                    if (source.GetData(f, autoConvert: false) is { } value) { copy.SetData(f, value, autoConvert: false); any = true; }
-                }
-                catch (Exception e) when (e is COMException or ExternalException or OutOfMemoryException or InvalidOperationException) { }
-            }
-            return new(any ? copy : null, true);
+            if (value == null) return;
+            copy.SetData(format, value, autoConvert: false);
+            any = true;
         }
-        catch (Exception e) when (e is COMException or ExternalException)
+        var text = clipboard.Text();
+        var files = clipboard.Files();
+        Keep(DataFormats.UnicodeText, text);
+        Keep(DataFormats.Rtf, clipboard.Utf8(NativeClipboard.Rtf));
+        Keep(DataFormats.Html, clipboard.Utf8(NativeClipboard.Html));
+        Keep(DataFormats.FileDrop, files.Count > 0 ? files.ToArray() : null);
+        Keep("Preferred DropEffect", clipboard.Bytes(NativeClipboard.DropEffect) is { } effect ? new MemoryStream(effect) : null);
+        if (text == null && files.Count == 0)
         {
-            return new(null, false); // couldn't read it: leave whatever is there afterwards rather than wipe it
+            Keep("PNG", clipboard.Bytes(NativeClipboard.Png) is { } png ? new MemoryStream(png) : null);
+            Keep(DataFormats.Bitmap, clipboard.Bytes(NativeClipboard.CF_DIB) is { } dib ? NativeClipboard.DecodeDib(dib) : null);
         }
+        return new(any ? copy : null, true);
     }
 
     public void Restore()
