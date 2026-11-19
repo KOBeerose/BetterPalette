@@ -24,6 +24,7 @@ public partial class App : Application
     private readonly CryptoRates crypto = new();
     private SettingsWindow? settingsWindow;
     private readonly KeyHook keyHook = new(); // double-taps and left/right hotkeys (App.Hotkeys.cs)
+    private readonly ScreenZoom screenZoom = new(); // Alt + scroll zooms the screen (App.Hotkeys.cs)
     private Inhibit? inhibit;
     private readonly SnippetExpander expander = new();
     private DispatcherTimer? snippetReload;
@@ -169,7 +170,7 @@ public partial class App : Application
         messages.ShowRequested += () => palette.ShowPalette(Mode.Root);
         messages.LinkReceived += OpenLink;
         DeepLinks.Register();
-        inhibit = new Inhibit(_ => { RegisterHotkeys(); UpdateTray(); });
+        inhibit = new Inhibit(app => { RegisterHotkeys(); screenZoom.Paused = app != null; UpdateTray(); });
         palette.Messages = messages;          // Copy Text from Screen waits for the clipboard through it
         SystemCommands.Owner = messages.Handle; // Turn Off Displays (WM_SYSCOMMAND to a window of ours)
         palette.OpenSettingsRequested += OpenSettings;
@@ -182,6 +183,7 @@ public partial class App : Application
 
         inhibit.Start();
         RegisterHotkeys();
+        ConfigureScreenZoom();
         UpdateTray();
         if (Settings.Data.ClipboardHistory) ClipboardHistory.Shared.Start(messages, Dispatcher);
         rates = new CurrencyRates();
@@ -220,6 +222,7 @@ public partial class App : Application
         }
         if (now.ClipboardRetentionDays != old.ClipboardRetentionDays || now.ClipboardKeepForever != old.ClipboardKeepForever) ClipboardHistory.Shared.Prune();
         if (now.DoubleTap != old.DoubleTap) ConfigureKeyHook();
+        if (now.ScreenZoom != old.ScreenZoom) ConfigureScreenZoom();
         if (now.SnippetExpansion != old.SnippetExpansion || JsonSerializer.Serialize(now.SnippetOptions, Settings.Json) != JsonSerializer.Serialize(old.SnippetOptions, Settings.Json))
         {
             expander.Configure(now, Dispatcher);
@@ -450,6 +453,7 @@ public partial class App : Application
     {
         Settings.RemoveTestFolder();
         keyHook.Dispose();
+        screenZoom.Dispose(); // the screen goes back to 1× with us
         inhibit?.Dispose();
         expander.Dispose();
         AutoQuit.Shared.Dispose();

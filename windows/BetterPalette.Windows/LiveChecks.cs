@@ -56,6 +56,7 @@ internal sealed partial class LiveChecks
     {
         ("Global hotkeys and double-tap", "RegisterHotKey and the keyboard hook only fire on real key presses; sending keys is off limits here"),
         ("Snippet expansion as you type (the typing hook)", "needs real typing into another app; injected input isn't watched by design"),
+        ("Zooming the screen with Alt + scroll, and how smooth it feels", "the wheel hook acts on a real wheel turn with the keys held, and sending input is off limits here; the magnifier itself is driven directly"),
         ("Pasting into other apps (clipboard history, snippets, answers, Replace Selection)", "SendInput Ctrl+V into a window that has the focus"),
         ("The Ctrl+C round trip for selections and Explorer's selected files", "sends Ctrl+C; only the UI Automation half is checked here"),
         ("Drag and drop, in and out of the palette", "a real mouse drag"),
@@ -129,6 +130,7 @@ internal sealed partial class LiveChecks
         ScreenshotChecks();
         UninstallChecks();
         DisplayChecks();
+        ZoomChecks();        // LiveChecks.Zoom.cs
         StatsChecks();
         FaviconChecks();
         ScriptChecks();

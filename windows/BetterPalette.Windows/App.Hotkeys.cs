@@ -47,7 +47,15 @@ public partial class App
         };
     }
 
-    /// <summary>Diagnostics' hotkeys.txt (Diagnostics.cs): what's registered and whether each keyboard hook is in.</summary>
+    /// <summary>Zoom the screen with a modifier and the wheel (Native/ScreenZoom.cs): its mouse hook is in only while
+    /// windowsScreenZoom names a modifier, and no zoom starts while a remote desktop or VM is in front.</summary>
+    private void ConfigureScreenZoom()
+    {
+        screenZoom.Paused = inhibit?.IsActive == true;
+        if (!screenZoom.Configure(Settings.Data.ScreenZoom, Dispatcher)) Hud.Show("Couldn't watch the mouse wheel for screen zoom (SetWindowsHookEx failed)");
+    }
+
+    /// <summary>Diagnostics' hotkeys.txt (Diagnostics.cs): what's registered and whether each hook is in.</summary>
     internal string HotkeyStatus()
     {
         var s = Settings.Data;
@@ -59,6 +67,8 @@ public partial class App
         foreach (var (action, keys) in s.CommandHotkeys.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.AppendLine($"  {keys} → {action}");
         sb.AppendLine($"Keyboard hook (double-taps, left/right): {(keyHook.IsRunning ? $"installed, {keyHook.Count} hotkey{(keyHook.Count == 1 ? "" : "s")}{(keyHook.Paused ? ", paused" : "")}" : "not installed (none of its hotkeys is set)")}");
         sb.AppendLine($"Snippet expansion hook: {(s.SnippetExpansion ? (expander.IsRunning ? "installed" : "on in Settings but not installed (SetWindowsHookEx failed)") : "off")}");
+        byte zoomMods = ZoomMath.Modifiers(s.ScreenZoom);
+        sb.AppendLine($"Screen zoom hook: {(zoomMods == 0 ? (s.ScreenZoom.Length > 0 ? $"off (\"{s.ScreenZoom}\" isn't a modifier)" : "off") : !screenZoom.IsRunning ? "on in Settings but not installed (SetWindowsHookEx failed)" : $"installed, {ZoomMath.Label(zoomMods)} + scroll, at {screenZoom.Zoom:0.##}×{(screenZoom.Unavailable ? ", the magnifier refused to start" : "")}{(screenZoom.Paused ? ", paused" : "")}")}");
         sb.AppendLine($"Stepping aside for a remote desktop or VM in front: {(inhibit?.IsActive == true ? "yes, right now" : "no")}");
         return sb.ToString();
     }

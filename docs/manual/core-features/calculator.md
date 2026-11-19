@@ -64,6 +64,14 @@ Rates are the European Central Bank's daily reference rates. They're downloaded 
 
 With **Settings → General → Crypto prices in the calculator** on, `0.5 btc to usd`, `100 eur in eth` and `1 sol` work like currencies, for BTC, ETH, SOL, XRP, BNB, ADA, LTC, DOT, TRX and XLM (by their tickers). Coin amounts keep four significant digits (`0.001852 BTC`), and the card says CoinGecko. It's off by default, and until you switch it on nothing is asked. On, BetterPalette asks CoinGecko's free public price service (`api.coingecko.com`, no account) for these coins' euro prices at most once an hour, keeps the last answer for offline use, and converts through the ECB rates. The request names only the coins and the euro.
 
+### Stock quotes (Windows)
+
+Type `$` and a ticker, `$nvda`, and the Stocks view opens on it, as cashtags do on X: the matches on the left, and on the right the price, its change, a chart and Information (previous close, the day's and the year's range, volume). A company's name works too: `$nvidia`, or `stock nvidia` (`stock` is the view's keyword), and so do funds and indices (`s&p 500`). [[Tab]] and [[⇧Tab|Shift+Tab]] step through 1D, 5D, 1M, 6M, YTD, 1Y, 5Y and Max, or click a range under the chart; point at the line for that moment's price. [[↩|Enter]] opens the quote on Yahoo Finance, [[⌘↩|Ctrl+Enter]] copies the price and [[⇧↩|Shift+Enter]] the ticker.
+
+In root search, `nvidia stock`, `aapl stock price` or `tesla shares` shows the price and today's change as a card; [[↩|Enter]] opens the chart. `$100` is still dollars.
+
+Prices come from Yahoo Finance's public pages (no account). Only the name or ticker you typed is sent, once you pause typing, and answers stay in memory for a few minutes, never on disk. Turn it off in **Settings → General → Stock quotes**; off, nothing is asked.
+
 ## Units
 
 Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 km to mi`, `72 f to c`, `3 cups in ml`, `500 GB to GiB`. With no target, you get the usual conversions for that unit. `pt` on its own is a pint; write `points` for type sizes.

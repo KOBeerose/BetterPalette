@@ -485,6 +485,7 @@ public partial class SettingsWindow : Window
         ("snippets", "Search Snippets", "", "\"sn sig\" finds your signature"),
         ("menu", "Search Menu Items", "", "\"m save\" runs File › Save in the app you were in"),
         ("run", "Run", "", "\"run regedit\" runs it, as Win+R does; \">\" typed first works too"),
+        ("stocks", "Stocks", "","\"stock nvidia\" charts it from Yahoo Finance; \"$nvda\" typed first works too"),
     };
 
     private void BuildKeywordCards(SettingsData s)

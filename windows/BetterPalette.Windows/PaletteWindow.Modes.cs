@@ -44,7 +44,9 @@ public partial class PaletteWindow
         var q = Query.Trim();
         if (q.Length == 0) return;
         History.RememberQuery(q);
-        if (SelectedHit is { } hit && (hit.Kind is Kind.Calc or Kind.Convert || hit.Detail?.StartsWith("card\u001f", StringComparison.Ordinal) == true))
+        // A stock's price card is a quote, not a calculation (PaletteWindow.Stocks.cs).
+        if (SelectedHit is { } hit && (hit.Kind is Kind.Calc or Kind.Convert || hit.Detail?.StartsWith("card\u001f", StringComparison.Ordinal) == true)
+            && !hit.Action.StartsWith(StockPrefix, StringComparison.Ordinal))
         {
             History.RememberCalculation(q, hit.Title);
         }

@@ -517,4 +517,26 @@ internal static class Win32
         return (GetWindowLongPtr(focus, GWL_STYLE).ToInt64() & ES_PASSWORD) != 0;
     }
 
+    // ---- Screen zoom (Native/ScreenZoom.cs): the wheel, the full-screen magnifier, the compositor's frames ----
+    public const int WM_MOUSEWHEEL = 0x020A;
+
+    /// <summary>Once per thread that sets the transform; the transform itself is the whole desktop's.</summary>
+    [DllImport("Magnification.dll")]
+    public static extern bool MagInitialize();
+
+    [DllImport("Magnification.dll")]
+    public static extern bool MagUninitialize();
+
+    /// <summary>`magLevel` ≥ 1, any fraction. The offsets are the magnified view's top-left corner in unmagnified
+    /// pixels from the primary monitor's corner: a desktop point p lands on screen at (p - offset) × magLevel.</summary>
+    [DllImport("Magnification.dll")]
+    public static extern bool MagSetFullscreenTransform(float magLevel, int xOffset, int yOffset);
+
+    [DllImport("Magnification.dll")]
+    public static extern bool MagGetFullscreenTransform(out float magLevel, out int xOffset, out int yOffset);
+
+    /// <summary>Waits for the compositor's next frame (0 = S_OK).</summary>
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
+
 }

@@ -143,6 +143,19 @@ The palette follows Windows' app mode (Settings → Personalization → Colours 
 
 The light theme is drawn for a light background, not inverted. Text, secondary text, links and red or orange words stay readable on the background and on the selected row, whatever the accent. The pointer's highlight is a step lighter than the selection, and Ctrl+K is a white panel. Toasts ("Copied") follow the same theme. The Mac's palette follows the system's appearance too, but has no Theme or Accent colour setting yet.
 
+## Zoom the screen
+
+Hold [[Alt]] and turn the mouse wheel to zoom the whole screen in and out around the pointer, in any app. It's the zoom macOS has under Accessibility: there are no steps, it glides, and the view follows the pointer as you move it. Turn the wheel back down to return to normal size.
+
+It's off until you pick the keys in Settings → Window Management → **Zoom the screen**: [[Alt]], [[Ctrl+Alt]] or [[Win]] with the wheel. While it's on, BetterPalette watches the mouse wheel (and only the wheel) so it can tell when those keys are held; with it off, nothing is watched.
+
+- The zoom enlarges what's already on screen, so text gets bigger but not sharper.
+- While you hold the keys, the app under the pointer doesn't scroll. If an app uses the same keys with the wheel itself, pick another choice.
+- It doesn't work while an app running as administrator is in front (Task Manager, some installers), or on Windows' own sign-in and permission screens.
+- With a remote desktop or virtual machine in front, the wheel goes to it instead. If you were already zoomed in, you can still zoom back out.
+- Don't use it together with Windows' Magnifier: they'd both set the same zoom.
+- The Mac doesn't need this: it's in System Settings → Accessibility → Zoom there.
+
 ## Diagnostics
 
 When something doesn't work on your PC, the **Diagnostics** command (or Settings → About → **Save diagnostics…**) saves a `.zip` where you choose, to look at or to hand to whoever helps you. Nothing is sent anywhere. In it:
@@ -150,7 +163,7 @@ When something doesn't work on your PC, the **Diagnostics** command (or Settings
 | File | What's in it |
 |---|---|
 | `about.txt` | The version, Windows edition and build, .NET, memory, whether BetterPalette runs as administrator, the folders |
-| `hotkeys.txt` | Each hotkey and how it's registered, whether the keyboard hooks (double-taps and left/right hotkeys, snippet expansion) are in, hotkeys Windows refused and ones two commands share |
+| `hotkeys.txt` | Each hotkey and how it's registered, whether the keyboard hooks (double-taps and left/right hotkeys, snippet expansion) and the screen zoom's wheel hook are in, hotkeys Windows refused and ones two commands share |
 | `settings.json` | Your settings without secrets: no keys or tokens from the secret store, nothing named like a key or password, nothing shaped like a key or token (`sk-…`, `ghp_…`, long runs of letters and digits), no user name or password inside a link |
 | `logs/` | The last 256 KB of each log (`extensions.log`), with the same things taken out |
 | `selftest.json` | The outcome of the last `--selftest` on this PC, when there is one: how many checks passed and the failing ones |

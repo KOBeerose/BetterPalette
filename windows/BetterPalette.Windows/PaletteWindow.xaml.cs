@@ -30,7 +30,7 @@ using BetterPalette.Native;
 namespace BetterPalette;
 
 /// <summary>Prompt: the inline question a snippet's {argument}s and Create Snippet ask in the field (the Mac's .prompt).</summary>
-public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run, Mixer, Quicklinks }
+public enum Mode { Root, Clipboard, Emoji, CalcHistory, Fonts, Ai, Files, Logos, Prompt, Shortcuts, Windows, Running, Snippets, ScriptOutput, Menu, Screenshots, Displays, Uninstall, Extension, Store, Run, Mixer, Quicklinks, Stocks }
 
 internal static class ModeInfo
 {
@@ -59,6 +59,7 @@ internal static class ModeInfo
         Mode.Run => "run", // PaletteWindow.Run.cs
         Mode.Mixer => "mixer", // PaletteWindow.Mixer.cs
         Mode.Quicklinks => "quicklinks", // PaletteWindow.Productivity.cs
+        Mode.Stocks => "stocks", // PaletteWindow.Stocks.cs
         _ => "root",
     };
 
@@ -84,6 +85,7 @@ internal static class ModeInfo
         "cmd:run" => Mode.Run,
         "cmd:mixer" => Mode.Mixer,
         "cmd:quicklinks" => Mode.Quicklinks,
+        "cmd:stocks" => Mode.Stocks,
         _ => null,
     };
 
@@ -107,6 +109,7 @@ internal static class ModeInfo
         Mode.Run => "Type a program, folder, document or command line…",
         Mode.Mixer => "Search apps playing sound, or type a volume (40)…",
         Mode.Quicklinks => "Search quicklinks by name, keyword, link or #tag…",
+        Mode.Stocks => "Search a company or a ticker: nvidia, AAPL, s&p 500…",
         Mode.Prompt or Mode.ScriptOutput or Mode.Uninstall => "",
         _ => "Search apps, settings, !bangs, math, 100 usd, 3pm paris in tokyo…",
     };
@@ -135,6 +138,7 @@ internal static class ModeInfo
         Mode.Run => "Run",
         Mode.Mixer => "Volume Mixer",
         Mode.Quicklinks => "Quicklinks",
+        Mode.Stocks => "Stocks",
         _ => "BetterPalette",
     };
 }
@@ -228,6 +232,7 @@ public partial class PaletteWindow : Window
         SearchBox.TextChanged += (_, _) => OnTextChanged();
         Results.SizeChanged += (_, e) => UpdateFade(e.NewSize.Height);
         WireMouse(); // rows, Ctrl+K, the footer, chips (PaletteWindow.Mouse.cs)
+        StockView.RangePicked += PickStockRange; // a click on a range button (PaletteWindow.Stocks.cs)
         SearchRow.MouseLeftButtonDown += OnDragArea;
         Footer.MouseLeftButtonDown += OnDragArea;
         ClipboardHistory.Shared.Changed += () => { if (shown && Mode == Mode.Clipboard) Refresh(keepSelection: true); };
@@ -388,6 +393,7 @@ public partial class PaletteWindow : Window
         RecentFilesOnHide();
         GamesHidden(); // the Steam and Epic lists go (PaletteWindow.Games.cs)
         MixerHidden(); // PaletteWindow.Mixer.cs
+        StocksHidden(); // PaletteWindow.Stocks.cs
         HideWindowCore();
         TrimWhenIdle();
     }
@@ -586,12 +592,13 @@ public partial class PaletteWindow : Window
         Placeholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void Enter(Mode next)
+    /// <summary>Opens a mode, with `query` already typed (one refresh, on what was typed).</summary>
+    private void Enter(Mode next, string query = "")
     {
         LeaveExtension(next);
         Mode = next;
         historyCursor = null;
-        SetQuery("");
+        SetQuery(query);
         Placeholder.Text = next.Placeholder();
         ModeChipText.Text = next.Title();
         ModeChip.Visibility = next == Mode.Root ? Visibility.Collapsed : Visibility.Visible;
@@ -604,7 +611,7 @@ public partial class PaletteWindow : Window
         CloseQuickLook();
         // Clipboard, Snippets, Files and Fonts split into list | preview; Ask AI swaps the list for the conversation. Brand
         // Icons and Screenshots are tile grids (PaletteWindow.Grids.cs).
-        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Snippets;
+        bool split = next is Mode.Clipboard or Mode.Fonts or Mode.Files or Mode.Snippets or Mode.Stocks;
         Results.Columns = next == Mode.Emoji ? Settings.Data.EmojiColumnCount : 1; // windowsEmojiColumns (Settings.Productivity.cs)
         LeaveGrid(next);
         ListColumn.Width = split ? new GridLength(42, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
@@ -619,6 +626,7 @@ public partial class PaletteWindow : Window
         if (next == Mode.Files) Files.Warm();
         if (next == Mode.Fonts && FontCatalog.Families == null) FontCatalog.Load(Dispatcher, () => { if (Mode == Mode.Fonts) Refresh(); });
         OnEnterDesktop(next);
+        OnEnterStocks(next); // the chart in the preview frame (PaletteWindow.Stocks.cs)
         Refresh();
         if (next is Mode.Windows or Mode.Running) LoadWindows(); // the last list is up already; the fresh one replaces it in place
         if (next == Mode.Ai) RenderChat();
@@ -643,6 +651,7 @@ public partial class PaletteWindow : Window
             return;
         }
         if (RunJump(Query)) return; // ">" opens the Run mode (PaletteWindow.Run.cs)
+        if (StockJump(Query)) return; // "$nvda" opens Stocks (PaletteWindow.Stocks.cs)
         if (Mode == Mode.Root && ExtensionKeywordJump(Query)) return;
         if (Mode == Mode.Root && KeywordJump(Query) is { } jump)
         {
@@ -666,7 +675,7 @@ public partial class PaletteWindow : Window
     private static Mode? ModeForKeyword(string word)
     {
         var keywords = Settings.Data.Keywords;
-        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running, Mode.Menu, Mode.Run })
+        foreach (var m in new[] { Mode.Clipboard, Mode.Emoji, Mode.Snippets, Mode.Ai, Mode.CalcHistory, Mode.Fonts, Mode.Files, Mode.Logos, Mode.Windows, Mode.Running, Mode.Menu, Mode.Run, Mode.Stocks })
         {
             if (m == Mode.Clipboard && !Settings.Data.ClipboardHistory) continue;
             if (keywords.TryGetValue(m.Id(), out var words) && words.Any(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase))) return m;
@@ -701,6 +710,7 @@ public partial class PaletteWindow : Window
             case Mode.Run: RefreshRun(); break;
             case Mode.Mixer: RefreshMixer(); break;
             case Mode.Quicklinks: RefreshQuicklinks(); break; // PaletteWindow.Productivity.cs
+            case Mode.Stocks: RefreshStocks(); break; // PaletteWindow.Stocks.cs
         }
         ApplyStatBadges();
         long t1 = Stopwatch.GetTimestamp();
@@ -813,6 +823,7 @@ public partial class PaletteWindow : Window
         found.InsertRange(0, ColorFormats.Hits(Query));
         if (s.SystemCommands && SystemCommands.VolumeHit(Query) is { } volume) found.Insert(0, volume); // "volume 40"
         if (TranslationHit(Query) is { } translation) found.Insert(0, translation); // "hello in french"
+        if (StockHit(Query) is { } stock) found.Insert(0, stock); // "nvidia stock" (PaletteWindow.Stocks.cs)
         // A result pinned to exactly this search goes first (Ctrl+K → Pin to “q”).
         if (s.QueryPins.TryGetValue(trimmed.ToLowerInvariant(), out var pinnedAction))
         {
@@ -1037,6 +1048,7 @@ public partial class PaletteWindow : Window
             "cmd:mixer" => "",
             "cmd:diagnostics" => "",
             "cmd:store" => "",
+            "cmd:stocks" => GlyphStock,
             _ when hit.Action.StartsWith("menupin:", StringComparison.Ordinal) => GlyphMenu,
             _ when hit.Action.StartsWith("cmd:ai:", StringComparison.Ordinal) => GlyphAi,
             _ when AiGlyph(hit.Action) is { } aiGlyph => aiGlyph,
@@ -1239,6 +1251,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Fonts) ShowFontPreview();
         if (Mode == Mode.Files) ShowFileDetail(SelectedHit is { Kind: Kind.File } f ? f.Action : null);
         if (Mode == Mode.Snippets) ShowSnippetDetail();
+        if (Mode == Mode.Stocks) ShowStockDetail();
         if (Mode == Mode.Extension) ExtensionSelectionChanged();
         QuickLookSelectionChanged();
         UpdateFooter();
@@ -1373,6 +1386,9 @@ public partial class PaletteWindow : Window
             case Mode.Mixer:
                 left = MixerFooter(); // PaletteWindow.Mixer.cs
                 break;
+            case Mode.Stocks:
+                left = StockFooter(); // PaletteWindow.Stocks.cs
+                break;
             default:
                 left = Query.Length == 0 ? $"{Settings.Data.Hotkey} twice for Clipboard" : "";
                 break;
@@ -1422,6 +1438,7 @@ public partial class PaletteWindow : Window
         if (Mode == Mode.Prompt) return PromptActions();
         if (Mode == Mode.ScriptOutput) return ScriptOutputActions();
         if (RunActionsFor(SelectedHit) is { } runActions) return runActions; // Run rows, custom run commands (PaletteWindow.Run.cs)
+        if (StockActionsFor(SelectedHit) is { } stockActions) return stockActions; // quotes, root search's price card (PaletteWindow.Stocks.cs)
         if (GameActionsFor(SelectedHit) is { } gameActions) return gameActions; // Steam and Epic games (PaletteWindow.Games.cs)
         if (Mode == Mode.Mixer) return MixerActions(); // PaletteWindow.Mixer.cs
         if (Mode is Mode.Menu or Mode.Displays or Mode.Uninstall) return DesktopModeActions();
@@ -1552,7 +1569,7 @@ public partial class PaletteWindow : Window
 
     private void Open(Hit hit, bool admin = false)
     {
-        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenProductivity(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin) || OpenOps(hit) || OpenGame(hit) || OpenMixer(hit)) return;
+        if (OpenDesktop(hit) || OpenPhase5(hit) || OpenProductivity(hit) || OpenQuicklinkCommand(hit) || OpenRun(hit, admin) || OpenOps(hit) || OpenGame(hit) || OpenMixer(hit) || OpenStock(hit)) return;
         if (hit.Kind != Kind.Glance) Remember(hit);
         var action = hit.Action;
         if (action.StartsWith("bang:", StringComparison.Ordinal)) { SetQuery("!" + action[5..] + " "); Refresh(); return; }
@@ -1973,6 +1990,9 @@ public partial class PaletteWindow : Window
                 return true;
             case Key.Tab when Mode == Mode.Snippets:
                 CycleSnippetTag(mods == ModifierKeys.Shift ? -1 : 1);
+                return true;
+            case Key.Tab when Mode == Mode.Stocks:
+                PickStockRange(stockRange + (mods == ModifierKeys.Shift ? -1 : 1));
                 return true;
             case Key.Tab:
                 return true; // never move focus out of the field

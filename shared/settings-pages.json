@@ -73,7 +73,7 @@
     {
       "id": "windows", "group": "features", "title": "Window Management", "symbol": "macwindow.on.rectangle", "glyph": "E7C4", "colors": ["#8CCC40", "#59991A"], "platforms": ["windows"],
       "summary": "Switch, quit and tile windows, and the menus and displays they live on.",
-      "keywords": "window switch tile snap layout quit running apps menu displays gap"
+      "keywords": "window switch tile snap layout quit running apps menu displays gap zoom magnify"
     },
     {
       "id": "extensions", "group": "features", "title": "Raycast Extensions", "symbol": "puzzlepiece.extension.fill", "glyph": "EA86", "colors": ["#B373FF", "#8040D9"],

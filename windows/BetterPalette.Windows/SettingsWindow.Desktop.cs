@@ -10,6 +10,7 @@ namespace BetterPalette;
 public partial class SettingsWindow
 {
     private CheckBox? appStatsBox;
+    private ComboBox? zoomBox;
     private StackPanel? menuPinList, presetList;
     private SettingsCard? menuPinsCard, presetsCard;
 
@@ -61,6 +62,20 @@ public partial class SettingsWindow
         });
         PageWindows.Children.Add(presetsCard);
 
+        // Window Management → Displays: zoom the screen with a modifier and the wheel (Native/ScreenZoom.cs).
+        zoomBox = new ComboBox { Width = 190 };
+        FillZoomChoices(s.ScreenZoom);
+        zoomBox.SelectionChanged += (_, _) =>
+        {
+            if (zoomBox.SelectedItem is ComboBoxItem { Tag: string tag } && tag != ZoomSetting(Settings.Data.ScreenZoom)) Change(d => d.ScreenZoom = tag);
+        };
+        PageWindows.Children.Add(new SettingsCard
+        {
+            Header = "Zoom the screen", Icon = "", Keywords = "zoom magnify magnifier enlarge scroll wheel mouse alt screen accessibility",
+            Description = "Hold the keys and turn the mouse wheel to zoom the whole screen in and out around the pointer, in any app. Uses a low-level mouse hook (only the wheel, while the keys are held), so it's off unless you pick one.",
+            Content = zoomBox,
+        });
+
         // General: screenshots.
         var open = new Button { Content = "Open folder", MinWidth = 110 };
         open.Click += (_, _) => OpenFolder(Screenshots.Folder);
@@ -80,8 +95,27 @@ public partial class SettingsWindow
     private void OnSettingsChangedDesktop(SettingsData old, SettingsData next) => Dispatcher.BeginInvoke(() =>
     {
         if (appStatsBox != null && appStatsBox.IsChecked != next.AppStats) appStatsBox.IsChecked = next.AppStats;
+        if (zoomBox?.SelectedItem is ComboBoxItem { Tag: string tag } && tag != ZoomSetting(next.ScreenZoom)) FillZoomChoices(next.ScreenZoom);
         RefreshDesktopLists();
     });
+
+    /// <summary>A windowsScreenZoom value in its plain form ("Ctrl+Alt" → "ctrl+alt"); "" for off or nonsense.</summary>
+    private static string ZoomSetting(string value) => Native.ZoomMath.Setting(Native.ZoomMath.Modifiers(value));
+
+    /// <summary>Off and the three usual modifiers, plus the file's own when it's another one ("ctrl+shift"); selects `value`.</summary>
+    private void FillZoomChoices(string value)
+    {
+        if (zoomBox == null) return;
+        var current = ZoomSetting(value);
+        var choices = new List<string> { "", "alt", "ctrl+alt", "win" };
+        if (!choices.Contains(current)) choices.Add(current);
+        zoomBox.Items.Clear();
+        foreach (var choice in choices)
+        {
+            zoomBox.Items.Add(new ComboBoxItem { Content = choice.Length == 0 ? "Off" : Native.ZoomMath.Label(Native.ZoomMath.Modifiers(choice)) + " + scroll", Tag = choice });
+        }
+        Pick(zoomBox, current);
+    }
 
     /// <summary>Pinned menu items (per app, the Mac's bundle-id keys left out) and display presets, each with a remove button.</summary>
     private void RefreshDesktopLists()
@@ -150,4 +184,7 @@ public partial class SettingsWindow
     /// <summary>For the self-test: the pinned menu items and presets as listed.</summary>
     internal (int Pins, int Presets) DesktopListCounts() =>
         (menuPinList?.Children.Count ?? 0, presetList?.Children.OfType<Border>().Count() ?? 0);
+
+    /// <summary>For the self-test: the "Zoom the screen" box.</summary>
+    internal ComboBox? ZoomBox => zoomBox;
 }

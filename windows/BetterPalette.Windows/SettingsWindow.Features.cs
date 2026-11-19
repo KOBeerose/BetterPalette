@@ -12,7 +12,7 @@ namespace BetterPalette;
 
 public partial class SettingsWindow
 {
-    private CheckBox? preferTabBox, cryptoBox;
+    private CheckBox? preferTabBox, cryptoBox, stocksBox;
 
     /// <summary>Once, from the constructor.</summary>
     private void BuildFeatureCards()
@@ -34,8 +34,16 @@ public partial class SettingsWindow
             Description = $"\"0.5 btc to usd\", \"100 eur in eth\": {string.Join(", ", CryptoRates.Coins.Select(c => c.Ticker))}. Prices come from CoinGecko's free public API (api.coingecko.com, no account): BetterPalette asks for these coins' euro prices at most once an hour while this is on, and keeps the last ones for offline use. Off, nothing is asked.",
             Content = cryptoBox,
         };
+        stocksBox = Switch((d, on) => d.StockQuotes = on);
+        var stocks = new SettingsCard
+        {
+            Header = "Stock quotes", Icon = "", Keywords = "stocks stock shares ticker cashtag market price chart quote yahoo finance nasdaq nyse",
+            Description = "\"$nvda\" or \"stock nvidia\" opens a stock's chart, and \"nvidia stock\" shows its price on top of the results. Prices come from Yahoo Finance's public pages (no account): only the name or ticker you type is sent, nothing else, and answers stay in memory for a few minutes. Off, nothing is asked.",
+            Content = stocksBox,
+        };
         int at = CardOf(CurrencyBox) is { } currency ? PageGeneral.Children.IndexOf(currency) + 1 : PageGeneral.Children.Count;
         PageGeneral.Children.Insert(at, crypto);
+        PageGeneral.Children.Insert(at + 1, stocks);
         BuildThemeCards(); // Palette → Appearance: theme and accent (SettingsWindow.Themes.cs)
         BuildLayoutCard(); // Window commands → App layouts (SettingsWindow.Layouts.cs)
         RefreshFeatureCards();
@@ -157,6 +165,7 @@ public partial class SettingsWindow
         loading = true;
         preferTabBox.IsChecked = Settings.Data.QuicklinkPreferExistingTab;
         cryptoBox!.IsChecked = Settings.Data.CryptoPrices;
+        stocksBox!.IsChecked = Settings.Data.StockQuotes;
         RefreshThemeCards();
         ShowAppLayouts();
         loading = was;

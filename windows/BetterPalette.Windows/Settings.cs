@@ -213,6 +213,10 @@ public sealed partial class SettingsData
     /// <summary>Double-tap this modifier to open the palette: "" (off), "control", "option" (Alt here) or "shift".
     /// The Mac's "command" has no Windows equivalent and is treated as off.</summary>
     public string DoubleTap { get; set; } = "";
+    /// <summary>Windows only: hold these and turn the mouse wheel to zoom the whole screen around the pointer
+    /// (Native/ScreenZoom.cs): "" (off), "alt", "ctrl+alt" or "win". A low-level mouse hook while it's set.</summary>
+    [JsonPropertyName("windowsScreenZoom")] public string ScreenZoom { get => screenZoom; set => screenZoom = value ?? ""; }
+    private string screenZoom = "";
     /// <summary>Auto Quit: app → minutes of not being in front. The Mac keys this by bundle id; Windows uses the
     /// exe's full path (C:\…\app.exe, compared case-insensitively). Bundle-id keys from a Mac file are ignored.</summary>
     public Dictionary<string, double> AutoQuit { get; set; } = new();
@@ -278,6 +282,7 @@ public sealed partial class SettingsData
         ["snippets"] = new() { "sn", "snip" },
         ["menu"] = new() { "m", "menu" },
         ["run"] = new() { "run" },
+        ["stocks"] = new() { "stock", "stocks" }, // "stock nvidia" (PaletteWindow.Stocks.cs)
     };
 
     public SettingsData Clone() => JsonSerializer.Deserialize<SettingsData>(JsonSerializer.Serialize(this, Settings.Json), Settings.Json)!;

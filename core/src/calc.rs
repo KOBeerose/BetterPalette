@@ -24,9 +24,28 @@ pub fn eval_with(input: &str, decimal_comma: bool) -> Option<f64> {
     if !has_operand || !has_operator {
         return None;
     }
-    let mut p = Parser { tokens, pos: 0 };
+    let mut p = Parser { tokens: balance(tokens), pos: 0 };
     let value = p.expr()?.v;
     (p.pos == p.tokens.len() && value.is_finite()).then_some(value)
+}
+
+/// Forgives unbalanced parentheses the way people type them: a ")" with nothing open gets a "(" at the start
+/// ("578-540)*2" is "(578-540)*2"), and a "(" left open is closed at the end ("2*(3+4" is "2*(3+4)").
+fn balance(tokens: Vec<Tok>) -> Vec<Tok> {
+    let (mut depth, mut missing_open) = (0usize, 0usize);
+    for t in &tokens {
+        match t {
+            Tok::LParen => depth += 1,
+            Tok::RParen if depth > 0 => depth -= 1,
+            Tok::RParen => missing_open += 1,
+            _ => {}
+        }
+    }
+    let mut out = Vec::with_capacity(tokens.len() + missing_open + depth);
+    out.extend(std::iter::repeat_n(Tok::LParen, missing_open));
+    out.extend(tokens);
+    out.extend(std::iter::repeat_n(Tok::RParen, depth));
+    out
 }
 
 /// `format`, with a decimal comma when `decimal_comma` (no thousands separators either way).
@@ -376,6 +395,14 @@ mod tests {
         assert_eq!(eval("3x4"), Some(12.0));
         assert_eq!(eval("3 x 4"), Some(12.0));
         assert_eq!(format(0.1 + 0.2), "0.3");
+    }
+
+    #[test]
+    fn unbalanced_parentheses_are_forgiven() {
+        assert_eq!(eval("578-540)*2"), Some(76.0));
+        assert_eq!(eval("(578-540)*2"), Some(76.0));
+        assert_eq!(eval("2*(3+4"), Some(14.0));
+        assert_eq!(eval("5)"), None); // still needs an operator
     }
 
     #[test]

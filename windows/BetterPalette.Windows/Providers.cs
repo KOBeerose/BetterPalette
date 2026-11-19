@@ -236,6 +236,7 @@ internal static class Providers
         index.Add(Kind.Command, "Search Files", "BetterPalette · Windows Search", "cmd:files", "find file folder document explorer everything");
         index.Add(Kind.Command, "Search Brand Icons", "BetterPalette · simple-icons", "cmd:logos", "svg logo icon brand svgl");
         index.Add(Kind.Command, "Keyboard Shortcuts", "BetterPalette", "cmd:shortcuts", "keys help cheat sheet hotkeys");
+        index.Add(Kind.Command, "Search Stocks", "BetterPalette · or type $ and a ticker", "cmd:stocks", "stocks stock shares ticker market price chart quote nasdaq nyse finance cashtag"); // PaletteWindow.Stocks.cs
         index.Add(Kind.Command, "Search Snippets", "BetterPalette", "cmd:snippets", "snippet text expand template");
         index.Add(Kind.Command, "Create Snippet", "BetterPalette · from the clipboard", "cmd:snippet-create", "new snippet add save text template");
         PaletteWindow.AddQuicklinkCommands(index); // Create Quicklink from Browser Tab (PaletteWindow.Quicklinks.cs)

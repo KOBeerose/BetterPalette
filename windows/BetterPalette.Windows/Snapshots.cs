@@ -34,6 +34,8 @@ internal static partial class Snapshots
         ("displays", "cmd:displays", false, 1200),
         ("screenshots", "cmd:screenshots", false, 2500),
         ("running", "cmd:running", false, 1800), // with the CPU and memory pills
+        ("stocks", "$nvda", false, 2500), // asks Yahoo Finance (Stocks.cs)
+        ("stock-card", "nvda stock", false, 300), // the answers "$nvda" cached: snapshots never refresh a hidden root search
     };
 
     public static async Task Run(PaletteWindow palette, Dispatcher dispatcher, string dir, string? only)

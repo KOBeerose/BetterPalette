@@ -194,6 +194,7 @@ public partial class PaletteWindow
         Mode.Clipboard => true,
         Mode.Snippets => Store.All.Any(s => s.Tags.Count > 0),
         Mode.Ai => aiView is AiView.History or AiView.Translate,
+        Mode.Stocks => Settings.Data.StockQuotes, // the range (PaletteWindow.Stocks.cs)
         Mode.Extension => extension?.DropdownLabel != null,
         _ => false,
     };

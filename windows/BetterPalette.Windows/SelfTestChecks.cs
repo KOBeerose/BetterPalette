@@ -450,7 +450,9 @@ internal static partial class SelfTestChecks
         ProductivityChecks(Check, palette); // thousands separators, clipboard, files, emoji, Auto Quit, scripts, quicklinks (SelfTestChecks.Productivity.cs)
         MouseChecks(Check, palette); // hover, clicks, Ctrl+K as a menu, the footer's buttons, chips (SelfTestChecks.Mouse.cs)
         FeatureChecks(Check, palette); // prefer an open tab, Record Hotkey… (SelfTestChecks.Features.cs)
+        StockChecks(Check, palette); // stock quotes: parsing, the chart, the view, root search's card (SelfTestChecks.Stocks.cs)
         ThemeChecks(Check, palette); // light and dark, accents, contrast, swaps (SelfTestChecks.Themes.cs)
+        ZoomChecks(Check, palette); // Alt + scroll zooms the screen: the setting, the arithmetic, its Settings card (SelfTestChecks.Zoom.cs)
         LayoutChecks(Check, palette); // multi-app window layouts: geometry, matching, a real run on a helper window (SelfTestChecks.Layouts.cs)
         // Script commands, managed settings, the welcome tour, import, favicons (SelfTestChecks.Parity.cs).
         ParityChecks.Run(Check, palette);

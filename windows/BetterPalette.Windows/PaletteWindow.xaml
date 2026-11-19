@@ -228,6 +228,8 @@
                                      VerticalScrollBarVisibility="Hidden" Focusable="False" IsTabStop="False" />
                             <Image x:Name="DetailImage" Margin="10" Stretch="Uniform" StretchDirection="DownOnly"
                                    RenderOptions.BitmapScalingMode="HighQuality" />
+                            <!-- Stocks: the quote, its chart and the range buttons, custom-drawn (StockChart.cs). -->
+                            <local:StockChart x:Name="StockView" Visibility="Collapsed" />
                         </Grid>
                     </Border>
                     <!-- Fonts: the family in its own font, then each style on a sample line. -->
