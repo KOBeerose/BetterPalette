@@ -35,7 +35,9 @@ rm -rf "${TMPDIR:-/tmp}/BetterPalette-test" "${TMPDIR:-/tmp}"/BetterPalette-test
 # MCP end to end: a mock OpenAI-style endpoint (127.0.0.1) asks for a tool from a mock stdio MCP server.
 python3 "$ROOT/scripts/fixtures/ai_tools_mock.py" >"$TMP/aimock.port" &
 AIMOCK=$!
-sleep 1
+# Until the mock has said its port: a fixed second was not always enough on a busy machine, and every AI
+# check then failed against an empty URL.
+for _ in $(seq 1 100); do [[ -s "$TMP/aimock.port" ]] && break; sleep 0.1; done
 BP_MCP_TEST_AI="http://127.0.0.1:$(cat "$TMP/aimock.port")/v1" BP_MCP_TEST_SERVER="$ROOT/scripts/fixtures/mcp_mock.py" \
   "$BIN" --selftest "$TMP/st.json" >/dev/null 2>&1
 kill $AIMOCK 2>/dev/null
@@ -44,6 +46,11 @@ import json, sys
 d = json.loads(json.dumps(json.load(open(sys.argv[1]))).replace("\\u202f", " "))  # macOS puts a narrow no-break space before AM/PM
 r, idx, p = d["root"], d["indexed"], d["placeholders"]
 g = d.get("grids", {})
+# 3pm in Paris is 10pm in Tokyo in summer and 11pm in winter (Paris keeps daylight saving, Tokyo doesn't).
+from datetime import datetime
+from zoneinfo import ZoneInfo
+_paris = datetime.now(ZoneInfo("Europe/Paris")).replace(hour=15, minute=0, second=0, microsecond=0)
+TOKYO_AT_3PM_PARIS = _paris.astimezone(ZoneInfo("Asia/Tokyo")).strftime("%-I:%M %p")
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
@@ -92,7 +99,7 @@ checks = [
     ("tool-call parsing: Anthropic, Ollama, OpenAI", d["tool_parse"] == {"anthropic": "Let me add.|m__add(2)", "ollama": "|m__add(4)", "openai": "|m__add(7)"}),
     ("hotkeys and snippets step aside for VM/remote apps (%s)" % d["inhibit"], d["inhibit"].endswith("(snippets paused: true) → 2") and " → 0 " in d["inhibit"]),
     ("OCR + QR in one pass (%s)" % d.get("image_text", "-"), d.get("image_text", "").startswith("https://example.com/bp-qr |") and "5512" in d.get("image_text", "")),
-    ("time-zone cards: 3pm paris in tokyo, paris vs tokyo, diff new york paris", d["interactions"]["answer:3pm paris in tokyo"].startswith("10:00 PM [3:00 PM Paris = 10:00 PM Tokyo") and d["interactions"]["answer:3pm paris in tokyo"].endswith("card") and "Tokyo" in d["interactions"]["answer:paris vs tokyo"] and "New York = " in d["interactions"]["answer:diff new york paris"]),
+    ("time-zone cards: 3pm paris in tokyo, paris vs tokyo, diff new york paris", d["interactions"]["answer:3pm paris in tokyo"].startswith(f"{TOKYO_AT_3PM_PARIS} [3:00 PM Paris = {TOKYO_AT_3PM_PARIS} Tokyo") and d["interactions"]["answer:3pm paris in tokyo"].endswith("card") and "Tokyo" in d["interactions"]["answer:paris vs tokyo"] and "New York = " in d["interactions"]["answer:diff new york paris"]),
     ("colours: #ff8800 and hsl() give the same HEX", d["interactions"]["answer:#ff8800"].startswith("#FF8800") and d["interactions"]["answer:hsl(32, 100%, 50%)"].startswith("#FF8800")),
     ("date math: days until/since, + 3 weeks, in 45 days, ago", all(d["interactions"]["answer:" + q].endswith("card") for q in ["days until 25 dec", "days since 1 jan", "today + 3 weeks", "in 45 days", "3 weeks ago", "friday + 10 days"])),
     ("discount: 25% off 399 = 299.25", d["interactions"]["answer:25% off 399"].startswith("299.25")),
