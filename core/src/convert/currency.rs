@@ -3,17 +3,33 @@
 
 use std::collections::HashMap;
 
-/// Leading or trailing symbols. Kept simple: "$" is always USD, "¥" always JPY.
+/// Leading or trailing symbols, lowercase, longest first so "hk$" wins over "$".
+/// Kept simple: "$" is always USD, "¥" always JPY, "kr" (three krone) left out.
 pub const SYMBOLS: &[(&str, &str)] = &[
     ("ca$", "CAD"),
     ("us$", "USD"),
     ("au$", "AUD"),
+    ("hk$", "HKD"),
+    ("nz$", "NZD"),
+    ("sg$", "SGD"),
+    ("rs.", "INR"),
     ("c$", "CAD"),
     ("a$", "AUD"),
+    ("r$", "BRL"),
+    ("s$", "SGD"),
+    ("rs", "INR"),
+    ("zł", "PLN"),
+    ("kč", "CZK"),
     ("$", "USD"),
     ("€", "EUR"),
     ("£", "GBP"),
     ("¥", "JPY"),
+    ("₹", "INR"),
+    ("₺", "TRY"),
+    ("₩", "KRW"),
+    ("₱", "PHP"),
+    ("₪", "ILS"),
+    ("฿", "THB"),
 ];
 
 /// Lowercase singular names; plurals are derived ("dollars", "canadian dollars").
@@ -33,6 +49,86 @@ const NAMES: &[(&str, &str)] = &[
     ("yuan", "CNY"),
     ("rmb", "CNY"),
     ("rupee", "INR"),
+    ("lira", "TRY"),
+    ("zloty", "PLN"),
+    ("forint", "HUF"),
+    ("baht", "THB"),
+    ("ringgit", "MYR"),
+    ("rupiah", "IDR"),
+    ("shekel", "ILS"),
+];
+
+/// Countries by the currency they use ("208409 turkey to italy"), exact names only, no plurals.
+/// Only read when the query names a target, so "3 italy" or "10 us" alone never converts.
+const COUNTRIES: &[(&str, &str)] = &[
+    ("us", "USD"),
+    ("usa", "USD"),
+    ("america", "USD"),
+    ("united states", "USD"),
+    ("united states of america", "USD"),
+    ("uk", "GBP"),
+    ("britain", "GBP"),
+    ("great britain", "GBP"),
+    ("united kingdom", "GBP"),
+    ("england", "GBP"),
+    ("scotland", "GBP"),
+    ("wales", "GBP"),
+    ("canada", "CAD"),
+    ("australia", "AUD"),
+    ("new zealand", "NZD"),
+    ("japan", "JPY"),
+    ("china", "CNY"),
+    ("hong kong", "HKD"),
+    ("india", "INR"),
+    ("turkey", "TRY"),
+    ("türkiye", "TRY"),
+    ("turkiye", "TRY"),
+    ("switzerland", "CHF"),
+    ("denmark", "DKK"),
+    ("norway", "NOK"),
+    ("sweden", "SEK"),
+    ("iceland", "ISK"),
+    ("poland", "PLN"),
+    ("czechia", "CZK"),
+    ("czech republic", "CZK"),
+    ("hungary", "HUF"),
+    ("romania", "RON"),
+    ("brazil", "BRL"),
+    ("mexico", "MXN"),
+    ("south korea", "KRW"),
+    ("korea", "KRW"),
+    ("singapore", "SGD"),
+    ("malaysia", "MYR"),
+    ("indonesia", "IDR"),
+    ("philippines", "PHP"),
+    ("thailand", "THB"),
+    ("israel", "ILS"),
+    ("south africa", "ZAR"),
+    // The euro area (Bulgaria from 2026).
+    ("europe", "EUR"),
+    ("eurozone", "EUR"),
+    ("austria", "EUR"),
+    ("belgium", "EUR"),
+    ("bulgaria", "EUR"),
+    ("croatia", "EUR"),
+    ("cyprus", "EUR"),
+    ("estonia", "EUR"),
+    ("finland", "EUR"),
+    ("france", "EUR"),
+    ("germany", "EUR"),
+    ("greece", "EUR"),
+    ("ireland", "EUR"),
+    ("italy", "EUR"),
+    ("latvia", "EUR"),
+    ("lithuania", "EUR"),
+    ("luxembourg", "EUR"),
+    ("malta", "EUR"),
+    ("netherlands", "EUR"),
+    ("holland", "EUR"),
+    ("portugal", "EUR"),
+    ("slovakia", "EUR"),
+    ("slovenia", "EUR"),
+    ("spain", "EUR"),
 ];
 
 #[derive(Default)]
@@ -66,13 +162,15 @@ impl Rates {
         Some(amount / self.per_base.get(from)? * self.per_base.get(to)?)
     }
 
-    /// Resolves a lowercase symbol, name or ISO code to a code present in the rates.
-    pub fn find(&self, text: &str) -> Option<String> {
+    /// Resolves a lowercase symbol, name or ISO code to a code present in the rates;
+    /// with `countries`, a country's name too ("turkey" is TRY, "italy" EUR).
+    pub fn find(&self, text: &str, countries: bool) -> Option<String> {
         let named = SYMBOLS
             .iter()
             .chain(NAMES)
             .find(|(alias, _)| *alias == text)
             .or_else(|| super::with_plurals(text, |t| NAMES.iter().find(|(alias, _)| *alias == t)))
+            .or_else(|| countries.then(|| COUNTRIES.iter().find(|(alias, _)| *alias == text)).flatten())
             .map(|&(_, code)| code.to_string());
         let code = named.or_else(|| (text.len() == 3 && text.bytes().all(|b| b.is_ascii_alphabetic())).then(|| text.to_ascii_uppercase()))?;
         self.has(&code).then_some(code)
@@ -107,7 +205,7 @@ mod tests {
     #[test]
     fn lookup() {
         let r = ecb();
-        let find = |t: &str| r.find(t);
+        let find = |t: &str| r.find(t, false);
         assert_eq!(find("$").as_deref(), Some("USD"));
         assert_eq!(find("c$").as_deref(), Some("CAD"));
         assert_eq!(find("euros").as_deref(), Some("EUR"));
@@ -120,12 +218,18 @@ mod tests {
         assert_eq!(find("swiss francs"), None);
         assert_eq!(find("chf"), None);
         assert_eq!(find("usdx"), None);
+        assert_eq!(find("₹"), None); // a symbol the feed has no rate for
+        // Countries only when asked for.
+        assert_eq!(r.find("canada", true).as_deref(), Some("CAD"));
+        assert_eq!(r.find("us", true).as_deref(), Some("USD"));
+        assert_eq!(find("canada"), None);
+        assert_eq!(r.find("canadas", true), None);
     }
 
     #[test]
     fn unloaded_and_bad_rates() {
         let mut r = Rates::default();
-        assert_eq!(r.find("$"), None);
+        assert_eq!(r.find("$", true), None);
         r.set("EUR", "", &[("USD".into(), f64::NAN), ("CAD".into(), 0.0)]);
         assert!(!r.has("EUR") && !r.has("USD"));
         r.set("eur", "", &[("usd".into(), 1.1)]);

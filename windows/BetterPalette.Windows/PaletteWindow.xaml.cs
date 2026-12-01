@@ -566,6 +566,9 @@ public partial class PaletteWindow : Window
 
     public void ApplyAliases() => root.SetAliases(Settings.Data.Aliases);
 
+    /// <summary>The ECB rates last handed in, so a self-test can put them back.</summary>
+    internal (string Date, Dictionary<string, double> Rates)? TestRates => rates;
+
     public void SetRates(string date, Dictionary<string, double> newRates)
     {
         rates = (date, newRates);

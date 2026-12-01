@@ -20,8 +20,30 @@ internal static partial class SelfTestChecks
         Check("agents: built-in Writer, Coder, Researcher listed with yours, scoped tools, copies are yours, never overwrite (against the mock)", () => BuiltInAgentsCheck(palette));
         Check("ai: extensions as AI tools (the fixture's echo: declared, allowed and @-mentioned only, its sandboxed host, approval; against the mock)", () => ExtensionToolsCheck());
         Check("calculator: crypto prices (off by default and silent, one cached request when on, coin amounts; against the mock)", () => CryptoRatesCheck(palette));
+        Check("calculator: currency symbols (₹ ₺, before or after), Indian digit groups and country names (\"208409 turkey to italy\")", () => CurrencyWordsCheck(palette));
         Check("windows: fourths, sixths, maximize height / width, move keeping the size (geometry)", () => WindowExtrasCheck());
         Check("ai: scheduled prompts (once, hourly, daily; a missed run within the day once; into their own chat; policy and chat history respected; no timer when none)", () => ScheduledPromptsCheck());
+    }
+
+    private static string? CurrencyWordsCheck(PaletteWindow palette)
+    {
+        var before = palette.TestRates;
+        try
+        {
+            palette.SetRates("2026-09-30", new() { ["USD"] = 1.08, ["CAD"] = 1.47, ["INR"] = 90, ["TRY"] = 36 });
+            string Title(string q) => palette.TestQuery(q).FirstOrDefault(h => h.Kind == Kind.Convert)?.Title ?? "-";
+            var want = new (string Query, string Title)[]
+            {
+                ("21,374₹ to us", "256.49 USD"), ("₹21,374 to cad", "349.11 CAD"), ("208409 Turkey to Italy", "5,789.14 EUR"),
+                ("Rs. 1,00,000 to usd", "1,200.00 USD"), ("208409 turkey", "-"), ("3 italy", "-"),
+            };
+            foreach (var (q, expected) in want) if (Title(q) != expected) return $"{q}: {Title(q)} (want {expected})";
+            return null;
+        }
+        finally
+        {
+            palette.SetRates(before?.Date ?? "", before?.Rates ?? new());
+        }
     }
 
     private static string? WindowExtrasCheck()

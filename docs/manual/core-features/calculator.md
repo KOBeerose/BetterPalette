@@ -57,8 +57,10 @@ Timestamps are shown in UTC. A bare number only counts as a timestamp between 20
 | `100 usd` | 100 US dollars in your default currency |
 | `$20 to eur`, `€50 in gbp` | Between two currencies |
 | `1.5k usd in eur`, `$2m` | With a k or m multiplier |
+| `₹21,374 to cad`, `21,374₹ to usd` | A symbol before or after the number: `₹` `₺` `₩` `₱` `₪` `฿` `zł` `R$` `HK$` `S$` `Rs.` and more |
+| `208409 turkey to italy`, `500 cad to us` | A country stands for its currency once you name a target |
 
-Rates are the European Central Bank's daily reference rates. They're downloaded once a day, cached, and work offline; the card shows the rate date. The default currency is CAD; change it in **Settings → General → Search → Default currency**. `$` always means US dollars; write `c$` or `ca$` for Canadian dollars.
+Rates are the European Central Bank's daily reference rates. They're downloaded once a day, cached, and work offline; the card shows the rate date. The default currency is CAD; change it in **Settings → General → Search → Default currency**. `$` always means US dollars; write `c$` or `ca$` for Canadian dollars. Indian digit groups work too (`₹1,00,000`). A country name alone (`3 italy`) stays a search, so it only converts in a "… to …" query.
 
 ### Crypto prices (Windows)
 

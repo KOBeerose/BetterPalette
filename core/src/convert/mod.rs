@@ -2,10 +2,12 @@
 //!
 //! Grammar (case-insensitive, any whitespace):
 //!   query  := ["-"] [symbol] number [unit] [sep [unit]]
-//!   number := digits with optional "," thousands groups and one "." ("1,234.5", ".5")
+//!   number := digits with optional "," thousands groups and one "." ("1,234.5", ".5"),
+//!             or Indian lakh groups ("2,13,740")
 //!   sep    := "to" | "in" | "as" | "="
-//! A unit is required unless a currency symbol ($ € £ ¥ C$ CA$ US$ A$ AU$) leads,
-//! so a bare number never converts. Money also takes a k/m multiplier ("$2m",
+//! A unit is required unless a currency symbol ($ € £ ¥ ₹ ₺ C$ CA$ US$ A$ AU$ …) leads,
+//! so a bare number never converts. Once there is a target, a country names its
+//! currency ("208409 turkey to italy", "₹21,374 to us"). Money also takes a k/m multiplier ("$2m",
 //! "1.5k usd"). With no target the unit's own suggestions are offered, and money
 //! goes to the default currency (or USD/EUR when it already is the default).
 
@@ -85,7 +87,7 @@ impl Converter {
             Some(text) => {
                 // Ambiguous words resolve against the other side: "10 pounds to kg" is mass,
                 // "10 pounds to eur" is sterling.
-                let targets = self.lookup(text);
+                let targets = self.lookup(text, true);
                 let pair = sources.iter().find_map(|s| targets.iter().find(|t| s.compatible(t)).map(|t| (s.clone(), vec![t.clone()])));
                 match pair {
                     Some(pair) => pair,
@@ -101,13 +103,14 @@ impl Converter {
         targets.iter().filter_map(|t| self.conversion(amount, &source, t)).collect()
     }
 
-    /// A unit word may mean several things ("pound"); units come first.
-    fn lookup(&self, text: &str) -> Vec<Measure> {
+    /// A unit word may mean several things ("pound"); units come first. `countries`
+    /// lets a country's name stand for its currency.
+    fn lookup(&self, text: &str, countries: bool) -> Vec<Measure> {
         let mut out = Vec::new();
         if let Some(unit) = units::find(text) {
             out.push(Measure::Unit(unit));
         }
-        if let Some(code) = self.rates.find(text) {
+        if let Some(code) = self.rates.find(text, countries) {
             out.push(Measure::Money(code));
         }
         out
@@ -120,7 +123,9 @@ impl Converter {
             let factor = multiplier(&p.source)?;
             return self.rates.has(code).then(|| (p.amount * factor, vec![Measure::Money(code.to_string())]));
         }
-        let mut found = self.lookup(&p.source);
+        // A country only stands for money when a target is named: "10 us" alone stays a search.
+        let countries = p.target.is_some();
+        let mut found = self.lookup(&p.source, countries);
         // "4k" and "8k" are screen resolutions far more often than kelvin.
         if p.glued && p.source == "k" && p.target.is_none() {
             found.clear();
@@ -132,7 +137,7 @@ impl Converter {
         let first = p.source.chars().next()?;
         let factor = multiplier(&first.to_string())?;
         let rest = p.source[first.len_utf8()..].trim_start();
-        let money: Vec<Measure> = self.lookup(rest).into_iter().filter(|m| matches!(m, Measure::Money(_))).collect();
+        let money: Vec<Measure> = self.lookup(rest, countries).into_iter().filter(|m| matches!(m, Measure::Money(_))).collect();
         (!money.is_empty()).then_some((p.amount * factor, money))
     }
 
@@ -206,15 +211,18 @@ fn parse(query: &str) -> Option<Parsed> {
     Some(Parsed { amount: if negative { -amount } else { amount }, prefix: prefix.map(|&(_, code)| code), source, target, glued })
 }
 
-/// "1,234.5" -> 1234.5. Commas must be proper thousands groups, so a European
-/// "1,5" is refused rather than read as 15.
+/// "1,234.5" -> 1234.5. Commas must be proper thousands groups, or Indian ones
+/// ("2,13,740": pairs, then a final three), so a European "1,5" is refused rather than read as 15.
 fn parse_number(text: &str) -> Option<f64> {
     let (int, frac) = text.split_once('.').unwrap_or((text, ""));
     if frac.contains(['.', ',']) || !text.contains(|c: char| c.is_ascii_digit()) {
         return None;
     }
     let groups: Vec<&str> = int.split(',').collect();
-    let grouped = groups.len() == 1 || ((1..=3).contains(&groups[0].len()) && groups[1..].iter().all(|g| g.len() == 3));
+    let (first, last) = (groups[0].len(), groups[groups.len() - 1].len());
+    let western = (1..=3).contains(&first) && groups[1..].iter().all(|g| g.len() == 3);
+    let indian = groups.len() > 2 && (1..=2).contains(&first) && last == 3 && groups[1..groups.len() - 1].iter().all(|g| g.len() == 2);
+    let grouped = groups.len() == 1 || western || indian;
     if !grouped {
         return None;
     }
@@ -285,7 +293,7 @@ mod tests {
 
     fn converter() -> Converter {
         let mut c = Converter::default();
-        let pairs = [("USD", 1.08), ("CAD", 1.47), ("GBP", 0.85), ("JPY", 160.0), ("AUD", 1.62)];
+        let pairs = [("USD", 1.08), ("CAD", 1.47), ("GBP", 0.85), ("JPY", 160.0), ("AUD", 1.62), ("INR", 90.0), ("TRY", 36.0)];
         c.set_rates("EUR", "2026-09-30", &pairs.map(|(code, v)| (code.to_string(), v)));
         c
     }
@@ -325,6 +333,10 @@ mod tests {
         assert_eq!(parse_number("12.75"), Some(12.75));
         assert_eq!(parse_number("1."), Some(1.0));
         assert_eq!(parse_number("1,5"), None);
+        assert_eq!(parse_number("2,13,740"), Some(213740.0));
+        assert_eq!(parse_number("1,00,00,000.5"), Some(10000000.5));
+        assert_eq!(parse_number("1,23,45"), None);
+        assert_eq!(parse_number("123,45,678"), None);
         assert_eq!(parse_number("1,0000"), None);
         assert_eq!(parse_number(",100"), None);
         assert_eq!(parse_number("1.2.3"), None);
@@ -415,6 +427,26 @@ mod tests {
         assert_eq!(one(&c, "US$20 to cad"), "27.22 CAD");
         assert_eq!(one(&c, "A$20 to usd"), "13.33 USD");
         assert_eq!(one(&c, "$ 1,000 to cad"), "1,361.11 CAD");
+        assert_eq!(one(&c, "₹21,374 to cad"), "349.11 CAD");
+        assert_eq!(one(&c, "21,374₹ to usd"), "256.49 USD");
+        assert_eq!(one(&c, "Rs. 1,00,000 to usd"), "1,200.00 USD");
+        assert_eq!(one(&c, "₺1000 to eur"), "27.78 EUR");
+        assert_eq!(titles(&c, "₹1000"), ["16.33 CAD"]);
+    }
+
+    #[test]
+    fn countries() {
+        let c = converter();
+        assert_eq!(one(&c, "21,374₹ to us"), "256.49 USD");
+        assert_eq!(one(&c, "208409 Turkey to Italy"), "5,789.14 EUR");
+        assert_eq!(c.convert("208409 turkey to italy")[0].subtitle, "208,409 TRY = 5,789.14 EUR · ECB 2026-09-30");
+        assert_eq!(one(&c, "100 usd in india"), "8,333.33 INR");
+        assert_eq!(one(&c, "50 united kingdom to japan"), "9,411.76 JPY");
+        assert_eq!(one(&c, "1.5k canada to us"), "1,102.04 USD");
+        // Without a target a country stays a search, and a country's currency must be in the feed.
+        for q in ["208409 turkey", "3 italy", "10 us", "2 india", "100 usd to mexico", "100 turkey to km"] {
+            assert!(c.convert(q).is_empty(), "{q:?} converted: {:?}", c.convert(q));
+        }
     }
 
     #[test]
