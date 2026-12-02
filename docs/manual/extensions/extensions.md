@@ -101,6 +101,7 @@ Each command runs in its own Node process with a cleaned-up environment, under a
 
 - It can't read your shell config, `~/.ssh` or your documents, run programs or write to your home folder, unless the scan found that it needs to.
 - Even an extension that may read your home folder can never read BetterPalette's private files (`secrets.json`, the clipboard database) or any extension's preferences, storage, state or tokens.
+- **The network is not restricted.** The sandbox allows outgoing connections for every extension, and the "network" entry in the capability summary is a label from the scan, not a limit.
 - The process ends when you leave the command, or shortly after the palette hides.
 
 The switch is **Settings → Privacy & Permissions → Sandbox Raycast extensions**. Turn it off only to debug an extension.

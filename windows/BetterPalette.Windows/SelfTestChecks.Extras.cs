@@ -198,19 +198,19 @@ internal static class ExtrasChecks
 
         Check("clipboard: emails filter", () =>
         {
-            foreach (var yes in new[] { "taha@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org" })
+            foreach (var yes in new[] { "sam@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org" })
                 if (!ClipboardHistory.IsEmail(yes)) return "not an e-mail: " + yes.Trim();
-            foreach (var no in new[] { "hello", "a@b", "see taha@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f" })
+            foreach (var no in new[] { "hello", "a@b", "see sam@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f" })
                 if (ClipboardHistory.IsEmail(no)) return "taken for an e-mail: " + no;
             var dir = TempDir("clip-email");
             try
             {
                 var h = new ClipboardHistory(dir);
                 h.Insert(ClipKind.Text, "notes", null, "notepad");
-                h.Insert(ClipKind.Text, "taha@example.com", null, "outlook");
+                h.Insert(ClipKind.Text, "sam@example.com", null, "outlook");
                 h.Insert(ClipKind.Link, "https://example.com", null, "msedge");
                 var emails = h.Items(kind: ClipKind.Email);
-                if (emails.Count != 1 || emails[0].Text != "taha@example.com" || emails[0].Kind != ClipKind.Text) return "filter gave " + string.Join(", ", emails.Select(e => e.Text));
+                if (emails.Count != 1 || emails[0].Text != "sam@example.com" || emails[0].Kind != ClipKind.Text) return "filter gave " + string.Join(", ", emails.Select(e => e.Text));
                 return h.Items(kind: ClipKind.Text).Count == 2 ? null : "the Text filter lost the address";
             }
             finally { Remove(dir); }
@@ -419,7 +419,7 @@ internal static class ExtrasChecks
                  "someMacOnly": {"token": "TOKENSECRET", "keep": 1}, "keywords": {"clipboard": ["cb"]},
                  "quicklinks": [{"name": "GH", "url": "https://github.com", "keyword": "gh", "icon": "🐙"}]}
                 """, Settings.Json)!;
-            var snippets = new List<Snippet> { new() { Name = "Sig", Keyword = ";sig", Text = "Best,\nTaha", Tags = new() { "mail" }, Pinned = true } };
+            var snippets = new List<Snippet> { new() { Name = "Sig", Keyword = ";sig", Text = "Best,\nSam", Tags = new() { "mail" }, Pinned = true } };
             var all = JsonNode.Parse(Exchange.Export(Exchange.Kind.Settings, settings, snippets))!;
             var text = all.ToJsonString();
             foreach (var secret in new[] { "URLSECRET", "KEYSECRET", "TOKENSECRET", "apiKey" })

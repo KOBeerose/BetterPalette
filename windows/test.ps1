@@ -13,7 +13,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$SkipPerf,
-    [string]$Bangs = (Join-Path $HOME 'Coding\bang\public')
+    [string]$Bangs = (Join-Path $HOME 'bang\public')
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent

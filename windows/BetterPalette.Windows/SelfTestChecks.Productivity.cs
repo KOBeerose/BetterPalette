@@ -160,12 +160,12 @@ internal static partial class SelfTestChecks
             ScriptIcons.TestAllowLoopback = true;
             // Headers: description, author, authorURL; iconDark wins over icon; https icons only (and the mock's 127.0.0.1).
             var search = Path.Combine(dir, "search-notes.ps1");
-            File.WriteAllText(search, $"# @raycast.schemaVersion 1\n# @raycast.title Search Notes\n# @raycast.mode compact\n# @raycast.description Find a word in my notes\n# @raycast.author Taha\n# @raycast.authorURL https://example.com/taha\n# @raycast.icon 📝\n# @raycast.iconDark http://127.0.0.1:{port}/icon.png\n# @raycast.argument1 {{ \"type\": \"text\", \"placeholder\": \"word\" }}\n\"found $args\"\n");
+            File.WriteAllText(search, $"# @raycast.schemaVersion 1\n# @raycast.title Search Notes\n# @raycast.mode compact\n# @raycast.description Find a word in my notes\n# @raycast.author Sam\n# @raycast.authorURL https://example.com/sam\n# @raycast.icon 📝\n# @raycast.iconDark http://127.0.0.1:{port}/icon.png\n# @raycast.argument1 {{ \"type\": \"text\", \"placeholder\": \"word\" }}\n\"found $args\"\n");
             File.WriteAllText(Path.Combine(dir, "plain.ps1"), "# @raycast.schemaVersion 1\n# @raycast.title Plain\n# @raycast.icon http://example.com/x.png\n# @raycast.argument1 { \"type\": \"password\", \"placeholder\": \"secret\" }\n");
             var scanned = ScriptCommands.Scan(dir);
             var notes = scanned.Single(s => s.Title == "Search Notes");
             var plain = scanned.Single(s => s.Title == "Plain");
-            if (notes is not { Description: "Find a word in my notes", Author: "Taha", AuthorUrl: "https://example.com/taha", Icon: null, TakesText: true } || notes.IconUrl != $"http://127.0.0.1:{port}/icon.png") return "parsed: " + notes;
+            if (notes is not { Description: "Find a word in my notes", Author: "Sam", AuthorUrl: "https://example.com/sam", Icon: null, TakesText: true } || notes.IconUrl != $"http://127.0.0.1:{port}/icon.png") return "parsed: " + notes;
             if (plain.IconUrl != null || plain.Icon != null || plain.TakesText) return "an http icon or a password-first script: " + plain;
             if (ScriptIcons.Usable("https://192.168.1.4/i.png") || ScriptIcons.Usable("https://localhost/i.png") || !ScriptIcons.Usable("https://example.com/i.png")) return "usable URLs";
             // This folder as the scripts folder (so a rescan finds the same scripts), the script as a fallback command.
@@ -177,7 +177,7 @@ internal static partial class SelfTestChecks
 
             // The row and Ctrl+K: the description as the subtitle, the author beside "Script", the author's page.
             var (row, actions) = palette.TestScriptRow(new Hit(Kind.Command, notes.Title, "Script", notes.Action));
-            if (row != "Search Notes [Find a word in my notes] Script · Taha" || !actions.Contains("Open Taha's Page")) return $"row {row} | {string.Join(", ", actions)}";
+            if (row != "Search Notes [Find a word in my notes] Script · Sam" || !actions.Contains("Open Sam's Page")) return $"row {row} | {string.Join(", ", actions)}";
 
             // The URL icon: downloaded once into the cache, then read from it; refused: too big, not an image, a redirect.
             if (mock != null)

@@ -37,7 +37,7 @@ The zips are also on the [site](https://betterpalette.kobeerose.workers.dev/#dow
 - A Mac with Apple silicon, on macOS 14 or later. Builds are arm64 only for now.
 - The Xcode Command Line Tools (for `swiftc`) and Rust (`cargo`).
 - Optional data that is read at build time and never committed:
-  - **Bangs:** the ReBang database, by default `~/Coding/bang/public/bangs.*.json`. Point `BANGS_JSON` at another file if yours lives elsewhere. Without it, bangs are switched off.
+  - **Bangs:** Kagi's bangs (MIT), `shared/bangs.json`, which is in the repo.
   - **Brand icons:** a simple-icons checkout in `.examples/simple-icons`, which `bash scripts/fetch-examples.sh` creates. Set `SIMPLE_ICONS_DIR` to use another one. Without it, Brand Icons is empty.
 
 ## Build and install
@@ -52,7 +52,7 @@ INSTALL=1 bash scripts/build-macos.sh
 
 ::: windows
 ```powershell
-.\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
+.\windows\build.ps1 -Install
 ```
 
 See [Windows](../reference/windows.md) for what the Windows version covers and its test checklist.

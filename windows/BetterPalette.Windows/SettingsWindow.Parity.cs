@@ -37,8 +37,8 @@ public partial class SettingsWindow
         privateDomainsBox.LostFocus += (_, _) => Change(s => s.PrivateDomains = ParseDomains(privateDomainsBox.Text));
         PagePrivacy.Children.Add(new SettingsCard
         {
-            Header = "Private domains", Icon = "", Keywords = "favicon icon site private domains privacy network lyft",
-            Description = "Link rows show the site's own icon, fetched only from that site (never a third-party icon service), and never for these. One per line: \"lyft\" matches any host with a lyft label; \"corp.com\" that domain and its subdomains; \"!\u2060lyft.com\" allows lyft.com and www.lyft.com.", // the word joiner keeps "! and lyft.com on one line
+            Header = "Private domains", Icon = "", Keywords = "favicon icon site private domains privacy network acme",
+            Description = "Link rows show the site's own icon, fetched only from that site (never a third-party icon service), and never for these. One per line: \"acme\" matches any host with an acme label; \"corp.com\" that domain and its subdomains; \"!\u2060acme.example.com\" allows acme.example.com and www.acme.example.com.", // the word joiner keeps "! and acme.example.com on one line
             Body = privateDomainsBox,
         });
         PagePrivacy.Children.Add(new SettingsCard

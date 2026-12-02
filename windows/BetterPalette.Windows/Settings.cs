@@ -248,10 +248,10 @@ public sealed partial class SettingsData
     /// <summary>Folder with Raycast-format script commands; empty = %APPDATA%\BetterPalette\scripts. Same key as the Mac's
     /// (a Mac path such as ~/Scripts is read as %USERPROFILE%\Scripts).</summary>
     public string ScriptsDirectory { get; set; } = "";
-    /// <summary>Hosts whose favicons are never fetched (Favicons.cs): "lyft" any host with that label, "corp.com" it and its
-    /// subdomains, "!lyft.com" an exception. Same key and default as the Mac's.</summary>
+    /// <summary>Hosts whose favicons are never fetched (Favicons.cs): "acme" any host with that label, "corp.com" it and its
+    /// subdomains, "!acme.example.com" an exception. Same key and default as the Mac's.</summary>
     public List<string> PrivateDomains { get => privateDomains; set => privateDomains = value ?? new(); }
-    private List<string> privateDomains = new() { "lyft", "!lyft.com" };
+    private List<string> privateDomains = new() { "acme", "!acme.example.com" };
     /// <summary>CPU and memory pills on app rows, sampled only while the palette is open. The Mac's key and default.</summary>
     public bool AppStats { get; set; } = true;
     /// <summary>Menu items pinned per app: app → menu paths ("File › Export › PDF…"). The Mac's key; Windows keys apps

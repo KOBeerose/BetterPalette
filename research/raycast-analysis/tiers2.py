@@ -1,5 +1,6 @@
 import json,collections
-S='/private/tmp/claude-502/-Users-tahaelghabi-Coding/8df67ae1-9217-4051-af7f-c40e70696311/scratchpad'
+import os
+S=os.environ.get('SCRATCH', '.')
 res=json.load(open(S+'/an/scan.json'))
 vals=set(open(S+'/an/rc_values.txt').read().split())
 legacy={'ListItem','ListSection','OpenAction','OpenInBrowserAction','OpenWithAction','PasteAction','PushAction','ShowInFinderAction','SubmitFormAction','TrashAction','CopyToClipboardAction','ToastStyle','ImageMask','AlertActionStyle','ActionPanelItem','ActionPanelSection','ActionPanelSubmenu','FormCheckbox','FormDatePicker','FormDropdown','FormDropdownItem','FormDropdownSection','FormSeparator','FormTagPicker','FormTagPickerItem','FormTextArea','FormTextField','allLocalStorageItems','clearLocalStorage','getLocalStorageItem','setLocalStorageItem','removeLocalStorageItem','copyTextToClipboard','pasteText','clearClipboard','preferences','randomId','render','useId','useActionPanel','specialKeys'}

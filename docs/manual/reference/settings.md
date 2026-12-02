@@ -128,4 +128,4 @@ The Windows Settings window has the same sidebar, in the same groups and words, 
 
 Settings are one JSON file, `~/Library/Application Support/BetterPalette/settings.json`, saved as soon as you change something. Snippets are next to it in `snippets.json`.
 
-> **Note:** After changing BetterPalette's settings format or defaults, run `bash scripts/backup-settings.sh` yourself. It commits and pushes to the private app-settings repo. `scripts/restore-settings.sh` restores them. Secrets, the clipboard, script commands and extension preferences are never backed up.
+> **Note:** To keep your settings in a git repository of your own, copy `settings.json` and `snippets.json` into it. Secrets, the clipboard, script commands and extension preferences are not part of those files.

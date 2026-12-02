@@ -1,5 +1,6 @@
 import json, os, re, glob, collections, sys
-S='/private/tmp/claude-502/-Users-tahaelghabi-Coding/8df67ae1-9217-4051-af7f-c40e70696311/scratchpad'
+import os
+S=os.environ.get('SCRATCH', '.')
 R=S+'/clones/rc-ext/extensions'
 listings=[]
 for f in sorted(glob.glob(S+'/sl_p*.json')): listings+=json.load(open(f))['data']

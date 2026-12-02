@@ -1,5 +1,6 @@
 // Daily ECB reference rates (base EUR), cached on disk so conversions work offline.
-// The only network call BetterPalette makes on its own; nothing is sent but the GET.
+// Fetched at launch and again when the cache is over 6 hours old; nothing is sent but the GET.
+// (Not the only automatic request: see docs/manual/reference/privacy.md.)
 
 import Foundation
 

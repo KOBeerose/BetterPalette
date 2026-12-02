@@ -46,7 +46,7 @@ Both are bundled at build time. The build prints "no bang DB found" or "no simpl
 
 ### Currency shows an old date
 
-Rates are refreshed once a day and cached, so they work offline. An old date on the card means the last download didn't happen, usually because the Mac was offline.
+Rates are refreshed at launch and whenever the cached copy is more than 6 hours old, and cached, so they work offline. An old date on the card means the last download didn't happen, usually because the Mac was offline.
 
 ### AI says no provider is set up
 
@@ -72,7 +72,7 @@ They need **Calendars** or **Contacts** access. The mode shows a row that opens 
 ~/Applications/BetterPalette.app/Contents/MacOS/BetterPalette --ext-test svgl/index out.json
 ```
 
-Options include `--ext-query <text>`, `--ext-action <n>`, `--ext-delay <s>` and `--ext-prefs <json>`. The full list is in the README.
+Options include `--ext-query <text>`, `--ext-action <n>`, `--ext-delay <s>` and `--ext-prefs <json>`. The full list is in the repo's `.agent/testing.md`.
 
 ## The self-test
 

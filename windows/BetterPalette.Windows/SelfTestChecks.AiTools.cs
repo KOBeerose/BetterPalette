@@ -56,13 +56,13 @@ internal static partial class SelfTestChecks
         {
             var snippets = new List<Snippet>
             {
-                new() { Name = "Email signature", Keyword = ";sig", Text = "Best,\nTaha\n{date}", Tags = new() { "work" } },
+                new() { Name = "Email signature", Keyword = ";sig", Text = "Best,\nSam\n{date}", Tags = new() { "work" } },
                 new() { Name = "Address", Keyword = ";addr", Text = "12 Example Street" },
                 new() { Name = "Pinned long one", Text = new string('x', 5_000), Pinned = true },
             };
             var (sig, err) = AiLocalTools.SearchSnippets("signature", 10, snippets);
-            if (err || sig != "- “Email signature” (keyword ;sig) #work:\nBest,\nTaha\n{date}") return "snippets: " + sig;
-            if (AiLocalTools.SearchSnippets("work taha", 10, snippets).Text != sig) return "every word, across fields";
+            if (err || sig != "- “Email signature” (keyword ;sig) #work:\nBest,\nSam\n{date}") return "snippets: " + sig;
+            if (AiLocalTools.SearchSnippets("work sam", 10, snippets).Text != sig) return "every word, across fields";
             var all = AiLocalTools.SearchSnippets("", 10, snippets).Text;
             if (!all.StartsWith("- “Pinned long one”:\n", StringComparison.Ordinal) || !all.Contains(new string('x', 2_000) + "…", StringComparison.Ordinal) || all.Contains(new string('x', 2_001), StringComparison.Ordinal)) return "pinned first and capped";
             if (AiLocalTools.SearchSnippets("zebra", 10, snippets).Text != "No snippet matches “zebra”." || AiLocalTools.SearchSnippets("", 10, Array.Empty<Snippet>()).Text != "There are no snippets.") return "none";

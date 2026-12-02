@@ -69,7 +69,7 @@ checks = [
     ("emoji search", "heart" in d["emoji"]["heart"].lower()),
     ("logo search", "GitHub" in d["logos"]["github"]),
     ("world clock", "Tokyo" in d["world_clock"]["time in tokyo"]),
-    ("favicon privacy", d["favicon_private"]["rides.lyft.net"] and not d["favicon_private"]["lyft.com"] and not d["favicon_private"]["github.com"]),
+    ("favicon privacy", d["favicon_private"]["rides.acme.example.net"] and not d["favicon_private"]["acme.example.com"] and not d["favicon_private"]["github.com"]),
     ("no managed settings in a plain test run (a real profile is ignored)", d.get("managed") is False),
     ("AI stream parsers", d["ai_parse"]["ollama"] == "Hel" and d["ai_parse"]["openai"] == "lo" and d["ai_parse"]["anthropic"] == " world"),
     ("file search", len(d.get("files_scope_md", [])) >= 1),
@@ -192,8 +192,8 @@ checks = [
     ("placeholders: {clipboard}, offset=1, offset=2, missing offset", p["clipboard"] == "[  Hello World  ]" and p["clipboard_offsets"] == "older|oldest|"),
     ("placeholders: modifiers trim, uppercase, lowercase, percent-encode, json-stringify", p["modifiers"] == "HELLO WORLD|hello world|Hello%20World" and p["selection"] == 'a&b "c" a%26b%20%22c%22 "a&b \\"c\\""'),
     ("placeholders: {cursor} (first one wins), {uuid}; unknown names and JSON untouched", p["cursor"] == "Hi there|5" and p["uuid_unknown_json"] == 'UUID-1 {foo} {"a": 1} {date'),
-    ("placeholders: {argument} name/default/options, shared names, positional (%s)" % p["argument_values"], p["argument_list"] == "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Taha:" and p["argument_values"] == "I am sad, sad | I am happy, happy | a + b + z"),
-    ("placeholders: nested {snippet} (with its arguments and cursor), recursion guard", p["nested"] == "Thanks!\nBest,\nTaha | Best,\nBob" and p["nested_cursor"] == "1<>2|2" and p["recursion"] == "AB||" and p["uses"] == "true false"),
+    ("placeholders: {argument} name/default/options, shared names, positional (%s)" % p["argument_values"], p["argument_list"] == "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Sam:" and p["argument_values"] == "I am sad, sad | I am happy, happy | a + b + z"),
+    ("placeholders: nested {snippet} (with its arguments and cursor), recursion guard", p["nested"] == "Thanks!\nBest,\nSam | Best,\nBob" and p["nested_cursor"] == "1<>2|2" and p["recursion"] == "AB||" and p["uses"] == "true false"),
     ("placeholders: previews read nothing; quicklinks encode values unless raw", p["preview"] == "‹clipboard› ‹selection› ‹who› d" and p["quicklink"] == "https://x.test/s?q=c%20d&y=2026&s=a%26b%20%22c%22&r=older" and p["quicklink_target"] == "https://x.test/?q=a%20b"),
     ("snippet keywords: immediately, inside words or not, after a delimiter kept/removed (%s)" % p["match"], p["match"] == "sig/4/ short/3/ - short/3/ sig/5/  sig/5/ - -"),
     ("snippet arguments asked in the palette: options as rows, default prefilled, caret at {cursor}", d["interactions"]["snippet_form"] == "prompt happy,sad | Who Bob | sad Bob!|1"),
@@ -299,12 +299,7 @@ for name, result in sorted(checks.items()):
     print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + name + ("" if good else " · " + result[:300]))
     ok &= good
 if len(checks) != want: print("  \033[31m✗\033[0m %d of %d AI checks ran" % (len(checks), want))
-# Chats live in ai-chats/, which the settings backup never copies (it names its files).
-backup = open(os.path.join(sys.argv[2], "scripts/backup-settings.sh")).read()
-files = re.search(r"for f in ([^;]+); do", backup).group(1).split()
-good = "ai-chats" not in backup and all(not f.startswith("ai-") for f in files)
-print(("  \033[32m✓\033[0m " if good else "  \033[31m✗\033[0m ") + "saved chats (ai-chats/) are never in a settings backup (it copies %s)" % ", ".join(files))
-sys.exit(0 if ok and good else 1)
+sys.exit(0 if ok else 1)
 PY
 
 echo "==> Raycast extension (svgl, built from source)"

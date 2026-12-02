@@ -4,7 +4,7 @@ This is the working plan. Pick up from here on any machine.
 
 - The *why* and the architecture are in `SCOPE.md`; decisions are logged in §8 and in the dated sections.
 - Research behind this file: `research/raycast2-video.md`, a frame-by-frame study of Raycast 2.0's "102 things" video. It includes the full feature catalogue, UI measurements and frame filenames.
-- The video frames themselves are in `.local/raycast/frames/`, which is gitignored and synced by `scripts/local-sync.sh`.
+- The video frames themselves are in `.local/raycast/frames/`, which is gitignored (local only).
 
 **How to work**
 - `bash scripts/test.sh` must pass before every commit. It covers:
@@ -12,7 +12,7 @@ This is the working plan. Pick up from here on any machine.
   - self-test assertions, keystroke p95, MCP end to end, the sandbox, snapshots and memory.
 - Use `BUILD_DIR=$PWD/build-lead bash scripts/build-macos.sh` for scratch builds, and `INSTALL=1 bash scripts/build-macos.sh` to install into `~/Applications`.
 - Check UI changes with `--snapshot <dir>` (palette) and `--snapshot-settings <dir>`. Both render offscreen and need no permissions.
-- Commits are one short lowercase line, signed as `Taha ELGHABI <tahaelghabi@gmail.com>`.
+- Commits are one short lowercase line.
 - Tick items here and add a dated line to the log at the bottom.
 
 **Priorities, as set on 2026-10-01**

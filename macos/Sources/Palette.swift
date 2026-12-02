@@ -2015,8 +2015,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         ].map { $0 ? "1" : "0" }.joined()
 
         // Emails filter: one address and nothing else; the Text filter still has it.
-        let yes = ["taha@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org"].filter { !ClipboardHistory.isEmail($0) }
-        let no = ["hello", "a@b", "see taha@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f"].filter(ClipboardHistory.isEmail)
+        let yes = ["sam@example.com", "  first.last+tag@sub.example.co.uk \n", "mailto:someone@example.org"].filter { !ClipboardHistory.isEmail($0) }
+        let no = ["hello", "a@b", "see sam@example.com", "@example.com", "x@y.z w", "https://user@example.com/", "a@b.c, d@e.f"].filter(ClipboardHistory.isEmail)
         history.insert(kind: .text, text: "bp-mail@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
         let emails = history.items(kind: .email).map(\.text)
         out["emails"] = "missed:\(yes.count) wrong:\(no.count) filter:\(emails.contains("bp-mail@example.com") && !emails.contains("BP plain words")) text:\(history.items(query: "bp-mail", kind: .text).count)"
@@ -2158,18 +2158,18 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         switch name {
         case "clipboard-rich", "clipboard-emails":
             if history.items(query: "Quarterly results").isEmpty {
-                history.insert(kind: .text, text: "taha@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
+                history.insert(kind: .text, text: "sam@example.com", image: nil, appName: "Mail", appBundle: "com.apple.mail")
                 history.insert(kind: .text, text: "Quarterly results", image: nil, appName: "Pages", appBundle: "com.apple.iWork.Pages",
                                rich: RichClip(html: Data("<b>Quarterly results</b>".utf8), rtf: Data(#"{\rtf1 Quarterly results}"#.utf8)))
             }
             prepareSnapshot(mode: .clipboard, query: "", actions: false)
             clipFilter = name == "clipboard-emails" ? .email : nil
             refresh()
-            results.selected = clips.firstIndex { $0.text == (name == "clipboard-emails" ? "taha@example.com" : "Quarterly results") } ?? 0
+            results.selected = clips.firstIndex { $0.text == (name == "clipboard-emails" ? "sam@example.com" : "Quarterly results") } ?? 0
             selectionChanged()
         case "quicklink-args":
             let link = Settings.shared.data.quicklinks.first { $0.name == "GitHub Issues" } ?? {
-                let q = Quicklink(name: "GitHub Issues", url: "https://github.com/{argument name=\"repo\" default=\"kobetools/betterpalette\"}/issues?q=is:{argument name=\"state\" options=\"open, closed, all\"}", keyword: "ghi", icon: "🐙")
+                let q = Quicklink(name: "GitHub Issues", url: "https://github.com/{argument name=\"repo\" default=\"KOBeerose/BetterPalette\"}/issues?q=is:{argument name=\"state\" options=\"open, closed, all\"}", keyword: "ghi", icon: "🐙")
                 Settings.shared.data.quicklinks.append(q)
                 return q
             }()

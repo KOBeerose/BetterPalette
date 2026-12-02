@@ -154,7 +154,7 @@ enum SwitchWindows {
         var all: [Window] = {
             var list = [
                 Window(id: "201", pid: 11, app: "Safari", appPath: "/Applications/Safari.app", title: "BetterPalette — Pull Request #42", order: 0),
-                Window(id: "202", pid: 12, app: "Terminal", appPath: "/System/Applications/Utilities/Terminal.app", title: "~/Coding/BetterPalette — zsh", order: 1),
+                Window(id: "202", pid: 12, app: "Terminal", appPath: "/System/Applications/Utilities/Terminal.app", title: "~/Projects/BetterPalette — zsh", order: 1),
                 Window(id: "203", pid: 11, app: "Safari", appPath: "/Applications/Safari.app", title: "Raycast Manual — Window Management", order: 2),
                 Window(id: "204", pid: 13, app: "Notes", appPath: "/System/Applications/Notes.app", title: "Groceries", minimized: true, onScreen: false),
                 Window(id: "205", pid: 14, app: "Calendar", appPath: "/System/Applications/Calendar.app", title: "Calendar — October", onScreen: false, fullscreen: true),

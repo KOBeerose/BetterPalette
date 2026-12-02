@@ -1553,7 +1553,7 @@ private struct PersonalizationSection: View {
 
     var body: some View {
         Section {
-            TextField("About you", text: $settings.data.aiProfile, prompt: Text("I'm a data engineer at Lyft in Toronto; answer briefly, metric units…"), axis: .vertical)
+            TextField("About you", text: $settings.data.aiProfile, prompt: Text("I'm a software engineer; answer briefly, metric units…"), axis: .vertical)
                 .lineLimit(2...6)
             Toggle("Let AI remember things you tell it", isOn: $settings.data.aiMemory)
             if settings.data.aiMemory {
@@ -1787,7 +1787,7 @@ private struct PrivacyPage: View {
                 TextField("Private domains", text: Binding(
                     get: { settings.data.privateDomains.joined(separator: ", ") },
                     set: { settings.data.privateDomains = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
-                Hint("Icons come only from the site itself, never for these. \"lyft\" matches any host with a lyft label; \"!lyft.com\" allows lyft.com and www.lyft.com.")
+                Hint("Icons come only from the site itself, never for these. \"acme\" matches any host with an acme label; \"!acme.example.com\" allows acme.example.com and www.acme.example.com.")
             }
             Section("Extensions") {
                 Toggle("Sandbox Raycast extensions", isOn: $settings.data.sandboxExtensions).disabled(settings.policy.locksSandbox)

@@ -1,7 +1,7 @@
 ---
 title: Welcome
 order: 0
-summary: BetterPalette is a private, native keyboard launcher for the Mac. One hotkey, and apps, answers, your clipboard, snippets, AI and Raycast extensions are a few keystrokes away.
+summary: BetterPalette is an open-source, native keyboard launcher for the Mac. One hotkey, and apps, answers, your clipboard, snippets, AI and Raycast extensions are a few keystrokes away.
 ---
 
 # BetterPalette Manual
@@ -48,10 +48,10 @@ Press [[⌃⌥Space|Ctrl+Space]], type a few letters, press [[↵]]. That's most
 ## What makes it different
 
 - **Native and fast.** An AppKit window over a Rust search core. Results swap on every keystroke with no animation.
-- **Private by default.** No telemetry and no updater. The clipboard is encrypted on disk. The only network request it makes on its own is the daily ECB exchange-rate file. See [Privacy & Security](reference/privacy.md).
+- **Private by default.** No telemetry and no updater. The clipboard is encrypted on disk. The few requests it makes on its own (exchange rates, site icons, a few icon downloads) are listed in [Privacy & Security](reference/privacy.md).
 - **Built from source.** You build the app yourself, and Raycast extensions are built from a pinned source checkout, never from a store.
 
-> **Note:** BetterPalette is a personal project. This manual describes the macOS app; the version it was built for is under the title in the sidebar. The Windows shell is compiled but has never run; see [Windows](reference/windows.md).
+> **Note:** BetterPalette is open source (GPL-3.0-or-later). This manual describes the macOS app; the version it was built for is under the title in the sidebar. The Windows shell is compiled but has never run; see [Windows](reference/windows.md).
 
 ::: windows
 > **Warning:** You're reading the manual with Windows keys: ⌘ and ⌃ are shown as Ctrl, ⌥ as Alt and ⇧ as Shift. The Windows shell is untested and covers less than the Mac app; [Windows](reference/windows.md) lists what it has. Switch back with **macOS** at the bottom of the sidebar.

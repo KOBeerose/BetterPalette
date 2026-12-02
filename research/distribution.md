@@ -1,6 +1,6 @@
 # Can BetterPalette go to ~4,000 people? (2026-10-02)
 
-BetterPalette was built as a private, build-from-source tool for one person. This note covers what it would take to hand it to a company (about 4,000 Macs at Lyft): where it stands on size and speed, what's missing, and the decisions that are yours to make.
+BetterPalette started as a build-from-source tool for one person. This note covers what it would take to hand it to a company (about 4,000 Macs): where it stands on size and speed, what's missing, and the decisions that are yours to make.
 
 ## Where it stands
 
@@ -27,7 +27,7 @@ For comparison, Wox (installed here) is 51 MB. Zipped, the app is 4.8 MB.
 
 | # | Need | Today | Work |
 |---|---|---|---|
-| 1 | **Signing and notarization.** Gatekeeper blocks anything else on other people's Macs | Signed with a local, self-made identity ("KobeTools Dev") | A Developer ID certificate (Lyft's Apple team), hardened runtime, notarization with `notarytool`, a stapled DMG or PKG. About a day. The Node runtime it downloads must be allowed under hardened runtime: `com.apple.security.cs.allow-jit` for node, or ship node inside the app, signed |
+| 1 | **Signing and notarization.** Gatekeeper blocks anything else on other people's Macs | Signed with a local, self-made identity ("KobeTools Dev") | A Developer ID certificate (a company Apple team), hardened runtime, notarization with `notarytool`, a stapled DMG or PKG. About a day. The Node runtime it downloads must be allowed under hardened runtime: `com.apple.security.cs.allow-jit` for node, or ship node inside the app, signed |
 | 2 | **Distribution** | `git clone` and build | A PKG for the MDM (Jamf, Kandji or whatever IT uses) and Self Service. No code change |
 | 3 | **Updates** | None. CLAUDE.md and SCOPE: "no updater" | **Your decision.** Option A: the MDM pushes new versions and the app has no updater; this keeps the rule and is how IT usually works. Option B: Sparkle, a third-party framework that would need asking per CLAUDE.md; it checks a signed appcast on an internal URL. **Recommendation: A**, plus an About page showing the version and where releases come from |
 | 4 | **Managed settings** | ✅ Done 2026-10-02 (ROADMAP 5.4). A configuration profile for `dev.kobetools.betterpalette` sets 13 keys: AI on/off, allowed and forced provider, endpoint and model, clipboard on/off, retention cap and ignored apps, extensions on/off, the extension allow-list, a required sandbox, and MCP on/off with allowed servers. Sample in `docs/managed/BetterPalette.mobileconfig`; manual: Reference → Managed Settings | IT fills in the sample and uploads it to the MDM. The profile is read at launch, so changing it means relaunching the app |
@@ -38,7 +38,7 @@ For comparison, Wox (installed here) is 51 MB. Zipped, the app is 4.8 MB.
 | 9 | **Privacy review** | Clipboard encrypted at rest, secrets in a 0600 file, favicons only from the site's own origin, no telemetry | A one-page data-flow document for Security: what is stored where, what goes over the network (AI providers you configure, the ECB currency feed, extension traffic, nodejs.org once) |
 | 10 | **First-run permissions** | Onboarding asks for Accessibility; others only when used | Fine as is. The MDM can pre-approve Accessibility with a PPPC profile for the signed bundle id, which removes the biggest support question |
 | 11 | **Support load** | One user | The manual (`docs/site`) can be hosted on an internal page; the Troubleshooting page covers permissions, hotkey clashes and extensions |
-| 12 | **Licence** | Private repo, GPL code reused privately (Vicinae runtime, others in `THIRD_PARTY.md`) | **Blocker for distribution.** Handing the app to 4,000 people is distribution, and GPL-3.0 then requires offering the source of the whole work under the GPL. Either replace the GPL pieces (the Vicinae extension runtime is the big one) or accept GPL for the app. Talk to Legal before anything else |
+| 12 | **Licence** | GPL-3.0-or-later, GPL code reused (Vicinae runtime, others in `THIRD_PARTY.md`); written when the repo was still private, and now settled by opening the source | **Was a blocker for distribution.** Handing the app to 4,000 people is distribution, and GPL-3.0 then requires offering the source of the whole work under the GPL. Either replace the GPL pieces (the Vicinae extension runtime is the big one) or accept GPL for the app. Talk to Legal before anything else |
 | 13 | **Windows** | Compiles, never run | Run it on a PC first (`windows/README.md`) |
 
 ## Suggested order

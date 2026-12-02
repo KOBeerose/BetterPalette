@@ -202,7 +202,7 @@ public partial class SettingsWindow
     private IEnumerable<SettingsCard> PersonalizationCards(SettingsData s)
     {
         yield return Card("About you", "\uE77B",
-            "Goes to your AI provider with each chat (\"I'm a data engineer in Toronto; answer briefly, metric units…\").",
+            "Goes to your AI provider with each chat (\"I'm a software engineer; answer briefly, metric units…\").",
             "profile about you personalization context",
             body: Box(s.AiProfile, t => Change(n => n.AiProfile = t), multiline: true));
         var facts = AiMemory.Shared.Facts;

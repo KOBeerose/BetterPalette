@@ -26,13 +26,13 @@ extension Palette {
         }
         out["root"] = root
         out["emoji"] = ["heart": top(emojiIndexForTests, "heart"), "thumbs": top(emojiIndexForTests, "thumbs up")]
-        out["logos"] = ["github": top(logoIndexForTests, "github"), "lyft": top(logoIndexForTests, "lyft")]
+        out["logos"] = ["github": top(logoIndexForTests, "github"), "acme": top(logoIndexForTests, "acme")]
         out["world_clock"] = ["time in tokyo", "pst time", "time in casablanca", "time in nowhere"].reduce(into: [String: String]()) {
             $0[$1] = WorldClock.hit(for: $1).map { "\($0.title) [\($0.subtitle)]" } ?? "-"
         }
         out["files_scope_md"] = SelfTest.files.results.prefix(3).map(\.path)
-        out["favicon_private"] = ["rides.lyft.net", "lyft.com", "www.lyft.com", "eng.lyft.com", "github.com", "lyftmedia.com"]
-            .reduce(into: [String: Bool]()) { $0[$1] = Favicons.isPrivate($1, rules: ["lyft", "!lyft.com"]) }
+        out["favicon_private"] = ["rides.acme.example.net", "acme.example.com", "www.acme.example.com", "eng.acme.example.com", "github.com", "acmemedia.example.com"]
+            .reduce(into: [String: Bool]()) { $0[$1] = Favicons.isPrivate($1, rules: ["acme", "!acme.example.com"]) }
         out["favicon_github_cached"] = FileManager.default.fileExists(atPath: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BetterPalette/favicons/github.com.png").path)
         out["ai_parse"] = [
@@ -308,7 +308,7 @@ extension SelfTest {
 
         // ---- Export: snippets, quicklinks and settings, with no secrets ----
         let settingsFile = json(#"{"aiProvider": "openai", "aiBaseURL": "https://user:URLSECRET@gateway.example.com/v1", "apiKey": "KEYSECRET", "mcpServers": [{"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "name": "files", "command": "npx", "args": ["-y", "x"], "env": {"TOKEN": "ENVSECRET"}}], "someWindowsOnly": {"token": "TOKENSECRET", "keep": 1}, "keywords": {"clipboard": ["cb"]}, "quicklinks": [{"name": "GH", "url": "https://github.com", "keyword": "gh", "icon": "🐙"}]}"#)
-        let snippetList = Exchange.json([Snippet(name: "Sig", keyword: ";sig", text: "Best,\nTaha", tags: ["mail"], pinned: true)]) as? [Any] ?? []
+        let snippetList = Exchange.json([Snippet(name: "Sig", keyword: ";sig", text: "Best,\nSam", tags: ["mail"], pinned: true)]) as? [Any] ?? []
         let all = json(String(data: Exchange.export(.settings, settings: settingsFile, snippets: snippetList), encoding: .utf8) ?? "")
         let allText = flat(all)
         let leaked = ["URLSECRET", "KEYSECRET", "TOKENSECRET", "ENVSECRET", "apiKey"].filter(allText.contains)
@@ -693,7 +693,7 @@ extension SelfTest {
         ctx.selection = { "a&b \"c\"" }
         ctx.uuid = { "UUID-1" }
         let snippets = [
-            "sig": "Best,\n{argument name=\"who\" default=\"Taha\"}",
+            "sig": "Best,\n{argument name=\"who\" default=\"Sam\"}",
             "loopa": "A{snippet name=\"loopB\"}", "loopb": "B{snippet name=\"loopA\"}",
             "self": "x{snippet name=\"self\"}", "cur": "<{cursor}>",
         ]

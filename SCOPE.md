@@ -1,6 +1,6 @@
-# BetterPalette: a native, private, cross-platform launcher (landscape, decision, scope)
+# BetterPalette: a native, cross-platform launcher (landscape, decision, scope)
 
-_2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spike/` (measured on this Mac). "You" means Taha._
+_2026-09-30. Sources: `research/` (the three studies and the stats TSV) and `spike/` (measured on this Mac). "You" means the author._
 
 ## TL;DR
 
@@ -149,11 +149,11 @@ Full scoring of all six options is in `research/architecture.md` §2; per-OS API
   - No updater at all: you build from source, as with your other tools, or (since 2026-10-28) re-run the site's install command, which checks the download's sha256. Nothing in the app checks for or fetches updates.
 - **Privacy defaults:**
   - No telemetry code.
-  - Favicons fetched only from the site's own origin (CmdPal's pattern), with your private-domain list (`lyft`, `!lyft.com`) blocking fetches entirely.
+  - Favicons fetched only from the site's own origin (CmdPal's pattern), with your private-domain list (`acme`, `!acme.example.com`) blocking fetches entirely.
   - Clipboard history skips concealed and password-manager content, and is encrypted at rest.
-- **Config:** one TOML file, watched for changes, backed up by your `app-settings` repo. Shortcuts are written once as `primary+…`, meaning ⌘ on Mac and Ctrl on Windows.
+- **Config:** one TOML file, watched for changes, backed up by committing it to a git repo of your own. Shortcuts are written once as `primary+…`, meaning ⌘ on Mac and Ctrl on Windows.
 
-**Licence:** none. The repo is private and for your own use (decision 2). Distribution is what triggers the GPL, so while BetterPalette stays private and personal, code from GPL projects (Vicinae, Wox, look, Asyar) can be reused, not just read. Keep a `THIRD_PARTY.md` noting where each piece came from, in case this ever gets shared.
+**Licence:** GPL-3.0-or-later (decision 2, revised when the project was opened up; it was a private repo with no licence). Code from GPL projects (Vicinae, Wox, look, Asyar) can be reused, not just read, as long as the combined work stays under the GPL. Keep `THIRD_PARTY.md` noting where each piece came from.
 
 ## 4. Raycast-extension compatibility: yes, as its own milestone, from source only
 
@@ -231,7 +231,7 @@ Details, numbers and file references are in `research/raycast-compat.md`.
 | Settings search and ⌘K | ⌘K action panel on every result; settings rendered by the core, so they're searchable | — | M1 |
 | AI | Chat and in-place commands; OpenAI-compatible, Anthropic, Ollama and Apple Foundation Models; MCP client | — | M4 |
 | No telemetry | None in the code | — | M0 |
-| No auto-update, built from source | Build scripts in the mactools/wintools style | — | M0 |
+| No auto-update, built from source | Plain build scripts | — | M0 |
 | Identical Mac/Windows shortcuts | The core owns keymaps; `primary` modifier | — | M1 / M2 |
 
 **Beyond: borrowed from the best** (`research/features.md` §4)
@@ -250,7 +250,7 @@ Details, numbers and file references are in `research/raycast-compat.md`.
 | Selected text → actions (translate, bang, AI rewrite) | Alfred Universal Actions | M4 |
 | Learned abbreviations: typing "ff" repeatedly teaches it Firefox | Quicksilver | M4 |
 
-**Out of scope:** cloud sync (git plus `app-settings` covers it), an extension store UI beyond a local list, Linux (the core allows it later), and Raycast AI and cloud APIs.
+**Out of scope:** cloud sync (a git repo of your own covers it), an extension store UI beyond a local list, Linux (the core allows it later), and Raycast AI and cloud APIs.
 
 ## 6. Phases and effort
 
@@ -259,7 +259,7 @@ Units are full-time person-weeks for one developer, with AI agents writing most 
 | Milestone | Contents | Exit criteria | Person-weeks |
 |---|---|---|---|
 | **M0 spike** | Rust core, AppKit shell, benchmark | **macOS done** (`spike/README.md`). Windows: a cloaked WinUI 3 window showing 5k items within ≤ 70 MB hidden and ≤ 30 ms to first frame | 1 (Windows) |
-| **M1 Mac daily driver** | Real crate layout (`lc-core`, `lc-match`, `lc-store`, `lc-ffi` via uniffi); the §5 "must have" features except AI; settings UI; TOML config; a declarative renderer shaped like Raycast's; build script plus mactools integration | You uninstall Wox on the Mac | 8–12 |
+| **M1 Mac daily driver** | Real crate layout (`lc-core`, `lc-match`, `lc-store`, `lc-ffi` via uniffi); the §5 "must have" features except AI; settings UI; TOML config; a declarative renderer shaped like Raycast's; build script plus the author's other tools integration | You uninstall Wox on the Mac | 8–12 |
 | **M2 Windows** | WinUI 3 shell at M1 parity, sharing the same core | Wox and PowerToys Run retired on the PC, with the same shortcuts on both machines | 6–10 |
 | **M3a extensions: basic tier** | Vendored Vicinae runtime (manager, reconciler, `raycast-api-compat`) at a pinned commit; our Rust host for `tsapi.fig`; native renderers; one sandboxed process per extension; source-pinned installer; capability sheet; script commands | About 70% of extensions covered statically; 20–35 of the top 100 working on macOS | 9–12 (was 17–22 before the bake-off) |
 | **M3b top-100 push** | Menu-bar items, intervals, selected text, own OAuth, AI with your own key, patch overlay, compat list; Windows for extensions that declare it | Most of the top 100 working on macOS | 15–23 |
@@ -712,14 +712,14 @@ Still compiled only, on this Mac: `dotnet build -c Release` with 0 warnings, and
 | **WinUI 3 memory and cold start** | Measure in M0. The fallback is Win32 with DirectWrite for the results list only. |
 | **Raycast API churn and terms** | Build extensions from the MIT source repo at pinned commits. Never use Raycast's backend or AI APIs. |
 | **macOS permission friction** | The hotkey uses Carbon and needs no permission. Accessibility (window tiling, paste) and Input Monitoring (snippets) are requested only when the feature is first used. |
-| **Lyft-managed Mac (Santa)** | Self-signed "KobeTools Dev" builds run today, as Wox does. Keep work data out of the launcher's history, or honour the private-domain list there too. |
+| **Company-managed Mac (Santa)** | Self-signed "KobeTools Dev" builds run today, as Wox does. Keep work data out of the launcher's history, or honour the private-domain list there too. |
 
 ## 8. Decisions (2026-09-30)
 
 | # | Question | Decision | Effect on scope |
 |---|---|---|---|
-| 1 | Name | **BetterPalette** | Repo `~/Coding/BetterPalette` |
-| 2 | Licence and visibility | **Private repo, no licence**, for your own use at work | GPL code can be reused privately (§3) |
+| 1 | Name | **BetterPalette** | Repo `~/Projects/BetterPalette` |
+| 2 | Licence and visibility | **Open source, GPL-3.0-or-later** (first written as a private repo with no licence) | GPL code can be reused while the app stays GPL (§3) |
 | 3 | Clipboard | **Built in, with a Raycast-quality UI** | M1 (details below); keep Maccy until then |
 | 4 | Window tiling | **BetterModifiers stays; BetterPalette offers it as an option** | M1 ships window commands, off by default |
 | 5 | Raycast compatibility | **Yes** | M3 is confirmed; start from Vicinae's runtime (§10) |
@@ -747,7 +747,7 @@ Still compiled only, on this Mac: `dotnet build -c Release` with 0 warnings, and
 2. **On the Mac:**
    - Try the interactive pieces the offscreen tests can't press: hold ⌘, ⌘M / right-click, drag a row out, drop a file on the list.
    - Turn on "Search Selection" with a hotkey.
-3. **When ready:** switch the palette to ⌘Space (turn off Spotlight's shortcut first), then run `bash scripts/backup-settings.sh`.
+3. **When ready:** switch the palette to ⌘Space (turn off Spotlight's shortcut first).
 
 ---
 
