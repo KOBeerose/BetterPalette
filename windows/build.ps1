@@ -88,6 +88,8 @@ $data = Join-Path $Dist 'data'
 New-Item -ItemType Directory -Force $data | Out-Null
 
 $bangFile = $null
+# Personal branch: the owner's ReBang list when it is checked out, else the shared one.
+if (-not $Bangs -and (Test-Path (Join-Path $HOME 'Coding\bang\public'))) { $Bangs = Join-Path $HOME 'Coding\bang\public' }
 if (-not $Bangs) { $Bangs = Join-Path $Root 'shared\bangs.json' }
 if (Test-Path $Bangs -PathType Leaf) { $bangFile = Get-Item $Bangs }
 elseif (Test-Path $Bangs -PathType Container) {

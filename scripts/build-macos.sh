@@ -16,6 +16,8 @@ APP_ID="dev.kobetools.betterpalette"
 VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0.0)"
 DEST="${INSTALL_DIR:-$HOME/Applications}/BetterPalette.app"
 
+# Personal branch: the owner's ReBang list (DuckDuckGo + Kagi, ranked) when it is checked out, else the shared one.
+BANGS_JSON="${BANGS_JSON:-$(ls "$HOME"/Coding/bang/public/bangs.*.json 2>/dev/null | head -1 || true)}"
 BANGS_JSON="${BANGS_JSON:-$ROOT/shared/bangs.json}"
 SIMPLE_ICONS_DIR="${SIMPLE_ICONS_DIR:-$ROOT/.examples/simple-icons}"
 
