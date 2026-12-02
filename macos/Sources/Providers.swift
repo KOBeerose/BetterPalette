@@ -211,7 +211,8 @@ enum Providers {
 
     // MARK: Bangs
 
-    /// ReBang's merged DuckDuckGo + Kagi database, bundled at build time: {"b": [[triggers, name, category, rank, url], …]}.
+    /// The bang list bundled at build time (shared/bangs.json, Kagi's bangs; BANGS_JSON picks another):
+    /// {"b": [[triggers, name, category, rank, url], …]}.
     static func bangs(into index: CoreIndex) -> Int {
         autoreleasepool { loadBangs(into: index) }
     }

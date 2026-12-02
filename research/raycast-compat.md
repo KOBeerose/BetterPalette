@@ -2,11 +2,11 @@
 
 Research date: 2026-09-30. Everything here comes from static analysis only. Nothing from the clones was built, installed or run.
 
-- Clone root (called `$C` below): `/private/tmp/claude-502/-Users-tahaelghabi-Coding/8df67ae1-9217-4051-af7f-c40e70696311/scratchpad/clones`
+- Clone root (called `$C` below): `$SCRATCH/clones` (any scratch folder)
 - Analysis scripts and data: `research/raycast-analysis/` (`scan.py`, `agg.py`, `tiers2.py`, `scan.json.gz`). They expect a sparse checkout of raycast/extensions at `29c078c4`.
 - `raycast/extensions` was taken at commit `29c078c4` (2026-09-30). It is a sparse checkout of `extensions/*/package.json`, `extensions/*/src/**`, and the `package-lock.json` of the top 100 extensions. The full file tree came from `git ls-tree`.
-- `@raycast/api@2.5.3` tarball: unpacked at `.../scratchpad/rcapi/package`.
-- Raycast store listings: 3,332 listings from `backend.raycast.com/api/v1/store_listings` (7 pages × 500), saved to `.../scratchpad/sl_p*.json`. They were used only for download counts and platform metadata.
+- `@raycast/api@2.5.3` tarball: unpacked at `$SCRATCH/rcapi/package`.
+- Raycast store listings: 3,332 listings from `backend.raycast.com/api/v1/store_listings` (7 pages × 500), saved to `$SCRATCH/sl_p*.json`. They were used only for download counts and platform metadata.
 
 ---
 

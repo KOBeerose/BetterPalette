@@ -3,17 +3,26 @@
 # and record the commit each one was read at in .examples/INDEX.md.
 #   bash scripts/fetch-examples.sh          clone missing ones
 #   bash scripts/fetch-examples.sh --update  also pull the ones already there
+#   bash scripts/fetch-examples.sh simple-icons   only the ones named (a build from source needs only
+#                                                 simple-icons, for Brand Icons; kagi-bangs to refresh shared/bangs.json)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="$ROOT/.examples"
-UPDATE="${1:-}"
+UPDATE=""
+ONLY=()
+for arg in "$@"; do
+  if [[ "$arg" == --update ]]; then UPDATE=--update; else ONLY+=("$arg"); fi
+done
 mkdir -p "$DEST"
 
 index="$DEST/INDEX.md"
+# Fetching a few by name leaves the full index as it was.
+[[ ${#ONLY[@]} -gt 0 ]] && index=/dev/null
 printf '# .examples (read-only references)\n\n| name | repo | commit | date | why |\n|---|---|---|---|---|\n' > "$index"
 
 grep -v '^\s*#' "$ROOT/scripts/examples.txt" | grep -v '^\s*$' | while read -r name repo sparse why; do
+  if [[ ${#ONLY[@]} -gt 0 && ! " ${ONLY[*]} " =~ " $name " ]]; then continue; fi
   dir="$DEST/$name"
   if [[ ! -d "$dir/.git" ]]; then
     echo "cloning $repo"

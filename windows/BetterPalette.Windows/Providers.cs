@@ -162,7 +162,7 @@ internal static class Providers
 
     // ---- Bangs ----------------------------------------------------------------------------------
 
-    /// <summary>ReBang's merged DuckDuckGo + Kagi database, copied in by build.ps1:
+    /// <summary>The bang list, copied in by build.ps1 (shared\bangs.json, Kagi's bangs; -Bangs picks another):
     /// {"b": [[triggers, name, category, rank, url], …]}.</summary>
     public static int Bangs(CoreIndex index)
     {

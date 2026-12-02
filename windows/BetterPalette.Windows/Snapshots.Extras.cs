@@ -49,7 +49,7 @@ public partial class PaletteWindow
         {
             history.Insert(ClipKind.Text, "Meeting notes: ship the Windows build on Friday", null, "notepad");
             history.Insert(ClipKind.Link, "https://example.com/docs", null, "msedge");
-            history.Insert(ClipKind.Text, "taha@example.com", null, "OUTLOOK");
+            history.Insert(ClipKind.Text, "sam@example.com", null, "OUTLOOK");
             history.Insert(ClipKind.Text, "Quarterly results", null, "WINWORD", rich: new RichClip("<b>Quarterly results</b>", @"{\rtf1 Quarterly results}"));
         }
         Enter(Mode.Clipboard);

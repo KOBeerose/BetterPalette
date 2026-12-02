@@ -119,7 +119,7 @@ enum Providers {
 
 func defaultBangsPath() -> String? {
     if let env = ProcessInfo.processInfo.environment["LC_BANGS"] { return env }
-    let dir = NSHomeDirectory() + "/Coding/bang/public"
+    let dir = NSHomeDirectory() + "/bang/public"
     let file = (try? FileManager.default.contentsOfDirectory(atPath: dir))?.first { $0.hasPrefix("bangs.") && $0.hasSuffix(".json") }
     return file.map { dir + "/" + $0 }
 }

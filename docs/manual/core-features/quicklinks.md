@@ -64,7 +64,7 @@ Every value is URL-encoded the way a query is (spaces and accents, but not `/`, 
 A link can ask for more than one thing, each with a default or a list of options:
 
 ```
-https://github.com/{argument name="repo" default="kobetools/betterpalette"}/issues?q=is:{argument name="state" options="open, closed, all"}
+https://github.com/{argument name="repo" default="KOBeerose/BetterPalette"}/issues?q=is:{argument name="state" options="open, closed, all"}
 ```
 
 Pick it and each one is asked in turn, in the search field: the default is filled in (type over it, or [[↵]] to keep it), and options are rows to choose from. Text typed after the keyword (`ghi core`) answers the first; the rest are asked. A link with one plain `{argument}` and no keyword asks for it the same way. The editor lists what a link **Asks for**.

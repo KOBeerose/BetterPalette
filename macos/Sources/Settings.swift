@@ -284,7 +284,7 @@ struct SettingsData: Codable, Equatable {
     /// Typing one of these and a space (or ⇥) jumps into that mode: "cb cats" searches the clipboard.
     var keywords: [String: [String]] = ["clipboard": ["cb", "clip"], "emoji": ["e", "emoji"], "logos": ["logo", "brand", "icons"], "ext:svgl/index": ["svg", "svgl"], "files": ["f", "find"], "snippets": ["sn", "snip"], "ai": ["ai", "ask"], "menu": ["m", "menu"], "running": ["ra", "running", "quit"], "calendar": ["cal", "schedule"], "windows": ["win"]]
     /// Domains whose favicons must never be fetched (same format as the Wox fork's private-domains.txt).
-    var privateDomains = ["lyft", "!lyft.com"]
+    var privateDomains = ["acme", "!acme.example.com"]
     /// Up to five files under "Files" in root search (Spotlight, a moment after typing stops; typing never waits for it).
     /// The same shapes as Windows' windowsRootFileSearch, windowsRecentFiles, windowsFileSearchScopes, windowsFileSearchHidden.
     var rootFileSearch = true

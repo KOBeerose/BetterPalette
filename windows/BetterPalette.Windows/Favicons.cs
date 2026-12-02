@@ -1,9 +1,9 @@
 // Site icons for link rows: clipboard links, quicklinks, URLs, bangs and web searches (port of macos/Sources/Favicons.swift).
 // Privacy (CLAUDE.md): fetched only from the site's own origin, never from a third-party favicon service, and never for
 // hosts on the private-domain list (Settings → Privacy). The Mac's rule syntax:
-//   "lyft"      any host with a "lyft" label (lyft.net, x.lyft.io, …)
+//   "acme"      any host with a "acme" label (acme.example.net, x.acme.example.org, …)
 //   "corp.com"  that domain and its subdomains
-//   "!lyft.com" an exception: lyft.com and www.lyft.com may be fetched
+//   "!acme.example.com" an exception: acme.example.com and www.acme.example.com may be fetched
 // The order: https://host/favicon.ico, then the home page's <link rel="icon"> when it points at the same site
 // (the same host, or it with or without "www."). A redirect is followed only within the site. No cookies are sent or
 // kept. Icons are cached as 32 px PNGs in %LOCALAPPDATA%\BetterPalette\favicons; a miss is remembered for a day.

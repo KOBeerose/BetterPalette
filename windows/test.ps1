@@ -13,7 +13,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$SkipPerf,
-    [string]$Bangs = (Join-Path $HOME 'Coding\bang\public')
+    [string]$Bangs = ''  # empty: build.ps1 uses shared\bangs.json
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -40,7 +40,7 @@ if (-not $SkipBuild) {
     try { & cargo test --release --locked -q 2>&1 | Select-String 'test result|FAILED|panicked' | ForEach-Object { Write-Host "  $_" }; if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' } }
     finally { Pop-Location }
     Write-Host 'Build...'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1') -Bangs $Bangs
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1') @(if ($Bangs) { '-Bangs', $Bangs })
     if ($LASTEXITCODE -ne 0) { throw 'build.ps1 failed' }
 }
 Get-Process BetterPalette -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } | ForEach-Object { $_.Kill(); $_.WaitForExit(5000) | Out-Null }

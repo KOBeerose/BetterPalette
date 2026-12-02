@@ -6,20 +6,21 @@
   1. The Rust core as bp_core.dll (cargo rustc --crate-type cdylib, Rust MSVC toolchain).
   2. The WPF shell (dotnet publish, .NET 10, win-x64, framework-dependent).
   3. Bundled data: WindowsSettings.json + strings, emoji.tsv (already in windows\data), the
-     ReBang bang database (copied from -Bangs at build time) and the simple-icons brand logos
+     bang list (shared\bangs.json, Kagi's bangs, or -Bangs) and the simple-icons brand logos
      (packed from -SimpleIcons into logos.json + logos.svgpack, as scripts/build-macos.sh does).
 
   Run from PowerShell:
-      .\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
+      .\windows\build.ps1 -Install
   or from the MSYS2 / Git Bash shell used by wintools:
-      powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Bangs "$(cygpath -w ~/Coding/bang/public)" -Install
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Install
 
 .PARAMETER Bangs
-  A bangs JSON file, or a folder holding ReBang's public\bangs.*.json (the newest is used).
+  A bangs JSON file, or a folder holding bangs*.json (the newest is used). Default: shared\bangs.json.
 .PARAMETER SimpleIcons
   A simple-icons checkout (default .examples\simple-icons, from scripts/fetch-examples.sh).
 .PARAMETER Install
-  Copy dist\ to %LOCALAPPDATA%\Programs\BetterPalette (stopping a running copy first) and start it.
+  Copy dist\ to %LOCALAPPDATA%\Programs\BetterPalette (stopping a running copy first), add a Start menu
+  shortcut, and start it.
 .PARAMETER SkipCore
   Reuse an existing core\target\release\bp_core.dll.
 .PARAMETER NoReadyToRun
@@ -27,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Bangs = (Join-Path $HOME 'Coding\bang\public'),
+    [string]$Bangs = '',
     [string]$SimpleIcons = '',
     [switch]$Install,
     [switch]$SkipCore,
@@ -87,6 +88,7 @@ $data = Join-Path $Dist 'data'
 New-Item -ItemType Directory -Force $data | Out-Null
 
 $bangFile = $null
+if (-not $Bangs) { $Bangs = Join-Path $Root 'shared\bangs.json' }
 if (Test-Path $Bangs -PathType Leaf) { $bangFile = Get-Item $Bangs }
 elseif (Test-Path $Bangs -PathType Container) {
     $bangFile = Get-ChildItem $Bangs -Filter 'bangs*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -95,7 +97,7 @@ if ($bangFile) {
     Copy-Item $bangFile.FullName (Join-Path $data 'bangs.json') -Force
     Write-Host "Bangs: $($bangFile.FullName)"
 } else {
-    Write-Warning "No bangs JSON at '$Bangs': !bangs will be empty. Pass -Bangs <ReBang>\public."
+    Write-Warning "No bangs JSON at '$Bangs': !bangs will be empty. Run scripts/update-bangs.sh, or pass -Bangs <file>."
 }
 
 # Brand logos: every simple-icons SVG back to back in one file (memory-mapped at run time), and an index of
@@ -177,8 +179,17 @@ if ($Install) {
     Start-Sleep -Milliseconds 300
     if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
     Copy-Item $Dist $dest -Recurse
-    Write-Host "Installed to $dest (unsigned: SmartScreen may ask on first run)."
-    Start-Process (Join-Path $dest 'BetterPalette.exe')
+    # A Start menu shortcut, as the download's installer makes (site/landing/install.ps1): a build from source
+    # installs like the download does. Start with Windows is the app's own setting (App.xaml.cs, RunKey).
+    $installed = Join-Path $dest 'BetterPalette.exe'
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'BetterPalette.lnk'))
+    $link.TargetPath = $installed
+    $link.WorkingDirectory = $dest
+    $link.Description = 'BetterPalette'
+    $link.Save()
+    Write-Host "Installed to $dest, with a Start menu shortcut (unsigned: SmartScreen may ask on first run)."
+    Start-Process $installed
 } else {
     Write-Host "Run it:      $exe"
     Write-Host "Self-test:   $exe --selftest selftest.json"

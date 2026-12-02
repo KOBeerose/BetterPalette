@@ -263,10 +263,10 @@ internal static partial class SelfTestChecks
         Check("placeholders: clipboard and offsets", () => Expect(("clipboard", "[  Hello World  ]"), ("clipboard_offsets", "older|oldest|")));
         Check("placeholders: modifiers", () => Expect(("modifiers", "HELLO WORLD|hello world|Hello%20World"), ("selection", "a&b \"c\" a%26b%20%22c%22 \"a&b \\\"c\\\"\"")));
         Check("placeholders: cursor, uuid, unknown names and JSON untouched", () => Expect(("cursor", "Hi there|5"), ("uuid_unknown_json", "UUID-1 {foo} {\"a\": 1} {date")));
-        Check("placeholders: arguments", () => Expect(("argument_list", "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Taha:"),
+        Check("placeholders: arguments", () => Expect(("argument_list", "tone=tone:happy:happy/sad #1=Argument 1:: #2=Argument 2:z: who=who:Sam:"),
             ("argument_values", "I am sad, sad | I am happy, happy | a + b + z")));
         Check("placeholders: nested snippets, recursion guard, uses", () =>
-            Expect(("nested", "Thanks!\nBest,\nTaha | Best,\nBob"), ("nested_cursor", "1<>2|2"), ("recursion", "AB||"), ("uses", "true false")));
+            Expect(("nested", "Thanks!\nBest,\nSam | Best,\nBob"), ("nested_cursor", "1<>2|2"), ("recursion", "AB||"), ("uses", "true false")));
         Check("placeholders: previews read nothing; quicklinks encode values unless raw", () =>
             Expect(("preview", "‹clipboard› ‹selection› ‹who› d"), ("quicklink", "https://x.test/s?q=c%20d&y=2026&s=a%26b%20%22c%22&r=older"),
                    ("quicklink_target", "https://x.test/?q=a%20b"), ("quicklink_file", @"C:\Notes\a b 2026.txt")));
@@ -324,7 +324,7 @@ internal static partial class SelfTestChecks
                 "tags" : [
                   "email"
                 ],
-                "text" : "Best,\n{argument name=\"who\" default=\"Taha\"}"
+                "text" : "Best,\n{argument name=\"who\" default=\"Sam\"}"
               },
               {
                 "name" : "Bare",
@@ -469,7 +469,7 @@ internal static partial class SelfTestChecks
         var history = new[] { "  Hello World  ", "older", "oldest" };
         var snippets = new Dictionary<string, string>
         {
-            ["sig"] = "Best,\n{argument name=\"who\" default=\"Taha\"}",
+            ["sig"] = "Best,\n{argument name=\"who\" default=\"Sam\"}",
             ["loopa"] = "A{snippet name=\"loopB\"}", ["loopb"] = "B{snippet name=\"loopA\"}",
             ["self"] = "x{snippet name=\"self\"}", ["cur"] = "<{cursor}>",
         };
@@ -895,7 +895,7 @@ internal static partial class SelfTestChecks
         Check("switch windows: palette modes", () =>
         {
             var (windows, running, jumps) = palette.TestWindowModes(FakeWindows(), "");
-            const string wantWindows = "Current Desktop,Minimized,Other Desktops | BetterPalette — Pull Request #42,~/Coding/BetterPalette [Maximized],"
+            const string wantWindows = "Current Desktop,Minimized,Other Desktops | BetterPalette — Pull Request #42,~/Projects/BetterPalette [Maximized],"
                 + "Raycast Manual — Window Management,Groceries [Minimized],Downloads [Other Desktop] | Switch to Window [↵],Minimize [Ctrl+↵],"
                 + "Maximize [Shift+↵],Close Window [Ctrl+Shift+W],Quit Microsoft Edge [Ctrl+Q],Force Quit Microsoft Edge…,Copy Title [Ctrl+Shift+C]";
             const string wantRunning = " | File Explorer,Microsoft Edge,Notepad [Minimized],Windows Terminal | Switch to File Explorer [↵],"
@@ -984,7 +984,7 @@ internal static partial class SelfTestChecks
     private static List<SwitchWindow> FakeWindows() => new()
     {
         new((IntPtr)101, 11, "Microsoft Edge", @"C:\Edge\msedge.exe", "BetterPalette — Pull Request #42") { Order = 0 },
-        new((IntPtr)102, 12, "Windows Terminal", @"C:\Terminal\WindowsTerminal.exe", "~/Coding/BetterPalette") { Order = 1, Maximized = true },
+        new((IntPtr)102, 12, "Windows Terminal", @"C:\Terminal\WindowsTerminal.exe", "~/Projects/BetterPalette") { Order = 1, Maximized = true },
         new((IntPtr)103, 11, "Microsoft Edge", @"C:\Edge\msedge.exe", "Raycast Manual — Window Management") { Order = 2 },
         new((IntPtr)104, 13, "Notepad", @"C:\Windows\notepad.exe", "Groceries") { Order = 5, Minimized = true },
         new((IntPtr)105, 14, "File Explorer", @"C:\Windows\explorer.exe", "Downloads") { Order = 9, OtherDesktop = true },

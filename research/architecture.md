@@ -2,7 +2,7 @@
 
 What we are building: an open-source, native, very fast keyboard launcher in the Raycast/Alfred/Spotlight class. macOS and Windows are both first-class; Linux would be nice to have.
 
-**Method.** This is static reading of shallow (`--depth 1`) clones only; nothing was built or run. Paths like `vicinae/src/...:123` are relative to `clones/`, which is `/private/tmp/claude-502/-Users-tahaelghabi-Coding/8df67ae1-9217-4051-af7f-c40e70696311/scratchpad/clones`. That directory is temporary, so re-clone to follow a reference. PowerToys is a sparse checkout of `src/modules/{cmdpal,launcher}`.
+**Method.** This is static reading of shallow (`--depth 1`) clones only; nothing was built or run. Paths like `vicinae/src/...:123` are relative to `clones/`, which is `$SCRATCH/clones` (any scratch folder). That directory is temporary, so re-clone to follow a reference. PowerToys is a sparse checkout of `src/modules/{cmdpal,launcher}`.
 
 **Snapshots.**
 

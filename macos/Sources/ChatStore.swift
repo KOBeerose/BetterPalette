@@ -1,7 +1,7 @@
 // Saved Ask AI conversations (ROADMAP 5.3; ported from the Windows build's ChatStore.cs): ai-chats/ in the data
 // folder, one JSON file per chat plus index.json (the list: titles, dates, a preview). The folder is 0700 and every
-// file 0600, written owner-only before it takes its name, like secrets.json. scripts/backup-settings.sh copies
-// named files only, so chats are never in a settings backup. Nothing here is read at launch: the index loads the
+// file 0600, written owner-only before it takes its name, like secrets.json. Settings backups and
+// exports name their files, so chats are never in one. Nothing here is read at launch: the index loads the
 // first time the chat list opens or a chat is saved, and a chat's messages only when it's opened. Bounded: 200
 // chats (the oldest unpinned go first), 400 messages a chat, 200,000 characters a message. Screenshots aren't
 // kept, only how many there were. The files are the Windows build's exactly (Swift's own JSON shapes: dates as

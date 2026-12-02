@@ -1,5 +1,5 @@
 // The site is static files, plus what a static host can't do: hand out the builds. They're over Workers'
-// 25 MiB asset limit, so they live in an R2 bucket and stream from here. Modelled on DualWhisper's site.
+// 25 MiB asset limit, so they live in an R2 bucket and stream from here.
 //
 //   /download                  -> the current Windows zip, as an attachment
 //   /download/latest.json      -> { version, file, size, sha256, published }

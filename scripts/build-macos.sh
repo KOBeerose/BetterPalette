@@ -3,8 +3,8 @@
 #   bash scripts/build-macos.sh            build into build/
 #   INSTALL=1 bash scripts/build-macos.sh  also install to ~/Applications and (re)launch
 #
-# Data sources (read at build time, never committed):
-#   BANGS_JSON        ReBang's merged bang DB   (default: ~/Coding/bang/public/bangs.*.json)
+# Data sources (read at build time):
+#   BANGS_JSON        the bang list             (default: shared/bangs.json, Kagi's bangs; see scripts/update-bangs.sh)
 #   SIMPLE_ICONS_DIR  simple-icons checkout     (default: .examples/simple-icons, see scripts/fetch-examples.sh)
 set -euo pipefail
 
@@ -16,7 +16,7 @@ APP_ID="dev.kobetools.betterpalette"
 VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0.0)"
 DEST="${INSTALL_DIR:-$HOME/Applications}/BetterPalette.app"
 
-BANGS_JSON="${BANGS_JSON:-$(ls "$HOME"/Coding/bang/public/bangs.*.json 2>/dev/null | head -1 || true)}"
+BANGS_JSON="${BANGS_JSON:-$ROOT/shared/bangs.json}"
 SIMPLE_ICONS_DIR="${SIMPLE_ICONS_DIR:-$ROOT/.examples/simple-icons}"
 
 echo "==> core"

@@ -10,22 +10,35 @@ summary: What BetterPalette stores, what it sends, and which macOS permissions i
 
 - **No telemetry.** There's no analytics or crash-reporting code.
 - **No updater.** You build every version from source.
-- **One automatic network request:** the European Central Bank's daily exchange rates, a plain download with nothing sent. Everything else happens only when you ask for it: opening a link, a web search, an AI question, an extension.
+- **A few automatic network requests,** all listed below: exchange rates, site icons, and a handful of small icon downloads. None carries an identifier, an account or your data. Everything else happens only when you ask for it: opening a link, a web search, an AI question, an extension.
 - **Your data stays in one folder**, `~/Library/Application Support/BetterPalette/`, readable only by you.
 
 ![Settings → Privacy & Permissions](../images/settings/privacy.jpg)
 
 ## What goes over the network, and when
 
+**On its own, without you asking:**
+
 | What | When |
 |---|---|
-| ECB exchange rates | Once a day, cached for offline use |
-| Crypto prices (Windows) | Only with Settings → General → Crypto prices in the calculator on (off by default): the euro prices of ten fixed coins from `api.coingecko.com`, at most once an hour, cached |
-| Site icons (favicons) | When a URL, bang, quicklink or web-search row is drawn: only from that site itself, and never for private domains |
+| ECB exchange rates (`ecb.europa.eu`) | At launch, and again when the cached rates are more than 6 hours old. A plain GET with nothing sent; cached for offline use |
+| Site icons (favicons) | When a URL, quicklink, bang, web-search or copied-link row is shown: fetched from that site itself (`/favicon.ico`, then `apple-touch-icon`; on Windows also the site's home page, to find its icon link). No cookies, never for private domains. The site sees your IP address, as with any page you open |
+| The Raycast icon (`raycast.com`) | In the welcome tour and in the Import list, when Raycast isn't installed on the Mac |
+| Script command icons | When a script's `@raycast.icon` header names a URL: fetched once per row |
+| Images an extension shows | From the URLs the extension uses, when its view is drawn |
+| Stock quotes (Windows only) | On by default. A search such as `$NVDA` or `nvidia stock` asks Yahoo Finance (`query1.finance.yahoo.com`) for what you typed. Turn it off in Settings → General → Stock quotes |
+| Crypto prices (Windows only) | Off by default. With Settings → General → Crypto prices in the calculator on: the euro prices of ten fixed coins from `api.coingecko.com`, at most once an hour, cached |
+
+**Only when you use the feature:**
+
+| What | When |
+|---|---|
+| The rebang search | A search through the ReBang engine, if you chose it, goes to `bang.kobeerose.workers.dev` with what you typed |
 | Your AI provider | Only when you use AI, and only to the provider you picked. Apple Intelligence and Ollama stay on the Mac |
-| Extensions | Whatever an extension does, within its sandbox. The installer's capability summary says whether it uses the network |
+| MCP servers | Remote ones, to the address you gave them |
+| Extensions | Whatever an extension does. The sandbox does not restrict network access, and the "network" entry in the capability summary is a label from a scan of the source, not a limit. Read the summary before you run an extension |
 | Extension Store | Only while you use it: the listing and search from `backend.raycast.com`, icons from `files.raycast.com`, an extension's source from `api.github.com` and `raw.githubusercontent.com` when you install or update it. Only what you search for is sent; no account, no identifier |
-| The pinned Node runtime | Downloaded once, checksum-verified, the first time an extension runs |
+| The pinned Node runtime | Downloaded once from `nodejs.org`, checksum-verified, the first time an extension runs or is installed |
 
 ## Favicons and private domains
 
@@ -33,9 +46,9 @@ Icons are fetched from the site's own address, never from a third-party icon ser
 
 | Entry | Matches |
 |---|---|
-| `lyft` | Any host with a `lyft` label: `lyft.net`, `x.lyft.io`… |
+| `acme` | Any host with a `acme` label: `acme.example.net`, `x.acme.example.org`… |
 | `corp.com` | That domain and its subdomains |
-| `!lyft.com` | An exception: `lyft.com` and `www.lyft.com` may be fetched |
+| `!acme.example.com` | An exception: `acme.example.com` and `www.acme.example.com` may be fetched |
 
 ## Clipboard History
 
@@ -53,7 +66,7 @@ The clipboard key, your AI API key and MCP servers' environment values are kept 
 
 ## Extensions
 
-Each Raycast extension command runs in its own process, with a cleaned-up environment, under a macOS sandbox profile built from a scan of its source. No extension can read BetterPalette's secrets, the clipboard database, or another extension's preferences, storage or tokens. See [Raycast Extensions](../extensions/extensions.md#the-sandbox).
+Each Raycast extension command runs in its own process, with a cleaned-up environment, under a macOS sandbox profile built from a scan of its source. The profile limits files and the home folder; it does not limit the network. No extension can read BetterPalette's secrets, the clipboard database, or another extension's preferences, storage or tokens. See [Raycast Extensions](../extensions/extensions.md#the-sandbox).
 
 Script commands and MCP servers are your own code and run as you, unsandboxed.
 

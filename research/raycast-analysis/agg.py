@@ -1,5 +1,6 @@
 import json,collections
-S='/private/tmp/claude-502/-Users-tahaelghabi-Coding/8df67ae1-9217-4051-af7f-c40e70696311/scratchpad'
+import os
+S=os.environ.get('SCRATCH', '.')
 res=json.load(open(S+'/an/scan.json'))
 N=len(res); print('N',N)
 top=sorted(res,key=lambda r:-r['downloads'])

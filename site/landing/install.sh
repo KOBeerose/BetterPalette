@@ -5,7 +5,7 @@
 #
 # Downloads the current build, checks it against the sha256 the site publishes, puts BetterPalette.app in
 # ~/Applications and opens it. Apple silicon, macOS 14 or later. Run it again to update: the running copy
-# quits first, your settings stay. Modelled on DualWhisper's install-mac.sh.
+# quits first, your settings stay.
 #
 # Everything is inside `main`, called on the last line: a download cut short runs nothing.
 set -euo pipefail

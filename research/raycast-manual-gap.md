@@ -454,7 +454,7 @@ The command lists are identical on both shells (`Providers.swift` `windowCommand
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Sync settings, snippets, quicklinks, AI chats, MCP, layouts | — | ⛔ | ⛔ | SCOPE §5; `backup-settings.sh` to git instead |
+| Sync settings, snippets, quicklinks, AI chats, MCP, layouts | — | ⛔ | ⛔ | SCOPE §5; keep `settings.json` in your own git repo instead |
 | Device management | — | ⛔ | ⛔ | Same |
 
 ## 24. Dynamic Placeholders
@@ -585,7 +585,7 @@ One engine per shell, the same syntax: `Placeholders.swift` and `Placeholders.cs
 
 | Feature | Raycast behaviour | Mac | Windows | Notes |
 |---|---|---|---|---|
-| Dictation with cleanup, styles, vocabulary, history, stats | — | ⛔ | ⛔ | ROADMAP "Not wanted: dictation" (DualWhisper covers it) |
+| Dictation with cleanup, styles, vocabulary, history, stats | — | ⛔ | ⛔ | ROADMAP "Not wanted: dictation" (a separate tool covers it) |
 
 ## 33. AI: Screen Awareness
 

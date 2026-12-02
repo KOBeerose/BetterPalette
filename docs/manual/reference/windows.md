@@ -8,7 +8,7 @@ summary: The Windows version runs on the same Rust core as the Mac's, with the M
 
 The Windows version is a WPF app on .NET 10 over the same Rust core as the Mac app, so ranking, frecency, aliases, bangs and the calculator behave the same on both. It uses no NuGet packages: Windows is reached directly, and the look comes from Windows itself (acrylic behind the palette, Mica and the Fluent theme in Settings).
 
-> **Note:** It runs on the PC since 2026-10-03, and `windows/test.ps1` checks it on every change. A few things still need a person at the PC to try; the list is in `windows/README.md`.
+> **Note:** It runs on the PC since 2026-10-03, and `windows/test.ps1` checks it on every change. A few things still need a person at the PC to try; the list is in `.agent/testing.md` in the repo.
 
 ## What it covers
 
@@ -196,8 +196,8 @@ Settings → Import & Export → **Scheduled export** saves your settings and sn
 On the PC, from the repo:
 
 ```powershell
-.\windows\build.ps1 -Bangs $HOME\Coding\bang\public -Install
+.\windows\build.ps1 -Install
 .\windows\test.ps1
 ```
 
-Prerequisites (Rust, the .NET 10 SDK, ReBang's bang file), what's implemented, where data lives and the step-by-step **PC test checklist** are in [`windows/README.md`](../../../windows/README.md#pc-test-checklist) in the repo.
+Prerequisites (Rust, the .NET 10 SDK), what's implemented and where data lives are in [`windows/README.md`](../../../windows/README.md) and [`windows/FEATURES.md`](../../../windows/FEATURES.md) in the repo. The step-by-step **PC test checklist** is in `.agent/testing.md`.

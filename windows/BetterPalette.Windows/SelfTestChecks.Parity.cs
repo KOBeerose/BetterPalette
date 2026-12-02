@@ -281,7 +281,7 @@ internal static class ParityChecks
             {"builtin_package_quicklinks": {}, "quicklinks": [
               {"name": "Search GitHub", "link": "https://github.com/search?q={Query}"},
               {"name": "Docs", "link": "https://docs.example.com"}],
-             "snippets": [{"name": "Signature", "text": "Best,\nTaha", "keyword": ";sig"}, {"name": "Broken"}]}
+             "snippets": [{"name": "Signature", "text": "Best,\nSam", "keyword": ";sig"}, {"name": "Broken"}]}
             """;
         Check("import: raycast export (json)", () =>
         {
@@ -289,7 +289,7 @@ internal static class ParityChecks
             var links = string.Join(" | ", items.Quicklinks.Select(q => $"{q.Name}={q.Url}#{q.Keyword}"));
             if (links != "Search GitHub=https://github.com/search?q={argument}#github | Docs=https://docs.example.com#docs") return links;
             var snippets = string.Join(" | ", items.Snippets.Select(s => $"{s.Name}/{s.Keyword}/{s.Text.Replace("\n", "\\n", StringComparison.Ordinal)}"));
-            return snippets == "Signature/;sig/Best,\\nTaha" ? null : snippets;
+            return snippets == "Signature/;sig/Best,\\nSam" ? null : snippets;
         });
 
         Check("import: csv of name,url,keyword", () =>
@@ -330,7 +330,7 @@ internal static class ParityChecks
             const string ahk = """
                 #Requires AutoHotkey v2.0
                 ::btw::by the way
-                :*:;sig::Best regards,`nTaha ; my signature
+                :*:;sig::Best regards,`nSam ; my signature
                 :R:;raw::100% {raw} `n
                 ::addr::
                 (
@@ -350,14 +350,14 @@ internal static class ParityChecks
                 ^j::Send "hotkey, not a hotstring"
                 """;
             var got = string.Join(" | ", Importers.ParseAutoHotkey(ahk).Select(s => $"{s.Keyword}={s.Text.Replace("\n", "\\n", StringComparison.Ordinal)}"));
-            const string want = "btw=by the way | ;sig=Best regards,\\nTaha | ;raw=100% {raw} `n | addr=1 Main Street\\nSpringfield | enter=Hello\\nWorld!";
+            const string want = "btw=by the way | ;sig=Best regards,\\nSam | ;raw=100% {raw} `n | addr=1 Main Street\\nSpringfield | enter=Hello\\nWorld!";
             return got == want ? null : $"“{got}”, want “{want}”";
         });
 
         Check("import: merge skips duplicates (same link, same text) and taken keywords", () =>
         {
             var store = new SnippetStore(Path.Combine(TestFolder("bp-import"), "snippets.json"));
-            store.Add("Existing", "Best,\nTaha", ";old");
+            store.Add("Existing", "Best,\nSam", ";old");
             store.Add("Keyword owner", "other text", ";sig");
             var settings = new SettingsData();
             settings.Quicklinks.Add(new Quicklink { Name = "Mine", Url = "https://www.github.com/search?q={argument}", Keyword = "gh" });
@@ -394,9 +394,9 @@ internal static class ParityChecks
     {
         Check("favicons: private domains (the Mac's cases)", () =>
         {
-            var rules = new[] { "lyft", "!lyft.com" };
-            var got = string.Join(" ", new[] { "rides.lyft.net", "lyft.com", "www.lyft.com", "eng.lyft.com", "github.com", "lyftmedia.com" }.Select(h => $"{h}={Favicons.IsPrivate(h, rules)}"));
-            const string want = "rides.lyft.net=True lyft.com=False www.lyft.com=False eng.lyft.com=True github.com=False lyftmedia.com=False";
+            var rules = new[] { "acme", "!acme.example.com" };
+            var got = string.Join(" ", new[] { "rides.acme.example.net", "acme.example.com", "www.acme.example.com", "eng.acme.example.com", "github.com", "acmemedia.example.com" }.Select(h => $"{h}={Favicons.IsPrivate(h, rules)}"));
+            const string want = "rides.acme.example.net=True acme.example.com=False www.acme.example.com=False eng.acme.example.com=True github.com=False acmemedia.example.com=False";
             if (got != want) return got;
             var corp = new[] { "corp.com", " Intranet " };
             if (!Favicons.IsPrivate("corp.com", corp) || !Favicons.IsPrivate("wiki.corp.com", corp) || Favicons.IsPrivate("notcorp.com", corp) || !Favicons.IsPrivate("intranet.example.org", corp)) return "domain rules";
@@ -405,10 +405,10 @@ internal static class ParityChecks
 
         Check("favicons: which url (own origin only, never private, never local)", () =>
         {
-            var rules = new[] { "lyft", "!lyft.com" };
-            var hosts = string.Join(" ", new[] { "https://GitHub.com/search?q=x", "http://rides.lyft.net/a", "https://www.lyft.com/", "ftp://files.example.com", "https://localhost:5000/", "http://192.168.1.1/", "notion://page", "  https://docs.example.com  " }
+            var rules = new[] { "acme", "!acme.example.com" };
+            var hosts = string.Join(" ", new[] { "https://GitHub.com/search?q=x", "http://rides.acme.example.net/a", "https://www.acme.example.com/", "ftp://files.example.com", "https://localhost:5000/", "http://192.168.1.1/", "notion://page", "  https://docs.example.com  " }
                 .Select(u => Favicons.HostFor(u, rules) ?? "-"));
-            if (hosts != "github.com - www.lyft.com - - - - docs.example.com") return hosts;
+            if (hosts != "github.com - www.acme.example.com - - - - docs.example.com") return hosts;
             if (Favicons.FaviconUrl("github.com").ToString() != "https://github.com/favicon.ico") return "favicon url";
             if (!Favicons.SameSite(new Uri("https://www.github.com/x.png"), "github.com") || Favicons.SameSite(new Uri("https://cdn.github.com/x.png"), "github.com")
                 || Favicons.SameSite(new Uri("https://evil.example/github.com"), "github.com") || Favicons.SameSite(new Uri("file:///C:/x.png"), "github.com")) return "same site";
@@ -434,7 +434,7 @@ internal static class ParityChecks
             if (Favicons.CacheFile("github.com") != Path.Combine(Settings.LocalDirectory, "favicons", "github.com.png")) return Favicons.CacheFile("github.com");
             // Private, local and non-web links never start a fetch.
             var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-            foreach (var link in new[] { "https://rides.lyft.net/", "http://localhost/", "mailto:x@example.com", "C:\\Projects" })
+            foreach (var link in new[] { "https://rides.acme.example.net/", "http://localhost/", "mailto:x@example.com", "C:\\Projects" })
             {
                 if (Favicons.Request(link, ui, _ => { })) return "would fetch " + link;
             }

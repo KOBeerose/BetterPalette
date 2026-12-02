@@ -254,8 +254,8 @@
   "onboardingDone": false,
   "scriptsDirectory": "",
   "privateDomains": [
-    "lyft",
-    "!lyft.com"
+    "acme",
+    "!acme.example.com"
   ],
   "appStats": true,
   "menuPins": {

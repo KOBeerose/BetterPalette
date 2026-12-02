@@ -1,9 +1,9 @@
 // Site icons for URL, bang, quicklink and web-search rows.
 // Privacy: fetched only from the site's own origin (never a third-party favicon service), and never
 // for hosts matching the private-domain list. Same rules as the Wox fork's private-domains.txt:
-//   "lyft"      matches any host with a "lyft" label (lyft.net, x.lyft.io, …)
+//   "acme"      matches any host with a "acme" label (acme.example.net, x.acme.example.org, …)
 //   "corp.com"  matches that domain and its subdomains
-//   "!lyft.com" exception: lyft.com and www.lyft.com may be fetched
+//   "!acme.example.com" exception: acme.example.com and www.acme.example.com may be fetched
 
 import AppKit
 
