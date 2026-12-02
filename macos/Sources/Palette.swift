@@ -690,6 +690,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func show(mode requested: Mode = .root, query initial: String? = nil) {
+        // An app installed while FSEvents wasn't looking (AppWatcher): checked off the main thread, at most
+        // every few minutes.
+        AppWatcher.shared.checkIfStale()
         // Reopening keeps what you typed (and the mode you were in), selected so typing replaces it.
         let s = Settings.shared.data
         let keep = !panel.isVisible && requested == .root && initial == nil && s.keepQuery && keepOnNextShow && (mode != .root || !query.isEmpty)
@@ -877,6 +880,8 @@ final class Palette: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         historyCursor = nil
         quickLook.close()
         if newMode == .displays { displayOptions = [] }
+        // Fonts installed or removed since the last look: the family list is a quick system call, read on entry.
+        if newMode == .fonts { fontFamilies = [] }
         if newMode == .contacts { ContactsSearch.shared.load { [weak self] in if self?.mode == .contacts { self?.refresh() } } }
         if newMode == .screenshots {
             // The last scan shows at once; the new one (off the main thread) and the text read since land in place.

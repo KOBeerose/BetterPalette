@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Script commands appear, change and go as their files do (FSEvents; test runs watch their own folders).
         ScriptWatcher.shared.onChange = { [unowned self] in palette.reloadScriptsIfChanged() }
         ScriptWatcher.shared.watch(ScriptCommands.directories)
+        // And apps installed or removed while running, without a restart (AppWatcher).
+        AppWatcher.shared.onChange = { [unowned self] in palette.reloadIndexes() }
+        if !Settings.isTestRun { AppWatcher.shared.start() }
         if !Settings.isTestRun { AutoQuit.shared.start() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [unowned self] note in
             self.updateInhibit(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)

@@ -3,6 +3,8 @@
 # a Raycast extension end to end, the extension sandbox, binary compatibility, memory.
 # Never touches the installed app or real user data (headless runs use an isolated folder).
 #   bash scripts/test.sh
+#   BP_SKIP_LIVE=1 bash scripts/test.sh   skip the on-screen speed and Quick Look checks (they type and scroll
+#                                         on the real screen, so not while someone is using the Mac)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,7 +56,7 @@ TOKYO_AT_3PM_PARIS = _paris.astimezone(ZoneInfo("Asia/Tokyo")).strftime("%-I:%M 
 checks = [
     ("apps indexed", idx.get("apps", 0) > 30),
     ("System Settings panes", idx.get("settings", 0) > 30),
-    ("13k bangs", idx.get("bangs", 0) > 13000),
+    ("10k bangs (Kagi's list, shared/bangs.json)", idx.get("bangs", 0) > 10000),
     ("emoji + logos", idx.get("emoji", 0) > 1500 and idx.get("logos", 0) > 3000),
     ("saf → Safari", r["saf"].startswith("Safari")),
     ("vsc → Visual Studio Code (if installed)", "Visual Studio Code" in r["vsc"] or "Code" not in r["vsc"]),
@@ -160,6 +162,7 @@ checks = [
     ("script folders: scriptsDirectories indexed and watched; ~ expands, relative skipped, each once",
      d["script_folders"]["extra_indexed"].startswith("BP Extra Folder Script") and d["script_folders"]["watched"] == "$TEST/scripts,$TEST/scripts-extra"
      and d["script_folders"]["directories"] == "$TEST/scripts,~/bp-a,/tmp/bp-b,/tmp/bp-c" and d["script_folders"]["relevant"] == "ynnn"),
+    ("apps installed while running appear on their own (AppWatcher, FSEvents)", d["app_watcher"]["indexed"] == "BPWatchedOne" and d["app_watcher"]["live_added"] == "BPWatchedTwo"),
     ("script live reload (FSEvents): a new script appears, chmod -x removes it", d["script_folders"]["live_added"].startswith("BP Live Reload Script") and d["script_folders"]["live_removed"] == "gone"),
     ("meeting links: Zoom, Meet, Teams (Safe Links unwrapped), Webex, Chime, Slack huddles, Around, Whereby, GoTo, Jitsi, zoommtg, ZoomGov, FaceTime (%s)" % d["calendar"]["meeting_links"],
      d["calendar"]["meeting_links"] == "Zoom,Google Meet,Microsoft Teams,Webex,Amazon Chime,Slack Huddle,Around,Whereby,Microsoft Teams,-,Whereby,GoTo Meeting,Jitsi Meet,Zoom,Zoom,FaceTime"
@@ -551,6 +554,10 @@ for name, good in checks:
 sys.exit(0 if ok else 1)
 PY
 
+if [[ -n "${BP_SKIP_LIVE:-}" ]]; then
+  # Drives the real palette on screen with key and scroll events: skipped while someone is using the Mac.
+  echo "==> live palette speed: skipped (BP_SKIP_LIVE)"
+else
 echo "==> live palette speed (real key and scroll events on screen, main-thread time per frame)"
 # --perf-live drives the on-screen palette (nearly transparent) and times every run-loop turn: the
 # event, the layout, the frame, and any late async work landing in between. Best of two runs (three if those disagree).
@@ -582,6 +589,7 @@ python3 "$TMP/live.py" - "$TMP"/live[0-9].json || FAILS=$((FAILS + 1))
 QL="$(python3 -c "import json;print(json.load(open('$TMP/live1.json')).get('quicklook','-'))" 2>/dev/null)"
 check "Quick Look on ⌘Y: real panel, palette is its controller, follows the selection, ⌘Y closes ($QL)" \
   "[ '$QL' = 'open=true controller=true item=look one.txt follows=look two.txt closed=true' ]"
+fi
 
 echo "==> snapshots render"
 "$BIN" --snapshot "$TMP/shots" >/dev/null 2>&1

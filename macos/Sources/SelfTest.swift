@@ -826,6 +826,7 @@ enum SelfTest {
         FileManager.default.createFile(atPath: inline.path, contents: Data("#!/bin/bash\n# @raycast.schemaVersion 1\n# @raycast.title BP Inline Script\n# @raycast.mode inline\n# @raycast.refreshTime 1h\necho first\necho inline ok\n".utf8), attributes: [.posixPermissions: 0o755])
         delegate.palette.reloadIndexes()
         startScriptFolderTest(delegate.palette)
+        startAppWatcherTest(delegate.palette)
         delegate.palette.prepareSnapshot(mode: .root, query: "bp inline script", actions: false) // shows the row: the script runs
         if let c = ScriptCommands.scan().first(where: { $0.title == "BP Selftest Script" }) {
             ScriptCommands.run(c, arguments: ["there"]) { ok, output in scriptOutput = "\(ok) \(c.mode) args=\(c.arguments.count) " + output.replacingOccurrences(of: "\n", with: " | ") }
@@ -875,6 +876,7 @@ enum SelfTest {
             var report = delegate.palette.selfTestReport()
             report["inhibit"] = delegate.inhibitSelfTest()
             report["script_folders"] = scriptFolderReport(delegate.palette)
+            report["app_watcher"] = appWatcherReport(delegate.palette)
             report["calendar"] = calendarReport(delegate.palette)
             report["managed"] = Settings.shared.policy.isActive // no profile or BP_MANAGED_JSON in a plain run
             report["vision"] = visionChat.lastAnswer

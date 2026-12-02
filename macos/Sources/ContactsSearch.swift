@@ -18,15 +18,27 @@ final class ContactsSearch {
     private let store = CNContactStore()
     private(set) var people: [PersonCard] = []
     private var loading = false
+    /// Contacts changed since `people` was read (`CNContactStoreDidChange`): it was read once per session, so a
+    /// contact added or edited while BetterPalette ran didn't show until a restart.
+    private var stale = false
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = NotificationCenter.default.addObserver(forName: .CNContactStoreDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.stale = true
+        }
+    }
 
     var authorized: Bool { CNContactStore.authorizationStatus(for: .contacts) == .authorized }
     var denied: Bool { [.denied, .restricted].contains(CNContactStore.authorizationStatus(for: .contacts)) }
 
-    /// Loads (once per session) in the background; `done` on the main queue.
+    /// Loads in the background, again only once the contacts changed; `done` on the main queue. The list read
+    /// last shows meanwhile.
     func load(_ done: @escaping () -> Void) {
         guard !loading, !Settings.isTestRun else { return } // tests never trigger the permission prompt
-        if authorized && !people.isEmpty { done(); return }
+        if authorized && !people.isEmpty && !stale { done(); return }
         loading = true
+        stale = false
         store.requestAccess(for: .contacts) { [weak self] granted, _ in
             guard let self else { return }
             guard granted else { DispatchQueue.main.async { self.loading = false; done() }; return }
@@ -42,7 +54,7 @@ final class ContactsSearch {
                                       thumbnail: c.thumbnailImageData))
             }
             out.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            DispatchQueue.main.async { self.people = out; self.loading = false; done() }
+            DispatchQueue.main.async { self.people = out; self.avatars = [:]; self.loading = false; done() }
         }
     }
 

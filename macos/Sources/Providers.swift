@@ -6,10 +6,37 @@ import IOKit.ps
 enum Providers {
     // MARK: Apps
 
+    /// Where apps are looked for. `AppWatcher` watches the same folders.
+    static var appRoots: [String] {
+        ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+         "/System/Library/CoreServices/Applications", "/System/Cryptexes/App/System/Applications",
+         NSHomeDirectory() + "/Applications"] + (testAppRoot.map { [$0] } ?? [])
+    }
+    /// One more folder, inside the isolated test profile: the self-test installs apps there, never in ~/Applications.
+    static var testAppRoot: String?
+
+    /// Every .app in `appRoots`, one level of plain folders deep, sorted: what `apps(into:)` looks at, without
+    /// opening a bundle. Cheap enough to compare against on a change (`AppWatcher`).
+    static func appPaths() -> [String] {
+        let fm = FileManager.default
+        var out: [String] = []
+        for root in appRoots {
+            guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries {
+                let path = root + "/" + entry
+                if entry.hasSuffix(".app") {
+                    out.append(path)
+                } else if !entry.contains("."), let nested = try? fm.contentsOfDirectory(atPath: path) {
+                    for inner in nested where inner.hasSuffix(".app") { out.append(path + "/" + inner) }
+                }
+            }
+        }
+        return out.sorted()
+    }
+
     static func apps(into index: CoreIndex) -> Int {
         let fm = FileManager.default
-        let roots = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
-                     "/System/Library/CoreServices/Applications", "/System/Cryptexes/App/System/Applications", NSHomeDirectory() + "/Applications"]
+        let roots = appRoots
         var seen = Set<String>()
         var bundleIDs = Set<String>()
         var count = 0
@@ -36,6 +63,7 @@ enum Providers {
                 }
             }
         }
+        AppWatcher.shared.indexed(appPaths())
         return count
     }
 

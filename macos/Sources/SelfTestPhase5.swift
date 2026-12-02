@@ -37,6 +37,35 @@ extension SelfTest {
         }
     }
 
+    static var appWatcher: [String: String] = [:]
+
+    /// Apps installed while running (AppWatcher): an app in a test-only app folder is indexed; one copied there
+    /// later appears in search on its own, with no relaunch or reload. The folder is inside the isolated test
+    /// profile (`Providers.testAppRoot`). The report is read 4 s later.
+    static func startAppWatcherTest(_ palette: Palette) {
+        let root = Settings.directory.appendingPathComponent("test-apps")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        func install(_ name: String) {
+            let contents = root.appendingPathComponent("\(name).app/Contents")
+            try? FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": "dev.betterpalette.selftest.\(name.lowercased())", "CFBundleName": name]
+            (plist as NSDictionary).write(to: contents.appendingPathComponent("Info.plist"), atomically: true)
+        }
+        install("BPWatchedOne")
+        Providers.testAppRoot = root.path
+        AppWatcher.shared.settle = 0.5
+        palette.reloadIndexes()
+        AppWatcher.shared.onChange = { palette.reloadIndexes() }
+        AppWatcher.shared.start()
+        func top(_ q: String) -> String { palette.rootIndex.query(q, limit: 3).first?.title ?? "-" }
+        appWatcher["indexed"] = top("bpwatchedone")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { install("BPWatchedTwo") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.6) { appWatcher["live_added"] = top("bpwatchedtwo") }
+    }
+
+    /// The report half of `startAppWatcherTest`.
+    static func appWatcherReport(_ palette: Palette) -> [String: String] { appWatcher }
+
     /// The report half of `startScriptFolderTest`.
     static func scriptFolderReport(_ palette: Palette) -> [String: String] {
         var out = scriptFolders
