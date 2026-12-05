@@ -18,101 +18,25 @@ internal static class Providers
     /// <summary>"shell:AppsFolder\" + AUMID launches a Store app.</summary>
     public const string AppsFolderPrefix = @"shell:AppsFolder\";
 
-    /// <summary>Start Menu shortcuts (all users + this user), App Paths, then Store apps from the AppsFolder.
-    /// Deduped by target and by name, so a .lnk and its App Paths entry show once.</summary>
-    public static int Apps(CoreIndex index, Dictionary<string, string>? linkTargets = null, ISet<string>? hidden = null)
+    /// <summary>Start Menu shortcuts (this user + all users), App Paths, then Store apps from the AppsFolder, read through
+    /// AppCatalog (kept between rebuilds). Deduped by target and by name, so a .lnk and its App Paths entry show once.</summary>
+    public static int Apps(CoreIndex index, Dictionary<string, string>? linkTargets = null, ISet<string>? hidden = null) =>
+        Apps(index, AppCatalog.Snapshot(), linkTargets, hidden);
+
+    public static int Apps(CoreIndex index, AppSnapshot apps, Dictionary<string, string>? linkTargets = null, ISet<string>? hidden = null)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var exes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int count = 0;
-
-        void Add(string title, string subtitle, string action, string keywords)
+        foreach (var (title, subtitle, action, keywords) in apps.Entries)
         {
-            if (hidden != null && hidden.Contains(action)) return; // Hide from Search
-            if (!names.Add(title)) return;
+            if (hidden != null && hidden.Contains(action)) continue; // Hide from Search
+            if (!names.Add(title)) continue;
             index.Add(Kind.App, title, subtitle, action, keywords);
             count++;
         }
-
-        var roots = new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),        // %AppData%\Microsoft\Windows\Start Menu
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),  // %ProgramData%\Microsoft\Windows\Start Menu
-        };
-        foreach (var root in roots.Where(r => !string.IsNullOrEmpty(r) && System.IO.Directory.Exists(r)))
-        {
-            IEnumerable<string> files;
-            try
-            {
-                files = System.IO.Directory.EnumerateFiles(root, "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-                    .Where(f => f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".url", StringComparison.OrdinalIgnoreCase)
-                             || f.EndsWith(".appref-ms", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            foreach (var file in files)
-            {
-                var title = Path.GetFileNameWithoutExtension(file);
-                if (IsNoise(title)) continue;
-                string arguments = "";
-                string target = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shell.LinkTarget(file, out arguments) : "";
-                if (target.Length > 0)
-                {
-                    if (IsNoise(Path.GetFileNameWithoutExtension(target))) continue;
-                    // The same program with other arguments is another app (browser web apps through chrome_proxy.exe, a
-                    // launcher's games): only the same target with the same arguments is a duplicate.
-                    if (!targets.Add(arguments.Length == 0 ? target : target + "\n" + arguments)) continue;
-                    exes.Add(target); // so its App Paths entry doesn't show it again
-                    // Shortcut → exe, so Ctrl+K (Auto Quit) knows the program without COM on the UI thread.
-                    if (linkTargets != null && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) linkTargets[file] = target;
-                }
-                var exe = target.Length > 0 ? Path.GetFileNameWithoutExtension(target) : "";
-                var keywords = exe.Length > 0 && !title.Contains(exe, StringComparison.OrdinalIgnoreCase) ? exe : "";
-                var folder = Path.GetRelativePath(root, Path.GetDirectoryName(file) ?? root);
-                Add(title, folder == "." ? "Start Menu" : folder, file, keywords);
-            }
-        }
-
-        // App Paths: programs that register a name ("winword", "chrome") without always having a shortcut.
-        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        {
-            using var key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths");
-            if (key == null) continue;
-            foreach (var name in key.GetSubKeyNames())
-            {
-                using var sub = key.OpenSubKey(name);
-                if (sub?.GetValue(null) is not string raw) continue;
-                var path = Environment.ExpandEnvironmentVariables(raw.Trim('"'));
-                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || !exes.Add(path)) continue;
-                // A packaged app's exe (Notepad on Windows 11): the AppsFolder pass below lists it under its real
-                // name, and its version info isn't readable here, so it would show again as "Notepad.exe".
-                if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) continue;
-                var exe = Path.GetFileNameWithoutExtension(path);
-                if (IsNoise(exe)) continue;
-                string title = exe;
-                try
-                {
-                    var info = FileVersionInfo.GetVersionInfo(path);
-                    var described = !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription : info.ProductName;
-                    if (!string.IsNullOrWhiteSpace(described) && described.Length <= 60) title = described.Trim();
-                }
-                catch (FileNotFoundException) { }
-                Add(title, "App Paths", path, exe);
-            }
-        }
-
-        // Store / packaged apps: AppsFolder entries whose parsing name is an AUMID (Family!App).
-        foreach (var (name, parsing) in Shell.AppsFolder())
-        {
-            if (!parsing.Contains('!') || parsing.Contains('\\') || IsNoise(name)) continue;
-            Add(name, "Microsoft Store app", AppsFolderPrefix + parsing, "");
-        }
+        if (linkTargets != null) foreach (var (file, exe) in apps.LinkTargets) linkTargets[file] = exe;
         return count;
     }
-
-    private static bool IsNoise(string name) =>
-        name.Contains("uninstall", StringComparison.OrdinalIgnoreCase) || name.Contains("unins000", StringComparison.OrdinalIgnoreCase);
 
     // ---- Windows Settings pages (PowerToys' WindowsSettings.json, MIT) --------------------------
 

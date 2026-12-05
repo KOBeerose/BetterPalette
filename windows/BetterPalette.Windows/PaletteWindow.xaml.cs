@@ -519,7 +519,8 @@ public partial class PaletteWindow : Window
             var index = new CoreIndex();
             var sw = Stopwatch.StartNew();
             var linkTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            counts["apps"] = Providers.Apps(index, linkTargets, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            var apps = AppCatalog.Snapshot(); // kept between rebuilds: only new or changed shortcuts are read (AppCatalog.cs)
+            counts["apps"] = Providers.Apps(index, apps, linkTargets, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase));
             if (s.AppFolders.Count > 0) counts["apps"] += AppFolders.Scan(index, s.AppFolders, s.HiddenApps.ToHashSet(StringComparer.OrdinalIgnoreCase), linkTargets);
             if (s.SystemSettings) counts["settings"] = Providers.WindowsSettings(index);
             if (s.Bangs) counts["bangs"] = Providers.Bangs(index);
@@ -547,6 +548,7 @@ public partial class PaletteWindow : Window
                 else if (cryptoRates.Count > 0) index.SetRates("EUR", "", cryptoRates);
                 root = index;
                 appTargets = linkTargets;
+                indexedApps = apps;
                 if (emoji != null && emojiList != null)
                 {
                     emojiIndex = emoji;
@@ -556,11 +558,35 @@ public partial class PaletteWindow : Window
                 foreach (var (k, v) in counts) loaded[k] = v;
                 if (!loaded.ContainsKey("emoji")) loaded["emoji"] = emojiAll.Count;
                 if (shown) Refresh();
+                else TrimWhenIdle(); // a rebuild while hidden (an app installed, a script saved) leaves ~25 MB resident otherwise
                 done?.Invoke(loaded);
             });
         })
         { IsBackground = true, Name = "BetterPalette index" };
         thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>The apps the current root index was built from.</summary>
+    private AppSnapshot? indexedApps;
+
+    /// <summary>After the Start Menu or the package catalog changed (App.xaml.cs, WatchApps): read the apps again (cheap,
+    /// AppCatalog keeps what didn't change) and rebuild the index only if they aren't the ones it holds. An updater
+    /// rewriting its own shortcut, or a temp file in the Start Menu, then costs a folder listing and nothing else.</summary>
+    public void RefreshAppsIfChanged(Action<bool>? done = null)
+    {
+        var thread = new Thread(() =>
+        {
+            var now = AppCatalog.Snapshot();
+            Dispatcher.BeginInvoke(() =>
+            {
+                bool changed = !now.SameApps(indexedApps);
+                if (changed) ReloadIndexes(_ => done?.Invoke(true));
+                else done?.Invoke(false);
+            });
+        })
+        { IsBackground = true, Name = "BetterPalette apps check" };
+        thread.SetApartmentState(ApartmentState.STA); // shell COM for a new shortcut's target
         thread.Start();
     }
 
@@ -1651,7 +1677,7 @@ public partial class PaletteWindow : Window
                     break;
                 case "cmd:settings": HidePalette(); OpenSettingsRequested?.Invoke(); break;
                 case "cmd:welcome": HidePalette(); WelcomeTourRequested?.Invoke(); break;
-                case "cmd:reload": ReloadIndexes(c => Hud.Show($"Reloaded: {c.GetValueOrDefault("apps")} apps")); break;
+                case "cmd:reload": AppCatalog.Forget(); ReloadIndexes(c => Hud.Show($"Reloaded: {c.GetValueOrDefault("apps")} apps")); break; // a fresh look at every app
                 case "cmd:quit": QuitRequested?.Invoke(); break;
             }
             return;

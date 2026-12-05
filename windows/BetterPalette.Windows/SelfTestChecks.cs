@@ -248,6 +248,43 @@ internal static partial class SelfTestChecks
             }
             return null;
         });
+        Check("apps: kept between rebuilds (a second read resolves no shortcut, same apps, cheap), the Reload command reads afresh, only shortcuts and folders wake the watcher", () =>
+        {
+            string? result = null;
+            bool watched = AppCatalog.StoreWatched;
+            var thread = new Thread(() =>
+            {
+                AppCatalog.StoreWatched = true; // as when the package catalog is followed (App.xaml.cs, WatchApps; not in a test run)
+                AppCatalog.Forget();
+                var first = AppCatalog.Snapshot();
+                if (!AppCatalog.Cached.Store) { result = "the Store apps weren't kept"; return; }
+                var (links, _) = AppCatalog.Cached;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var second = AppCatalog.Snapshot();
+                var ms = sw.Elapsed.TotalMilliseconds;
+                if (first.Entries.Count == 0) result = "no apps at all";
+                else if (!second.SameApps(first)) result = "the same apps read twice differ";
+                else if (links == 0) result = "no shortcut kept";
+                else if (ms > 150) result = $"a second read took {ms:0} ms";
+                else if (second.SameApps(first with { Entries = first.Entries.Skip(1).ToList() })) result = "a missing app isn't a change";
+                else
+                {
+                    AppCatalog.Forget();
+                    if (AppCatalog.Cached.Links != 0) result = "Forget kept shortcuts";
+                    Notes["appsSecondReadMs"] = ms.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            AppCatalog.StoreWatched = watched;
+            AppCatalog.Forget();
+            if (result != null) return result;
+            foreach (var (path, want) in new[] { (@"C:\S\App.lnk", true), (@"C:\S\Web.URL", true), (@"C:\S\x.appref-ms", true), (@"C:\S\Folder", true),
+                                                 (@"C:\S\desktop.ini", false), (@"C:\S\~tmp123.tmp", false), (@"C:\S\App.exe", false) })
+                if (AppCatalog.Relevant(path) != want) return $"Relevant({path}) = {!want}";
+            return null;
+        });
         AiChecks(Check, palette); // SelfTestChecks.Ai.cs
         DesktopChecks(Check, palette);
         ExtrasChecks.Run(Check, palette); // rich clipboard, quicklinks 2.0, export/import, script folders (SelfTestChecks.Extras.cs)

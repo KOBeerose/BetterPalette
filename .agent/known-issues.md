@@ -29,9 +29,9 @@ Where this was gathered from: the old README, [ROADMAP.md](../ROADMAP.md), [SCOP
 
 ### Windows: Store apps do not appear through the Start Menu watcher
 - **Symptom:** a Microsoft Store app installed while BetterPalette is running is not found in search.
-- **Cause (probable):** the watcher (`WatchStartMenu` in `App.xaml.cs`) rescans 5 seconds after the Start Menu folders change. Store apps come from `shell:AppsFolder`, and a Store install does not necessarily change the watched Start Menu folders, so nothing triggers the rescan. Not yet confirmed on a PC.
-- **Workaround:** run **Reload BetterPalette** (or restart the app).
-- **Status:** open.
+- **Cause:** the watcher in `App.xaml.cs` rescanned only when the Start Menu folders changed. Store (MSIX) apps come from `shell:AppsFolder` and a Store install touches no Start Menu folder: confirmed on 2026-12-02 by installing QuickLook from the Store with a folder probe running (no event, app missing from search; 39 of the PC's 40 Store apps have no Start Menu shortcut). Win32 installs were fine: a new shortcut showed up within the 5 seconds.
+- **Fix:** `WatchApps` also follows `PackageCatalog.OpenForCurrentUser()` (installing, uninstalling, updating, once complete) into the same 5-second rescan, and a watcher buffer overflow rescans too. Checked live: QuickLook appeared 8 seconds after a Store install and left after the uninstall, with no Start Menu change either time.
+- **Status:** fixed.
 
 ### Extensions copied into the extensions folder by hand do not appear until an index rebuild
 - **Symptom:** an extension folder placed in `extensions/` by hand (not through the installer or the Store) is not offered in root search.

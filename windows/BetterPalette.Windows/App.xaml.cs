@@ -197,7 +197,7 @@ public partial class App : Application
         WireSnippets();
 
         // Rescan apps a little after something is installed or removed (Start Menu changes).
-        WatchStartMenu();
+        WatchApps();
         if (e.Args.Contains("--settings")) OpenSettings();
         // The welcome tour, the first time (never in test runs or with BP_HOME).
         if (OnboardingWindow.ShouldShow(Settings.Data)) Dispatcher.BeginInvoke(ShowOnboarding, DispatcherPriority.ApplicationIdle);
@@ -336,7 +336,7 @@ public partial class App : Application
         items.Add(new("Caffeinate", () => Hud.Show(Caffeinate.Toggle() ? "Caffeinated: the PC and its display stay awake" : "Caffeinate off"), Caffeinate.IsOn));
         items.Add(new("-", null));
         items.Add(new($"{summary.GetValueOrDefault("apps")} apps · {summary.GetValueOrDefault("settings")} settings · {summary.GetValueOrDefault("bangs")} bangs", null));
-        items.Add(new("Reload", () => palette?.ReloadIndexes()));
+        items.Add(new("Reload", () => { AppCatalog.Forget(); palette?.ReloadIndexes(); })); // a fresh look at every app
         items.Add(new("Welcome Tour…", ShowOnboarding));
         items.Add(new("Settings…", OpenSettings));
         items.Add(new("-", null));
@@ -400,23 +400,44 @@ public partial class App : Application
     }
 
     private FileSystemWatcher[] watchers = Array.Empty<FileSystemWatcher>();
+    private global::Windows.ApplicationModel.PackageCatalog? packages;
     private DispatcherTimer? rescan;
 
-    private void WatchStartMenu()
+    /// <summary>Apps installed or removed while running show up without a restart. Nothing is polled: Windows tells us.
+    /// Win32 installers add Start Menu shortcuts; Store (MSIX) apps live only in the AppsFolder and touch no folder (seen
+    /// with QuickLook from the Store, 2026-12-02), so the package catalog is followed too. 5 seconds after the last change
+    /// the apps are read again (AppCatalog keeps what didn't change, so ~5 ms) and the index is rebuilt only if they differ.</summary>
+    private void WatchApps()
     {
-        rescan = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => { rescan!.Stop(); palette?.ReloadIndexes(); }, Dispatcher);
+        rescan = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => { rescan!.Stop(); palette?.RefreshAppsIfChanged(); }, Dispatcher);
         rescan.Stop();
+        void Kick() => Dispatcher.BeginInvoke(() => { rescan.Stop(); rescan.Start(); });
         var roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu) };
         watchers = roots.Where(Directory.Exists).Select(root =>
         {
-            var w = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
-            FileSystemEventHandler kick = (_, _) => Dispatcher.BeginInvoke(() => { rescan.Stop(); rescan.Start(); });
-            w.Created += kick;
-            w.Deleted += kick;
-            w.Renamed += (s, a) => kick(s, a);
+            var w = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
+            // Only shortcuts and folders can change the apps: a temp file or desktop.ini wakes nothing.
+            w.Created += (_, a) => { if (AppCatalog.Relevant(a.FullPath)) Kick(); };
+            w.Deleted += (_, a) => { if (AppCatalog.Relevant(a.FullPath)) Kick(); };
+            w.Renamed += (_, a) => { if (AppCatalog.Relevant(a.FullPath) || AppCatalog.Relevant(a.OldFullPath)) Kick(); };
+            w.Changed += (_, a) => { if (AppCatalog.Relevant(a.FullPath) && !Directory.Exists(a.FullPath)) Kick(); }; // a shortcut rewritten in place
+            w.Error += (_, _) => Kick(); // a burst overflowed the buffer: changes were lost, so look again
             w.EnableRaisingEvents = true;
             return w;
         }).ToArray();
+        try
+        {
+            packages = global::Windows.ApplicationModel.PackageCatalog.OpenForCurrentUser();
+            void Store() { AppCatalog.StoreChanged(); Kick(); } // the Store list is read again only now
+            packages.PackageInstalling += (_, a) => { if (a.IsComplete) Store(); };
+            packages.PackageUninstalling += (_, a) => { if (a.IsComplete) Store(); };
+            packages.PackageUpdating += (_, a) => { if (a.IsComplete) Store(); }; // a new version may rename the app or add one
+            AppCatalog.StoreWatched = true;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            packages = null; // the Store apps are then listed on every rebuild, as before
+        }
     }
 
     /// <summary>betterpalette:// links (DeepLinks.cs), from a second launch or the command line.</summary>
