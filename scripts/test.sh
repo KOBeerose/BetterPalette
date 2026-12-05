@@ -260,6 +260,7 @@ names = {"root_files": "files in root search: Files before the fallbacks, 5 rows
          "favorites_keys_history": "⌥⌘↑/↓ favourites order, ⌃J/⌃K, ⌘Esc to root (also with Esc closes), Reset Search History, shortcut sheet",
          "quick_look": "⌘Y: a clipboard item as a private file (0600 in a 0700 folder), removed after; nothing shown off screen",
          "workdays": "workdays until / between / + n workdays / in n working days (Mon–Fri), Fri→Mon is 1",
+         "time_left": "days left to / how many … until …? / months, years since: the unit asked for; time left, how long: years months days",
          "copy_question_answer": "Copy Question and Answer (⇧⌘C) on sums, conversions and date cards, root search only"}
 for key, label in names.items():
     v = p5.get(key, "missing")

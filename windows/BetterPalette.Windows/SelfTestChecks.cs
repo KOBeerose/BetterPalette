@@ -248,6 +248,35 @@ internal static partial class SelfTestChecks
             }
             return null;
         });
+        Check("dates: \"days left to\", \"how many … until …?\", the answer in the unit asked for, \"time left\" / \"how long\" as years months days", () =>
+        {
+            var today = new DateTime(2026, 12, 5);
+            string Right(string q) => Answers.DateMath.Hit(q, today) is { } h ? $"{h.Title} | {h.Subtitle}" : "nothing";
+            foreach (var (q, want) in new[]
+            {
+                ("days left to 24 nov 2027", "354 days | "), ("Days left to 24 Nov 2026", "11 days | 11 days since"),
+                ("how many days left until 25 dec 2026?", "20 days | "), ("days remaining till 1 jan 2027", "27 days | "),
+                ("weeks to go until 25 dec 2026", "2.9 weeks | "), ("days before 6 dec 2026", "1 day | "),
+                ("days left to 24 dec 2027", "384 days | 384 days until"), ("months left to 24 nov 2027", "11.6 months | "),
+                ("years since 1 jan 2000", "26.9 years | "), ("how many years left until 5 dec 2028", "2 years | "),
+                ("time left to 24 dec 2027", "1 year 19 days | "), ("time left to 24 dec 2027", "(384 days)"),
+                ("how long until 5 dec 2028", "2 years | "), ("how much time is left until 20 jan 2027?", "1 month 15 days | "),
+                ("time since 4 dec 2025", "1 year 1 day | "), ("how long since 1 oct 2026", "2 months 4 days | "),
+                ("days between 1 jan 2024 and 1 mar 2025", "425 days | "), ("time between 1 jan 2024 and 1 mar 2025", "1 year 2 months | "),
+                ("time until 5 dec 2026", "0 days | "),
+                ("days to 24nov2027", "354 days | "), ("days to 24nov", "354 days | "), ("days until dec25", "20 days | "),
+                ("time left to 24thnov2027", "11 months 19 days | "), ("days left to nov24,2027", "354 days | "),
+                ("days left", "nothing"), ("days left to the moon", "nothing"), ("time to sleep", "nothing"), ("how long is a meter", "nothing"),
+            })
+            {
+                var got = Right(q);
+                if (want.Contains('|') || want == "nothing" ? !got.StartsWith(want, StringComparison.Ordinal) : !got.Contains(want, StringComparison.Ordinal)) return $"{q} → {got} (want {want})";
+            }
+            if (Answers.DateMath.Describe("time", new DateTime(2024, 2, 29), new DateTime(2025, 2, 28)) is var leap && leap != "1 year") return "a leap day: " + leap;
+            foreach (var (glued, spaced) in new[] { ("24nov2027", "24 nov 2027"), ("dec25", "dec 25"), ("24thnov2027", "24th nov 2027"), ("nov 24,2027", "nov 24, 2027"), ("1st", "1st"), ("2027-11-24", "2027-11-24") })
+                if (Answers.DateMath.Unglue(glued) != spaced) return $"unglue {glued} → {Answers.DateMath.Unglue(glued)}";
+            return null;
+        });
         Check("apps: kept between rebuilds (a second read resolves no shortcut, same apps, cheap), the Reload command reads afresh, only shortcuts and folders wake the watcher", () =>
         {
             string? result = null;

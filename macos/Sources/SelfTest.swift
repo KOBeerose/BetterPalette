@@ -650,6 +650,24 @@ extension Palette {
             }
             return nil
         }
+        check("time_left") {
+            let cal = Calendar.current
+            let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 5))!
+            for (q, want) in [("days left to 24 nov 2027", "354 days"), ("Days left to 24 Nov 2026", "11 days"),
+                              ("how many days left until 25 dec 2026?", "20 days"), ("days left to 24 dec 2027", "384 days"),
+                              ("months left to 24 nov 2027", "11.6 months"), ("years since 1 jan 2000", "26.9 years"),
+                              ("time left to 24 dec 2027", "1 year 19 days"), ("how long until 5 dec 2028", "2 years"),
+                              ("how much time is left until 20 jan 2027?", "1 month 15 days"), ("time between 1 jan 2024 and 1 mar 2025", "1 year 2 months"),
+                              ("days between 1 jan 2024 and 1 mar 2025", "425 days"),
+                              ("days to 24nov2027", "354 days"), ("days until dec25", "20 days"), ("time left to 24thnov2027", "11 months 19 days")] {
+                guard let h = DateMath.hit(for: q, today: today), h.title == want else { return "“\(q)” → \(DateMath.hit(for: q, today: today)?.title ?? "nothing") (want \(want))" }
+            }
+            guard DateMath.hit(for: "time left to 24 dec 2027", today: today)?.subtitle.hasSuffix("(384 days)") == true else { return "time left: no day count" }
+            for q in ["days left", "days left to the moon", "time to sleep", "how long is a meter"] where DateMath.hit(for: q, today: today) != nil {
+                return "“\(q)” answered"
+            }
+            return nil
+        }
         check("copy_question_answer") {
             defer { prepareSnapshot(mode: .root, query: "", actions: false) }
             for (q, want) in [("2*(3+4)", "2*(3+4) = 14"), ("5 km to mi", "5 km to mi = 3.107 mi")] {

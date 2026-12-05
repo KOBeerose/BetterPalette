@@ -97,6 +97,9 @@ Type an amount, a unit, and optionally `to`, `in`, `as` or `=` and a target: `5 
 | Type | Answer |
 |---|---|
 | `days until 25 dec`, `days since 1 jan 2026` | A number of days |
+| `days left to 24 nov 2027`, `how many days remaining until friday?`, `days to 24nov2027` | The same, asked the way you'd say it, spaces or not |
+| `weeks until 25 dec`, `months left to 24 nov 2027`, `years since 1 jan 2000` | The answer in the unit you asked for: 2.9 weeks, 11.6 months, 26.9 years |
+| `time left to 24 dec 2027`, `how long until 5 dec 2028` | Years, months and days: 1 year 19 days, 2 years (the card also gives the number of days) |
 | `days between 1 mar and 30 jun` | The days in between |
 | `friday + 10 days`, `today + 3 weeks`, `25 dec - 2 weeks` | A date |
 | `in 45 days`, `3 weeks ago` | A date |

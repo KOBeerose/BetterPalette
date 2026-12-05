@@ -1,5 +1,7 @@
 // Date maths and discounts in the search, shown as answer cards (port of macos/Sources/DateMath.swift):
-//   "days until 25 dec", "days since 1 jan 2026", "days between 1 mar and 30 jun", "weeks until dec 25"
+//   "days until 25 dec", "days since 1 jan 2026", "days between 1 mar and 30 jun", "weeks until dec 25",
+//   "days left to 24 nov 2027", "how many days remaining until friday?", "months left to …", "years since …":
+//   the answer is in the unit asked for; "time left to …" / "how long until …" reads "1 year 2 months 19 days"
 //   "today + 3 weeks", "friday + 10 days", "in 45 days", "3 weeks ago", "25 dec - 2 weeks"
 //   "25% off 399", "399 - 25%", "399 + 13%"
 //   Workdays (Monday to Friday; holidays aren't known): "workdays until 25 dec", "business days between 1 mar and 30 jun",
@@ -47,9 +49,34 @@ public static partial class DateMath
     [GeneratedRegex(@"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}$", RegexOptions.CultureInvariant)]
     private static partial Regex Numeric();
 
+    [GeneratedRegex(@"(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)|(?<=,)(?=\S)", RegexOptions.CultureInvariant)]
+    private static partial Regex Glued();
+
+    [GeneratedRegex(@"(\d) (st|nd|rd|th)(?=[a-z]|\s|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex SplitOrdinal();
+
+    /// <summary>"24nov2027" → "24 nov 2027", "dec25" → "dec 25", "24thnov2027" → "24th nov 2027", "nov 24,2027" → "nov 24, 2027":
+    /// spaces where digits and letters touch, the ordinal kept on its number. Tried only when the text didn't read as a
+    /// date as it is, so a date typed with spaces costs nothing more.</summary>
+    internal static string Unglue(string t)
+    {
+        var spaced = Glued().Replace(t, " ");
+        spaced = SplitOrdinal().Replace(spaced, "$1$2 ");
+        return string.Join(' ', spaced.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>A single date in the text, at midnight; null if the whole text isn't one. Without a year,
-    /// "25 dec" is the next one (or, with `past`, the last one); a weekday is the next (or last) such day.</summary>
+    /// "25 dec" is the next one (or, with `past`, the last one); a weekday is the next (or last) such day.
+    /// Typed without spaces ("24nov2027", "dec25") it is read again with them.</summary>
     public static DateTime? Date(string text, bool past = false, DateTime? todayOverride = null)
+    {
+        if (Read(text, past, todayOverride) is { } date) return date;
+        var t = text.Trim().ToLowerInvariant();
+        var spaced = Unglue(t);
+        return spaced != t ? Read(spaced, past, todayOverride) : null;
+    }
+
+    private static DateTime? Read(string text, bool past, DateTime? todayOverride)
     {
         var today = (todayOverride ?? DateTime.Today).Date;
         var t = text.Trim().ToLowerInvariant();
@@ -163,6 +190,62 @@ public static partial class DateMath
 
     private static string Fmt(double v) => Math.Round(v) == v && Math.Abs(v) < 1e15 ? ((long)v).ToString(Inv) : v.ToString("0.00", Inv);
 
+    /// <summary>The gap between two dates in the unit asked for: "384 days", "2.9 weeks", "12.6 months", "1.1 years",
+    /// "17 workdays"; "time" says it as people do: "1 year 2 months 19 days", "20 days". Months and years are calendar
+    /// ones counted from the earlier date, the rest of the way as a fraction of the next one.</summary>
+    internal static string Describe(string unit, DateTime a, DateTime b)
+    {
+        if (b < a) (a, b) = (b, a);
+        int days = (int)(b - a).TotalDays;
+        return unit switch
+        {
+            "weeks" => (days / 7.0).ToString("0.0", Inv) + " weeks",
+            "workdays" when Workdays(a, b) is var w => $"{w} workday{(w == 1 ? "" : "s")}",
+            "months" => Counted(Calendar(a, b, 1), "month"),
+            "years" => Counted(Calendar(a, b, 12), "year"),
+            "time" => Mixed(a, b),
+            _ => $"{days} day{(days == 1 ? "" : "s")}",
+        };
+    }
+
+    /// <summary>" (384 days)" after an answer in months, years or mixed time, so the plain count stays on the card.</summary>
+    private static string TotalDays(string unit, string answer, DateTime a, DateTime b)
+    {
+        int days = Math.Abs((int)(b - a).TotalDays);
+        if (unit is not ("time" or "months" or "years") || days == 0 || answer == Describe("days", a, b)) return "";
+        return $" ({days.ToString("N0", Inv)} day{(days == 1 ? "" : "s")})";
+    }
+
+    /// <summary>Calendar months (step 1) or years (step 12) from `a` to `b`, with the part-way one as a fraction.</summary>
+    private static double Calendar(DateTime a, DateTime b, int step)
+    {
+        int whole = ((b.Year - a.Year) * 12 + b.Month - a.Month) / step;
+        if (whole > 0 && a.AddMonths(whole * step) > b) whole--;
+        var from = a.AddMonths(whole * step);
+        var to = a.AddMonths((whole + 1) * step);
+        return whole + (b - from).TotalDays / (to - from).TotalDays;
+    }
+
+    private static string Counted(double v, string unit)
+    {
+        var text = Math.Abs(v - Math.Round(v)) < 0.05 ? Math.Round(v).ToString("0", Inv) : v.ToString("0.0", Inv);
+        return $"{text} {unit}{(text == "1" ? "" : "s")}";
+    }
+
+    /// <summary>"1 year 2 months 19 days", leaving out the parts that are zero; "0 days" for the same day.</summary>
+    private static string Mixed(DateTime a, DateTime b)
+    {
+        int months = (b.Year - a.Year) * 12 + b.Month - a.Month;
+        if (months > 0 && a.AddMonths(months) > b) months--;
+        int days = (int)(b - a.AddMonths(months)).TotalDays;
+        var parts = new List<string>();
+        void Part(int n, string unit) { if (n > 0) parts.Add($"{n} {unit}{(n == 1 ? "" : "s")}"); }
+        Part(months / 12, "year");
+        Part(months % 12, "month");
+        Part(days, "day");
+        return parts.Count == 0 ? "0 days" : string.Join(" ", parts);
+    }
+
     private static string Capitalized(string s) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s);
 
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*%\s*off\s+(\d+(?:\.\d+)?)$", RegexOptions.CultureInvariant)]
@@ -171,10 +254,15 @@ public static partial class DateMath
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*([+-])\s*(\d+(?:\.\d+)?)\s*%$", RegexOptions.CultureInvariant)]
     private static partial Regex Markup();
 
-    [GeneratedRegex(@"^(days|weeks|workdays)\s+(until|till|to|since|from)\s+(.+)$", RegexOptions.CultureInvariant)]
+    /// <summary>"days until X", and as people ask it: "how many days left to X", "days remaining till X?", "weeks to go until X".</summary>
+    [GeneratedRegex(@"^(?:how\s+many\s+|how\s+much\s+)?(days|weeks|months|years|workdays|time)\s+(?:(?:is\s+|are\s+)?(?:left|remaining|to\s+go)\s+)?(until|till|to|before|since|from)\s+(.+?)\s*\??$", RegexOptions.CultureInvariant)]
     private static partial Regex Until();
 
-    [GeneratedRegex(@"^(days|workdays)\s+between\s+(.+?)\s+and\s+(.+)$", RegexOptions.CultureInvariant)]
+    /// <summary>"how long until X", "how long since X", "how long ago was X".</summary>
+    [GeneratedRegex(@"^how\s+long\s+(?:is\s+it\s+|is\s+left\s+)?(until|till|to|before|since)\s+(.+?)\s*\??$", RegexOptions.CultureInvariant)]
+    private static partial Regex HowLong();
+
+    [GeneratedRegex(@"^(?:how\s+many\s+|how\s+much\s+)?(days|weeks|months|years|workdays|time)\s+between\s+(.+?)\s+and\s+(.+?)\s*\??$", RegexOptions.CultureInvariant)]
     private static partial Regex Between();
 
     [GeneratedRegex(@"^in\s+(\d+)\s+([a-z]+)$", RegexOptions.CultureInvariant)]
@@ -208,26 +296,25 @@ public static partial class DateMath
             var r = sign == "+" ? amount * (1 + pct / 100) : amount * (1 - pct / 100);
             return Card(m.Groups[1].Value, "Amount", Fmt(r), $"{sign}{m.Groups[3].Value}%", $"{m.Groups[1].Value} {sign} {m.Groups[3].Value}% = {Fmt(r)}");
         }
-        // "days until X", "days since X" (also weeks).
-        if ((m = Until().Match(q)).Success && Date(m.Groups[3].Value, m.Groups[2].Value is "since" or "from", today) is { } target)
+        // "days until X", "days since X", in the unit asked for (days, weeks, months, years, workdays, time), and "how long until X".
+        string? unit = null, word = null, what = null;
+        if ((m = Until().Match(q)).Success) (unit, word, what) = (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
+        else if ((m = HowLong().Match(q)).Success) (unit, word, what) = ("time", m.Groups[1].Value, m.Groups[2].Value);
+        if (unit != null && Date(what!, word is "since" or "from", today) is { } target)
         {
             int days = (int)(target - today).TotalDays;
-            int abs = Math.Abs(days);
-            var n = m.Groups[1].Value switch
-            {
-                "weeks" => (abs / 7.0).ToString("0.0", Inv) + " weeks",
-                "workdays" when Workdays(today, target) is var w => $"{w} workday{(w == 1 ? "" : "s")}",
-                _ => $"{abs} day{(abs == 1 ? "" : "s")}",
-            };
+            var n = Describe(unit, today, target);
             var when = days >= 0 ? "until" : "since";
-            return Card("Today", Label(today), n, $"{when} {Label(target)}", $"{n} {when} {Label(target)}");
+            // "time", months and years keep the plain day count on the card.
+            var total = TotalDays(unit, n, today, target);
+            return Card("Today", Label(today), n, $"{when} {Label(target)}{total}", $"{n} {when} {Label(target)}{total}");
         }
         if ((m = Between().Match(q)).Success && Date(m.Groups[2].Value, false, today) is { } a && Date(m.Groups[3].Value, false, today) is { } b)
         {
-            var unit = m.Groups[1].Value;
-            int days = unit == "workdays" ? Workdays(a, b) : Math.Abs((int)(b - a).TotalDays);
-            var n = unit == "workdays" ? $"{days} workday{(days == 1 ? "" : "s")}" : $"{days} days";
-            return Card(Label(a), "From", n, $"to {Label(b)}", $"{n} between {Label(a)} and {Label(b)}");
+            var between = m.Groups[1].Value;
+            var n = Describe(between, a, b);
+            var total = TotalDays(between, n, a, b);
+            return Card(Label(a), "From", n, $"to {Label(b)}{total}", $"{n} between {Label(a)} and {Label(b)}{total}");
         }
         // "in 45 days", "3 weeks ago", "3 weeks from now".
         if ((m = InN().Match(q)).Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, Inv, out var inN) && Add(today, inN, m.Groups[2].Value) is { } inDate)
