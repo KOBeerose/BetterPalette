@@ -2,14 +2,60 @@
 
 An open-source, native keyboard launcher for macOS and Windows. One hotkey opens a palette where apps, calculations, your clipboard, snippets, AI and Raycast extensions are a few keystrokes away. A Rust core does the searching; each platform has its own native window (AppKit on the Mac, WPF on Windows).
 
-<p>
-  <img src="docs/manual/images/launcher/results.png" alt="The palette searching for Safari" width="49%">
-  <img src="docs/manual/images/calculator/currency.png" alt="A currency answer card" width="49%">
-</p>
-<p>
-  <img src="docs/manual/images/clipboard-history/history.png" alt="Clipboard history with a preview" width="49%">
-  <img src="docs/manual/images/emoji-and-icons/emoji-grid.png" alt="The emoji grid" width="49%">
-</p>
+## A quick tour
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Search everything</b><br>
+      Type a few letters: apps, settings, files and commands come up together, ranked by what you pick most.<br><br>
+      <img src="docs/manual/images/launcher/results.png" alt="Typing saf finds Safari">
+    </td>
+    <td width="50%" valign="top">
+      <b>Actions on any result</b><br>
+      ⌘K opens every action for the selected row: show in Finder, copy the path, quit after a while unused, uninstall.<br><br>
+      <img src="docs/manual/images/launcher/action-panel.png" alt="The action panel for Safari">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Answers as you type</b><br>
+      Sums, units, dates, time zones and currencies are worked out in the box. ↵ copies the answer.<br><br>
+      <img src="docs/manual/images/calculator/currency.png" alt="100 USD converted to Canadian dollars">
+    </td>
+    <td width="50%" valign="top">
+      <b>Bangs</b><br>
+      Start with a bang to search a site directly: <code>!yt lofi</code> opens YouTube's results. Thousands are built in.<br><br>
+      <img src="docs/manual/images/search/bang.png" alt="The !yt bang searching YouTube">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Clipboard history</b><br>
+      Everything you copy, searchable and filterable by text, links, images, files and colours, with a preview. Encrypted on disk.<br><br>
+      <img src="docs/manual/images/clipboard-history/history.png" alt="Clipboard history with an image preview">
+    </td>
+    <td width="50%" valign="top">
+      <b>Raycast extensions</b><br>
+      Install extensions from Raycast's store and use them in the palette, with their own actions. They run in a sandbox.<br><br>
+      <img src="docs/manual/images/extensions/actions.png" alt="An SVG logos extension and its actions">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Switch windows</b><br>
+      Every open window across your Spaces, including minimised and hidden ones. Type to narrow, ↵ to jump to it.<br><br>
+      <img src="docs/manual/images/mac-tools/switch-windows.png" alt="The window switcher">
+    </td>
+    <td width="50%" valign="top">
+      <b>Emoji and icons</b><br>
+      Search emoji by name and paste them where you were typing. Brand logos work the same way.<br><br>
+      <img src="docs/manual/images/emoji-and-icons/emoji-grid.png" alt="The emoji grid">
+    </td>
+  </tr>
+</table>
+
+The [user manual](docs/manual/index.md) covers every feature.
 
 ## What it does
 
